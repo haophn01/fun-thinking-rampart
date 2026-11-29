@@ -1,4 +1,4 @@
-import { isAbsolute, resolve } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { parseUrl, readDatabaseUrl, SSL_MODES } from './security/database-url';
@@ -31,6 +31,17 @@ export interface Config {
   logLevel: LogLevel;
   /** `HOSTED`: the api sits behind one local reverse proxy that terminates HTTPS. */
   hosted: boolean;
+  /**
+   * `INSTALLED`: Rampart on a shop's own Windows PC, behind the bundled Caddy on this computer,
+   * with its Postgres here too and every path under `dataDir`.
+   */
+  installed: boolean;
+  /**
+   * `RAMPART_DATA_DIR`: the absolute local folder an installed Rampart keeps its files, key and
+   * config in, normalized; or null when unset. In installed mode `storagePath` and
+   * `secretKeyPath` are fixed under it.
+   */
+  dataDir: string | null;
   /** `SERVE_WEB`: the api serves the built web app as well as `/api`. */
   serveWeb: boolean;
   /** Absolute: the built web app `SERVE_WEB` serves. */
@@ -153,6 +164,38 @@ function s3EndpointProblem(value: string): string | null {
   return null;
 }
 
+/** An absolute path to a folder on this computer: a drive letter on Windows, `/` elsewhere. */
+function isLocalAbsolute(value: string): boolean {
+  return process.platform === 'win32' ? /^[A-Za-z]:[\\/]/.test(value) : value.startsWith('/');
+}
+
+/**
+ * Why a `RAMPART_DATA_DIR` is refused, or null. The installer writes an absolute local path; a
+ * relative one would follow the working directory, a network share can vanish under the data,
+ * and a `\\?\` or `\\.\` path skips the checks Windows makes on a normal one. Never includes the
+ * value.
+ */
+function dataDirProblem(value: string): string | null {
+  if (/[\p{Cc}]/u.test(value)) {
+    return 'must not hold a control character';
+  }
+  if (value !== value.trim()) return 'must not start or end with a space';
+  const slashes = value.replaceAll('/', '\\');
+  if (slashes.startsWith('\\\\?\\') || slashes.startsWith('\\\\.\\')) {
+    return 'must not be a \\\\?\\ or \\\\.\\ path';
+  }
+  if (slashes.startsWith('\\\\')) {
+    return 'must be a folder on this computer, not a network (UNC) path';
+  }
+  if (!isLocalAbsolute(value)) {
+    return 'must be an absolute path to a folder on this computer, such as C:\\ProgramData\\Rampart';
+  }
+  return null;
+}
+
+/** The path settings `RAMPART_DATA_DIR` decides in installed mode, so none may be set. */
+const INSTALLED_FIXED_KEYS = ['DATABASE_PATH', 'SECRET_KEY_PATH', 'STORAGE_PATH'] as const;
+
 /**
  * A setting checked by a function that returns why the value is refused. The issue's message is
  * that reason alone, and its input is blanked, so the value never travels with the error.
@@ -198,7 +241,9 @@ const envSchema = z.object({
     z.enum(FIPS_MODES, { error: 'must be off or required' }).default('off'),
   ),
   HOSTED: booleanSetting,
+  INSTALLED: booleanSetting,
   LOG_LEVEL: z.preprocess(unsetIfEmpty, z.enum(LOG_LEVELS).default('info')),
+  RAMPART_DATA_DIR: optionalSetting(checkedString(dataDirProblem)),
   RAMPART_SECRET_KEY: secretKeySetting,
   RATE_LIMIT_MULTIPLIER: z.preprocess(
     unsetIfEmpty,
@@ -276,12 +321,42 @@ function s3Config(data: z.infer<typeof envSchema>): S3Config | null {
   };
 }
 
+/** The fixed path settings an installed env sets anyway; empty means unset, as everywhere. */
+function pathsSetBesideDataDir(env: Readonly<Record<string, string | undefined>>): string[] {
+  if (env.INSTALLED !== 'true') return [];
+  return INSTALLED_FIXED_KEYS.filter((key) => env[key] !== undefined && env[key] !== '');
+}
+
+/**
+ * Where the files and the key live: fixed under the data folder when installed, otherwise the
+ * settings, resolved against `apps/api`. Installed without a data folder keeps the settings'
+ * defaults, and the startup rule `installed-needs-data-dir` refuses that start.
+ */
+function filePaths(
+  data: z.infer<typeof envSchema>,
+  dataDir: string | null,
+): Pick<Config, 'storagePath' | 'secretKeyPath'> {
+  if (data.INSTALLED && dataDir !== null) {
+    return {
+      storagePath: join(dataDir, 'files'),
+      secretKeyPath: join(dataDir, 'key', 'rampart-secret.key'),
+    };
+  }
+  return {
+    storagePath: resolveApiPath(data.STORAGE_PATH),
+    secretKeyPath: resolveApiPath(data.SECRET_KEY_PATH),
+  };
+}
+
 /** Reads and validates the api's settings from environment variables. Pure: touches no files. */
 export function loadConfig(env: Readonly<Record<string, string | undefined>>): Config {
   const result = envSchema.safeParse(env);
   const problems = new Map<string, string>();
   for (const key of missingS3Keys(env)) {
     problems.set(key, 'must be set with the other S3_ settings');
+  }
+  for (const key of pathsSetBesideDataDir(env)) {
+    problems.set(key, 'is set by RAMPART_DATA_DIR in installed mode');
   }
   if (!result.success) {
     for (const issue of result.error.issues) {
@@ -294,18 +369,23 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): C
     const detail = keys.map((key) => `${key} ${problems.get(key) ?? 'is invalid'}`).join('; ');
     throw new ConfigError(keys, `Invalid configuration: ${detail}`);
   }
+  const dataDir =
+    result.data.RAMPART_DATA_DIR === undefined ? null : resolve(result.data.RAMPART_DATA_DIR);
+  const { storagePath, secretKeyPath } = filePaths(result.data, dataDir);
   return {
     host: '127.0.0.1',
     port: result.data.API_PORT,
     databasePath: resolveDatabasePath(result.data.DATABASE_PATH),
-    storagePath: resolveApiPath(result.data.STORAGE_PATH),
+    storagePath,
     logLevel: result.data.LOG_LEVEL,
     hosted: result.data.HOSTED,
+    installed: result.data.INSTALLED,
+    dataDir,
     serveWeb: result.data.SERVE_WEB,
     webDistPath: resolveApiPath(result.data.WEB_DIST_PATH),
     rateLimitMultiplier: result.data.RATE_LIMIT_MULTIPLIER,
     secretKeyHex: result.data.RAMPART_SECRET_KEY ?? null,
-    secretKeyPath: resolveApiPath(result.data.SECRET_KEY_PATH),
+    secretKeyPath,
     fipsMode: result.data.FIPS_MODE,
     databaseUrl: result.data.DATABASE_URL ?? null,
     s3: s3Config(result.data),
