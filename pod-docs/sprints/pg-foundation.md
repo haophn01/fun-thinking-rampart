@@ -10,7 +10,7 @@ _From plan: pod-docs/plans/postgres-object-storage.md · Slug: pg-foundation · 
 |------|-------|-------|--------|----|--------|------------|------------|
 | 1 | D1 | postgres.js, pg-core schema, baseline migration, plpgsql triggers, client, migrator, api-pg test project | pg-foundation-D1 | — | pending | — | — |
 | 1 | K1 | DATABASE_URL and S3_* config, hosted startup rules | pg-foundation-K1 | — | pending | — | — |
-| 1 | C1 | Docker Compose (Postgres 17, MinIO) and CI Postgres on ubuntu and windows | pg-foundation-C1 | — | pending | — | — |
+| 1 | C1 | Docker Compose (Postgres 17, RustFS) and CI Postgres on ubuntu and windows | pg-foundation-C1 | — | pending | — | — |
 | 2 | H1 | Postgres test databases: template, lease, per-test reset, harness DB helpers; docs | pg-foundation-H1 | — | pending | — | D1, K1, C1 |
 | 2 | P1 | Schema parity and constraint-behaviour parity, SQLite vs Postgres | pg-foundation-P1 | — | pending | — | D1 |
 
@@ -23,7 +23,7 @@ Everything in the earlier contracts still holds, except where this section chang
 - **Keep existing test names** in `config.test.ts`, `startup.test.ts` and `ci-workflow.test.ts`: `SECURITY.md` cites them, and `tests/repo/security-md.test.ts` fails on a rename.
 
 ### Conventions (everyone)
-- **Ports:** scratch Postgres D1 5441, P1 5442, H1 5443; C1's optional local MinIO 5446 (API) and 5447 (console). Never 3000, 3001, 3057–3156, or the e2e ports 3290/3293/3294/3295. Never touch `apps/api/data/`.
+- **Ports:** scratch Postgres D1 5441, P1 5442, H1 5443; C1's optional local RustFS 5446 (API) and 5447 (console). Never 3000, 3001, 3057–3156, or the e2e ports 3290/3293/3294/3295. Never touch `apps/api/data/`.
 - **Local Postgres (no Docker, no system-wide install):** in PowerShell, with `<s>` as your slice code in lowercase and `<port>` from above:
   - **Binaries:** use `$env:TEMP\rampart-pg\17\pgsql\bin` if the orchestrator staged it. Otherwise download the latest 17.x "binaries" zip from EDB's PostgreSQL binaries page into a new, empty `$env:TEMP\rampart-pg-<s>\dl\`, extract it there, and use `...\dl\pgsql\bin`.
   - **Data folder:** `& "$bin\initdb.exe" -D "$env:TEMP\rampart-pg-<s>\data" -U postgres -A trust -E UTF8 --locale=C`
@@ -59,7 +59,8 @@ Everything in the earlier contracts still holds, except where this section chang
   - `url` is `adminUrl` with only the path changed, so the credentials and query are kept.
   - `drop()` runs `DROP DATABASE … WITH (FORCE)`, and running it twice is fine.
   - Scratch databases start empty, not migrated.
-- **S3 test gating (C1):** `TEST_S3_ENDPOINT`, `TEST_S3_BUCKET`, `TEST_S3_ACCESS_KEY_ID` and `TEST_S3_SECRET_ACCESS_KEY`. When they are unset, S3 tests skip, unless `TEST_S3_REQUIRED === 'true'`, which fails them, naming the missing variable.
+- **S3 stand-in is RustFS, not MinIO (decisions.md 2026-11-28):** MinIO's images can no longer be pulled. The gating variable names below are the built ones (`TEST_S3_ACCESS_KEY`, `TEST_S3_SECRET`, plus `TEST_S3_REGION`), bucket `rampart`, endpoint `http://127.0.0.1:5446`.
+- **S3 test gating (C1):** `TEST_S3_ENDPOINT`, `TEST_S3_BUCKET`, `TEST_S3_ACCESS_KEY` and `TEST_S3_SECRET`. When they are unset, S3 tests skip, unless `TEST_S3_REQUIRED === 'true'`, which fails them, naming the missing variable.
 
 ### Postgres schema (D1 builds it; P1 checks it)
 - **Files:**
@@ -148,15 +149,15 @@ Everything in the earlier contracts still holds, except where this section chang
 ### Compose and CI (C1)
 - **`docker-compose.yml`** (repo root). Every image is pinned by digest, and every port is bound to `127.0.0.1` with `${VAR:-default}` host ports:
   - **`postgres`:** `postgres:17…@sha256:…`, with `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB` all `rampart`, on `${POSTGRES_PORT:-5432}`. It has a `pg_isready` healthcheck and a named volume.
-  - **`minio`:** the last published `minio/minio` release, pinned by digest. MinIO stopped publishing community images in late 2025, and this one is for dev and CI only. It runs `server /data --console-address :9001`, with root user `rampart` and password `rampart-dev-secret`, on `${MINIO_PORT:-9000}` and `${MINIO_CONSOLE_PORT:-9001}`. It has an `mc ready local` healthcheck and a named volume.
-  - **`minio-init`:** `minio/mc` pinned by digest, `depends_on` minio `service_healthy`. It creates bucket `rampart-dev` (rerunnable: `--ignore-existing`) and sets anonymous access to `none`.
+  - **`rustfs`:** `rustfs/rustfs:1.0.7` pinned by digest (Apache-2.0, MinIO-compatible), on 127.0.0.1 ports 5446 (API) and 5447 (console at `/rustfs/console/`), with a `/health/ready` healthcheck. MinIO's images can no longer be pulled (decisions.md 2026-11-28).
+  - **`rustfs-init`:** the same RustFS image (its `rc` CLI), `depends_on` rustfs `service_healthy`. It creates bucket `rampart` (rerunnable: `--ignore-existing`) and sets anonymous access to `none`.
   - Every service has `security_opt: [no-new-privileges:true]`. None has `privileged` or `network_mode: host`.
-  - **To start:** `docker compose up -d --wait postgres minio`, then `docker compose run --rm minio-init`.
+  - **To start:** `docker compose up -d --wait postgres rustfs`, then `docker compose run --rm rustfs-init`.
 - **`pod-ci.yml` verify job** (still `[ubuntu-latest, windows-latest]`, `fail-fast: false`), in this order:
   1. checkout
   2. setup-node
-  3. `docker compose up -d --wait postgres minio` (`if: matrix.os == 'ubuntu-latest'`)
-  4. `docker compose run --rm minio-init` (same `if`)
+  3. `docker compose up -d --wait postgres rustfs` (`if: matrix.os == 'ubuntu-latest'`)
+  4. `docker compose run --rm rustfs-init` (same `if`)
   5. `ikalnytskyi/action-setup-postgres`, pinned by its latest release's commit SHA (`if: matrix.os == 'windows-latest'`, `postgres-version: '17'`, username, password and database `rampart`, port `5432`)
   6. `corepack enable`
   7. `pnpm install --frozen-lockfile`
@@ -164,7 +165,7 @@ Everything in the earlier contracts still holds, except where this section chang
 
   Job `env`:
   - `TEST_DATABASE_URL: postgres://rampart:rampart@127.0.0.1:5432/rampart`
-  - `TEST_S3_*` set to the compose values (endpoint `http://127.0.0.1:9000`, bucket `rampart-dev`, root user and password) on ubuntu and `''` on windows, through `matrix.os` expressions
+  - `TEST_S3_*` set to the compose values (endpoint `http://127.0.0.1:5446`, bucket `rampart`, root user and password) on ubuntu and `''` on windows, through `matrix.os` expressions
   - `TEST_S3_REQUIRED: 'true'` on ubuntu and `'false'` on windows
 
   The other four jobs are unchanged, and e2e gets no services.
@@ -215,10 +216,10 @@ Everything in the earlier contracts still holds, except where this section chang
 - **One-way door:** none. The rules only apply when the new variables are set, and no install sets them yet.
 - **Model:** opus
 
-### C1: Docker Compose (Postgres 17, MinIO) and CI Postgres on ubuntu and windows
+### C1: Docker Compose (Postgres 17, RustFS) and CI Postgres on ubuntu and windows
 - **Scope:**
   - the contract's Compose and CI section and its S3 test gating
-  - `tests/repo/ci-services.test.ts`, which checks MinIO with plain `fetch` (no SDK, since the lockfile is D1's)
+  - `tests/repo/ci-services.test.ts`, which checks RustFS with plain `fetch` (no SDK, since the lockfile is D1's)
   - the decisions entry
   - extending `ci-workflow.test.ts`'s image-pin check to cover `docker-compose.yml`
 
@@ -226,11 +227,11 @@ Everything in the earlier contracts still holds, except where this section chang
 - **Files owned:** `docker-compose.yml` (new), `.github/workflows/pod-ci.yml`, `tests/repo/ci-workflow.test.ts`, `tests/repo/compose.test.ts` (new), `tests/repo/ci-services.test.ts` (new), `.gitleaksignore` (new, only if inline allows aren't enough), `pod-docs/decisions.md`
 - **Success criteria:**
   - `[test] verify's steps are exactly the eight in order, with the compose steps only on ubuntu, the setup-postgres step only on windows with postgres-version 17 and the rampart user, database and port — tests/repo/ci-workflow.test.ts › verify job runs frozen install and pnpm verify on both OSes`
-  - `[test] verify's env has TEST_DATABASE_URL, TEST_S3_* empty on windows, and TEST_S3_REQUIRED true only on ubuntu; jobs, permissions and e2e steps are unchanged — tests/repo/ci-workflow.test.ts › verify gets Postgres on both OSes and MinIO on ubuntu`
+  - `[test] verify's env has TEST_DATABASE_URL, TEST_S3_* empty on windows, and TEST_S3_REQUIRED true only on ubuntu; jobs, permissions and e2e steps are unchanged — tests/repo/ci-workflow.test.ts › verify gets Postgres on both OSes and RustFS on ubuntu`
   - `[test] every image in the workflow and in docker-compose.yml is pinned by digest — tests/repo/ci-workflow.test.ts › container images are pinned by digest`
-  - `[test] compose has postgres (major 17), minio and minio-init; every port is 127.0.0.1 with a ${VAR:-default}; healthchecks on postgres and minio; minio-init waits for service_healthy, creates rampart-dev with --ignore-existing, and sets anonymous none; no privileged or host network — tests/repo/compose.test.ts › dev services are pinned, local-only and healthy`
-  - `[test] the compose Postgres user, password, database and port, and the MinIO credentials and bucket, equal the workflow's TEST_* values — tests/repo/compose.test.ts › CI and compose agree`
-  - `[test] with TEST_S3_* set: /minio/health/live is 200, an anonymous list of the bucket is 403, and a missing bucket is 404; unset: skipped, or failing and naming TEST_S3_ENDPOINT when TEST_S3_REQUIRED=true — tests/repo/ci-services.test.ts › MinIO is up and the bucket is private`
+  - `[test] compose has postgres (major 17), rustfs and rustfs-init; every port is 127.0.0.1 with a ${VAR:-default}; healthchecks on postgres and rustfs; minio; rustfs-init waits for service_healthy, creates rampart with --ignore-existing, and sets anonymous none; no privileged or host network — tests/repo/compose.test.ts › dev services are pinned, local-only and healthy`
+  - `[test] the compose Postgres user, password, database and port, and the RustFS credentials and bucket, equal the workflow's TEST_* values — tests/repo/compose.test.ts › CI and compose agree`
+  - `[test] with TEST_S3_* set: `/health/ready` is 200, a signed HEAD of the bucket is 200 and of a missing bucket 404, and an anonymous list is 403 (RustFS answers 403 to anonymous requests for a missing bucket, so the 404 check is signed); unset: skipped, or failing and naming TEST_S3_ENDPOINT when TEST_S3_REQUIRED=true — tests/repo/ci-services.test.ts › MinIO is up and the bucket is private`
   - `[manual] on the wave PR, both verify jobs are green, the ubuntu log shows the api-pg tests running and the MinIO test passing, and the windows log shows api-pg running and the S3 test skipped — read the CI logs`
 - **Depends on:** —
 - **One-way door:** none. This is CI and dev tooling only; revert the slice's merge commit.
