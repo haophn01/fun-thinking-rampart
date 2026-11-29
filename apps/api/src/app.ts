@@ -11,6 +11,7 @@ import { respond } from './respond';
 import { registerApiRoutes } from './routes';
 import type { SecurityContext } from './security/context';
 import { registerSecurityHeaders } from './security/headers';
+import { servesOverHttps } from './security/mode';
 import { registerRateLimit } from './security/rate-limit';
 import { registerRouteTable } from './security/route-table';
 import { resolveMasterKey } from './security/secret-key';
@@ -66,9 +67,9 @@ export function buildApp({
     logController: new LogController({ requestIdLogLabel: 'requestId' }),
     genReqId: (request) => resolveRequestId(request.headers['x-request-id']),
     bodyLimit: BODY_LIMIT_BYTES,
-    // Hosted, only the single local reverse proxy's X-Forwarded-For is honoured. Locally the
-    // header never changes request.ip.
-    trustProxy: config.hosted ? '127.0.0.1' : false,
+    // Behind HTTPS (hosted's proxy, installed's Caddy), only the one reverse proxy on 127.0.0.1
+    // is believed about X-Forwarded-For. Locally the header never changes request.ip.
+    trustProxy: servesOverHttps(config) ? '127.0.0.1' : false,
   });
   const ctx: SecurityContext = { config, now };
 
