@@ -293,10 +293,11 @@ Set-Location $OldBuild; corepack pnpm install --frozen-lockfile; corepack pnpm b
 
 **To roll back:**
 
-1. **Stop the new app:** Ctrl+C in its window. Then check that its port is free:
+1. **Stop the new app:** Ctrl+C in its window. Then check that its port is free. The port is the install's own, `WEB_PORT` in its env file (3800 unless step 2 changed it), which the block reads without loading the rest of the file:
 
 ```powershell
-if (Get-NetTCPConnection -LocalPort 3800 -State Listen -ErrorAction SilentlyContinue) { 'STOP: something still listens on port 3800: stop the new app' } else { 'OK: nothing listens on port 3800' }
+$WebPort = (Get-Content "$Install\rampart.env" | Where-Object { $_ -match '^WEB_PORT=[0-9]+$' } | Select-Object -First 1) -replace '^WEB_PORT=', ''
+if (-not $WebPort) { "STOP: $Install\rampart.env names no WEB_PORT: set `$Install to the install's folder" } elseif (Get-NetTCPConnection -LocalPort $WebPort -State Listen -ErrorAction SilentlyContinue) { "STOP: something still listens on port $($WebPort): stop the new app" } else { "OK: nothing listens on port $($WebPort)" }
 ```
 
 2. **Check that the old files are untouched,** with `$Backup` set to the backup from step 5: run step 5's check. If it says OK, go on. If any file differs, don't start the old app on them: copy each one back from the backup, keeping the changed one beside it with `.changed-` and the time at the end of its name, then run step 5's check again:
@@ -312,15 +313,18 @@ if ($Sums.Count -eq 0) { 'STOP: set $Backup to the backup from step 5' } else {
 }
 ```
 
-3. **Start the old app:** in a new window, set `$Repo` and `$OldBuild` as at the top of a window (don't load the env file), then:
+3. **Start the old app:** in a new window, set `$Repo`, `$Install` and `$OldBuild` as at the top of a window (don't load the env file: the block reads only its port from it), then:
 
 ```powershell
-Set-Location "$OldBuild\apps\api"
-$env:SERVE_WEB = 'true'; $env:API_PORT = '3800'
-$env:DATABASE_PATH = "$Repo\apps\api\data\rampart.sqlite"
-$env:SECRET_KEY_PATH = "$Repo\apps\api\data\rampart-secret.key"
-$env:STORAGE_PATH = "$Repo\apps\api\data\files"
-node dist/server.js
+$WebPort = (Get-Content "$Install\rampart.env" | Where-Object { $_ -match '^WEB_PORT=[0-9]+$' } | Select-Object -First 1) -replace '^WEB_PORT=', ''
+if (-not $WebPort) { "STOP: $Install\rampart.env names no WEB_PORT: set `$Install to the install's folder" } else {
+  Set-Location "$OldBuild\apps\api"
+  $env:SERVE_WEB = 'true'; $env:API_PORT = $WebPort
+  $env:DATABASE_PATH = "$Repo\apps\api\data\rampart.sqlite"
+  $env:SECRET_KEY_PATH = "$Repo\apps\api\data\rampart-secret.key"
+  $env:STORAGE_PATH = "$Repo\apps\api\data\files"
+  node dist/server.js
+}
 ```
 
-4. **Sign in** at http://127.0.0.1:3800. Anything entered after the switch must be entered again. The Postgres data and the bucket stay in their volumes until you decide what to do with them. After a reboot, start the old app again with the block in 3.
+4. **Sign in** at `http://127.0.0.1:` followed by that port (http://127.0.0.1:3800 unless step 2 changed it). Anything entered after the switch must be entered again. The Postgres data and the bucket stay in their volumes until you decide what to do with them. After a reboot, start the old app again with the block in 3.

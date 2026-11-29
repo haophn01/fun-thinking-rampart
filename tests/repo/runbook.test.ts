@@ -348,6 +348,24 @@ describe('the runbook and the IT appendix', () => {
     // The rollback starts the tagged SQLite build, from its own worktree, on the untouched files.
     expect(rollback).toContain('git -C $Repo worktree add $OldBuild rampart-sqlite-final');
     expect(rollback).toContain('node dist/server.js');
+
+    // It serves where the install served: an install may use another port (step 2), so each
+    // rollback block that needs the port reads WEB_PORT from the install's env file, and no block
+    // names a port of its own. A fixed 3800 would call a still-running new app on another port
+    // "stopped", and start the old app beside it.
+    const rollbackBlocks = powershellBlocks(RUNBOOK, rollback);
+    const fixedPorts = codeLines(rollbackBlocks).filter(({ line }) =>
+      /(^|[^0-9])3[0-9]{3}([^0-9]|$)/.test(line),
+    );
+    expect(fixedPorts.map(({ at, line }) => `${at}: ${line}`)).toEqual([]);
+    const readsWebPort = (code: string) =>
+      code.includes('rampart.env') && code.includes("'^WEB_PORT=[0-9]+$'");
+    const freeCheck = rollbackBlocks.find((b) => b.code.includes('Get-NetTCPConnection'));
+    const oldApp = rollbackBlocks.find((b) => b.code.includes('node dist/server.js'));
+    expect(freeCheck !== undefined && readsWebPort(freeCheck.code)).toBe(true);
+    expect(freeCheck?.code).toContain('-LocalPort $WebPort ');
+    expect(oldApp !== undefined && readsWebPort(oldApp.code)).toBe(true);
+    expect(oldApp?.code).toContain('$env:API_PORT = $WebPort');
   });
 
   it('the commands never delete data, and are Windows PowerShell 5.1', () => {
