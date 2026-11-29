@@ -123,6 +123,7 @@ Consequences: near the end of the US day, countdowns and "due today" can be off 
 - **Made while the config loads:** `playwright.config.ts` calls `setupE2eDatabases` (`e2e/global-setup.ts`) at load, not as Playwright's `globalSetup`, because Playwright starts the `webServer` before `globalSetup` and the config server needs its URL in its env (from X1, its database must exist before it starts). Workers load the config again and inherit the recorded URLs, so they make nothing. A run that never reaches the teardown (a failed build, a killed process) leaves its databases to the 6 h cleanup.
 - **TLS:** the setup first connects once with `sslmode=require` and checks `pg_stat_ssl`. Without TLS it fails with `pnpm e2e needs a Postgres with TLS at TEST_DATABASE_URL (the hosted check uses sslmode=require)`. The hosted server's `DATABASE_URL` always carries `sslmode=require`, replacing any other sslmode, so the hosted startup rules run as production would. CI's e2e job gets native Postgres 17 on both OSes from `ikalnytskyi/action-setup-postgres` v9 (the commit verify already pins), whose `ssl: true` input makes a self-signed certificate and turns ssl on, so no openssl step of our own is needed. The job sets `TEST_DATABASE_URL` and `TEST_DATABASE_TLS: 'true'`. Locally, a Postgres with `ssl=on` and a self-signed certificate is enough (the compose Postgres has none).
 - **Placeholder S3:** hosted mode with a `DATABASE_URL` requires the S3 settings (`hosted-needs-object-store`, https only), so the hosted e2e server gets `S3_ENDPOINT=https://s3.rampart-e2e.invalid`, `S3_BUCKET=rampart`, `S3_ACCESS_KEY_ID=e2e-placeholder` and `S3_SECRET_ACCESS_KEY=e2e-placeholder-secret`. The app reads no `S3_` setting yet and nothing contacts the endpoint (`.invalid` never resolves). Sprint object-storage replaces them with the RustFS that e2e then runs.
+- **Superseded:** the placeholder S3 settings above are replaced by the run's bucket, per the 2026-11-29 E1 entries.
 - **No shared scratch helper:** `e2e/helpers/databases.ts` names and makes the databases itself, through the api's `openPgDb`, because `apps/api/src/testing/pg/scratch.ts` reaches `vitest` through `env.ts`, and Playwright refuses to load vitest.
 
 ## 2026-11-28 — The e2e-databases test asks the server about TLS instead of trusting TEST_DATABASE_TLS (agent default)
@@ -156,3 +157,33 @@ Consequences: near the end of the US day, countdowns and "due today" can be off 
 - **The hosted e2e checks now run on ubuntu only.** `e2e/security.spec.ts › hosted mode sends HSTS and a __Host- Secure cookie` ran on both OSes against placeholder S3 settings. It needs a real https bucket now, so it runs where `TEST_S3_*` are set: ubuntu CI, and a local run with the compose RustFS. On windows, hosted mode keeps its checks in verify, which runs on both OSes: `apps/api/src/security/headers.test.ts › HSTS and upgrade only when hosted` and `apps/api/src/security/hosted.test.ts › setup sets __Host-rampart_session with HttpOnly; Secure; SameSite=Strict; Path=/`. A hosted install runs on Linux (Fly.io, in plan production-launch).
 - **Why:** the S3 adapter is OS-independent HTTP, and its logic runs on both OSes through injected-fetch tests. The human's Windows machine runs RustFS as a Linux container under Docker Desktop, so a native Windows RustFS would test a setup nobody runs, and a Windows build of the pinned version is unverified.
 - **Not chosen:** an in-process S3 double on windows: it only proves the code agrees with itself.
+
+## 2026-11-29 — The S3 client is in-repo SigV4 on node:crypto and fetch; no dependency (object-storage, A1)
+
+- **What:** `apps/api/storage/sigv4.ts` signs each request, and `apps/api/storage/s3.ts` sends it with Node's `fetch`. The app makes three kinds of request (PUT object, GET object, HEAD bucket). No S3 SDK or signer library is added, and `pnpm-lock.yaml` is not changed.
+- **Why:** the app needs three requests on fixed-shape names, and C1's signer reproduces AWS's published example. `@aws-sdk/client-s3` brings about a hundred transitive packages under every supply-chain gate, and its 2025 default upload checksums broke several S3-compatible stores until they were switched off. A signer library would be a lockfile change and a review, for code we already have.
+- **If RustFS refuses our signatures and the cause can't be found,** the slice stops and queues it. No dependency is added to get past it.
+
+## 2026-11-29 — The bucket whenever the S3_ settings are set, checked at start; the production key's permissions (object-storage, W1)
+
+- **What:** with the `S3_` settings set, every file is in the bucket, in every mode. Without them the api uses the local folder, which is local mode only, since hosted mode requires the S3 settings (`hosted-needs-object-store`). At start, after the startup rules and the secret key and before Postgres, the api makes one signed HEAD of the bucket. A failure exits 1 with its reason.
+- **Production key:** the R2 or Tigris key needs PutObject, GetObject and HeadBucket on that one bucket, and no delete permission. The api never deletes a file. Without HeadBucket the startup check fails.
+- **Why:** a wrong key, bucket, region or endpoint shows at start, with its reason, not as a 500 on the first upload.
+- **Not chosen:** failing on first use, and a `STORAGE_PATH` fallback on a miss. That is two sources of truth, and a hosted app must never read the folder. The data-migration tool moves the files instead.
+
+## 2026-11-29 — Objects are `files/<sha256>`, path-style; each write is one signed PUT, each read is hash-checked (object-storage, A1)
+
+- **What:** a file is the object `<endpoint>/<bucket>/files/<sha256>`, path-style, which RustFS, R2 and Tigris all accept. A write is one PUT signed with the body's SHA-256, so it is idempotent and repairs a changed object. A read checks the bytes against the SHA-256 it was asked for.
+- **Secrets and privacy:** no credential or signature goes into an error or a log line. No presigned URL is made, no ACL is sent, and the bucket stays private.
+- **Why:** content addressing means equal bytes share one object, as in the folder store. Signing the body's hash makes S3 refuse a body that changed on the way.
+
+## 2026-11-29 — Switching an install to the bucket leaves its STORAGE_PATH files unread until they are copied (object-storage, A1)
+
+- **What:** `put` answers exactly what the local store answers for the same bytes, so the data-migration tool needs no row rewrite: it can `put` each file, then `get(key, sha256)` it. Until then, an install with files still in `STORAGE_PATH` that sets the `S3_` settings reads them as missing (500 `file_integrity_failed`). Nothing is deleted, and unsetting the `S3_` settings goes back to the folder.
+- **Why:** the folder and the bucket must not both be read at once. The alternative, a fallback to the folder on a miss, would be two sources of truth.
+
+## 2026-11-29 — Read answers the contract did not settle (agent default — override anytime) (object-storage, A1)
+
+- **A body that breaks off or stalls** on a read is an outage: it is retried like any other attempt, and after the last attempt it is an `ObjectStoreError` (500 `internal_error`). It is never `integrity` or `missing`, since nothing shows the file is changed or gone.
+- **A 404 whose body can't be read** is retried, since a missing key and a missing bucket can't be told apart without the body. A 404 with a readable body is `missing` (500 `file_integrity_failed`), unless its code is `NoSuchBucket`, which is an `ObjectStoreError`.
+- **A 2xx other than 200 on a read** is an `ObjectStoreError`: the answer doesn't say what was stored, so it is not treated as the file.

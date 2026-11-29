@@ -160,20 +160,27 @@ naming every bad one:
 | `DATABASE_URL`          | unset                     | **Required.** The Postgres 17 URL the app keeps its data in: `postgres://` or `postgresql://`, exactly one database, at most one `sslmode` (`disable`, `allow`, `prefer`, `require`, `verify-ca` or `verify-full`). Unset, the api refuses to start. Its password is never logged. |
 | `DATABASE_PATH`         | `data/rampart.sqlite`     | Legacy: the old SQLite file, kept for the coming data-migration tool; the app never opens it                                                                                                                                                                                       |
 | `LOG_LEVEL`             | `info`                    | A pino level: `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`                                                                                                                                                                                                       |
-| `STORAGE_PATH`          | `data/files`              | The evidence and policy file store. Relative paths are resolved from `apps/api`; the folder is created on the first upload; whitespace only is refused                                                                                                                             |
+| `STORAGE_PATH`          | `data/files`              | The evidence and policy file folder, used only while no `S3_` setting is set (see Object storage below). Relative paths are resolved from `apps/api`; the folder is created on the first upload; whitespace only is refused                                                        |
 | `HOSTED`                | `false`                   | Exactly `true` or `false`. `true` means the api sits behind one local reverse proxy on 127.0.0.1 that terminates HTTPS: HSTS, the `__Host-rampart_session` Secure cookie, `upgrade-insecure-requests` in the page CSP, and `X-Forwarded-For` honoured only from 127.0.0.1          |
 | `SERVE_WEB`             | `false`                   | Exactly `true` or `false`. `true` serves the built web app (`WEB_DIST_PATH`) from the api; a missing `index.html` stops the start (run `pnpm build` first). `pnpm start` sets it                                                                                                   |
 | `WEB_DIST_PATH`         | `../web/dist`             | The built web app's folder. Relative paths are resolved from `apps/api`. Read once at start: files added later aren't served                                                                                                                                                       |
 | `RATE_LIMIT_MULTIPLIER` | `1`                       | Digits only, 1 to 1000. Multiplies every rate limit's maximum (600 requests a minute per IP, and 10 a minute per IP each for setup, sign-in, change password, unlock and the three two-step routes). Tests and e2e raise it; hosted mode needs 1                                   |
 | `RAMPART_SECRET_KEY`    | unset                     | The master key that seals two-step secrets and recovery-code hashes: 64 hex characters (any case), not 32 equal bytes. When set, it wins and the key file is never read or written. Hosted mode needs it                                                                           |
 | `SECRET_KEY_PATH`       | `data/rampart-secret.key` | The key file used when `RAMPART_SECRET_KEY` is unset. Relative paths are resolved from `apps/api`. Created on the first local start (64 hex characters, mode 0600) and never regenerated: a file that isn't a key stops the start                                                  |
+| `S3_ENDPOINT`           | unset                     | The S3-compatible store's address: an `http://` or `https://` origin with no path, query or credentials. Hosted mode needs `https://`                                                                                                                                              |
+| `S3_BUCKET`             | unset                     | The private bucket that holds the files: 3 to 63 lowercase letters, digits, dots or hyphens, no `..`, not an IPv4 address                                                                                                                                                          |
+| `S3_ACCESS_KEY_ID`      | unset                     | The key ID the api signs requests with: 1 to 128 characters, no whitespace                                                                                                                                                                                                         |
+| `S3_SECRET_ACCESS_KEY`  | unset                     | Its secret: 8 to 256 characters, no whitespace. Never logged                                                                                                                                                                                                                       |
+| `S3_REGION`             | `auto`                    | The signing region: `us-east-1` for the compose RustFS, `auto` for Cloudflare R2 and Tigris. 1 to 32 lowercase letters, digits or hyphens                                                                                                                                          |
 
 An empty value counts as unset. The host is always `127.0.0.1`. With `HOSTED=true` the api also
 refuses to start (exit code 1, before it opens the database) unless `SERVE_WEB=true`,
-`RATE_LIMIT_MULTIPLIER` is 1 and `LOG_LEVEL` isn't `debug` or `trace`, naming every rule broken.
+`RATE_LIMIT_MULTIPLIER` is 1, `LOG_LEVEL` isn't `debug` or `trace`, and the `S3_` settings are set with an `https://` endpoint, naming every rule broken.
 A request over a rate limit gets 429 `too_many_attempts` with `Retry-After`. On start the api
-loads the secret key (above), then opens the Postgres pool at `DATABASE_URL`, applies pending
+runs the startup rules, loads the secret key (above), checks the S3 bucket when the `S3_` settings are set, then opens the Postgres pool at `DATABASE_URL`, applies pending
 migrations, chains any audit events written before the hash chain (once), and listens. There is no seed data yet.
+
+**Object storage (S3).** The five `S3_` settings go together: set all four of `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`, or none, and `S3_REGION` alone is refused. Once they are set, the api keeps every file in that bucket and never reads or writes `STORAGE_PATH`, in local mode and hosted alike. The bucket stays private: the api makes no presigned URL and sends no ACL. At start, after the startup rules and the secret key and before the database opens, the api sends one signed HEAD of the bucket. A refusal (a wrong key, bucket, region or endpoint, or no answer) stops the start with exit code 1 and its reason. A production key (Cloudflare R2 or Tigris) needs PutObject, GetObject and HeadBucket on that one bucket and no delete permission; without HeadBucket the startup check fails. The local bucket is the compose RustFS: the Smoke recipe in `pod-docs/codebase-structure.md` has its commands.
 
 **Back up the key with the database.** Once anyone has set up two-step sign-in, back up
 `apps/api/data/rampart-secret.key` (or keep `RAMPART_SECRET_KEY`) together with
@@ -181,12 +188,20 @@ the Postgres database at `DATABASE_URL` (take a `pg_dump` of it). The secrets in
 the database without it, or losing the key, means every user's two-step sign-in must be reset
 (`pnpm admin:reset-mfa <email>`, below) before they can sign in again.
 
-Uploaded files are content-addressed: each is stored once under its SHA-256 at
-`<STORAGE_PATH>/<first two hex characters>/<sha256>`, and its bytes are hashed again on every
-download, so a missing or altered file is reported instead of served. Writes go through
-`<STORAGE_PATH>/tmp/` and are renamed into place. Files are not encrypted at rest yet, and the
-api never deletes them. Back up the `STORAGE_PATH` folder together with the database. This local store is what the app
-uses today; hosted files move to an S3 bucket with object-storage.
+Uploaded files are content-addressed: each is stored once under its SHA-256. With the `S3_`
+settings set, the bucket holds it as the object `files/<sha256>`. Without them it sits at
+`<STORAGE_PATH>/<first two hex characters>/<sha256>`, written through `<STORAGE_PATH>/tmp/` and
+renamed into place. Either way a write is checked by its hash (the bucket refuses a body that
+changed on the way), and each download is hashed again, so a missing or altered file is reported
+instead of served: 500 `file_integrity_failed`. A bucket that can't answer is 500 `internal_error`,
+never `file_integrity_failed`. Files are not encrypted at rest yet, and the api never deletes them.
+Back up the bucket together with the database and the key, or the `STORAGE_PATH` folder when you
+use the folder.
+
+**Switching an install.** An install with files in `STORAGE_PATH` that then sets the `S3_`
+settings reads those files as missing (500 `file_integrity_failed`) until they are in the bucket.
+Nothing is deleted, and unsetting the `S3_` settings brings the folder back. The tool that copies
+the files is part of the data-migration plan and isn't built yet.
 
 The api logs JSON lines (pino) with the request's id on every line; cookies, `authorization` and
 `set-cookie` are redacted. Every error response has the same shape,
