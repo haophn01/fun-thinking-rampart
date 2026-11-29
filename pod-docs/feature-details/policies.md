@@ -6,6 +6,7 @@ A policy library. Each policy keeps versioned files (with SHA-256) and is linked
 ## How it works
 - `POST /api/policies` creates the policy; `POST .../versions` uploads a file (same raw-body protocol, `readUpload` checks and the same file store as evidence: only `.csv .docx .jpeg .jpg .pdf .png .txt .xlsx`, and the bytes must really be that type, or 415 `file_refused`); `PUT .../requirements` replaces the whole set of linked requirements.
 - A refused file shows the api's message in the policy's alert (`failureText` in `usePolicies.ts`).
+- **Migration tool (data-migration):** policy versions are moved the same way as evidence, with the same check before the copy and the read-back after it (see evidence). Policies have no CUI reference, so every policy file is moved and checked.
 - Files go to the same file store as evidence: the bucket when the `S3_` settings are set, otherwise `STORAGE_PATH`, with the same hash checks and 500 answers (see evidence).
 - Each change writes an audit event in the same transaction.
 - The Policies page shows the latest file with its hash and "N requirements linked".
@@ -26,3 +27,4 @@ A policy library. Each policy keeps versioned files (with SHA-256) and is linked
 - 2026-11-27 · plan security-hardening · uploads checked by content and `file_refused` shown on the policy (sec-integrity sprint, U2)
 - 2026-11-27 · plan security-hardening · plan complete: byte-based upload checks merged to main · [report](../reports/security-hardening.html) · [PR #45](https://github.com/haophn01/fun-thinking-rampart/pull/45)
 - 2026-11-29 · plan postgres-object-storage · files in the S3 bucket when the `S3_` settings are set, with the same hash-checked reads as evidence (object-storage sprint, A1 and W1)
+- 2026-11-29 · plan postgres-object-storage · the migration tool moves policy files into the bucket with the same refusal as evidence (data-migration sprint, wave 1, PR #76)
