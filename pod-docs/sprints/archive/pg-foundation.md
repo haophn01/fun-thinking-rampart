@@ -1,6 +1,6 @@
 # Sprint: Postgres foundation: schema, triggers, config, test databases, CI services
 
-_From plan: pod-docs/plans/postgres-object-storage.md · Slug: pg-foundation · Status: active · Generated: 2026-11-28_
+_From plan: pod-docs/plans/postgres-object-storage.md · Slug: pg-foundation · Status: complete · Generated: 2026-11-28 · Completed: 2026-11-28_
 
 <!-- autopilot-run: started=2026-11-28T10:00:00-08:00 sprints=0 waves=2 -->
 
@@ -11,8 +11,8 @@ _From plan: pod-docs/plans/postgres-object-storage.md · Slug: pg-foundation · 
 | 1 | D1 | postgres.js, pg-core schema, baseline migration, plpgsql triggers, client, migrator, api-pg test project | pg-foundation-D1 | #51 | done | 4bd4e48 | — |
 | 1 | K1 | DATABASE_URL and S3_* config, hosted startup rules | pg-foundation-K1 | #51 | done | 4bd4e48 | — |
 | 1 | C1 | Docker Compose (Postgres 17, RustFS) and CI Postgres on ubuntu and windows | pg-foundation-C1 | #51 | done | 4bd4e48 | — |
-| 2 | H1 | Postgres test databases: template, lease, per-test reset, harness DB helpers; docs | pg-foundation-H1 | — | pending | — | D1, K1, C1 |
-| 2 | P1 | Schema parity and constraint-behaviour parity, SQLite vs Postgres | pg-foundation-P1 | — | pending | — | D1 |
+| 2 | H1 | Postgres test databases: template, lease, per-test reset, harness DB helpers; docs | pg-foundation-H1 | #54 | done | d55046a | D1, K1, C1 |
+| 2 | P1 | Schema parity and constraint-behaviour parity, SQLite vs Postgres | pg-foundation-P1 | #54 | done | d55046a | D1 |
 
 ## Shared contract
 
