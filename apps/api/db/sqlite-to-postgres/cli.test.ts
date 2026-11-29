@@ -292,7 +292,7 @@ describe('flags and target settings', () => {
     };
     expect(api.scripts['migrate:sqlite-to-postgres']).toBe('tsx db/sqlite-to-postgres/cli.ts');
     expect(root.scripts['migrate:sqlite-to-postgres']).toBe(
-      'pnpm --filter @rampart/api migrate:sqlite-to-postgres',
+      'corepack pnpm --filter @rampart/api migrate:sqlite-to-postgres',
     );
   });
 });
