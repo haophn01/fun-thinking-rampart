@@ -1,6 +1,8 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { getFips } from 'node:crypto';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -585,4 +587,154 @@ describe('server refuses a bad key before opening the database', () => {
     expect(readdirSync(dir)).toEqual(['rampart-secret.key']);
     expect(readFileSync(keyPath, 'utf8')).toBe(corrupt);
   }, 40_000);
+});
+
+describe('server checks its bucket at startup', () => {
+  const BUCKET = 'rampart-startup';
+  const KEY_ID = 'AKSTARTUPKEY';
+  const dirs: string[] = [];
+  const servers: Server[] = [];
+  afterEach(async () => {
+    for (const server of servers.splice(0)) {
+      server.closeAllConnections();
+      await new Promise<void>((done) => {
+        server.close(() => {
+          done();
+        });
+      });
+    }
+    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+
+  /** A stand-in bucket that answers `status` to everything and records each request. */
+  async function startBucket(status: number) {
+    const seen: string[] = [];
+    const server = createServer((request, response) => {
+      const signed = (request.headers.authorization ?? '').startsWith(
+        `AWS4-HMAC-SHA256 Credential=${KEY_ID}/`,
+      );
+      seen.push(`${request.method ?? ''} ${request.url ?? ''}${signed ? ' signed' : ''}`);
+      request.resume();
+      response.writeHead(status, { 'content-length': '0' });
+      response.end();
+    });
+    servers.push(server);
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    const { port } = server.address() as AddressInfo;
+    const env = {
+      S3_ENDPOINT: `http://127.0.0.1:${String(port)}`,
+      S3_BUCKET: BUCKET,
+      S3_ACCESS_KEY_ID: KEY_ID,
+      S3_SECRET_ACCESS_KEY: S3_HTTPS.S3_SECRET_ACCESS_KEY,
+      S3_REGION: 'us-east-1',
+    };
+    return { seen, env };
+  }
+
+  /**
+   * The real entry file, in local mode on a scratch folder, without blocking this process, so the
+   * stand-in bucket can answer it. Its database is unreachable on purpose; a server that wrongly
+   * starts is killed after a minute.
+   */
+  async function runServer(env: Record<string, string>, prepare?: (dir: string) => void) {
+    const dir = mkdtempSync(join(tmpdir(), 'rampart-startup-s3-'));
+    dirs.push(dir);
+    prepare?.(dir);
+    const child = spawn(process.execPath, ['--import', 'tsx', 'src/server.ts'], {
+      cwd: apiRoot,
+      env: {
+        PATH: process.env.PATH ?? '',
+        SYSTEMROOT: process.env.SYSTEMROOT ?? '',
+        API_PORT: '3221',
+        DATABASE_PATH: join(dir, 'never.sqlite'),
+        DATABASE_URL: NO_TLS_DB,
+        RAMPART_SECRET_KEY: SECRET_KEY,
+        STORAGE_PATH: join(dir, 'files'),
+        SECRET_KEY_PATH: join(dir, 'rampart-secret.key'),
+        ...env,
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const chunks: string[] = [];
+    child.stdout.on('data', (chunk: Buffer) => chunks.push(chunk.toString()));
+    child.stderr.on('data', (chunk: Buffer) => chunks.push(chunk.toString()));
+    const timer = setTimeout(() => child.kill(), 60_000);
+    try {
+      const status = await new Promise<number | null>((done, fail) => {
+        child.once('error', fail);
+        child.once('close', done);
+      });
+      return { status, dir, output: chunks.join('') };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** What no startup output may hold: the credentials and a signature. */
+  const SECRETS = [DB_PASSWORD, S3_HTTPS.S3_SECRET_ACCESS_KEY, 'Signature='];
+
+  it('server checks its bucket before it opens the database', { timeout: 120_000 }, async () => {
+    // A bucket that answers 503: the check is tried 3 times, each signed, then the server exits 1
+    // naming the ObjectStoreError and the bucket, and never reaches the database.
+    const down = await startBucket(503);
+    const failed = await runServer(down.env);
+    expect(failed.status, failed.output).toBe(1);
+    expect(down.seen).toEqual(Array<string>(3).fill(`HEAD /${BUCKET} signed`));
+    expect(failed.output).toContain('"level":60');
+    expect(failed.output).toContain('"type":"ObjectStoreError"');
+    expect(failed.output).toContain(
+      `S3 check of bucket ${BUCKET} failed: HTTP 503 after 3 attempts`,
+    );
+    for (const absent of [...SECRETS, 'ECONNREFUSED', '5999']) {
+      expect(failed.output, absent).not.toContain(absent);
+    }
+    // Nothing made: no STORAGE_PATH, no database file, no key file.
+    expect(readdirSync(failed.dir)).toEqual([]);
+
+    // A refusal, such as 403 for a wrong key, is final: one HEAD.
+    const refusing = await startBucket(403);
+    const refused = await runServer(refusing.env);
+    expect(refused.status, refused.output).toBe(1);
+    expect(refusing.seen).toEqual([`HEAD /${BUCKET} signed`]);
+    expect(refused.output).toContain(
+      `S3 check of bucket ${BUCKET} failed: HTTP 403 after 1 attempt`,
+    );
+    for (const absent of [...SECRETS, 'ECONNREFUSED', '5999']) {
+      expect(refused.output, absent).not.toContain(absent);
+    }
+    expect(readdirSync(refused.dir)).toEqual([]);
+
+    // A bucket that answers 200: one HEAD, and only then the database, which isn't there.
+    const up = await startBucket(200);
+    const opened = await runServer(up.env);
+    expect(opened.status, opened.output).toBe(1);
+    expect(up.seen).toEqual([`HEAD /${BUCKET} signed`]);
+    expect(opened.output).toContain('ECONNREFUSED');
+    expect(opened.output).not.toContain('ObjectStoreError');
+    for (const absent of SECRETS) expect(opened.output, absent).not.toContain(absent);
+    expect(readdirSync(opened.dir)).toEqual([]);
+  });
+
+  it(
+    'server checks its bucket after the startup rules and the key',
+    { timeout: 120_000 },
+    async () => {
+      const bucket = await startBucket(200);
+      // A broken startup rule (no DATABASE_URL) stops it first, and so does a corrupt key file
+      // (no RAMPART_SECRET_KEY): neither sends anything to the bucket.
+      const unsafe = await runServer({ ...bucket.env, DATABASE_URL: '' });
+      expect(unsafe.status, unsafe.output).toBe(1);
+      expect(unsafe.output).toContain('database-url-required');
+      const keyless = await runServer({ ...bucket.env, RAMPART_SECRET_KEY: '' }, (dir) => {
+        writeFileSync(join(dir, 'rampart-secret.key'), 'not a key at all');
+      });
+      expect(keyless.status, keyless.output).toBe(1);
+      expect(keyless.output).toContain('SecretKeyFileError');
+      expect(bucket.seen).toEqual([]);
+      // With the rules met and the key read, the check runs.
+      const safe = await runServer(bucket.env);
+      expect(safe.status, safe.output).toBe(1);
+      expect(bucket.seen).toEqual([`HEAD /${BUCKET} signed`]);
+    },
+  );
 });

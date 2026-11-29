@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { createLocalStore } from '../storage';
+import { openFileStore } from '../storage';
 import { buildApp } from './app';
 import { prepareDatabase } from './audit/prepare';
 import { loadConfig } from './config';
@@ -14,16 +14,18 @@ import { assertSafeStartup } from './security/startup';
  */
 const MIGRATIONS_FOLDER = fileURLToPath(new URL('../db/pg/migrations', import.meta.url));
 
-// Start-up order: config, the startup check (which requires DATABASE_URL), the secret key, open
-// the Postgres pool, migrate, chain the audit events written before the hash chain (once),
-// listen. An unsafe config or a bad key stops before the database is touched. The file store
-// creates its folder on the first upload, so start-up never writes to STORAGE_PATH. Any failure
-// logs and exits 1.
+// Start-up order: config, the startup check (which requires DATABASE_URL, and the S3_ settings
+// when hosted), the secret key, the file store, open the Postgres pool, migrate, chain the audit
+// events written before the hash chain (once), listen. With the S3_ settings the file store is
+// the bucket, checked with one signed HEAD; otherwise it is the folder at STORAGE_PATH, which it
+// creates on the first upload, so start-up never writes there. An unsafe config, a bad key or a
+// bucket that fails its check stops before the database is touched. Any failure logs and exits 1.
 try {
   const config = loadConfig(process.env);
   assertSafeStartup(config);
   const log = createLogger(config.logLevel);
   const secretKey = loadSecretKey(config, log);
+  const store = await openFileStore(config);
   // assertSafeStartup refused a config without one (database-url-required).
   const url = config.databaseUrl ?? '';
   const handle = openPgDb(url);
@@ -34,12 +36,7 @@ try {
     throw error;
   }
 
-  const app = buildApp({
-    config,
-    db: handle.db,
-    secretKey,
-    store: createLocalStore(config.storagePath),
-  });
+  const app = buildApp({ config, db: handle.db, secretKey, store });
   app.addHook('onClose', () => handle.close());
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.once(signal, () => {
