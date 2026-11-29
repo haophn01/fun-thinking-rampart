@@ -12,7 +12,7 @@ function configError(env: Record<string, string>): ConfigError {
     if (error instanceof ConfigError) return error;
     throw error;
   }
-  throw new Error('expected loadConfig to throw ConfigError');
+  return expect.unreachable(`expected loadConfig to throw ConfigError for ${JSON.stringify(env)}`);
 }
 
 describe('config', () => {
@@ -267,7 +267,7 @@ describe('config', () => {
 
     // postgres:// and postgresql:// parse, with no sslmode or any of the six.
     expect(loadConfig({ DATABASE_URL: DB }).databaseUrl).toBe(DB);
-    const plain = 'postgresql://db.internal/rampart';
+    const plain = 'postgresql://rampart@db.internal/rampart';
     expect(loadConfig({ DATABASE_URL: plain }).databaseUrl).toBe(plain);
     for (const mode of ['disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full']) {
       for (const scheme of ['postgres', 'postgresql']) {
@@ -275,7 +275,7 @@ describe('config', () => {
         expect(loadConfig({ DATABASE_URL: url }).databaseUrl, url).toBe(url);
       }
     }
-    // Other query settings are kept as given.
+    // application_name is kept as given; any other parameter is refused (the next test).
     const withOther = `${DB}?application_name=x&sslmode=require`;
     expect(loadConfig({ DATABASE_URL: withOther }).databaseUrl).toBe(withOther);
     // SQLite keeps its default path.
@@ -283,11 +283,18 @@ describe('config', () => {
       join(apiRoot, 'data', 'rampart.sqlite'),
     );
 
-    // A wrong scheme, no host, no database, extra segments and a bad sslmode are refused.
+    // A wrong scheme, no host, no database, extra segments and a bad sslmode are refused. So
+    // are a URL without a user (postgres.js would take PGUSER), more than one host, a host
+    // postgres.js would decode into a socket path, and port 0 (postgres.js would use PGPORT).
     const bad = [
       'http://db.internal/rampart',
       'mysql://db.internal/rampart',
       'postgres:///rampart',
+      'postgresql://db.internal/rampart',
+      'postgres://@db.internal/rampart',
+      'postgres://rampart@db.one,db.two/rampart',
+      'postgres://rampart@%2Ftmp/rampart',
+      'postgres://rampart@db.internal:0/rampart',
       'postgres://db.internal',
       'postgres://db.internal/',
       'postgres://db.internal/rampart/extra',
@@ -312,6 +319,91 @@ describe('config', () => {
       'API_PORT',
       'DATABASE_URL',
     ]);
+  });
+
+  it('DATABASE_URL carries no parameter but sslmode', () => {
+    // postgres.js 4.1.1 reads its own settings from a URL's query: host and port replace the
+    // URL's, database and user override it, ssl turns TLS on, options and any unknown name
+    // become server settings (search_path among them), and sslrootcert reads a file. Each is
+    // refused, named, and its value never shown: it could be anything pasted there.
+    const DB = 'postgres://rampart@db.internal:5432/rampart';
+    const refused: [name: string, value: string][] = [
+      ['host', 'u1-host.example'],
+      ['hostaddr', '192.0.2.71'],
+      ['port', '7071'],
+      ['database', 'u1_database'],
+      ['dbname', 'u1_dbname'],
+      ['db', 'u1_db'],
+      ['user', 'u1_user'],
+      ['username', 'u1_username'],
+      // nosemgrep: generic.secrets.security.detected-generic-secret.detected-generic-secret — made up, never a password
+      ['password', 'u1-password-value'], // gitleaks:allow
+      ['ssl', 'u1-ssl'],
+      ['options', '-c search_path=u1_options'],
+      ['search_path', 'u1_search_path'],
+      ['sslrootcert', 'u1-root.pem'],
+      ['sslcert', 'u1-cert.pem'],
+      ['sslkey', 'u1-key.pem'],
+      ['sslnegotiation', 'u1-direct'],
+      ['target_session_attrs', 'u1-read-only'],
+      ['connect_timeout', '7072'],
+      ['SSLMODE', 'u1-upper'],
+      ['u1unknown', 'u1-unknown-value'],
+    ];
+    for (const [name, value] of refused) {
+      const query = `${name}=${encodeURIComponent(value)}`;
+      for (const url of [`${DB}?${query}`, `${DB}?sslmode=require&${query}`]) {
+        const error = configError({ DATABASE_URL: url });
+        expect(error.keys, url).toEqual(['DATABASE_URL']);
+        expect(error.message, url).toContain(`DATABASE_URL must not carry the parameter ${name} (`);
+        expect(error.message, url).not.toContain(value);
+        expect(error.message, url).not.toContain(encodeURIComponent(value));
+      }
+    }
+    // Several at once are all named, once each, in the order given.
+    expect(configError({ DATABASE_URL: `${DB}?host=a&port=1&host=b` }).message).toContain(
+      'DATABASE_URL must not carry the parameters host, port (',
+    );
+    // A name that isn't a plain name could be part of a password typed into the wrong place:
+    // refused without being shown.
+    for (const name of ['u1%2Fpart', 'u1%40part', 'u1%3Apart', 'u1%20part', '', 'u1'.repeat(40)]) {
+      const url = `${DB}?${name}=u1-odd-value`;
+      const error = configError({ DATABASE_URL: url });
+      expect(error.keys, url).toEqual(['DATABASE_URL']);
+      expect(error.message, url).toContain(
+        'DATABASE_URL must not carry a parameter other than sslmode',
+      );
+      expect(error.message, url).not.toContain('u1');
+    }
+
+    // One sslmode still loads, each of the six, alone or with the two kept parameters.
+    for (const mode of ['disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full']) {
+      const url = `${DB}?sslmode=${mode}`;
+      expect(loadConfig({ DATABASE_URL: url }).databaseUrl, url).toBe(url);
+    }
+    // channel_binding, which postgres.js 4.1.1 honours (require refuses a login it can't bind
+    // to the server's certificate, as Neon's URLs ask), and application_name, a label, are kept.
+    for (const binding of ['disable', 'prefer', 'require']) {
+      const url = `${DB}?sslmode=require&channel_binding=${binding}`;
+      expect(loadConfig({ DATABASE_URL: url }).databaseUrl, url).toBe(url);
+    }
+    const labelled = `${DB}?application_name=rampart-worker&sslmode=verify-full`;
+    expect(loadConfig({ DATABASE_URL: labelled }).databaseUrl).toBe(labelled);
+    // Each at most once and with a value it can mean; the messages name the parameter only.
+    const misused: [query: string, message: string][] = [
+      ['channel_binding=u1-bind', 'channel_binding must be one of disable, prefer, require'],
+      ['channel_binding=', 'channel_binding must be one of disable, prefer, require'],
+      ['channel_binding=require&channel_binding=require', 'must give channel_binding at most once'],
+      ['application_name=a&application_name=b', 'must give application_name at most once'],
+      ['application_name=u1%00label', 'application_name must not hold a control character'],
+      ['application_name=u1%0Alabel', 'application_name must not hold a control character'],
+    ];
+    for (const [query, message] of misused) {
+      const error = configError({ DATABASE_URL: `${DB}?${query}` });
+      expect(error.keys, query).toEqual(['DATABASE_URL']);
+      expect(error.message, query).toContain(`DATABASE_URL ${message}`);
+      expect(error.message, query).not.toContain('u1');
+    }
   });
 
   it('databaseUsesTls', () => {
