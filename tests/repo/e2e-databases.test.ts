@@ -22,7 +22,18 @@ const HOSTED_KEY = '0f1e2d3c4b5a69788796a5b4c3d2e1f0'.repeat(2); // gitleaks:all
 const NO_FIPS = { fipsEnabled: () => false };
 
 const testUrl = process.env.TEST_DATABASE_URL ?? '';
-const tlsServer = process.env.TEST_DATABASE_TLS === 'true';
+// CI's e2e job promises a TLS server with TEST_DATABASE_TLS=true, and a test below holds it to
+// that. Which branch runs is decided by asking the server, not by the flag: a flag that disagrees
+// with the server would run the wrong branch, and the "without TLS" setup would then leave its
+// four databases behind (decisions.md 2026-11-28).
+const tlsPromised = process.env.TEST_DATABASE_TLS === 'true';
+const tlsServer =
+  testUrl === ''
+    ? false
+    : await probeTls(testUrl).then(
+        () => true,
+        () => false,
+      );
 
 /** The e2e databases on the test server, by name. */
 async function e2eNames(url: string): Promise<string[]> {
@@ -184,6 +195,10 @@ describe('e2e needs TEST_DATABASE_URL with TLS', () => {
   });
 
   describe.skipIf(testUrl === '')('on the test Postgres', () => {
+    it.runIf(tlsPromised)('TEST_DATABASE_TLS=true promises a TLS server', () => {
+      expect(tlsServer).toBe(true);
+    });
+
     it.runIf(tlsServer)('probeTls resolves on a TLS server', { timeout: 30_000 }, async () => {
       await expect(probeTls(testUrl)).resolves.toBeUndefined();
     });
@@ -224,7 +239,11 @@ describe('e2e needs TEST_DATABASE_URL with TLS', () => {
             const name = url.pathname.slice(1);
             expect(created).toContain(name);
             expect(NAME.exec(name)?.[2]).toBe(server);
-            expect(url.searchParams.getAll('sslmode')).toEqual(tls ? ['require'] : []);
+            // A tls server gets exactly sslmode=require; the others keep the admin URL's own sslmode
+            // (a Neon URL, say, already carries one).
+            expect(url.searchParams.getAll('sslmode')).toEqual(
+              tls ? ['require'] : new URL(testUrl).searchParams.getAll('sslmode'),
+            );
           }
           expect((await e2eNames(testUrl)).filter((name) => created.includes(name))).toEqual(
             expect.arrayContaining(created),
