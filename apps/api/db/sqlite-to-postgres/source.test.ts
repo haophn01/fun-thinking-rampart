@@ -449,6 +449,13 @@ it('the key must open every sealed secret', async () => {
     expect(missing.reason).toContain(missingPath);
     expect(missing.reason).toMatch(/does not exist/);
     expect(existsSync(join(install.dir, 'gone'))).toBe(false);
+
+    // Hosted, the key comes only from RAMPART_SECRET_KEY, as the app reads it.
+    const hosted = refusalOf(() => checkKey(source, { ...fromFile, hosted: true }));
+    expect(hosted.reason).toMatch(/^HOSTED=true needs RAMPART_SECRET_KEY/);
+    expect(
+      checkKey(source, { ...fromFile, hosted: true, secretKeyHex: FIXTURE_SECRET_KEY }).check,
+    ).toEqual({ from: { kind: 'env' }, opened: 2, sealed: 2 });
   } finally {
     source.close();
   }

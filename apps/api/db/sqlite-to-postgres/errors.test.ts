@@ -35,10 +35,10 @@ function postgresError(code: string, message: string): Error {
 
 it('an unexpected error shows its name, code and message, never a query or its parameters', () => {
   const scrubber = new Scrubber(URL, [S3_SECRET]);
-  const sealed = 'v1.sealed-secret-in-a-parameter';
+  const sealed = 'v1.sealed-secret-in-a-parameter'; // gitleaks:allow
   const query = new DrizzleQueryError(
     'insert into "user" ("password_hash", "mfa_secret_enc") values ($1, $2)',
-    ['$argon2id$a-hash-in-a-parameter', sealed],
+    ['$argon2id$a-hash-in-a-parameter', sealed], // gitleaks:allow
     postgresError('23505', 'duplicate key value violates unique constraint "user_email_unique"'),
   );
   const shown = describeError(query, scrubber);
