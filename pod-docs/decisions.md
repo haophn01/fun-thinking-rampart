@@ -92,6 +92,17 @@ Consequences: near the end of the US day, countdowns and "due today" can be off 
 - **Pending secret:** showing enrollment again (a reload) returns the stored pending secret while it still decrypts, so a QR already scanned keeps working. A new secret is made only when none is stored or it can't be read. This came from G1's PENDING and was fixed in wave 2.
 - **Unfinished setup:** an admin reset of a user who started but never confirmed setup clears the secret, ends their sessions and writes `user.mfa_reset` with `pendingSetup: true → false` (R1's choice, accepted).
 
+## 2026-11-28 — RustFS replaces MinIO as the dev and CI S3 stand-in (human)
+
+- **What:** the local and CI S3-compatible store is **RustFS** (Apache-2.0, MinIO-compatible), pinned by image digest in `docker-compose.yml` and the ubuntu CI job. Production storage is unchanged (R2 or Tigris).
+- **Why:** MinIO stopped publishing community Docker images in late 2025; by 2026-11-28 `minio/minio` returns 404 on Docker Hub and the quay.io/ghcr mirrors need a sign-in or refuse. C1 raised it, and the human chose RustFS over LocalStack, SeaweedFS, or building MinIO from source.
+- **The plan's wording** (Q13 "MinIO") is superseded by this entry. S3 suites still run on ubuntu only and skip on windows.
+
+## 2026-11-28 — postgres.js 4.1.1 with drizzle 0.45 (agent default)
+
+- **What:** the Postgres driver is `postgres` (postgres.js) **4.1.1**, exact-pinned, even though drizzle-orm 0.45 was written against the 3.x line. drizzle 0.45.4 declares the peer range `>=3`, and D1's tests of inserts, selects, booleans, citext and the migrator all pass on 4.1.1.
+- **Fallback:** if pg-port hits a drizzle/postgres.js 4 incompatibility, drop to 3.4.9 (the latest 3.x), a one-line pin change, or to `pg` as the plan already allows. Raised by D1 (plan `postgres-object-storage`); accepted by the orchestrator.
+
 ## 2026-11-28 — Postgres in CI on both OSes; MinIO waits for an image (pg-foundation, C1)
 
 - **What:** `docker-compose.yml` runs Postgres 17 (`postgres:17.12`, pinned by digest) on `127.0.0.1:${POSTGRES_PORT:-5432}`, user, password and database `rampart`. CI's verify job gets the same Postgres on both OSes: from compose on ubuntu, and natively on windows through `ikalnytskyi/action-setup-postgres` v9 (pinned by commit), because Windows runners can't run Linux service containers. Verify sets `TEST_DATABASE_URL`, so the Postgres tests run there. The e2e job is unchanged and gets no database.
