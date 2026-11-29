@@ -2,13 +2,13 @@
 
 _From plan: pod-docs/plans/postgres-object-storage.md · Slug: pg-port · Status: active · Generated: 2026-11-28_
 
-<!-- autopilot-run: started=2026-11-28T10:00:00-08:00 sprints=1 waves=0 -->
+<!-- autopilot-run: started=2026-11-28T10:00:00-08:00 sprints=1 waves=1 -->
 
 ## Status board
 
 | Wave | Slice | Title | Branch | PR | Status | Confidence | Depends on |
 |------|-------|-------|--------|----|--------|------------|------------|
-| 1 | F1 | Engine seam (writeTx/readTx), async signatures across the api, async audit and harness, on SQLite | pg-port-F1 | — | pending | — | — |
+| 1 | F1 | Engine seam (writeTx/readTx), async signatures across the api, async audit and harness, on SQLite | pg-port-F1 | #56 | done | d891d5a | — |
 | 2 | A1 | Engine-neutral auth, sessions, MFA, users, settings, security tests | pg-port-A1 | — | pending | — | F1 |
 | 2 | G1 | Engine-neutral assessment, system profile, POA&M | pg-port-G1 | — | pending | — | F1 |
 | 2 | V1 | Engine-neutral evidence, policies, uploads | pg-port-V1 | — | pending | — | F1 |
