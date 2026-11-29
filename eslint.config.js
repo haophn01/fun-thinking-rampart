@@ -37,6 +37,52 @@ export default tseslint.config(
     rules: reactHooks.configs.recommended.rules,
   },
   {
+    // The api on Postgres (pg-port X1): promises are always awaited or handled, no file under
+    // src/ reaches the legacy SQLite code, and transactions start only in the seam (src/db).
+    files: ['apps/api/src/**/*.ts'],
+    rules: {
+      '@typescript-eslint/no-floating-promises': 'error',
+      '@typescript-eslint/no-misused-promises': 'error',
+      '@typescript-eslint/await-thenable': 'error',
+      '@typescript-eslint/require-await': 'error',
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'better-sqlite3',
+              message: 'The app runs on Postgres; SQLite is legacy code under apps/api/db/.',
+            },
+          ],
+          patterns: [
+            {
+              regex: '(^|/)db/(client|schema)(\\.ts)?$',
+              message:
+                'Import tables from src/db/tables and the database from src/db; db/client and db/schema are the legacy SQLite code.',
+            },
+            {
+              regex: '^drizzle-orm/(better-sqlite3|sqlite-core)(/|$)',
+              message: 'The app runs on Postgres: use the seam (src/db) instead.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['apps/api/src/**/*.ts'],
+    ignores: ['apps/api/src/db/**'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "CallExpression[callee.property.name='transaction']",
+          message: 'Start transactions only through writeTx or readTx (src/db).',
+        },
+      ],
+    },
+  },
+  {
     files: ['**/*.{js,mjs,cjs}'],
     ...tseslint.configs.disableTypeChecked,
   },
