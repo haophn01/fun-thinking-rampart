@@ -1,7 +1,16 @@
 import { randomBytes } from 'node:crypto';
-import { linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  linkSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { Config } from '../config';
+import { KeyLockError, lockKeyFile } from './key-acl';
 
 const KEY_BYTES = 32;
 
@@ -14,6 +23,12 @@ export type SecretKeyConfig = Pick<Config, 'hosted' | 'secretKeyHex' | 'secretKe
 /** The one log call `loadSecretKey` makes: a pino logger fits. */
 export interface SecretKeyLog {
   info(fields: Record<string, unknown>, message: string): void;
+}
+
+/** What tests can swap in `loadSecretKey`: the lock step, so its order can be seen. */
+export interface SecretKeyOptions {
+  /** Locks an empty file to this account, or throws; `key-acl.ts`'s `lockKeyFile` by default. */
+  lockKeyFile?: (path: string) => void;
 }
 
 /**
@@ -64,42 +79,80 @@ function readKeyFile(path: string): Buffer | null {
 }
 
 /**
- * Creates the key file atomically: the key goes to a temp file next to it, which is then linked
- * to the path. `link` fails with EEXIST when another start won the race, so no start ever sees a
- * half-written file and every start ends up with the winner's key. Returns null when it lost.
+ * Creates the key file atomically and locked: an empty temp file next to it is made (`wx`, 0600),
+ * locked to this account, and only then given the key, so the key never sits in a file with the
+ * folder's permissions. The temp file is then linked to the path. `link` fails with EEXIST when
+ * another start won the race, so no start ever sees a half-written file and every start ends up
+ * with the winner's key. Returns null when it lost. The temp name is always removed, and a lock
+ * that fails leaves no file at all.
  */
-function createKeyFile(path: string): Buffer | null {
+function createKeyFile(path: string, lock: (path: string) => void): Buffer | null {
   const folder = dirname(path);
   mkdirSync(folder, { recursive: true });
-  const key = randomBytes(KEY_BYTES);
   const temp = join(
     folder,
     `.${basename(path)}.${String(process.pid)}.${randomBytes(6).toString('hex')}.tmp`,
   );
-  writeFileSync(temp, `${key.toString('hex')}\n`, { mode: 0o600, flag: 'wx' });
+  let fd: number | null = openSync(temp, 'wx', 0o600);
   try {
-    linkSync(temp, path);
-    return key;
-  } catch (error) {
-    if (errorCode(error) === 'EEXIST') return null;
-    throw new SecretKeyFileError(path, `can't be created (${errorCode(error) ?? 'unknown error'})`);
+    try {
+      lock(temp);
+    } catch (error) {
+      throw new SecretKeyFileError(path, `can't be locked to this account (${lockReason(error)})`, {
+        cause: error,
+      });
+    }
+    const key = randomBytes(KEY_BYTES);
+    // Through the handle made with the file, so the key goes into the file that was locked.
+    writeFileSync(fd, `${key.toString('hex')}\n`);
+    closeSync(fd);
+    fd = null;
+    try {
+      linkSync(temp, path);
+      return key;
+    } catch (error) {
+      if (errorCode(error) === 'EEXIST') return null;
+      throw new SecretKeyFileError(
+        path,
+        `can't be created (${errorCode(error) ?? 'unknown error'})`,
+      );
+    }
   } finally {
-    unlinkSync(temp);
+    if (fd !== null) closeSync(fd);
+    rmSync(temp, { force: true });
   }
+}
+
+/** Why the lock step failed: icacls's exit code, or the error's code; never the error text. */
+function lockReason(error: unknown): string {
+  if (error instanceof KeyLockError) return error.reason;
+  return errorCode(error) ?? 'unknown error';
 }
 
 /**
  * The master key. `RAMPART_SECRET_KEY` wins, and then the file is never read or written. Hosted,
  * the env var is required (the startup check has already refused without it). Locally, the key
- * file is read, or created on the first start with one info line naming its path.
+ * file is read, or created on the first start, locked to this account (`key-acl.ts`), with one
+ * info line naming its path.
  */
-export function loadSecretKey(config: SecretKeyConfig, log?: SecretKeyLog): Buffer {
+export function loadSecretKey(
+  config: SecretKeyConfig,
+  log?: SecretKeyLog,
+  options: SecretKeyOptions = {},
+): Buffer {
   const fromEnv = envKey(config);
   if (fromEnv !== null) return fromEnv;
   const path = config.secretKeyPath;
+  // An existing file is only ever read, never re-locked: installed mode checks it instead.
   const existing = readKeyFile(path);
   if (existing !== null) return existing;
-  const created = createKeyFile(path);
+  const created = createKeyFile(
+    path,
+    options.lockKeyFile ??
+      ((temp) => {
+        lockKeyFile(temp);
+      }),
+  );
   if (created === null) {
     // Another start created it first: its key is complete, since it was linked whole.
     const winner = readKeyFile(path);
