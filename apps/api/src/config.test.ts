@@ -1,6 +1,7 @@
 import { isAbsolute, join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { ConfigError, loadConfig } from './config';
+import { type Config, ConfigError, databaseUsesTls, loadConfig } from './config';
+import { assertSafeStartup, StartupCheckError } from './security/startup';
 
 const apiRoot = resolve(import.meta.dirname, '..');
 
@@ -30,6 +31,8 @@ describe('config', () => {
       secretKeyHex: null,
       secretKeyPath: join(apiRoot, 'data', 'rampart-secret.key'),
       fipsMode: 'off',
+      databaseUrl: null,
+      s3: null,
     });
 
     // Port boundaries.
@@ -253,6 +256,232 @@ describe('config', () => {
         'API_PORT',
         'FIPS_MODE',
       ]);
+    });
+  });
+
+  it('DATABASE_URL', () => {
+    const DB = 'postgres://rampart@db.internal:5432/rampart';
+    // Unset and empty give null.
+    expect(loadConfig({}).databaseUrl).toBeNull();
+    expect(loadConfig({ DATABASE_URL: '' }).databaseUrl).toBeNull();
+
+    // postgres:// and postgresql:// parse, with no sslmode or any of the six.
+    expect(loadConfig({ DATABASE_URL: DB }).databaseUrl).toBe(DB);
+    const plain = 'postgresql://db.internal/rampart';
+    expect(loadConfig({ DATABASE_URL: plain }).databaseUrl).toBe(plain);
+    for (const mode of ['disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full']) {
+      for (const scheme of ['postgres', 'postgresql']) {
+        const url = `${scheme}://rampart@db.internal:5432/rampart?sslmode=${mode}`;
+        expect(loadConfig({ DATABASE_URL: url }).databaseUrl, url).toBe(url);
+      }
+    }
+    // Other query settings are kept as given.
+    const withOther = `${DB}?application_name=x&sslmode=require`;
+    expect(loadConfig({ DATABASE_URL: withOther }).databaseUrl).toBe(withOther);
+    // SQLite keeps its default path.
+    expect(loadConfig({ DATABASE_URL: DB }).databasePath).toBe(
+      join(apiRoot, 'data', 'rampart.sqlite'),
+    );
+
+    // A wrong scheme, no host, no database, extra segments and a bad sslmode are refused.
+    const bad = [
+      'http://db.internal/rampart',
+      'mysql://db.internal/rampart',
+      'postgres:///rampart',
+      'postgres://db.internal',
+      'postgres://db.internal/',
+      'postgres://db.internal/rampart/extra',
+      'postgres://db.internal/rampart/',
+      'postgres://db.internal//rampart',
+      `${DB}?sslmode=REQUIRE`,
+      `${DB}?sslmode=on`,
+      `${DB}?sslmode=`,
+      `${DB}?sslmode=require&sslmode=disable`,
+      `${DB} `,
+      ` ${DB}`,
+      '   ',
+      'not a url',
+    ];
+    for (const value of bad) {
+      const error = configError({ DATABASE_URL: value });
+      expect(error.keys, JSON.stringify(value)).toEqual(['DATABASE_URL']);
+      expect(error.message).toContain('DATABASE_URL');
+    }
+    // Named alongside the other bad keys, sorted.
+    expect(configError({ DATABASE_URL: 'http://x/y', API_PORT: 'x' }).keys).toEqual([
+      'API_PORT',
+      'DATABASE_URL',
+    ]);
+  });
+
+  it('databaseUsesTls', () => {
+    const at = (query: string) => `postgres://rampart@db.internal/rampart${query}`;
+    for (const mode of ['require', 'verify-ca', 'verify-full']) {
+      expect(databaseUsesTls(at(`?sslmode=${mode}`)), mode).toBe(true);
+    }
+    for (const mode of ['disable', 'allow', 'prefer']) {
+      expect(databaseUsesTls(at(`?sslmode=${mode}`)), mode).toBe(false);
+    }
+    expect(databaseUsesTls(at(''))).toBe(false);
+    expect(databaseUsesTls(at('?application_name=require'))).toBe(false);
+    expect(databaseUsesTls(at('?sslmode=REQUIRE'))).toBe(false);
+    expect(databaseUsesTls('not a url')).toBe(false);
+  });
+
+  describe('S3 settings', () => {
+    const S3 = {
+      S3_ENDPOINT: 'https://objects.example.test/',
+      S3_BUCKET: 'rampart-files',
+      S3_ACCESS_KEY_ID: 'AKEXAMPLEKEY',
+      // nosemgrep: generic.secrets.security.detected-generic-secret.detected-generic-secret — a made-up test value, not a secret
+      S3_SECRET_ACCESS_KEY: 'test-only-s3-secret-value', // gitleaks:allow
+    };
+    const FOUR = Object.keys(S3);
+
+    it('S3 settings are all or none', () => {
+      expect(loadConfig({}).s3).toBeNull();
+      expect(loadConfig({ S3_ENDPOINT: '', S3_BUCKET: '', S3_REGION: '' }).s3).toBeNull();
+      expect(loadConfig(S3).s3).toEqual({
+        endpoint: 'https://objects.example.test',
+        bucket: 'rampart-files',
+        accessKeyId: 'AKEXAMPLEKEY',
+        secretAccessKey: S3.S3_SECRET_ACCESS_KEY,
+        region: 'auto',
+      });
+      expect(loadConfig({ ...S3, S3_REGION: '' }).s3?.region).toBe('auto');
+      expect(loadConfig({ ...S3, S3_REGION: 'us-east-1' }).s3?.region).toBe('us-east-1');
+      expect(loadConfig({ ...S3, S3_ENDPOINT: 'http://127.0.0.1:9000' }).s3?.endpoint).toBe(
+        'http://127.0.0.1:9000',
+      );
+
+      // Every one-to-three subset of the four names each missing key, and only those.
+      for (let mask = 1; mask < 15; mask += 1) {
+        const set = FOUR.filter((_, index) => (mask & (1 << index)) !== 0);
+        const env = Object.fromEntries(set.map((key) => [key, S3[key as keyof typeof S3]]));
+        const missing = FOUR.filter((key) => !set.includes(key)).sort();
+        const error = configError(env);
+        expect(error.keys, JSON.stringify(set)).toEqual(missing);
+        for (const key of missing) expect(error.message).toContain(key);
+        expect(error.message).toContain('must be set with the other S3_ settings');
+      }
+      // An empty value counts as missing.
+      expect(configError({ ...S3, S3_BUCKET: '' }).keys).toEqual(['S3_BUCKET']);
+
+      // S3_REGION alone is refused, naming the four it needs.
+      const alone = configError({ S3_REGION: 'us-east-1' });
+      expect(alone.keys).toEqual([...FOUR].sort());
+      expect(alone.message).toContain('must be set with the other S3_ settings');
+    });
+
+    it('S3 value edges', () => {
+      const refused: [string, string][] = [
+        ['S3_ENDPOINT', 'ftp://objects.example.test'],
+        ['S3_ENDPOINT', 'https://user:pw@objects.example.test'],
+        ['S3_ENDPOINT', 'https://user@objects.example.test'],
+        ['S3_ENDPOINT', 'https://objects.example.test/?x=1'],
+        ['S3_ENDPOINT', 'https://objects.example.test/#top'],
+        ['S3_ENDPOINT', 'https://objects.example.test/path'],
+        ['S3_ENDPOINT', 'https://objects.example.test//'],
+        ['S3_ENDPOINT', ' https://objects.example.test'],
+        ['S3_ENDPOINT', 'objects.example.test'],
+        ['S3_BUCKET', 'ab'],
+        ['S3_BUCKET', 'a..b'],
+        ['S3_BUCKET', '192.168.0.1'],
+        ['S3_BUCKET', 'Upper'],
+        ['S3_BUCKET', 'a'.repeat(64)],
+        ['S3_BUCKET', '-abc'],
+        ['S3_BUCKET', 'abc-'],
+        ['S3_BUCKET', 'ab_c'],
+        ['S3_ACCESS_KEY_ID', 'AK EXAMPLE'],
+        ['S3_ACCESS_KEY_ID', 'A'.repeat(129)],
+        ['S3_SECRET_ACCESS_KEY', 'x'.repeat(7)],
+        ['S3_SECRET_ACCESS_KEY', 'x'.repeat(257)],
+        ['S3_SECRET_ACCESS_KEY', 'abcd efgh'],
+        ['S3_SECRET_ACCESS_KEY', 'abcdefgh\t'],
+        ['S3_REGION', 'US'],
+        ['S3_REGION', 'us_east_1'],
+        ['S3_REGION', 'a'.repeat(33)],
+      ];
+      for (const [key, value] of refused) {
+        const error = configError({ ...S3, [key]: value });
+        expect(error.keys, `${key}=${JSON.stringify(value)}`).toEqual([key]);
+        expect(error.message).toContain(key);
+      }
+
+      type S3Field = keyof NonNullable<Config['s3']>;
+      const kept: [string, string, S3Field][] = [
+        ['S3_BUCKET', 'abc', 'bucket'],
+        ['S3_BUCKET', `a${'b'.repeat(61)}c`, 'bucket'],
+        ['S3_BUCKET', 'my.bucket-1', 'bucket'],
+        ['S3_BUCKET', '192.168.0.1a', 'bucket'],
+        ['S3_ACCESS_KEY_ID', 'A', 'accessKeyId'],
+        ['S3_ACCESS_KEY_ID', 'A'.repeat(128), 'accessKeyId'],
+        ['S3_SECRET_ACCESS_KEY', 'x'.repeat(8), 'secretAccessKey'],
+        ['S3_SECRET_ACCESS_KEY', 'x'.repeat(256), 'secretAccessKey'],
+        ['S3_REGION', 'a'.repeat(32), 'region'],
+        ['S3_REGION', 'auto', 'region'],
+      ];
+      for (const [key, value, field] of kept) {
+        expect(loadConfig({ ...S3, [key]: value }).s3?.[field], `${key}=${value}`).toBe(value);
+      }
+      expect(
+        loadConfig({ ...S3, S3_ENDPOINT: 'https://objects.example.test:9443' }).s3?.endpoint,
+      ).toBe('https://objects.example.test:9443');
+    });
+
+    it('never echoes a credential', () => {
+      // nosemgrep: generic.secrets.security.detected-generic-secret.detected-generic-secret — a made-up test value, not a secret
+      const password = 'pgTestOnlyPw7731'; // gitleaks:allow
+      const noTls = `postgres://rampart:${password}@db.internal:5432/rampart`;
+      const messages: string[] = [];
+      const collect = (run: () => unknown) => {
+        try {
+          run();
+        } catch (error) {
+          if (error instanceof ConfigError || error instanceof StartupCheckError) {
+            messages.push(error.message);
+            return;
+          }
+          throw error;
+        }
+        throw new Error('expected a refusal');
+      };
+
+      // Bad DATABASE_URL values that carry the password.
+      for (const value of [
+        `http://rampart:${password}@db.internal/rampart`,
+        `postgres://rampart:${password}@db.internal/rampart/extra`,
+        `${noTls}?sslmode=on`,
+        `postgres://rampart:${password}@/rampart`,
+      ]) {
+        collect(() => loadConfig({ DATABASE_URL: value }));
+      }
+      // Bad S3 values, and a partial set that carries the secret.
+      collect(() => loadConfig({ ...S3, S3_SECRET_ACCESS_KEY: `${password} x` }));
+      collect(() => loadConfig({ S3_SECRET_ACCESS_KEY: S3.S3_SECRET_ACCESS_KEY }));
+      collect(() =>
+        loadConfig({ ...S3, S3_ENDPOINT: `https://k:${password}@objects.example.test` }),
+      );
+      // Hosted startup refusals with both set.
+      const hosted = {
+        HOSTED: 'true',
+        SERVE_WEB: 'true',
+        RAMPART_SECRET_KEY: '0123456789abcdef'.repeat(4),
+      };
+      const s3Http = { ...S3, S3_ENDPOINT: 'http://objects.example.test' };
+      collect(() => {
+        assertSafeStartup(loadConfig({ ...hosted, ...s3Http, DATABASE_URL: noTls }));
+      });
+      collect(() => {
+        assertSafeStartup(loadConfig({ ...hosted, DATABASE_URL: noTls }));
+      });
+
+      expect(messages).toHaveLength(9);
+      for (const message of messages) {
+        expect(message).not.toContain(password);
+        expect(message).not.toContain(S3.S3_SECRET_ACCESS_KEY);
+        expect(message).not.toContain('db.internal');
+      }
     });
   });
 });
