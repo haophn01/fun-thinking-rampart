@@ -1,8 +1,8 @@
-// pg-port: sqlite-sync
 import { createHash } from 'node:crypto';
 import { asc } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { auditEvent, settings } from '../db/tables';
+import { first } from '../db';
 import { errorEnvelopeSchema, signInNoticeResponseSchema } from '../contract';
 import { ROUTE_MATRIX } from '../security/route-matrix';
 import { createHarness, type Client, type Harness } from '../testing/harness';
@@ -25,13 +25,10 @@ async function world(): Promise<{ h: Harness; admin: Client }> {
 
 const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
 
-function settingsEvents(h: Harness) {
-  return h.db
-    .select()
-    .from(auditEvent)
-    .orderBy(asc(auditEvent.id))
-    .all()
-    .filter((event) => event.action === 'settings.updated');
+async function settingsEvents(h: Harness) {
+  return (await h.db.select().from(auditEvent).orderBy(asc(auditEvent.id))).filter(
+    (event) => event.action === 'settings.updated',
+  );
 }
 
 function codeOf(body: string): string {
@@ -47,12 +44,12 @@ describe('admin sets the notice', () => {
       signInNotice: { text: NOTICE, digest: sha256(NOTICE) },
     });
 
-    const row = h.db.select().from(settings).get();
+    const row = first(await h.db.select().from(settings).limit(1));
     expect(row?.id).toBe(1);
     expect(row?.signInNotice).toBe(NOTICE);
     expect(row?.updatedBy).toBe(admin.user?.id);
 
-    const events = settingsEvents(h);
+    const events = await settingsEvents(h);
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({
       actorUserId: admin.user?.id,
@@ -70,7 +67,7 @@ describe('admin sets the notice', () => {
     const again = await admin.put(URL, { text: `\n${NOTICE}  ` });
     expect(again.statusCode).toBe(200);
     expect(again.json()).toEqual({ signInNotice: { text: NOTICE, digest: sha256(NOTICE) } });
-    expect(settingsEvents(h)).toHaveLength(1);
+    expect(await settingsEvents(h)).toHaveLength(1);
   });
 
   it('turns the notice off with null, and audits the change', async () => {
@@ -79,9 +76,9 @@ describe('admin sets the notice', () => {
     const off = await admin.put(URL, { text: null });
     expect(off.statusCode).toBe(200);
     expect(off.json()).toEqual({ signInNotice: null });
-    expect(h.db.select().from(settings).get()?.signInNotice).toBeNull();
+    expect(first(await h.db.select().from(settings).limit(1))?.signInNotice).toBeNull();
 
-    const events = settingsEvents(h);
+    const events = await settingsEvents(h);
     expect(events).toHaveLength(2);
     expect(JSON.parse(events[1]?.before ?? 'null')).toEqual({ signInNotice: NOTICE });
     expect(JSON.parse(events[1]?.after ?? 'null')).toEqual({ signInNotice: null });
@@ -94,13 +91,13 @@ describe('admin sets the notice', () => {
     const blank = await admin.put(URL, { text: ' \n\t ' });
     expect(blank.statusCode).toBe(200);
     expect(blank.json()).toEqual({ signInNotice: null });
-    expect(settingsEvents(h)).toHaveLength(0);
-    expect(h.db.select().from(settings).all()).toHaveLength(0);
+    expect(await settingsEvents(h)).toHaveLength(0);
+    expect(await h.db.select().from(settings)).toHaveLength(0);
 
     await admin.put(URL, { text: NOTICE });
     const cleared = await admin.put(URL, { text: '   ' });
     expect(cleared.json()).toEqual({ signInNotice: null });
-    expect(settingsEvents(h)).toHaveLength(2);
+    expect(await settingsEvents(h)).toHaveLength(2);
   });
 
   it('takes 4000 characters, trimmed, and refuses 4001 with nothing changed', async () => {
@@ -113,8 +110,8 @@ describe('admin sets the notice', () => {
     const tooLong = await admin.put(URL, { text: `${longest}c` });
     expect(tooLong.statusCode).toBe(400);
     expect(codeOf(tooLong.body)).toBe('validation_failed');
-    expect(h.db.select().from(settings).get()?.signInNotice).toBe(longest);
-    expect(settingsEvents(h)).toHaveLength(1);
+    expect(first(await h.db.select().from(settings).limit(1))?.signInNotice).toBe(longest);
+    expect(await settingsEvents(h)).toHaveLength(1);
   });
 
   it('refuses a body without the text key or with extra keys', async () => {
@@ -123,7 +120,7 @@ describe('admin sets the notice', () => {
       const response = await admin.put(URL, body);
       expect(response.statusCode).toBe(400);
     }
-    expect(settingsEvents(h)).toHaveLength(0);
+    expect(await settingsEvents(h)).toHaveLength(0);
   });
 
   it('digests the UTF-8 bytes of the text', async () => {
@@ -157,8 +154,8 @@ describe('notice route access', () => {
     expect(noCsrf.statusCode).toBe(403);
     expect(codeOf(noCsrf.body)).toBe('csrf_failed');
 
-    expect(h.db.select().from(settings).all()).toHaveLength(0);
-    expect(settingsEvents(h)).toHaveLength(0);
+    expect(await h.db.select().from(settings)).toHaveLength(0);
+    expect(await settingsEvents(h)).toHaveLength(0);
   });
 
   it('has its matrix entry: admin, with no row id to swap', () => {
