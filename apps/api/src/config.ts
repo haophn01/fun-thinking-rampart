@@ -1,6 +1,9 @@
 import { isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
+import { readDatabaseUrl, SSL_MODES } from './security/database-url';
+
+export { SSL_MODES };
 
 /**
  * The `apps/api` folder. This file sits one level below it in source (`src/`) and the tsup bundle
@@ -117,15 +120,6 @@ const secretKeySetting = z.preprocess(
     .optional(),
 );
 
-export const SSL_MODES = [
-  'disable',
-  'allow',
-  'prefer',
-  'require',
-  'verify-ca',
-  'verify-full',
-] as const;
-
 /** The sslmodes that always encrypt; `prefer` and `allow` may fall back to plain text. */
 const TLS_SSL_MODES: ReadonlySet<string> = new Set(['require', 'verify-ca', 'verify-full']);
 
@@ -140,31 +134,21 @@ function parseUrl(value: string): URL | null {
 }
 
 /**
- * Why a `DATABASE_URL` value is refused, or null when it is a usable Postgres URL. The reasons
+ * Why a `DATABASE_URL` value is refused, or null when it is a usable Postgres URL. It is the rule
+ * `openPgDb` connects by, so a URL that loads names exactly where the app connects. The reasons
  * never include the value, which holds the password.
  */
 function databaseUrlProblem(value: string): string | null {
-  const url = parseUrl(value);
-  if (url === null) return 'must be a postgres:// URL';
-  if (url.protocol !== 'postgres:' && url.protocol !== 'postgresql:') {
-    return 'must start with postgres:// or postgresql://';
-  }
-  if (url.hostname === '') return 'must name a host';
-  const segments = url.pathname.split('/').slice(1);
-  if (segments.length !== 1 || segments[0] === '') return 'must name exactly one database';
-  const modes = url.searchParams.getAll('sslmode');
-  if (modes.length > 1) return 'must give sslmode at most once';
-  const [mode] = modes;
-  if (mode !== undefined && !(SSL_MODES as readonly string[]).includes(mode)) {
-    return `sslmode must be one of ${SSL_MODES.join(', ')}`;
-  }
-  return null;
+  return readDatabaseUrl(value).problem;
 }
 
-/** True only when the URL's sslmode always encrypts: require, verify-ca or verify-full. */
+/**
+ * True only when the URL is one `loadConfig` takes and its sslmode always encrypts: require,
+ * verify-ca or verify-full.
+ */
 export function databaseUsesTls(databaseUrl: string): boolean {
-  const modes = parseUrl(databaseUrl)?.searchParams.getAll('sslmode') ?? [];
-  return modes.length === 1 && TLS_SSL_MODES.has(modes[0] ?? '');
+  const mode = readDatabaseUrl(databaseUrl).target?.sslmode ?? null;
+  return mode !== null && TLS_SSL_MODES.has(mode);
 }
 
 /** Why an `S3_ENDPOINT` is refused, or null. Never includes the value. */
