@@ -18,7 +18,7 @@ import {
 const ADMIN_URL = 'postgres://ram%40part:p%3Ass%2Fword@db.example.test:5433/rampart'; // gitleaks:allow
 const NAME = /^rampart_t_(\d+)_[0-9a-f]{8}_s_e2e([a-z0-9]{1,13})$/;
 // A fixed test key only, the same shape the hosted e2e server uses.
-const HOSTED_KEY = '0f1e2d3c4b5a69788796a5b4c3d2e1f0'.repeat(2);
+const HOSTED_KEY = '0f1e2d3c4b5a69788796a5b4c3d2e1f0'.repeat(2); // gitleaks:allow
 const NO_FIPS = { fipsEnabled: () => false };
 
 const testUrl = process.env.TEST_DATABASE_URL ?? '';
