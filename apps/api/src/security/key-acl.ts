@@ -8,7 +8,8 @@ import { join, resolve, win32 } from 'node:path';
  *
  * Windows: a protected DACL (nothing inherited) whose only entries allow the running account
  * and Administrators (`S-1-5-32-544`). The ACL is read as SDDL, by SID, never by the localized
- * account names, and `icacls.exe` and `whoami.exe` run from `%SystemRoot%\System32` by absolute
+ * account names; SDDL's aliases are resolved to the SIDs they stand for, the machine-relative
+ * `LA` and `LG` against the account's own domain (`resolveSddlSid`), and `icacls.exe` and `whoami.exe` run from `%SystemRoot%\System32` by absolute
  * path with an argument array and no shell. Elsewhere: owned by this process's uid, mode 0600.
  */
 
@@ -150,6 +151,31 @@ const SID_ALIASES: Record<string, string> = {
   WR: 'S-1-5-33',
 };
 
+/**
+ * SDDL's names for the accounts it writes relative to the machine's own account domain: the
+ * built-in Administrator (RID 500) is `LA` and Guest (RID 501) is `LG`, so a CI runner or a shop
+ * PC that runs as the built-in Administrator sees its own SID written `LA`. The other relative
+ * names (`DA`, `DU`, `EA` and the like) are domain groups: never the account Rampart runs as, nor
+ * Administrators, so they stay as written and are refused like any other entry.
+ */
+const ACCOUNT_RIDS: Record<string, string> = { LA: '500', LG: '501' };
+
+/**
+ * The SID an SDDL entry's account field names, for a process running as `account`: a numeric
+ * SID as written, a well-known alias as its SID, and `LA` or `LG` as that RID in the account's
+ * own domain (`S-1-5-21-a-b-c`). Windows writes `LA` only for the machine's RID-500 account, so
+ * when the account is that account the alias resolves to exactly its SID. An alias Rampart
+ * can't resolve stays as written, and so never matches the account.
+ */
+export function resolveSddlSid(field: string, account: string): string {
+  if (Object.hasOwn(SID_ALIASES, field)) return SID_ALIASES[field] ?? field;
+  const domain = /^(S-1-5-21-\d+-\d+-\d+)-\d+$/.exec(account)?.[1];
+  if (domain !== undefined && Object.hasOwn(ACCOUNT_RIDS, field)) {
+    return `${domain}-${ACCOUNT_RIDS[field] ?? ''}`;
+  }
+  return field;
+}
+
 /** SDDL right names as access-mask bits (the file ones, the generic ones and the standard ones). */
 const RIGHTS: Record<string, number> = {
   GA: 0x10000000,
@@ -182,7 +208,7 @@ interface AclEntry {
   type: string;
   flags: string;
   mask: number;
-  /** The SID, with SDDL's alias resolved; an alias Rampart doesn't know stays as written. */
+  /** The SID, its SDDL alias resolved (`resolveSddlSid`); one that can't be stays as written. */
   sid: string;
 }
 
@@ -198,8 +224,8 @@ function rightsMask(rights: string): number {
   return mask >>> 0;
 }
 
-/** The DACL in `sddl`, or null when it isn't one Rampart can read. */
-function parseDacl(sddl: string): Dacl | null {
+/** The DACL in `sddl` as `account` reads it, or null when it isn't one Rampart can read. */
+function parseDacl(sddl: string, account: string): Dacl | null {
   const start = /D:([A-Z]*)/.exec(sddl);
   if (start === null) return null;
   const entries: AclEntry[] = [];
@@ -215,8 +241,8 @@ function parseDacl(sddl: string): Dacl | null {
     if (depth !== 0) return null;
     const fields = sddl.slice(at + 1, end).split(';');
     if (fields.length < 6) return null;
-    const [type = '', flags = '', rights = '', , , account = ''] = fields;
-    entries.push({ type, flags, mask: rightsMask(rights), sid: SID_ALIASES[account] ?? account });
+    const [type = '', flags = '', rights = '', , , trustee = ''] = fields;
+    entries.push({ type, flags, mask: rightsMask(rights), sid: resolveSddlSid(trustee, account) });
     at = end + 1;
   }
   return { protected: start[1]?.includes('P') ?? false, entries };
@@ -269,7 +295,7 @@ function windowsProblems(path: string, options: KeyAclOptions): string[] {
       return [`its permissions can't be read (${error.message})`];
     throw error;
   }
-  const dacl = parseDacl(sddl);
+  const dacl = parseDacl(sddl, account);
   if (dacl === null) return ["its permissions can't be read (icacls gave no DACL)"];
   return daclProblems(dacl, account);
 }
@@ -333,7 +359,7 @@ function lockOnWindows(path: string, options: KeyAclOptions): void {
   );
   // A folder with no inheritable entries gives a new file the account's default entries
   // (SYSTEM among them) as its own; those stay after the step above, so remove each by SID.
-  const dacl = parseDacl(keyFileSddl(path, options));
+  const dacl = parseDacl(keyFileSddl(path, options), account);
   const others = new Set(
     (dacl?.entries ?? [])
       .map(({ sid }) => sid)
