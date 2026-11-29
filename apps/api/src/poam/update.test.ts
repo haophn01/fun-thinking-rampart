@@ -1,6 +1,5 @@
-// pg-port: sqlite-sync
 import { loadCatalog } from '@rampart/catalog';
-import { like } from 'drizzle-orm';
+import { asc, like } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { auditEvent, poamItem } from '../db/tables';
 import {
@@ -74,17 +73,17 @@ function code(body: string): string {
   return errorEnvelopeSchema.parse(JSON.parse(body)).error.code;
 }
 
-function poamEvents(h: Harness) {
-  return h.db
+async function poamEvents(h: Harness) {
+  const rows = await h.db
     .select()
     .from(auditEvent)
     .where(like(auditEvent.action, 'poam_item.%'))
-    .all()
-    .map((e) => ({
-      action: e.action,
-      before: JSON.parse(e.before ?? 'null') as unknown,
-      after: JSON.parse(e.after ?? 'null') as unknown,
-    }));
+    .orderBy(asc(auditEvent.id));
+  return rows.map((e) => ({
+    action: e.action,
+    before: JSON.parse(e.before ?? 'null') as unknown,
+    after: JSON.parse(e.after ?? 'null') as unknown,
+  }));
 }
 
 describe('PATCH /api/poam/:id', () => {
@@ -106,7 +105,7 @@ describe('PATCH /api/poam/:id', () => {
       expect(response.statusCode, JSON.stringify(body)).toBe(400);
       expect(code(response.body)).toBe('validation_failed');
     }
-    expect(h.db.select().from(poamItem).all()).toEqual([]);
+    expect(await h.db.select().from(poamItem).orderBy(asc(poamItem.id))).toEqual([]);
 
     // Due on the item's due day and done today are both fine; 20 milestones is the maximum.
     const twenty = Array.from({ length: 20 }, (_, i) =>
@@ -118,8 +117,8 @@ describe('PATCH /api/poam/:id', () => {
 
     const deactivated = await admin.patch(`/api/users/${carlId}`, { active: false });
     expect(deactivated.statusCode, deactivated.body).toBe(200);
-    const row = h.db.select().from(poamItem).all();
-    const events = poamEvents(h);
+    const row = await h.db.select().from(poamItem).orderBy(asc(poamItem.id));
+    const events = await poamEvents(h);
 
     const badPatches: Record<string, unknown>[] = [
       { due: '2026-12-30' },
@@ -133,8 +132,8 @@ describe('PATCH /api/poam/:id', () => {
       expect(response.statusCode, JSON.stringify(body)).toBe(400);
       expect(code(response.body)).toBe('validation_failed');
     }
-    expect(h.db.select().from(poamItem).all()).toEqual(row);
-    expect(poamEvents(h)).toEqual(events);
+    expect(await h.db.select().from(poamItem).orderBy(asc(poamItem.id))).toEqual(row);
+    expect(await poamEvents(h)).toEqual(events);
 
     // Moving both together is checked against the merged result, so this one passes.
     const moved = await patch(admin, item.id, {
@@ -153,7 +152,7 @@ describe('PATCH /api/poam/:id', () => {
 
     const changed = await patch(admin, item.id, { plan: 'A better plan', due: '2026-12-31' });
     expect(changed).toMatchObject({ plan: 'A better plan', updatedAt: '2026-11-23T09:01:00.000Z' });
-    expect(poamEvents(h).slice(1)).toEqual([
+    expect((await poamEvents(h)).slice(1)).toEqual([
       {
         action: 'poam_item.updated',
         before: { plan: 'Fix it' },
@@ -169,10 +168,10 @@ describe('PATCH /api/poam/:id', () => {
       milestones: [],
     });
     expect(same.updatedAt).toBe('2026-11-23T09:01:00.000Z');
-    expect(poamEvents(h)).toHaveLength(2);
+    expect(await poamEvents(h)).toHaveLength(2);
 
     await patch(admin, item.id, { ownerId: carlId, milestones: [milestone('2026-12-01')] });
-    expect(poamEvents(h)[2]).toEqual({
+    expect((await poamEvents(h))[2]).toEqual({
       action: 'poam_item.updated',
       before: { ownerId: null, milestones: [] },
       after: { ownerId: carlId, milestones: [milestone('2026-12-01')] },
@@ -187,15 +186,15 @@ describe('PATCH /api/poam/:id', () => {
       note: null,
     });
     expect(closeout.statusCode, closeout.body).toBe(200);
-    const row = h.db.select().from(poamItem).all();
-    const eventCount = poamEvents(h).length;
+    const row = await h.db.select().from(poamItem).orderBy(asc(poamItem.id));
+    const eventCount = (await poamEvents(h)).length;
     for (const body of [{ plan: 'Too late' }, { due: '2026-12-31' }]) {
       const response = await admin.patch(`/api/poam/${item.id}`, body);
       expect(response.statusCode).toBe(409);
       expect(code(response.body)).toBe('poam_item_closed');
     }
-    expect(h.db.select().from(poamItem).all()).toEqual(row);
-    expect(poamEvents(h)).toHaveLength(eventCount);
+    expect(await h.db.select().from(poamItem).orderBy(asc(poamItem.id))).toEqual(row);
+    expect(await poamEvents(h)).toHaveLength(eventCount);
 
     const unknown = await admin.patch('/api/poam/6f1c1b1e-5b7a-4c1e-9a43-1d2a3b4c5d6e', {
       plan: 'x',
