@@ -229,3 +229,47 @@ Consequences: near the end of the US day, countdowns and "due today" can be off 
 - **The rollback** stops the new app, checks `apps/api/data` against those sums (and names any new `-wal`, `-shm` or `-journal`, which SQLite would read), then runs `node dist/server.js` from `$OldBuild\apps\api` with `DATABASE_PATH`, `SECRET_KEY_PATH` and `STORAGE_PATH` on those files. A file that differs is copied back from the backup, and the changed one is kept beside it as `<name>.changed-<time>`, inside the ignored `apps/api/data`; nothing is deleted. Anything entered after the switch must be entered again, and the Postgres data and the bucket stay until the human decides.
 - **A rehearsal** (agent default): a checkout of its own (a worktree), with the copy in its `apps\api\data` and its own env file, ports and prefix, follows the runbook with `$Repo` set to it, so no command of the rehearsal names the real data. R1's dry run did this with M1's fixture.
 - **Why:** the old app starts on exactly the bytes it stopped with, and every step that could lose data either refuses or keeps both copies.
+
+## 2026-11-29 — A database URL means exactly what it says (data-migration U1, orchestrator-reviewed)
+
+- **The rule:** `readDatabaseUrl` (`apps/api/src/security/database-url.ts`) is the one rule that `loadConfig`, `openPgDb`, `runPgMigrations` and the migration tool read a URL by.
+  - **The parts:** one host by name or IP address, a port (5432 when there is none; 0 refused), exactly one database, a user, and an optional password.
+  - **The query** may carry `sslmode` (the six values), `channel_binding` (`disable`, `prefer` or `require`) and `application_name` (no control characters), each at most once. Anything else is refused, naming the parameter and never its value.
+- **Two parameters are kept beyond the plan's "sslmode only":**
+  - `channel_binding`, because postgres.js 4.1.1 honours it. `require` refuses any login it can't bind to the server's certificate, so Neon's `channel_binding=require` keeps real channel binding. It was checked live: it connects over TLS and refuses without.
+  - `application_name`, because a test uses it. It can only label the session.
+- **The connection:** `openPgDb` and `runPgMigrations` give postgres.js the URL's parts as explicit options (`pgConnectionOptions`), never the URL. No query parameter and no `PG*` variable can change where they connect or their TLS. The migration runner's half was the orchestrator's wave-check fix; its test went red first, on a TLS handshake the URL never asked for.
+- **sslmode is unchanged,** pinned by `client.pg.test.ts › sslmode keeps its meaning`:
+  - `none` and `disable` are plain.
+  - `allow` and `prefer` ask for TLS and stay plain only when the server says no.
+  - `require` encrypts without checking the certificate.
+  - `verify-ca` checks the certificate and the host name, exactly as `verify-full` does, as postgres.js 4.1.1 always has.
+- **Refused now,** though they loaded before:
+  - any query parameter but the three, among them `host`, `hostaddr`, `port`, `dbname`, `user`, `password`, `ssl`, `options`, `search_path`, `sslrootcert` and the other `ssl*` files, `target_session_attrs`, `connect_timeout` and `pgbouncer`
+  - an upper-case `SSLMODE`, and a duplicate of any kept parameter
+  - a URL without a user, more than one host, a percent-escaped host (give a non-ASCII host in punycode), and port 0
+
+  A private CA now goes through `NODE_EXTRA_CA_CERTS` instead of `sslrootcert`.
+- **Still open:** an empty password falls back to `PGPASSWORD` and the password file, as libpq's does. That changes the credential, never the place. `PGTARGETSESSIONATTRS` can't be pinned in postgres.js 4.1.1; with one host it can only make a connection fail. The test-only admin pools read `TEST_DATABASE_URL` raw (queued).
+- **Why:** S1 found that postgres.js takes the host, port, database, user, TLS and server settings from a URL's query, and `PG*` variables for anything a URL leaves out. A `DATABASE_URL` could connect somewhere other than it named, past `hosted-database-tls` and the tool's "another computer needs TLS" rule.
+
+## 2026-11-29 — Database errors are logged by their code, never their values (data-migration U1)
+
+- **What counts as a database error:** drizzle's `DrizzleQueryError`, postgres.js's `PostgresError`, or any error carrying `query`, `params`, `parameters`, `detail`, `hint`, `where` or `internal_query`.
+- **How it is logged:** the `err` serializer in `apps/api/src/logger.ts` logs it as `{ type, errorCode, constraint, table, column }`. Each value comes from the error itself or from its first cause that has one.
+  - It never logs the message, stack, statement, parameters, detail, hint or context.
+  - The field is `errorCode` because `code` is a censored log key.
+  - A line whose message would be the database error's own says `database error`.
+- **Errors that hold one,** such as an `AppError`'s cause or an `AggregateError`, keep their own message and stack, and each database error inside them is logged by the same rule. Other errors log exactly as before.
+- **Connection errors** now log by code only, for example `CHANNEL_BINDING_REQUIRED`, `28P01` or `ECONNREFUSED`.
+- **Why:** M1 found that a 500 logged drizzle's `query` and `params`, and that the message and stack embed the parameters. A failed password change logged the new hash, and a failed enrollment logged the sealed secret. The server's own message (`invalid input syntax …: "<value>"`) and `detail` can hold values too.
+
+## 2026-11-29 — The commands an IT person runs work without pnpm on PATH (orchestrator, data-migration wave 2 check)
+
+- **What:** the root scripts `db:migrate`, `admin:reset-mfa` and `migrate:sqlite-to-postgres` call `corepack pnpm --filter @rampart/api …` instead of `pnpm --filter …`. `tests/repo/tooling.test.ts` pins them.
+- **Why:** USER-GUIDE.md tells IT to run `corepack pnpm admin:reset-mfa <email>`, and the runbook runs the tool the same way. Where `corepack enable` can't put a `pnpm` shim on PATH, as on the human's machine, a script that calls `pnpm` by name failed with "'pnpm' is not recognized". It was checked from PowerShell with no `pnpm` on PATH: each command now reaches its own program. Developer scripts (`dev`, `verify`, `build`) still call `pnpm`, and `pnpm start` writes its own launchers.
+
+## 2026-11-29 — Customer data and secrets are ignored wherever they sit (orchestrator, data-migration wave 2 check)
+
+- **What:** `.gitignore` ignores `*.sqlite`, its `-wal`, `-shm` and `-journal` files, `*.db`, `rampart-secret.key` and `*.env` anywhere, not only inside `apps/api/data/`. `tests/repo/gitignore.test.ts` asks git itself, and also checks that the source, the docs and the install file stay tracked.
+- **Why:** a copy of a customer's database, its key or an install's `rampart.env` placed anywhere else in the checkout could have been committed. CONTRIBUTING's rule alone didn't enforce it.
