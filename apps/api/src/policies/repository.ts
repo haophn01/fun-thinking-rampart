@@ -294,7 +294,7 @@ export async function addPolicyVersion(
   await requirePolicy(db, await requireAssessmentId(db), id);
   const stored = await store.put(upload.bytes);
 
-  // Synchronous, so the version number can't race another upload to the same policy.
+  // One writeTx, so the version number can't race another upload to the same policy.
   return writeTx(db, async (tx) => {
     const assessmentId = await requireAssessmentId(tx);
     await requirePolicy(tx, assessmentId, id);
