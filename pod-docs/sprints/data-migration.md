@@ -2,14 +2,14 @@
 
 _From plan: pod-docs/plans/postgres-object-storage.md · Slug: data-migration · Status: active · Generated: 2026-11-29_
 
-<!-- autopilot-run: started=2026-11-28T10:00:00-08:00 sprints=3 waves=2 -->
+<!-- autopilot-run: started=2026-11-28T10:00:00-08:00 sprints=3 waves=1 -->
 
 ## Status board
 
 | Wave | Slice | Title | Branch | PR | Status | Confidence | Depends on |
 |------|-------|-------|--------|----|--------|------------|------------|
-| 1 | M1 | The migration tool: read-only source, key check, files to the bucket, one transaction, a verified report | data-migration-m1 | — | pending | — | — |
-| 1 | S1 | The api names its file store and its database at start | data-migration-s1 | — | pending | — | — |
+| 1 | M1 | The migration tool: read-only source, key check, files to the bucket, one transaction, a verified report | data-migration-m1 | #76 | done | 4163c7b | — |
+| 1 | S1 | The api names its file store and its database at start | data-migration-s1 | #76 | done | 4163c7b | — |
 | 2 | R1 | The install file, the runbook, the IT appendix and SECURITY.md; plan-end parity | data-migration-r1 | — | pending | — | M1, S1 |
 | 2 | D1 | Docs: README, codebase brief, CONTRIBUTING, feature details | data-migration-d1 | — | pending | — | M1, S1 |
 | 2 | U1 | The database URL means exactly what it says, and database errors never log their values | data-migration-u1 | — | pending | — | M1, S1 |
