@@ -1,6 +1,6 @@
-// pg-port: sqlite-sync
 import { loadCatalog } from '@rampart/catalog';
 import { SSP_LINT_VERSION, lintSspFrom, type SspLintFinding } from '@rampart/rules';
+import { Table, getTableName, is } from 'drizzle-orm';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { pngOf } from '../../ssp/testing/docx-text';
@@ -21,6 +21,7 @@ import {
   type EvidenceItem,
   type SspLintResponse,
 } from '../contract';
+import * as schema from '../db/tables';
 import { createHarness, type Client, type Harness } from '../testing/harness';
 
 const URL = '/api/ssp/lint';
@@ -80,14 +81,12 @@ function rulesOf(findings: readonly SspLintFinding[]): string[] {
 }
 
 /** Every stored row, so a read can be shown to change none. */
-function snapshot(h: Harness): unknown {
-  const tables = h.handle.sqlite
-    .prepare(`select name from sqlite_master where type = 'table' order by name`)
-    .pluck()
-    .all() as string[];
-  return Object.fromEntries(
-    tables.map((table) => [table, h.handle.sqlite.prepare(`select * from "${table}"`).all()]),
-  );
+async function snapshot(h: Harness): Promise<unknown> {
+  const rows: Record<string, unknown[]> = {};
+  for (const table of Object.values(schema)) {
+    if (is(table, Table)) rows[getTableName(table)] = await h.db.select().from(table);
+  }
+  return rows;
 }
 
 function objectivesOf(requirementId: string) {
@@ -215,11 +214,11 @@ describe('GET /api/ssp/lint', () => {
     );
     expect(created.user.role).toBe('contributor');
     const carl = await h.signIn(CONTRIBUTOR.email, CONTRIBUTOR.password);
-    const before = snapshot(h);
+    const before = await snapshot(h);
     const forAdmin = await lint(admin);
     const forCarl = await lint(carl);
     expect(forCarl).toEqual(forAdmin);
-    expect(snapshot(h)).toEqual(before);
+    expect(await snapshot(h)).toEqual(before);
 
     expect(forAdmin.version).toBe(SSP_LINT_VERSION);
     const errors = forAdmin.findings.filter((f) => f.severity === 'error').length;
@@ -235,9 +234,7 @@ describe('GET /api/ssp/lint', () => {
     expect(errors).toBe(forAdmin.findings.length);
 
     // No assessment: 404.
-    h.handle.sqlite.pragma('foreign_keys = OFF');
-    h.handle.sqlite.exec('DELETE FROM assessment');
-    h.handle.sqlite.pragma('foreign_keys = ON');
+    await h.removeAssessments();
     const missing = await admin.get(URL);
     expect(missing.statusCode).toBe(404);
     expect(code(missing)).toBe('not_found');
