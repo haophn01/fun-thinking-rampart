@@ -1,4 +1,3 @@
-// pg-port: sqlite-sync
 import { asc, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { first } from '../db';
@@ -33,19 +32,16 @@ function attempt(h: Harness, password: string, email = CARL.email) {
   return h.client().post('/api/session', { email, password });
 }
 
-function carlRow(h: Harness, carlId: string) {
-  const row = h.db.select().from(user).where(eq(user.id, carlId)).get();
+async function carlRow(h: Harness, carlId: string) {
+  const row = first(await h.db.select().from(user).where(eq(user.id, carlId)).limit(1));
   if (!row) throw new Error('carl is missing');
   return row;
 }
 
-function actions(h: Harness): string[] {
-  return h.db
-    .select()
-    .from(auditEvent)
-    .orderBy(asc(auditEvent.id))
-    .all()
-    .map((event) => event.action);
+async function actions(h: Harness): Promise<string[]> {
+  return (await h.db.select().from(auditEvent).orderBy(asc(auditEvent.id))).map(
+    (event) => event.action,
+  );
 }
 
 describe('credentials', () => {
@@ -57,7 +53,9 @@ describe('credentials', () => {
       role: 'contributor',
       password: 'ivy secret password',
     });
-    const ivy = h.db.select().from(user).where(eq(user.email, 'ivy@example.com')).get();
+    const ivy = first(
+      await h.db.select().from(user).where(eq(user.email, 'ivy@example.com')).limit(1),
+    );
     await admin.patch(`/api/users/${ivy?.id ?? ''}`, { active: false });
 
     const wrong = await attempt(h, 'not the password');
@@ -81,7 +79,7 @@ describe('credentials', () => {
       expect(response.headers['set-cookie']).toBeUndefined();
     }
     // Only the existing, active account counts a failure.
-    expect(carlRow(h, carlId).failedSignIns).toBe(1);
+    expect((await carlRow(h, carlId)).failedSignIns).toBe(1);
 
     // The email is matched without case or surrounding space.
     const ok = await attempt(h, CARL.password, '  CARL@example.com ');
@@ -94,14 +92,14 @@ describe('credentials', () => {
     const c = await h.signIn(CARL.email, CARL.password);
     const first = c.cookie;
     const firstCsrf = c.csrfToken;
-    expect(h.db.select().from(session).where(eq(session.userId, carlId)).all()).toHaveLength(1);
+    expect(await h.db.select().from(session).where(eq(session.userId, carlId))).toHaveLength(1);
 
     const again = await c.post('/api/session', CARL, { headers: { 'x-csrf-token': null } });
     expect(again.statusCode).toBe(200);
     expect(c.cookie).not.toBeNull();
     expect(c.cookie).not.toBe(first);
     expect(c.csrfToken).not.toBe(firstCsrf);
-    expect(h.db.select().from(session).where(eq(session.userId, carlId)).all()).toHaveLength(1);
+    expect(await h.db.select().from(session).where(eq(session.userId, carlId))).toHaveLength(1);
 
     // The old token no longer works.
     const stale = h.client();
@@ -110,7 +108,7 @@ describe('credentials', () => {
     expect(status.user).toBeNull();
     expect((await stale.get('/api/users')).statusCode).toBe(401);
 
-    expect(actions(h).filter((action) => action === 'auth.signed_in')).toHaveLength(2);
+    expect((await actions(h)).filter((action) => action === 'auth.signed_in')).toHaveLength(2);
   });
 
   it('rejects a malformed body with 400', async () => {
@@ -132,21 +130,20 @@ describe('lockout edges', () => {
     for (let i = 1; i <= 4; i += 1) {
       const response = await attempt(h, `wrong ${String(i)} password`);
       expect(response.statusCode).toBe(401);
-      expect(carlRow(h, carlId).failedSignIns).toBe(i);
-      expect(carlRow(h, carlId).lockedUntil).toBeNull();
+      expect((await carlRow(h, carlId)).failedSignIns).toBe(i);
+      expect((await carlRow(h, carlId)).lockedUntil).toBeNull();
     }
-    expect(actions(h)).not.toContain('auth.locked_out');
+    expect(await actions(h)).not.toContain('auth.locked_out');
 
     const fifth = await attempt(h, 'wrong 5 password');
     expect(fifth.statusCode).toBe(401);
     expect(errorEnvelopeSchema.parse(fifth.json()).error.code).toBe('invalid_credentials');
     const lockedUntil = new Date(h.clock.now().getTime() + 15 * MINUTE);
-    expect(carlRow(h, carlId).lockedUntil).toBe(lockedUntil.toISOString());
-    const lockEvents = h.db
+    expect((await carlRow(h, carlId)).lockedUntil).toBe(lockedUntil.toISOString());
+    const lockEvents = await h.db
       .select()
       .from(auditEvent)
-      .where(eq(auditEvent.action, 'auth.locked_out'))
-      .all();
+      .where(eq(auditEvent.action, 'auth.locked_out'));
     expect(lockEvents).toHaveLength(1);
     expect(lockEvents[0]).toMatchObject({ entityType: 'user', entityId: carlId });
 
@@ -161,7 +158,7 @@ describe('lockout edges', () => {
     expect(locked.headers['set-cookie']).toBeUndefined();
     const lockedWrong = await attempt(h, 'still wrong password');
     expect(lockedWrong.statusCode).toBe(429);
-    expect(carlRow(h, carlId).failedSignIns).toBe(5);
+    expect((await carlRow(h, carlId)).failedSignIns).toBe(5);
 
     // One millisecond before the end still waits at least a second.
     h.clock.set(new Date(lockedUntil.getTime() - 1));
@@ -176,13 +173,13 @@ describe('lockout edges', () => {
     h.clock.set(lockedUntil);
     const after = await attempt(h, 'wrong again password');
     expect(after.statusCode).toBe(401);
-    expect(carlRow(h, carlId).failedSignIns).toBe(1);
-    expect(carlRow(h, carlId).lockedUntil).toBeNull();
+    expect((await carlRow(h, carlId)).failedSignIns).toBe(1);
+    expect((await carlRow(h, carlId)).lockedUntil).toBeNull();
 
     const ok = await attempt(h, CARL.password);
     expect(ok.statusCode).toBe(200);
-    expect(carlRow(h, carlId).failedSignIns).toBe(0);
-    expect(actions(h).filter((action) => action === 'auth.locked_out')).toHaveLength(1);
+    expect((await carlRow(h, carlId)).failedSignIns).toBe(0);
+    expect((await actions(h)).filter((action) => action === 'auth.locked_out')).toHaveLength(1);
   });
 
   it('a refused sign-in keeps its failure count', async () => {
@@ -217,28 +214,28 @@ describe('lockout edges', () => {
   it('lets a right password in exactly at locked_until', async () => {
     const { h, carlId } = await world();
     for (let i = 0; i < 5; i += 1) await attempt(h, 'wrong password!!');
-    const until = carlRow(h, carlId).lockedUntil ?? '';
+    const until = (await carlRow(h, carlId)).lockedUntil ?? '';
     h.clock.set(new Date(until));
     const ok = await attempt(h, CARL.password);
     expect(ok.statusCode).toBe(200);
-    expect(carlRow(h, carlId)).toMatchObject({ failedSignIns: 0, lockedUntil: null });
+    expect(await carlRow(h, carlId)).toMatchObject({ failedSignIns: 0, lockedUntil: null });
   });
 
   it('resets the count on success and never counts unknown emails', async () => {
     const { h, carlId } = await world();
     for (let i = 0; i < 4; i += 1) await attempt(h, 'wrong password!!');
-    expect(carlRow(h, carlId).failedSignIns).toBe(4);
+    expect((await carlRow(h, carlId)).failedSignIns).toBe(4);
     expect((await attempt(h, CARL.password)).statusCode).toBe(200);
-    expect(carlRow(h, carlId).failedSignIns).toBe(0);
+    expect((await carlRow(h, carlId)).failedSignIns).toBe(0);
     // Four more failures do not lock: the count restarted.
     for (let i = 0; i < 4; i += 1) await attempt(h, 'wrong password!!');
-    expect(carlRow(h, carlId).lockedUntil).toBeNull();
+    expect((await carlRow(h, carlId)).lockedUntil).toBeNull();
 
     for (let i = 0; i < 10; i += 1) {
       const response = await attempt(h, 'whatever password', 'ghost@example.com');
       expect(response.statusCode).toBe(401);
     }
-    expect(actions(h)).not.toContain('auth.locked_out');
+    expect(await actions(h)).not.toContain('auth.locked_out');
     // The admin was never touched by Carl's failures.
     expect((await attempt(h, ADMIN.password, ADMIN.email)).statusCode).toBe(200);
   });

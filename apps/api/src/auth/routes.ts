@@ -1,7 +1,6 @@
-// pg-port: sqlite-sync
 import { randomUUID } from 'node:crypto';
 import { catalogKey, loadCatalog } from '@rampart/catalog';
-import { eq, sql } from 'drizzle-orm';
+import { count, eq } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { assessment, user } from '../db/tables';
 import { recordAudit } from '../audit/record';
@@ -32,12 +31,7 @@ import { first, writeTx } from '../db';
 const INVALID_CREDENTIALS = 'Email or password is incorrect.';
 
 async function setupRequired(db: SessionStore): Promise<boolean> {
-  const row = first(
-    await db
-      .select({ n: sql<number>`count(*)` })
-      .from(user)
-      .limit(1),
-  );
+  const row = first(await db.select({ n: count() }).from(user).limit(1));
   return (row?.n ?? 0) === 0;
 }
 

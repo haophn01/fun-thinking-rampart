@@ -1,7 +1,7 @@
-// pg-port: sqlite-sync
 import { asc, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { auditEvent, passwordHistory, session, user } from '../db/tables';
+import { first } from '../db';
 import { errorEnvelopeSchema, sessionResponseSchema } from '../contract';
 import { ADMIN, START, createHarness, type Client, type Harness } from '../testing/harness';
 
@@ -32,8 +32,8 @@ function code(response: { json: () => unknown }): string {
   return errorEnvelopeSchema.parse(response.json()).error.code;
 }
 
-function userRow(h: Harness, email: string) {
-  const row = h.db.select().from(user).where(eq(user.email, email)).get();
+async function userRow(h: Harness, email: string) {
+  const row = first(await h.db.select().from(user).where(eq(user.email, email)).limit(1));
   if (!row) throw new Error(`no ${email}`);
   return row;
 }
@@ -47,12 +47,12 @@ async function signInAsUser(h: Harness, email: string, password: string): Promis
 }
 
 /** Everything a refused request must leave as it was. */
-function state(h: Harness) {
+async function state(h: Harness) {
   return {
-    users: h.db.select().from(user).orderBy(asc(user.email)).all(),
-    sessions: h.db.select().from(session).orderBy(asc(session.id)).all(),
-    history: h.db.select().from(passwordHistory).orderBy(asc(passwordHistory.id)).all(),
-    events: h.db.select().from(auditEvent).orderBy(asc(auditEvent.id)).all(),
+    users: await h.db.select().from(user).orderBy(asc(user.email)),
+    sessions: await h.db.select().from(session).orderBy(asc(session.id)),
+    history: await h.db.select().from(passwordHistory).orderBy(asc(passwordHistory.id)),
+    events: await h.db.select().from(auditEvent).orderBy(asc(auditEvent.id)),
   };
 }
 
@@ -63,11 +63,11 @@ describe('created users must change the temporary password', () => {
     h.clock.advance(MINUTE);
     const created = await admin.post('/api/users', CARL);
     expect(created.statusCode, created.body).toBe(201);
-    const row = userRow(h, CARL.email);
+    const row = await userRow(h, CARL.email);
     expect(row.mustChangePassword).toBe(true);
     expect(row.passwordChangedAt).toBe(new Date(START.getTime() + MINUTE).toISOString());
     // A new user has no earlier password to remember.
-    expect(h.db.select().from(passwordHistory).all()).toEqual([]);
+    expect(await h.db.select().from(passwordHistory)).toEqual([]);
 
     const carl = await signInAsUser(h, CARL.email, TEMPORARY);
     const signedIn = sessionResponseSchema.parse((await carl.get('/api/session')).json());
@@ -91,7 +91,7 @@ describe('created users must change the temporary password', () => {
     expect(changed.statusCode, changed.body).toBe(200);
     expect(sessionResponseSchema.parse(changed.json()).mustChangePassword).toBe(false);
     expect((await carl.get('/api/assessment')).statusCode).toBe(200);
-    expect(userRow(h, CARL.email)).toMatchObject({
+    expect(await userRow(h, CARL.email)).toMatchObject({
       mustChangePassword: false,
       passwordChangedAt: new Date(START.getTime() + 2 * MINUTE).toISOString(),
     });
@@ -109,12 +109,15 @@ describe('reset is temporary and remembered', () => {
     const h = await harness();
     const admin = await h.setupAdmin();
     const carlId = (await admin.post('/api/users', CARL)).json<{ user: { id: string } }>().user.id;
-    const first = await signInAsUser(h, CARL.email, TEMPORARY);
-    await first.post('/api/session/password', { currentPassword: TEMPORARY, newPassword: CHOSEN });
+    const original = await signInAsUser(h, CARL.email, TEMPORARY);
+    await original.post('/api/session/password', {
+      currentPassword: TEMPORARY,
+      newPassword: CHOSEN,
+    });
     const laptop = await signInAsUser(h, CARL.email, CHOSEN);
     const phone = await signInAsUser(h, CARL.email, CHOSEN);
-    const chosenHash = userRow(h, CARL.email).passwordHash;
-    const historyBefore = h.db.select().from(passwordHistory).all().length;
+    const chosenHash = (await userRow(h, CARL.email)).passwordHash;
+    const historyBefore = (await h.db.select().from(passwordHistory)).length;
 
     h.clock.advance(MINUTE);
     const reset = await admin.patch(`/api/users/${carlId}`, { password: RESET });
@@ -123,20 +126,19 @@ describe('reset is temporary and remembered', () => {
     expect(reset.headers['set-cookie']).toBeUndefined();
     expect((await admin.get('/api/users')).statusCode).toBe(200);
 
-    expect(userRow(h, CARL.email)).toMatchObject({
+    expect(await userRow(h, CARL.email)).toMatchObject({
       mustChangePassword: true,
       passwordChangedAt: new Date(START.getTime() + MINUTE).toISOString(),
     });
-    expect(h.db.select().from(session).where(eq(session.userId, carlId)).all()).toEqual([]);
-    for (const c of [first, laptop, phone]) {
+    expect(await h.db.select().from(session).where(eq(session.userId, carlId))).toEqual([]);
+    for (const c of [original, laptop, phone]) {
       expect((await c.get('/api/users')).statusCode).toBe(401);
     }
-    const history = h.db
+    const history = await h.db
       .select()
       .from(passwordHistory)
       .where(eq(passwordHistory.userId, carlId))
-      .orderBy(asc(passwordHistory.id))
-      .all();
+      .orderBy(asc(passwordHistory.id));
     expect(history).toHaveLength(historyBefore + 1);
     expect(history.at(-1)?.passwordHash).toBe(chosenHash);
 
@@ -162,21 +164,18 @@ describe('reset is temporary and remembered', () => {
     const admin = await h.setupAdmin();
     const other = await h.signIn(ADMIN.email, ADMIN.password);
     const adminId = admin.user?.id ?? '';
-    const oldHash = userRow(h, ADMIN.email).passwordHash;
+    const oldHash = (await userRow(h, ADMIN.email)).passwordHash;
 
     const reset = await admin.patch(`/api/users/${adminId}`, { password: RESET });
     expect(reset.statusCode, reset.body).toBe(200);
     expect(admin.cookie).toBeNull();
-    expect(h.db.select().from(session).where(eq(session.userId, adminId)).all()).toEqual([]);
+    expect(await h.db.select().from(session).where(eq(session.userId, adminId))).toEqual([]);
     expect((await other.get('/api/users')).statusCode).toBe(401);
-    expect(userRow(h, ADMIN.email).mustChangePassword).toBe(true);
+    expect((await userRow(h, ADMIN.email)).mustChangePassword).toBe(true);
     expect(
-      h.db
-        .select()
-        .from(passwordHistory)
-        .where(eq(passwordHistory.userId, adminId))
-        .all()
-        .map((row) => row.passwordHash),
+      (await h.db.select().from(passwordHistory).where(eq(passwordHistory.userId, adminId))).map(
+        (row) => row.passwordHash,
+      ),
     ).toEqual([oldHash]);
 
     const back = await signInAsUser(h, ADMIN.email, RESET);
@@ -199,13 +198,12 @@ describe('reset is temporary and remembered', () => {
       });
       expect(reset.statusCode, reset.body).toBe(200);
     }
-    const rows = h.db
+    const rows = await h.db
       .select()
       .from(passwordHistory)
-      .where(eq(passwordHistory.userId, carlId))
-      .all();
+      .where(eq(passwordHistory.userId, carlId));
     expect(rows).toHaveLength(4);
-    expect(userRow(h, CARL.email).mustChangePassword).toBe(true);
+    expect((await userRow(h, CARL.email)).mustChangePassword).toBe(true);
   });
 });
 
@@ -213,11 +211,11 @@ describe('temporary passwords pass the blocklist', () => {
   it('refuses a common password on create and changes nothing', async () => {
     const h = await harness();
     const admin = await h.setupAdmin();
-    const before = state(h);
+    const before = await state(h);
     const refused = await admin.post('/api/users', { ...CARL, password: COMMON });
     expect(refused.statusCode).toBe(400);
     expect(code(refused)).toBe('password_too_common');
-    expect(state(h)).toEqual(before);
+    expect(await state(h)).toEqual(before);
   });
 
   it('refuses a common password on reset, even with other fields, and changes nothing', async () => {
@@ -225,7 +223,7 @@ describe('temporary passwords pass the blocklist', () => {
     const admin = await h.setupAdmin();
     const carlId = (await admin.post('/api/users', CARL)).json<{ user: { id: string } }>().user.id;
     const carl = await h.signIn(CARL.email, TEMPORARY);
-    const before = state(h);
+    const before = await state(h);
 
     for (const body of [
       { password: COMMON },
@@ -241,7 +239,7 @@ describe('temporary passwords pass the blocklist', () => {
     expect(code(own)).toBe('password_too_common');
     expect(admin.cookie).not.toBeNull();
 
-    expect(state(h)).toEqual(before);
+    expect(await state(h)).toEqual(before);
     expect((await carl.get('/api/assessment')).statusCode).toBe(200);
   });
 });

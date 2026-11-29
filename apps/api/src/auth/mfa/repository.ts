@@ -1,9 +1,8 @@
-// pg-port: sqlite-sync
 // The MFA rows: the user's sealed TOTP secret, last accepted step and enrollment time, the
 // session's `mfa_pending` flag, and the recovery-code hashes. Every write that must happen once
-// (a step, a code) is a conditional UPDATE whose changed-row count is the answer, so two requests
+// (a step, a code) is a conditional UPDATE whose returned rows are the answer, so two requests
 // racing for the same step or code can't both win.
-import { and, eq, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, count, eq, isNull, lt, or } from 'drizzle-orm';
 import { mfaRecoveryCode, session, user } from '../../db/tables';
 import type { SessionStore } from '../sessions';
 import { first } from '../../db';
@@ -68,8 +67,9 @@ export async function storePendingSecret(
   const result = await db
     .update(user)
     .set({ mfaSecretEnc: secretEnc, mfaLastStep: null, updatedAt: now.toISOString() })
-    .where(and(eq(user.id, userId), isNull(user.mfaEnrolledAt)));
-  return result.changes > 0;
+    .where(and(eq(user.id, userId), isNull(user.mfaEnrolledAt)))
+    .returning({ id: user.id });
+  return result.length > 0;
 }
 
 /**
@@ -87,8 +87,9 @@ export async function markEnrolled(
   const result = await db
     .update(user)
     .set({ mfaEnrolledAt: at, mfaLastStep: step, updatedAt: at })
-    .where(and(eq(user.id, userId), isNull(user.mfaEnrolledAt), eq(user.mfaSecretEnc, secretEnc)));
-  return result.changes > 0;
+    .where(and(eq(user.id, userId), isNull(user.mfaEnrolledAt), eq(user.mfaSecretEnc, secretEnc)))
+    .returning({ id: user.id });
+  return result.length > 0;
 }
 
 /**
@@ -99,8 +100,9 @@ export async function acceptStep(db: SessionStore, userId: string, step: number)
   const result = await db
     .update(user)
     .set({ mfaLastStep: step })
-    .where(and(eq(user.id, userId), or(isNull(user.mfaLastStep), lt(user.mfaLastStep, step))));
-  return result.changes > 0;
+    .where(and(eq(user.id, userId), or(isNull(user.mfaLastStep), lt(user.mfaLastStep, step))))
+    .returning({ id: user.id });
+  return result.length > 0;
 }
 
 /** Replaces the user's recovery codes with these hashes. */
@@ -133,15 +135,16 @@ export async function spendRecoveryCode(
         eq(mfaRecoveryCode.codeHash, codeHash),
         isNull(mfaRecoveryCode.usedAt),
       ),
-    );
-  return result.changes > 0;
+    )
+    .returning({ id: mfaRecoveryCode.id });
+  return result.length > 0;
 }
 
 /** The user's recovery codes not yet used. */
 export async function unusedRecoveryCodes(db: SessionStore, userId: string): Promise<number> {
   const row = first(
     await db
-      .select({ n: sql<number>`count(*)` })
+      .select({ n: count() })
       .from(mfaRecoveryCode)
       .where(and(eq(mfaRecoveryCode.userId, userId), isNull(mfaRecoveryCode.usedAt)))
       .limit(1),
@@ -153,7 +156,7 @@ export async function unusedRecoveryCodes(db: SessionStore, userId: string): Pro
 export async function recoveryCodeCount(db: SessionStore, userId: string): Promise<number> {
   const row = first(
     await db
-      .select({ n: sql<number>`count(*)` })
+      .select({ n: count() })
       .from(mfaRecoveryCode)
       .where(eq(mfaRecoveryCode.userId, userId))
       .limit(1),

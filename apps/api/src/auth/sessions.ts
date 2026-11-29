@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { and, eq, isNull, ne } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, ne } from 'drizzle-orm';
 import { first, writeTx, type AppDb, type Queryable } from '../db';
 import { session, user } from '../db/tables';
 import {
@@ -212,18 +212,12 @@ export async function lockSession(db: SessionStore, id: string, now: Date): Prom
  * The token stays: tabs share the cookie.
  */
 export async function unlockSession(db: SessionStore, id: string, now: Date): Promise<boolean> {
-  const row = first(
-    await db
-      .select({ lockedAt: session.lockedAt })
-      .from(session)
-      .where(eq(session.id, id))
-      .limit(1),
-  );
-  await db
+  const unlocked = await db
     .update(session)
     .set({ lockedAt: null, lastSeenAt: now.toISOString() })
-    .where(eq(session.id, id));
-  return row !== undefined && row.lockedAt !== null;
+    .where(and(eq(session.id, id), isNotNull(session.lockedAt)))
+    .returning({ id: session.id });
+  return unlocked.length > 0;
 }
 
 /** Deletes the session a cookie token names, if any. */
