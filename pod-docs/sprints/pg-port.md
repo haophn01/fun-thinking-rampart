@@ -315,7 +315,7 @@ Everything in the earlier contracts (pg-foundation included) still holds, except
   - `[test] database-url-required fires alone in local and hosted modes and is listed right before hosted-database-tls; a spawned server without DATABASE_URL exits 1 naming it and creates no SQLite file — apps/api/src/security/startup.test.ts › DATABASE_URL is required`
   - `[test] db:migrate and the server chain a legacy log on Postgres — apps/api/src/audit/prepare.test.ts › db:migrate chains a legacy log; › the server chains a legacy log before it listens`
   - `[test] admin:reset-mfa on Postgres: reset, unknown email, an unmigrated database message, an unreachable URL whose output lacks the password — apps/api/src/auth/mfa/cli.test.ts › existing names, plus › an unreachable database never prints the password`
-  - `[test] a JSON string with U+0000 to POST /api/poam answers 400 validation_failed with no row and no audit event; GET /api/evidence/%00 answers 400 — apps/api/src/db/nul.test.ts › NUL text is a 400, never a 500`
+  - `[test] a JSON string with U+0000 to POST /api/poam answers 400 validation_failed with no row and no audit event; GET /api/evidence/%00 answers 400 — apps/api/src/db/nul-text.test.ts › NUL text is a 400, never a 500`
   - `[test] the whole unit suite is green on Postgres, and pnpm e2e is green with every server on its own database and the hosted one over TLS — pnpm verify, pnpm e2e`
   - `[manual] on the wave PR, both verify jobs run the @rampart/api suite on Postgres with no fewer tests than before the sprint, and both e2e jobs are green — read the CI logs`
 - **Depends on:** A1, G1, V1, S1, E1

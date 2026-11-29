@@ -9,3 +9,11 @@ _Found: 2026-11-26 · by: T1 and the orchestrator (sec-baseline) · plan: securi
 **Workaround:** rerun `pnpm verify` or `pnpm e2e` once. If an orphaned process holds 3290/3291/3293/3294, stop only that process, after checking it belongs to your worktree.
 
 **Fix someday:** likely a native module (better-sqlite3 or @node-rs/argon2) racing at worker exit under Windows forks. Try vitest `pool: 'threads'` or `--no-file-parallelism` for the api project if it becomes frequent.
+
+## Update 2026-11-29: the Postgres switch made it more frequent, and the cause is narrower
+
+After pg-port X1 (the api suite on Postgres), every local `pnpm verify` on this machine loses 1–2 api test files to the crash (exit 3221226505 / 0xC0000409), where SQLite runs saw none in 5. X1 reproduced it **with no app code**: a postgres.js 4.1.1 connect → query → `end()` loop on Node 24.15 crashes in about half of 40-second runs. Not the cause: one long-lived pool (1.2M queries, no crash), a raw `net` socket loop (no crash), postgres.js `onread: false` (still crashes). CI's windows-latest runners have never shown it, and the crashed files pass alone.
+
+**Workaround:** rerun the crashed files alone (`corepack pnpm exec vitest run <file>`), or rerun `pnpm verify`. CI is the gate.
+
+**Fix someday:** a postgres.js or Node change (the lockfile is frozen in pg-port), or keep each vitest worker's pools open across database leases, which changes the lease contract (`harness-db.pg.test.ts › close releases once`). Queued in handoff-queue.md (2026-11-29).
