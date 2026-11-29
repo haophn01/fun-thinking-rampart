@@ -13,6 +13,7 @@ flowchart TD
   F -- no --> S[file store put: S3 object or folder, by hash]
   S --> V[evidence_version row: key, sha256, size, audit event]
 ```
+- **Migration tool (data-migration):** the files move before Postgres is written. Each evidence or policy version's file is put in the bucket under its SHA-256, read back and compared byte for byte, as an upload is. Before that, every stored file is checked against its version row: a missing, unreadable, wrong-size or changed file refuses the run and is named (up to 50 are listed), and nothing is written. Files of CUI-flagged evidence are references, not stored files, so none is moved or checked. After the commit each object is read back once more.
 - Uploads are a raw `application/octet-stream` body with the name in `x-file-name` (`uploads/upload.ts`).
 - `readUpload` checks, in order: an octet-stream body (415), the name header (400), `sanitizeFileName` (bidi and zero-width characters removed, `< > : " | ? *` as `_`, a `_` before a Windows device name; nothing left gives 400), the extension (415 `unsupported_file_type`; only `.csv .docx .jpeg .jpg .pdf .png .txt .xlsx`), empty (400), size (413), then the content (415 `file_refused`, `uploads/file-check.ts`): the bytes must really be that type, .docx and .xlsx pass the zip guard (no macros, no encryption, at most 1,000 parts, 100 MiB and 100:1), and .txt/.csv must be UTF-8 text with no control characters or web markup. The sanitized name is what is stored, returned, downloaded and audited.
 - The refusal's message is `fileRefusedMessage` (for a renamed program: "This file's contents aren't a real PDF file. It looks like a program."), and `details` carries `{ reason, extension, detected? }`. The web shows the message as it is.
@@ -28,7 +29,7 @@ flowchart TD
 ## Watch out
 - `containsCui` can't change after creation.
 - A whitespace-only `STORAGE_PATH` is refused at startup; an empty one means the default.
-- With the `S3_` settings set, files left in the old `STORAGE_PATH` folder read as missing (500 `file_integrity_failed`) until they are copied into the bucket; the copy tool belongs to the data-migration plan and isn't built yet.
+- With the `S3_` settings set, files left in the old `STORAGE_PATH` folder read as missing (500 `file_integrity_failed`) until they are copied into the bucket; `corepack pnpm migrate:sqlite-to-postgres` copies them into the bucket (see How it works).
 - Hosting CUI needs FedRAMP Moderate equivalency (DFARS 252.204-7012); not done.
 - The content check runs before the CUI check, so a fake file to a CUI item is 415 `file_refused`, not 409.
 - Files stored before the guard are never re-checked: they still list, download byte-identical and link as diagrams. Tests seed them with `h.seedFileVersion`, since an upload of those bytes is refused now.
@@ -39,3 +40,4 @@ flowchart TD
 - 2026-11-27 · plan security-hardening · uploads checked by content: the allowed list narrowed to eight types, `file_refused`, the zip guard and sanitized names (sec-integrity sprint, U2)
 - 2026-11-27 · plan security-hardening · plan complete: byte-based upload checks merged to main; a .txt starting <body><script> is still accepted (queued, someday) · [report](../reports/security-hardening.html) · [PR #45](https://github.com/haophn01/fun-thinking-rampart/pull/45)
 - 2026-11-29 · plan postgres-object-storage · files in the S3 bucket when the `S3_` settings are set, with hash-checked reads and the 500 answers above (object-storage sprint, A1 and W1)
+- 2026-11-29 · plan postgres-object-storage · the migration tool moves the stored files into the bucket and refuses one that is lost or changed (data-migration sprint, wave 1, PR #76)
