@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import postgres from 'postgres';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { describePg, pgTestUrl } from '../src/testing/pg/env';
 import { testDatabasePrefix } from '../src/testing/pg/scratch';
 
@@ -39,6 +39,90 @@ function provision(
   };
 }
 
+interface LeakCheck {
+  /** Never in the output at all: the generated passwords, the admin URL, any Postgres URL. */
+  secrets: string[];
+  /** The admin URL's password, which may be short and an ordinary word (CI's is `rampart`). */
+  adminPassword: string;
+  /** What the command is meant to print, taken out of the output first. */
+  names: string[];
+}
+
+/**
+ * Where a leak would show `password`: in a URL (`:<pw>@`), as a password setting's value
+ * (`password=<pw>`, `"password":"<pw>"`, `PGPASSWORD=<pw>`), or as a whole JSON string value
+ * (`"admin":"<pw>"`). A short password that is only part of a word (CI's `rampart`, in the repo's
+ * path `fun-thinking-rampart`) is not one of these, nor is it quoted inside a message (CI's admin
+ * database is `rampart` too, and an error may name it).
+ */
+function adminPasswordShapes(password: string): RegExp[] {
+  const pw = password.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return [
+    new RegExp(`:${pw}@`),
+    new RegExp(`password["']?\\s*[=:]\\s*\\\\?["']?${pw}(?![\\w-])`, 'i'),
+    new RegExp(`[:,[]\\s*"${pw}"`),
+  ];
+}
+
+/** Each secret `output` leaks, by what it is; empty when it leaks none. */
+function leaks(output: string, { secrets, adminPassword, names }: LeakCheck): string[] {
+  const text = names.reduce((rest, name) => rest.replaceAll(name, '<name>'), output);
+  const found = secrets.filter((secret) => text.includes(secret));
+  if (adminPassword !== '' && adminPasswordShapes(adminPassword).some((at) => at.test(text))) {
+    found.push('the admin password');
+  }
+  return found;
+}
+
+describe('the db:provision leak check', () => {
+  const check = (output: string) =>
+    leaks(output, {
+      secrets: ['postgres://'],
+      adminPassword: 'rampart',
+      names: ['rampart_t_1_cli'],
+    });
+
+  it('a short admin password that is part of a path or a name is not a leak', () => {
+    // CI's refusal, logged with its stack: the repo is named fun-thinking-rampart.
+    const stack = (root: string, sep: string) =>
+      [root, 'apps', 'api', 'db', 'pg', 'roles.ts:214:33'].join(sep);
+    for (const root of [
+      '/home/runner/work/fun-thinking-rampart/fun-thinking-rampart',
+      'D:\\a\\fun-thinking-rampart\\fun-thinking-rampart',
+    ]) {
+      const sep = root.startsWith('/') ? '/' : '\\';
+      const line = JSON.stringify({
+        level: 60,
+        err: {
+          type: 'RoleSetupError',
+          message: 'the database rampart_t_1_cli already exists',
+          stack: `RoleSetupError: the database rampart_t_1_cli already exists\n    at provisionDatabase (${stack(root, sep)})`,
+        },
+        msg: 'provisioning failed',
+      });
+      expect(line).toContain('fun-thinking-rampart');
+      expect(check(line), line).toEqual([]);
+    }
+    expect(check('{"msg":"database provisioned","owner":"rampart_owner"}')).toEqual([]);
+    expect(check('{"msg":"refused","reason":"the database \\"rampart\\" is busy"}')).toEqual([]);
+  });
+
+  it('the admin password is a leak wherever a leak would show it', () => {
+    for (const output of [
+      'connecting to admin:rampart@127.0.0.1:5432',
+      'password=rampart host=127.0.0.1',
+      'PGPASSWORD=rampart',
+      '{"msg":"connecting","password":"rampart"}',
+      "{ password: 'rampart' }",
+      '{"msg":"refused","value":"rampart"}',
+      '{"msg":"connecting","args":["-U","admin","rampart"]}',
+    ]) {
+      expect(check(output), output).toEqual(['the admin password']);
+    }
+    expect(check('see postgres://admin@host')).toEqual(['postgres://']);
+  });
+});
+
 describePg('the db:provision command', () => {
   // Spawns tsx; Windows CI needs far more than vitest's 5 s.
   it('db:provision prints no password', { timeout: 120_000 }, async () => {
@@ -55,17 +139,11 @@ describePg('the db:provision command', () => {
     const args = ['--database', names.database, '--owner', names.owner, '--app', names.app];
     const adminPassword = decodeURIComponent(new URL(adminUrl()).password);
     const secrets = [ownerPassword, appPassword, adminUrl(), 'postgres://', 'postgresql://'];
-    if (adminPassword !== '') secrets.push(adminPassword);
-    // The names are meant to be printed, and a short admin password (CI's is `rampart`) can be
-    // part of them; so they are taken out first, and any secret left in the output is a leak.
     const expectNoSecret = (output: string, label: string) => {
-      const withoutNames = Object.values(names).reduce(
-        (text, name) => text.replaceAll(name, '<name>'),
-        output,
-      );
-      for (const secret of secrets) {
-        expect(withoutNames.includes(secret), `${label}: ${output}`).toBe(false);
-      }
+      expect(
+        leaks(output, { secrets, adminPassword, names: Object.values(names) }),
+        `${label}: ${output}`,
+      ).toEqual([]);
     };
 
     const first = provision(args, env);
