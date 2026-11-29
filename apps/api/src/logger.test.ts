@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { DrizzleQueryError } from 'drizzle-orm/errors';
 import { pino } from 'pino';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -243,6 +244,27 @@ describe('database errors', () => {
         }),
       ],
     ]);
+
+    // The server's own message can hold a value too: here the parameter it couldn't read as a
+    // number. postgres.js keeps the statement and parameters on its error unenumerated, so pino
+    // never copied those, but it copied the message.
+    const unreadable: unknown = await h.db
+      .execute(sql`select ${'u1-not-a-number-4417'}::int as n`)
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+    const serverError = (unreadable as DrizzleQueryError).cause;
+    expect(serverError).toBeInstanceOf(Error);
+    expect((serverError as Error).message).toContain('u1-not-a-number-4417');
+    const before = lines.length;
+    log.error({ err: unreadable }, 'request failed');
+    log.error({ err: serverError }, 'server error');
+    expect(lines.slice(before).map((line) => line.err)).toEqual([
+      { type: 'DrizzleQueryError', errorCode: '22P02' },
+      { type: 'PostgresError', errorCode: '22P02' },
+    ]);
+    expect(JSON.stringify(lines.slice(before))).not.toContain('u1-not-a-number-4417');
 
     // Other errors log as they always have: pino's own serializer, message, stack and fields.
     const plain = Object.assign(new Error('a plain failure'), { reason: 'kept as today' });
