@@ -9,6 +9,7 @@ import {
   KeyLockError,
   keyFileSddl,
   lockKeyFile,
+  resolveSddlSid,
   type RunTool,
   type ToolResult,
 } from './key-acl';
@@ -20,6 +21,7 @@ const WHOAMI = win32.join(SYSTEM32, 'whoami.exe');
 const USERS = 'S-1-5-32-545';
 const EVERYONE = 'S-1-1-0';
 const SYSTEM = 'S-1-5-18';
+const ADMINISTRATORS = 'S-1-5-32-544';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -54,6 +56,17 @@ function entrySids(sddl: string): string[] {
   return [...sddl.matchAll(/\(([^;()]*;){5}([^;()]+)\)/g)].map((match) => match[2] ?? '');
 }
 
+/** The SIDs in an SDDL DACL's entries, sorted, each alias resolved for the running account. */
+function resolvedSids(sddl: string): string[] {
+  const account = currentAccountSid();
+  return entrySids(sddl)
+    .map((field) => resolveSddlSid(field, account))
+    .sort();
+}
+
+/** What a locked key file's entries resolve to: this account and Administrators. */
+const lockedSids = (): string[] => [ADMINISTRATORS, currentAccountSid()].sort();
+
 /** The real tools, run as the module would, with every call recorded. */
 function recordingRun(): { calls: { file: string; args: readonly string[] }[]; run: RunTool } {
   const calls: { file: string; args: readonly string[] }[] = [];
@@ -61,6 +74,30 @@ function recordingRun(): { calls: { file: string; args: readonly string[] }[]; r
     calls.push({ file, args });
     const result = spawnSync(file, args, { windowsHide: true, shell: false });
     return { status: result.status, stdout: result.stdout.toString('latin1') };
+  };
+  return { calls, run };
+}
+
+/**
+ * whoami answers `sid`, icacls /save writes `sddl` as icacls does (UTF-16LE), and every other
+ * icacls call succeeds without changing anything. Each call is recorded.
+ */
+function fakeTools(
+  sid: string,
+  sddl: string,
+  whoamiStatus = 0,
+): { calls: readonly string[][]; run: RunTool } {
+  const calls: string[][] = [];
+  const run: RunTool = (file, args): ToolResult => {
+    calls.push([file, ...args]);
+    if (file === WHOAMI) {
+      return { status: whoamiStatus, stdout: `"shop\\a, ""b""","${sid}"\r\n` };
+    }
+    const out = args[args.indexOf('/save') + 1];
+    if (out !== undefined && args.includes('/save')) {
+      writeFileSync(out, Buffer.from(`rampart-secret.key\r\n${sddl}\r\n`, 'utf16le'));
+    }
+    return { status: 0, stdout: '' };
   };
   return { calls, run };
 }
@@ -115,22 +152,9 @@ describe('checkKeyFileLocked', () => {
 
   it.runIf(onWindows)('the ACL is read by SID, aliases included (Windows)', () => {
     const path = emptyFile(scratch());
-    /** whoami answers `sid`, and icacls /save writes `sddl` as icacls does (UTF-16LE). */
-    function fake(sid: string, sddl: string, whoamiStatus = 0): RunTool {
-      return (file, args): ToolResult => {
-        if (file === WHOAMI) {
-          return { status: whoamiStatus, stdout: `"shop\\a, ""b""","${sid}"\r\n` };
-        }
-        const out = args[args.indexOf('/save') + 1];
-        if (out !== undefined && args.includes('/save')) {
-          writeFileSync(out, Buffer.from(`rampart-secret.key\r\n${sddl}\r\n`, 'utf16le'));
-        }
-        return { status: 0, stdout: '' };
-      };
-    }
     const service = 'S-1-5-80-1-2-3-4-5';
     const check = (sid: string, sddl: string, status = 0) =>
-      checkKeyFileLocked(path, { run: fake(sid, sddl, status) });
+      checkKeyFileLocked(path, { run: fakeTools(sid, sddl, status).run });
     const problems = (sid: string, sddl: string, status = 0) => {
       const result = check(sid, sddl, status);
       return result.ok ? [] : result.problems;
@@ -158,6 +182,51 @@ describe('checkKeyFileLocked', () => {
     expect(problems(service, 'nonsense').join('\n')).toMatch(/can't be read/);
     expect(problems(service, `D:PAI(A;;FA;;;${service})`, 1).join('\n')).toMatch(
       /whoami exit code 1/,
+    );
+  });
+
+  it.runIf(onWindows)('the built-in Administrator, written LA, is this account (Windows)', () => {
+    // Windows writes a machine's RID-500 account as LA and its RID-501 account as LG, as a CI
+    // runner's account is: the alias stands for that machine's SID, so it is resolved against it.
+    const path = emptyFile(scratch());
+    const domain = 'S-1-5-21-2315611937-1800655502-2561009274';
+    const administrator = `${domain}-500`;
+    const guest = `${domain}-501`;
+    const problems = (sid: string, sddl: string) => {
+      const result = checkKeyFileLocked(path, { run: fakeTools(sid, sddl).run });
+      return result.ok ? [] : result.problems;
+    };
+
+    expect(problems(administrator, 'D:PAI(A;;FA;;;LA)(A;;FA;;;BA)')).toEqual([]);
+    expect(problems(guest, 'D:PAI(A;;FA;;;LG)(A;;FA;;;BA)')).toEqual([]);
+    // Locking leaves the LA entry alone: it is the account's own.
+    const locking = fakeTools(administrator, 'D:PAI(A;;FA;;;LA)(A;;FA;;;BA)');
+    lockKeyFile(path, { run: locking.run });
+    expect(locking.calls.some((call) => call.includes('/remove'))).toBe(false);
+
+    // Every refusal still holds for an account written LA, each extra entry named by its SID.
+    expect(problems(administrator, 'D:PAI(A;;FA;;;LA)(A;;FR;;;BU)')).toEqual([
+      `gives access to ${USERS}, which is not this account or Administrators`,
+    ]);
+    expect(problems(administrator, 'D:PAI(A;;FA;;;LA)(A;;FR;;;LG)')).toEqual([
+      `gives access to ${guest}, which is not this account or Administrators`,
+    ]);
+    expect(problems(administrator, 'D:PAI(D;;FA;;;LA)(A;;FA;;;BA)')).toEqual([
+      `has a deny entry for ${administrator}; only allow entries belong`,
+      `this account (${administrator}) can't read it`,
+    ]);
+    expect(problems(administrator, 'D:AI(A;;FA;;;LA)(A;;FA;;;BA)')).toEqual([
+      'inherits entries from its folder',
+    ]);
+    expect(problems(administrator, 'D:PAI(A;;FW;;;LA)(A;;FA;;;BA)')).toEqual([
+      `this account (${administrator}) can't read it`,
+    ]);
+    // LA is another machine account's entry when this account isn't RID 500 in that domain.
+    expect(problems(`${domain}-1001`, `D:PAI(A;;FA;;;${domain}-1001)(A;;FA;;;LA)`)).toEqual([
+      `gives access to ${administrator}, which is not this account or Administrators`,
+    ]);
+    expect(problems('S-1-5-80-1-2-3-4-5', 'D:PAI(A;;FA;;;S-1-5-80-1-2-3-4-5)(A;;FA;;;LA)')).toEqual(
+      ['gives access to LA, which is not this account or Administrators'],
     );
   });
 });
@@ -213,7 +282,7 @@ describe('lockKeyFile', () => {
     const sddl = keyFileSddl(path);
     expect(sddl.startsWith('D:P')).toBe(true);
     expect(sddl).not.toContain(';ID;');
-    expect(entrySids(sddl).sort()).toEqual(['BA', currentAccountSid()].sort());
+    expect(resolvedSids(sddl)).toEqual(lockedSids());
     // Locking again changes nothing.
     lockKeyFile(path);
     expect(keyFileSddl(path)).toBe(sddl);
@@ -227,7 +296,7 @@ describe('lockKeyFile', () => {
     expect(entrySids(keyFileSddl(path))).toContain('SY');
     lockKeyFile(path);
     expect(checkKeyFileLocked(path)).toEqual({ ok: true });
-    expect(entrySids(keyFileSddl(path)).sort()).toEqual(['BA', currentAccountSid()].sort());
+    expect(resolvedSids(keyFileSddl(path))).toEqual(lockedSids());
   });
 
   it.runIf(!onWindows)('a new file is left 0600 and owned by this process (POSIX)', () => {
@@ -276,5 +345,25 @@ describe('currentAccountSid', () => {
     expect(() => currentAccountSid({ run: () => ({ status: 0, stdout: 'no sid' }) })).toThrow(
       /whoami/,
     );
+  });
+});
+
+describe('resolveSddlSid', () => {
+  it('resolves SDDL aliases to the SIDs they stand for, on any platform', () => {
+    const domain = 'S-1-5-21-2315611937-1800655502-2561009274';
+    // The machine-relative LA and LG, against the account's own domain.
+    expect(resolveSddlSid('LA', `${domain}-500`)).toBe(`${domain}-500`);
+    expect(resolveSddlSid('LG', `${domain}-500`)).toBe(`${domain}-501`);
+    expect(resolveSddlSid('LA', `${domain}-1001`)).toBe(`${domain}-500`);
+    // Well-known aliases and numeric SIDs, whatever the account.
+    expect(resolveSddlSid('BA', `${domain}-500`)).toBe(ADMINISTRATORS);
+    expect(resolveSddlSid('SY', 'S-1-5-80-1-2-3-4-5')).toBe(SYSTEM);
+    expect(resolveSddlSid(`${domain}-1001`, `${domain}-500`)).toBe(`${domain}-1001`);
+    // An account with no domain to resolve against, an alias Rampart can't resolve and names
+    // that only look like keys stay as written: none of them is ever taken for the account.
+    expect(resolveSddlSid('LA', SYSTEM)).toBe('LA');
+    expect(resolveSddlSid('DA', `${domain}-500`)).toBe('DA');
+    expect(resolveSddlSid('constructor', `${domain}-500`)).toBe('constructor');
+    expect(resolveSddlSid('__proto__', `${domain}-500`)).toBe('__proto__');
   });
 });

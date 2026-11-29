@@ -21,6 +21,7 @@ import {
   KeyLockError,
   keyFileSddl,
   lockKeyFile,
+  resolveSddlSid,
 } from './key-acl';
 import {
   loadSecretKey,
@@ -333,9 +334,11 @@ describe('concurrent starts agree on one key', () => {
 describe('a new key file is locked to the account that runs Rampart', () => {
   const onWindows = process.platform === 'win32';
 
-  /** The SIDs in an SDDL DACL's entries, aliases as written. */
-  const entrySids = (sddl: string) =>
-    [...sddl.matchAll(/\(([^;()]*;){5}([^;()]+)\)/g)].map((match) => match[2] ?? '');
+  /** The SIDs in an SDDL DACL's entries, sorted, each alias resolved for the running account. */
+  const entrySids = (sddl: string, account: string) =>
+    [...sddl.matchAll(/\(([^;()]*;){5}([^;()]+)\)/g)]
+      .map((match) => resolveSddlSid(match[2] ?? '', account))
+      .sort();
 
   it.runIf(onWindows)('a new key file is locked to its account (Windows)', () => {
     const path = join(scratch(), 'data', 'rampart-secret.key');
@@ -345,7 +348,8 @@ describe('a new key file is locked to the account that runs Rampart', () => {
     expect(sddl).toMatch(/^D:PA?I?\(/);
     expect(sddl).not.toContain(';ID;');
     expect(sddl).not.toMatch(/\((?!A;)/);
-    expect(entrySids(sddl).sort()).toEqual(['BA', currentAccountSid()].sort());
+    const account = currentAccountSid();
+    expect(entrySids(sddl, account)).toEqual(['S-1-5-32-544', account].sort());
     expect(checkKeyFileLocked(path)).toEqual({ ok: true });
   });
 
