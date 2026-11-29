@@ -40,7 +40,13 @@ export async function runPgMigrations(
     await migrate(drizzle(sql), { migrationsFolder });
   } finally {
     try {
-      if (locked) await sql`select pg_advisory_unlock(${MIGRATION_LOCK_KEY})`;
+      if (locked) {
+        // A failed migration leaves the session in an aborted transaction, where every statement,
+        // the unlock included, fails with 25P02; and a session advisory lock survives ROLLBACK.
+        // So end the transaction first, then release the lock in this session, before returning.
+        await sql`rollback`.catch(() => undefined);
+        await sql`select pg_advisory_unlock(${MIGRATION_LOCK_KEY})`;
+      }
     } finally {
       // Ending the session frees the lock even if the unlock itself failed.
       await sql.end({ timeout: 5 });

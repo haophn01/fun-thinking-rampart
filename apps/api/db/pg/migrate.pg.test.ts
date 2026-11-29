@@ -121,6 +121,9 @@ describePg('runPgMigrations', () => {
 
   it('a failed migration rolls back and frees the lock', { timeout: 60_000 }, async () => {
     const { url } = await scratchDb('failing');
+    // A session opened before the failing run, so it can't be helped by any later cleanup.
+    const probe = postgres(url, { max: 1, onnotice: () => undefined });
+    await probe`select 1`;
     const error: unknown = await runPgMigrations(url, {
       migrationsFolder: folderWithFailingSecond(),
     }).then(
@@ -133,6 +136,15 @@ describePg('runPgMigrations', () => {
     // One transaction: the baseline's tables went with the failing migration's.
     expect(await publicTables(url)).toEqual([]);
     expect(await recorded(url)).toEqual([]);
+    // The lock must be released in-session, before the migrator returns: a session that was
+    // already open must win it on the first try, with no wait for server-side cleanup.
+    try {
+      const won = await probe`select pg_try_advisory_lock(${MIGRATION_LOCK_KEY}) as won`;
+      expect(won).toEqual([{ won: true }]);
+      await probe`select pg_advisory_unlock(${MIGRATION_LOCK_KEY})`;
+    } finally {
+      await probe.end({ timeout: 5 });
+    }
     const locks = await query<{ held: number }>(
       url,
       `select count(*)::int as held from pg_locks where locktype = 'advisory'
