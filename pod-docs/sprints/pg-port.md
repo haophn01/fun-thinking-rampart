@@ -2,7 +2,7 @@
 
 _From plan: pod-docs/plans/postgres-object-storage.md · Slug: pg-port · Status: active · Generated: 2026-11-28_
 
-<!-- autopilot-run: started=2026-11-28T10:00:00-08:00 sprints=1 waves=2 -->
+<!-- autopilot-run: started=2026-11-28T10:00:00-08:00 sprints=1 waves=3 -->
 
 ## Status board
 
@@ -14,7 +14,7 @@ _From plan: pod-docs/plans/postgres-object-storage.md · Slug: pg-port · Status
 | 2 | V1 | Engine-neutral evidence, policies, uploads | pg-port-V1 | #62 | done | d7364d9 | F1 |
 | 2 | S1 | Engine-neutral SSP data, SSP export and lint, route matrix | pg-port-S1 | #62 | done | d7364d9 | F1 |
 | 2 | E1 | e2e servers get their own Postgres databases; CI e2e Postgres with TLS | pg-port-E1 | #62 | done | d7364d9 | F1 |
-| 3 | X1 | The switch: app, harness, server, CLIs and e2e on Postgres; lint bans | pg-port-X1 | — | pending | — | A1, G1, V1, S1, E1 |
+| 3 | X1 | The switch: app, harness, server, CLIs and e2e on Postgres; lint bans | pg-port-X1 | #64 | done | 8998b50 | A1, G1, V1, S1, E1 |
 | 4 | R1 | Two-connection race tests: replay guard, recovery codes, audit chain, backfill | pg-port-R1 | — | pending | — | X1 |
 | 4 | D1 | Docs: one engine, writeTx, Smoke recipe on Postgres | pg-port-D1 | — | pending | — | X1 |
 
