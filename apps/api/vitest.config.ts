@@ -1,11 +1,14 @@
-import { configDefaults, defineProject } from 'vitest/config';
+import { defineProject } from 'vitest/config';
 
-// The api's SQLite tests. The Postgres suites (`*.pg.test.ts`) run in the root config's `api-pg`
-// project instead, which has their global setup.
+// The api's tests, all on Postgres: the global setup checks TEST_DATABASE_URL's server, makes the
+// run's migrated template database, and drops every database the run made when it ends. Without
+// TEST_DATABASE_URL each suite that builds a harness fails, naming it; the pure suites still run.
 export default defineProject({
   test: {
     name: '@rampart/api',
     environment: 'node',
-    exclude: [...configDefaults.exclude, '**/*.pg.test.ts'],
+    globalSetup: ['src/testing/pg/global-setup.ts'],
+    testTimeout: 30_000,
+    hookTimeout: 60_000,
   },
 });

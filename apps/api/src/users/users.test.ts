@@ -1,5 +1,5 @@
 import { asc, eq } from 'drizzle-orm';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { auditEvent, session, user } from '../db/tables';
 import { first } from '../db';
 import {
@@ -12,20 +12,8 @@ import { ADMIN, START, createHarness, type Client, type Harness } from '../testi
 
 const PASSWORD = 'a long enough password';
 
-/** While set, every audit insert fails, as a database error inside the write would. */
-const auditFault = vi.hoisted(() => ({ fail: false }));
-vi.mock('../audit/record', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../audit/record')>();
-  return {
-    ...actual,
-    recordAudit: (...args: Parameters<typeof actual.recordAudit>) =>
-      auditFault.fail ? Promise.reject(new Error('no')) : actual.recordAudit(...args),
-  };
-});
-
 const harnesses: Harness[] = [];
 afterEach(async () => {
-  auditFault.fail = false;
   for (const h of harnesses.splice(0)) await h.close();
 });
 
@@ -430,8 +418,10 @@ describe('audit of user changes', () => {
     const admin = await h.setupAdmin();
     const carl = await create(admin, { email: 'carl@example.com', displayName: 'Carl' });
     await h.signIn('carl@example.com', PASSWORD);
-    auditFault.fail = true;
+    // A database-level fault: every audit insert fails, as a constraint or I/O error would.
+    const undo = await h.failAuditInsert('audit insert refused for this test');
     const response = await admin.patch(`/api/users/${carl.id}`, { active: false });
+    await undo();
     expect(response.statusCode).toBe(500);
     const row = first(await h.db.select().from(user).where(eq(user.id, carl.id)).limit(1));
     expect(row?.active).toBe(true);

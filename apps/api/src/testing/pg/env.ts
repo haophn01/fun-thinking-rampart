@@ -1,5 +1,8 @@
 import postgres from 'postgres';
 import { describe } from 'vitest';
+import { describeUrl, redactPassword } from '../../security/database-url';
+
+export { describeUrl, redactPassword };
 
 /** What the Postgres global setup throws in CI when there is no database to test against. */
 export const PG_REQUIRED_IN_CI = 'TEST_DATABASE_URL is not set; CI must run the Postgres tests';
@@ -11,6 +14,17 @@ export const MIN_SERVER_VERSION_NUM = 170000;
 export function pgTestUrl(env: NodeJS.ProcessEnv = process.env): string | null {
   const url = env.TEST_DATABASE_URL;
   return url === undefined || url === '' ? null : url;
+}
+
+/** What every api suite that needs a database says when TEST_DATABASE_URL is unset or empty. */
+export const TEST_DATABASE_URL_REQUIRED =
+  'TEST_DATABASE_URL is not set: the api tests need Postgres (see the Smoke recipe)';
+
+/** The admin URL of the test Postgres, or a throw with `TEST_DATABASE_URL_REQUIRED`. */
+export function requireTestDatabaseUrl(env: NodeJS.ProcessEnv = process.env): string {
+  const url = pgTestUrl(env);
+  if (url === null) throw new Error(TEST_DATABASE_URL_REQUIRED);
+  return url;
 }
 
 /** `describe` when `env` names a test database, otherwise `describe.skip`. */
@@ -29,34 +43,6 @@ export function checkPgTestEnv(env: NodeJS.ProcessEnv = process.env): string | n
   const url = pgTestUrl(env);
   if (url === null && env.CI === 'true') throw new Error(PG_REQUIRED_IN_CI);
   return url;
-}
-
-/** `text` with the URL's password (raw and decoded) replaced, so no message can leak it. */
-export function redactPassword(text: string, url: string): string {
-  let password: string;
-  try {
-    password = new URL(url).password;
-  } catch {
-    return text;
-  }
-  if (password === '') return text;
-  let decoded = password;
-  try {
-    decoded = decodeURIComponent(password);
-  } catch {
-    // A malformed escape: only the raw form can appear.
-  }
-  return text.split(password).join('***').split(decoded).join('***');
-}
-
-/** host:port/database of a URL, never its credentials. */
-export function describeUrl(url: string): string {
-  try {
-    const parsed = new URL(url);
-    return `${parsed.hostname}:${parsed.port || '5432'}${parsed.pathname}`;
-  } catch {
-    return 'an unparsable URL';
-  }
 }
 
 interface ServerFacts {

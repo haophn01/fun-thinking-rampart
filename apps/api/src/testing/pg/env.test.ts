@@ -3,12 +3,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import setup from './global-setup';
 import {
   PG_REQUIRED_IN_CI,
+  TEST_DATABASE_URL_REQUIRED,
   checkPgServer,
   checkPgTestEnv,
   describePg,
   describePgFor,
   pgTestUrl,
+  requireTestDatabaseUrl,
 } from './env';
+import { leaseDatabase } from './databases';
+import { createHarness } from '../harness';
 import { createScratchDatabase, scratchDatabaseName, withDatabase } from './scratch';
 
 afterEach(() => {
@@ -179,4 +183,22 @@ describe('the global setup checks the server', () => {
       }
     },
   );
+});
+
+describe('the api suites need Postgres', () => {
+  it('the api suites need TEST_DATABASE_URL', async () => {
+    const message =
+      'TEST_DATABASE_URL is not set: the api tests need Postgres (see the Smoke recipe)';
+    expect(TEST_DATABASE_URL_REQUIRED).toBe(message);
+    expect(() => requireTestDatabaseUrl({})).toThrow(message);
+    expect(() => requireTestDatabaseUrl({ TEST_DATABASE_URL: '' })).toThrow(message);
+    expect(requireTestDatabaseUrl({ TEST_DATABASE_URL: 'postgres://a@h:1/d' })).toBe(
+      'postgres://a@h:1/d',
+    );
+
+    // A lease, and so every harness, refuses with the same message before connecting.
+    vi.stubEnv('TEST_DATABASE_URL', '');
+    await expect(leaseDatabase()).rejects.toThrow(message);
+    await expect(createHarness()).rejects.toThrow(message);
+  });
 });

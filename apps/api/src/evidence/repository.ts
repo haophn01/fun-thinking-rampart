@@ -1,8 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { loadCatalog, type ObjectiveId } from '@rampart/catalog';
 import { and, desc, eq, inArray, max } from 'drizzle-orm';
-import { alias } from 'drizzle-orm/sqlite-core';
-import { first, writeTx, type AppDb } from '../db';
+import { alias, first, writeTx, type AppDb } from '../db';
 import { evidenceItem, evidenceLink, evidenceVersion, user } from '../db/tables';
 import { StorageError, sha256Hex, type FileStore } from '../../storage';
 import { findActiveAssessment, type Actor } from '../assessment/repository';

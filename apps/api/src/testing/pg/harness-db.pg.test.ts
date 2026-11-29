@@ -7,7 +7,7 @@ import {
   evidenceVersion,
   session,
   user,
-} from '../../../db/pg/schema';
+} from '../../db/tables';
 import { sha256Hex } from '../../../storage';
 import { base32Decode } from '../../auth/mfa/base32';
 import { totpAt } from '../../auth/mfa/totp';
@@ -193,6 +193,26 @@ describePg('the Postgres harness DB helpers', () => {
     await expect(
       h.seedFileVersion({ evidenceItemId: 'nope', bytes: first, fileName: 'c.pdf' }),
     ).rejects.toThrow(/^no evidence item nope$/);
+  });
+
+  it('secretKeyHex must be 64 hex', async () => {
+    const message = 'secretKeyHex must be 64 hex characters';
+    // Refused before a database is leased: nothing to release.
+    await expect(createHarnessDb({ secretKeyHex: 'abc' })).rejects.toThrow(message);
+    await expect(createHarnessDb({ secretKeyHex: 'g'.repeat(64) })).rejects.toThrow(message);
+    await expect(createHarnessDb({ secretKeyHex: `${'a'.repeat(64)}0` })).rejects.toThrow(message);
+    await expect(createHarnessDb({ secretKeyHex: '' })).rejects.toThrow(message);
+
+    // null is a random 32-byte key, a new one each time; upper-case hex is a key like any other.
+    const one = await createHarnessDb({ secretKeyHex: null });
+    open.push(one);
+    const two = await createHarnessDb({ secretKeyHex: null });
+    open.push(two);
+    expect(one.secretKey).toHaveLength(32);
+    expect(one.secretKey.equals(two.secretKey)).toBe(false);
+    const upper = await createHarnessDb({ secretKeyHex: 'AB'.repeat(32) });
+    open.push(upper);
+    expect(upper.secretKey.equals(Buffer.alloc(32, 0xab))).toBe(true);
   });
 
   it('close releases once', async () => {

@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { and, eq, isNull, max } from 'drizzle-orm';
-import type { PgAppDb, PgHandle } from '../../../db/pg/client';
-import { evidenceItem, evidenceVersion, session, user } from '../../../db/pg/schema';
+import type { AppDb, PgHandle } from '../../db';
+import { evidenceItem, evidenceVersion, session, user } from '../../db/tables';
 import { createMemoryStore, type MemoryFileStore } from '../../../storage';
 import { base32Decode } from '../../auth/mfa/base32';
 import { totpAt } from '../../auth/mfa/totp';
@@ -11,9 +11,10 @@ import {
   HARNESS_MFA_SECRET,
   HARNESS_SECRET_KEY,
   START,
+  createClock,
   type Clock,
   type SeedFileVersion,
-} from '../harness';
+} from '../fixtures';
 import { leaseDatabase } from './databases';
 
 export interface HarnessDbOptions {
@@ -30,7 +31,7 @@ export interface HarnessDbOptions {
  * DB helpers, for a harness that wraps `buildApp` around it.
  */
 export interface HarnessDb {
-  db: PgAppDb;
+  db: AppDb;
   handle: PgHandle;
   /** The leased database's URL. */
   url: string;
@@ -58,21 +59,11 @@ export interface HarnessDb {
   close(): Promise<void>;
 }
 
+/** A master key as `RAMPART_SECRET_KEY` holds it: 32 bytes in hex. */
+const SECRET_KEY_HEX = /^[0-9a-f]{64}$/i;
+
 /** Emails are stored trimmed and lowercased. */
 const storedEmail = (email: string) => email.trim().toLowerCase();
-
-function createClock(start: Date): Clock {
-  let current = new Date(start.getTime());
-  return {
-    now: () => new Date(current.getTime()),
-    set: (at) => {
-      current = new Date(at.getTime());
-    },
-    advance: (ms) => {
-      current = new Date(current.getTime() + ms);
-    },
-  };
-}
 
 /** A leased, migrated, empty Postgres database with the SQLite harness's DB helpers. */
 export async function createHarnessDb(options: HarnessDbOptions = {}): Promise<HarnessDb> {
@@ -80,6 +71,9 @@ export async function createHarnessDb(options: HarnessDbOptions = {}): Promise<H
   const clock = createClock(options.start ?? START);
   const secretKeyHex =
     options.secretKeyHex === undefined ? HARNESS_SECRET_KEY : options.secretKeyHex;
+  if (secretKeyHex !== null && !SECRET_KEY_HEX.test(secretKeyHex)) {
+    throw new Error('secretKeyHex must be 64 hex characters');
+  }
   const secretKey = secretKeyHex === null ? randomBytes(32) : Buffer.from(secretKeyHex, 'hex');
   const keys = deriveKeys(secretKey);
   const lease = await leaseDatabase();

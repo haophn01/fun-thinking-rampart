@@ -1,15 +1,12 @@
-// pg-port: sqlite-sync
 import { spawn, spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import Database from 'better-sqlite3';
 import { asc } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/better-sqlite3';
-import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { afterEach, describe, expect, it } from 'vitest';
-import { openDb } from '../../db/client';
+import { openPgDb } from '../db';
 import { auditEvent } from '../db/tables';
+import { leaseDatabase, type Lease } from '../testing/pg/databases';
 import { verifyAuditChain } from './chain';
 
 const apiRoot = resolve(import.meta.dirname, '..', '..');
@@ -18,8 +15,10 @@ const PORT = 3812; // outside the ranges Windows reserves (see known-issues/wind
 const LEGACY_EVENTS = 12;
 
 const dirs: string[] = [];
-afterEach(() => {
+const leases: Lease[] = [];
+afterEach(async () => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  for (const lease of leases.splice(0)) await lease.release();
 });
 
 function tempDir(): string {
@@ -29,46 +28,32 @@ function tempDir(): string {
 }
 
 /**
- * A DB as the code before the chain left it: migrated up to `upTo` (all of them by default), then
- * holding audit events with no hash, written by raw SQL as the old `recordAudit` stored them.
+ * A migrated database holding audit events with no hash, as the code before the chain stored
+ * them: plain inserts, which the append-only trigger allows. Its pool is closed again, so the
+ * spawned process is the only one writing. Returns the database's URL.
  */
-function legacyDb(dir: string, upTo?: string): string {
-  const folder = join(dir, 'migrations');
-  cpSync(join(apiRoot, 'db', 'migrations'), folder, { recursive: true });
-  if (upTo !== undefined) {
-    const journalPath = join(folder, 'meta', '_journal.json');
-    const journal = JSON.parse(readFileSync(journalPath, 'utf8')) as { entries: { tag: string }[] };
-    journal.entries = journal.entries.filter((entry) => entry.tag <= upTo);
-    writeFileSync(journalPath, JSON.stringify(journal));
-  }
-  const path = join(dir, 'legacy.sqlite');
-  const sqlite = new Database(path);
-  sqlite.pragma('journal_mode = WAL');
-  migrate(drizzle(sqlite), { migrationsFolder: folder });
-  const insert = sqlite.prepare(
-    'insert into audit_event (at, action, entity_type, entity_id, before, after, request_id) values (?, ?, ?, ?, ?, ?, ?)',
-  );
+async function legacyDb(): Promise<string> {
+  const lease = await leaseDatabase();
+  leases.push(lease);
   for (let i = 0; i < LEGACY_EVENTS; i += 1) {
-    insert.run(
-      new Date(Date.UTC(2026, 10, 1, 9, i)).toISOString(),
-      'objective_result.updated',
-      'objective_result',
-      `3.1.${String(i)}[a]`,
-      i % 2 === 0 ? null : '{"status":"met"}',
-      `{"status":"not_met","n":${String(i)}}`,
-      i % 3 === 0 ? null : `old-${String(i)}`,
-    );
+    await lease.handle.db.insert(auditEvent).values({
+      at: new Date(Date.UTC(2026, 10, 1, 9, i)).toISOString(),
+      action: 'objective_result.updated',
+      entityType: 'objective_result',
+      entityId: `3.1.${String(i)}[a]`,
+      before: i % 2 === 0 ? null : '{"status":"met"}',
+      after: `{"status":"not_met","n":${String(i)}}`,
+      requestId: i % 3 === 0 ? null : `old-${String(i)}`,
+    });
   }
-  sqlite.close();
-  rmSync(folder, { recursive: true, force: true });
-  return path;
+  return lease.url;
 }
 
-/** Every event is hashed and the chain verifies, over the whole file. */
-async function expectChained(path: string): Promise<void> {
-  const handle = openDb(path);
+/** Every event is hashed and the chain verifies, over the whole log. */
+async function expectChained(url: string): Promise<void> {
+  const handle = openPgDb(url, { max: 1 });
   try {
-    const rows = handle.db.select().from(auditEvent).orderBy(asc(auditEvent.id)).all();
+    const rows = await handle.db.select().from(auditEvent).orderBy(asc(auditEvent.id));
     expect(rows).toHaveLength(LEGACY_EVENTS);
     expect(rows.every((row) => row.hash !== null)).toBe(true);
     expect(await verifyAuditChain(handle.db, new Date())).toMatchObject({
@@ -78,15 +63,15 @@ async function expectChained(path: string): Promise<void> {
       headHash: rows.at(-1)?.hash,
     });
   } finally {
-    handle.sqlite.close();
+    await handle.close();
   }
 }
 
-function baseEnv(dir: string, databasePath: string): Record<string, string> {
+function baseEnv(dir: string, databaseUrl: string): Record<string, string> {
   return {
     PATH: process.env.PATH ?? '',
     SYSTEMROOT: process.env.SYSTEMROOT ?? '',
-    DATABASE_PATH: databasePath,
+    DATABASE_URL: databaseUrl,
     STORAGE_PATH: join(dir, 'files'),
     SECRET_KEY_PATH: join(dir, 'rampart-secret.key'),
   };
@@ -96,11 +81,10 @@ describe('the migrate command', () => {
   // Spawns tsx; Windows CI needs far more than vitest's 5 s.
   it('db:migrate chains a legacy log', { timeout: 120_000 }, async () => {
     const dir = tempDir();
-    // Built before sec-auth: the migration adds the hash columns, then the backfill fills them.
-    const path = legacyDb(dir, '0005_ssp_data');
+    const url = await legacyDb();
     const result = spawnSync(process.execPath, ['--import', 'tsx', 'db/migrate.ts'], {
       cwd: apiRoot,
-      env: baseEnv(dir, path),
+      env: baseEnv(dir, url),
       encoding: 'utf8',
       timeout: 100_000,
     });
@@ -109,19 +93,19 @@ describe('the migrate command', () => {
     expect(output).toContain(`"chained":${String(LEGACY_EVENTS)}`);
     expect(output).toContain('audit events chained');
     expect(output).not.toContain('"level":40');
-    await expectChained(path);
+    await expectChained(url);
 
     // A second run is a no-op: nothing to chain, nothing logged about it.
     const again = spawnSync(process.execPath, ['--import', 'tsx', 'db/migrate.ts'], {
       cwd: apiRoot,
-      env: baseEnv(dir, path),
+      env: baseEnv(dir, url),
       encoding: 'utf8',
       timeout: 100_000,
     });
     const againOutput = `${again.stdout}${again.stderr}`;
     expect(again.status, againOutput).toBe(0);
     expect(againOutput).not.toContain('chained');
-    await expectChained(path);
+    await expectChained(url);
   });
 });
 
@@ -129,11 +113,11 @@ describe('the server', () => {
   // Spawns tsx and waits for it to listen; Windows CI needs far more than vitest's 5 s.
   it('the server chains a legacy log before it listens', { timeout: 120_000 }, async () => {
     const dir = tempDir();
-    // As the human's DB is today: every migration applied, the events not yet hashed.
-    const path = legacyDb(dir);
+    // Every migration applied, the events not yet hashed.
+    const url = await legacyDb();
     const child = spawn(process.execPath, ['--import', 'tsx', 'src/server.ts'], {
       cwd: apiRoot,
-      env: { ...baseEnv(dir, path), API_PORT: String(PORT) },
+      env: { ...baseEnv(dir, url), API_PORT: String(PORT) },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let output = '';
@@ -173,6 +157,6 @@ describe('the server', () => {
       child.kill();
       await exited;
     }
-    await expectChained(path);
+    await expectChained(url);
   });
 });

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { errorEnvelopeSchema } from '../contract';
 import { AppError } from '../errors';
 import { createHarness, type Harness } from '../testing/harness';
-import { first, inWriteTx, ping, readTx, writeTx } from './index';
+import { first, inWriteTx, openPgDb, ping, readTx, writeTx, WRITE_LOCK_KEY } from './index';
 import { assessment } from './tables';
 
 const CATALOG = 'nist-800-171-r2@1.0.0';
@@ -198,5 +198,133 @@ describe('writeTx', () => {
     const body = errorEnvelopeSchema.parse(down.json());
     expect(body.error.code).toBe('db_unavailable');
     expect(body.error.requestId).toBe(down.headers['x-request-id']);
+  });
+});
+
+/** A second pool on the harness's database, as another app process would have. */
+const pools: { close(): Promise<void> }[] = [];
+afterEach(async () => {
+  for (const pool of pools.splice(0)) await pool.close();
+});
+
+function secondPool(h: Harness) {
+  const handle = openPgDb(h.url, { max: 2 });
+  pools.push(handle);
+  return handle;
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+describe('writeTx on Postgres', () => {
+  it('the write lock spans pools', async () => {
+    const h = await harness();
+    const other = secondPool(h);
+    const steps: string[] = [];
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let locked: () => void = () => undefined;
+    const isLocked = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+
+    const one = writeTx(other.db, async (tx) => {
+      await tx.insert(assessment).values({ id: 'from-pool-b', catalogVersion: CATALOG });
+      steps.push('b holds the lock');
+      locked();
+      await held;
+      steps.push('b commits');
+    });
+    await isLocked;
+    let seen: string[] = [];
+    const two = writeTx(h.db, async (tx) => {
+      steps.push('a starts');
+      // READ COMMITTED: the first read after the lock sees the other pool's commit.
+      const rows = await tx.select({ id: assessment.id }).from(assessment);
+      seen = rows.map((row) => row.id);
+      await tx.insert(assessment).values({ id: 'from-pool-a', catalogVersion: CATALOG });
+    });
+    // Long enough for pool A to have started, had the lock let it.
+    await sleep(150);
+    expect(steps).toEqual(['b holds the lock']);
+    release();
+    await Promise.all([one, two]);
+
+    expect(steps).toEqual(['b holds the lock', 'b commits', 'a starts']);
+    expect(seen).toEqual(['from-pool-b']);
+    expect(await ids(h)).toEqual(['from-pool-a', 'from-pool-b']);
+  });
+
+  it('a lock wait times out', async () => {
+    const h = await harness();
+    const other = secondPool(h);
+    // Another session holds the write lock, as a writer in another process would.
+    const holder = await other.sql.reserve();
+    try {
+      await holder`select pg_advisory_lock(${WRITE_LOCK_KEY})`;
+      const fn = vi.fn(async (tx: Parameters<Parameters<typeof writeTx>[1]>[0]) => {
+        await tx.insert(assessment).values({ id: 'never', catalogVersion: CATALOG });
+      });
+      const started = Date.now();
+      const error: unknown = await writeTx(h.db, fn, { lockTimeoutMs: 200 }).catch(
+        (caught: unknown) => caught,
+      );
+      const waited = Date.now() - started;
+      expect(error).toBeInstanceOf(Error);
+      expect(JSON.stringify(error, Object.getOwnPropertyNames(error)) + String(error)).toMatch(
+        /55P03|lock timeout/,
+      );
+      expect(waited).toBeGreaterThanOrEqual(150);
+      expect(waited).toBeLessThan(2000);
+      expect(fn).not.toHaveBeenCalled();
+      expect(await ids(h)).toEqual([]);
+    } finally {
+      await holder`select pg_advisory_unlock(${WRITE_LOCK_KEY})`;
+      holder.release();
+    }
+    // With the lock free again, writes go through.
+    await writeTx(h.db, async (tx) => {
+      await tx.insert(assessment).values({ id: 'after', catalogVersion: CATALOG });
+    });
+    expect(await ids(h)).toEqual(['after']);
+  });
+
+  it('readTx is one read-only snapshot on Postgres', async () => {
+    const h = await harness();
+    const other = secondPool(h);
+    await writeTx(h.db, async (tx) => {
+      await tx.insert(assessment).values({ id: 'before', catalogVersion: CATALOG });
+    });
+
+    let firstDone: () => void = () => undefined;
+    const afterFirstRead = new Promise<void>((resolve) => {
+      firstDone = resolve;
+    });
+    let commitDone: () => void = () => undefined;
+    const committed = new Promise<void>((resolve) => {
+      commitDone = resolve;
+    });
+    const reading = readTx(h.db, async (tx) => {
+      const firstRead = (await tx.select({ id: assessment.id }).from(assessment)).map(
+        (row) => row.id,
+      );
+      firstDone();
+      await committed;
+      const secondRead = (await tx.select({ id: assessment.id }).from(assessment)).map(
+        (row) => row.id,
+      );
+      return { firstRead, secondRead };
+    });
+    await afterFirstRead;
+    // Another pool commits while the read is open.
+    await writeTx(other.db, async (tx) => {
+      await tx.insert(assessment).values({ id: 'mid-read', catalogVersion: CATALOG });
+    });
+    commitDone();
+    const reads = await reading;
+    expect(reads).toEqual({ firstRead: ['before'], secondRead: ['before'] });
+    // Outside the snapshot the commit is there.
+    expect(await ids(h)).toEqual(['before', 'mid-read']);
   });
 });

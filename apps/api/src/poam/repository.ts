@@ -9,8 +9,7 @@ import {
   closeoutConfirmer,
 } from '@rampart/rules/poam';
 import { and, asc, eq } from 'drizzle-orm';
-import { alias } from 'drizzle-orm/sqlite-core';
-import { first, writeTx, type AppDb } from '../db';
+import { alias, first, writeTx, type AppDb } from '../db';
 import { poamItem, user } from '../db/tables';
 import type { Actor } from '../assessment/repository';
 import { evaluateStored, findActiveAssessment, loadInput } from '../assessment/repository';
