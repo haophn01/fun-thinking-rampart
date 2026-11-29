@@ -17,3 +17,7 @@ After pg-port X1 (the api suite on Postgres), every local `pnpm verify` on this 
 **Workaround:** rerun the crashed files alone (`corepack pnpm exec vitest run <file>`), or rerun `pnpm verify`. CI is the gate.
 
 **Fix someday:** a postgres.js or Node change (the lockfile is frozen in pg-port), or keep each vitest worker's pools open across database leases, which changes the lease contract (`harness-db.pg.test.ts › close releases once`). Queued in handoff-queue.md (2026-11-29).
+
+## Update 2026-11-29: it can hit a Playwright worker too
+
+In the data-migration wave 1 check, `pnpm e2e` lost one test to the same exit code 3221226505: `look.spec.ts › auth screens hold the look` failed in 0 ms with "worker process exited unexpectedly". The e2e helpers open Postgres through the same driver, so the e2e workers share the cause. Rerunning `pnpm e2e` passed 28 of 28 (the 2 hosted checks skip without a bucket). Treat a 0 ms failure with that exit code as this crash, and rerun once; a failure with an assertion is a real failure.
