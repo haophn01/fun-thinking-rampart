@@ -1,4 +1,3 @@
-// pg-port: sqlite-sync
 import type { LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { sessionCookieName } from '../auth/cookie';
@@ -275,7 +274,7 @@ async function runFlows(h: Harness): Promise<string[]> {
   expect(signedOut.statusCode).toBeLessThan(300);
 
   // A 500: the database goes away under a signed-in request.
-  h.handle.sqlite.close();
+  await h.closeDatabase();
   const failed = secrets.response(await admin.get('/api/users'));
   expect(failed.statusCode).toBe(500);
 

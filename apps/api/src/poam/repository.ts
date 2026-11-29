@@ -8,7 +8,7 @@ import {
   closeoutClock,
   closeoutConfirmer,
 } from '@rampart/rules/poam';
-import { and, eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import { first, writeTx, type AppDb } from '../db';
 import { poamItem, user } from '../db/tables';
@@ -114,7 +114,8 @@ async function selectItems(db: Reader, assessmentId: string, id?: string) {
         eq(poamItem.assessmentId, assessmentId),
         id === undefined ? undefined : eq(poamItem.id, id),
       ),
-    );
+    )
+    .orderBy(asc(poamItem.createdAt), asc(poamItem.id));
 }
 
 type ItemJoin = Awaited<ReturnType<typeof selectItems>>[number];

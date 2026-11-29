@@ -1,4 +1,3 @@
-// pg-port: sqlite-sync
 import { afterEach, describe, expect, it } from 'vitest';
 import { auditEvent, policy, policyLink } from '../db/tables';
 import {
@@ -114,14 +113,10 @@ describe('policies', () => {
       const response = await admin.post('/api/policies', body);
       expect(response.statusCode, JSON.stringify(body)).toBe(400);
     }
-    expect(h.db.select().from(policy).all()).toEqual([]);
-    expect(
-      h.db
-        .select()
-        .from(auditEvent)
-        .all()
-        .filter((e) => e.entityType === 'policy'),
-    ).toEqual([]);
+    expect(await h.db.select().from(policy)).toEqual([]);
+    expect((await h.db.select().from(auditEvent)).filter((e) => e.entityType === 'policy')).toEqual(
+      [],
+    );
   });
 
   it('requirement links', async () => {
@@ -137,7 +132,7 @@ describe('policies', () => {
     expect(badError.code).toBe('validation_failed');
     expect(JSON.stringify(badError.details)).toContain('NOPE-1');
     expect(JSON.stringify(badError.details)).toContain('3.1.1');
-    expect(h.db.select().from(policy).all()).toEqual([]);
+    expect(await h.db.select().from(policy)).toEqual([]);
 
     // Duplicates collapse and the list comes back in catalog order.
     const item = await create(admin, {
@@ -145,7 +140,7 @@ describe('policies', () => {
       requirementIds: ['SC.L2-3.13.11', 'AC.L2-3.1.2', 'AC.L2-3.1.1', 'AC.L2-3.1.2'],
     });
     expect(item.requirementIds).toEqual(['AC.L2-3.1.1', 'AC.L2-3.1.2', 'SC.L2-3.13.11']);
-    expect(h.db.select().from(policyLink).all()).toHaveLength(3);
+    expect(await h.db.select().from(policyLink)).toHaveLength(3);
 
     const url = `/api/policies/${item.id}/requirements`;
 
@@ -285,7 +280,7 @@ describe('policies', () => {
       },
     });
     // The bytes themselves are never audited.
-    const rows = h.db.select().from(auditEvent).all();
+    const rows = await h.db.select().from(auditEvent);
     expect(JSON.stringify(rows)).not.toContain('IR policy v1');
   });
 
@@ -303,6 +298,6 @@ describe('policies', () => {
     );
     expect(noCsrf.statusCode).toBe(403);
     expect(errorOf(noCsrf.body).code).toBe('csrf_failed');
-    expect(h.db.select().from(policy).all()).toEqual([]);
+    expect(await h.db.select().from(policy)).toEqual([]);
   });
 });

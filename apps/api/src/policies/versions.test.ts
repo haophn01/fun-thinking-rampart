@@ -1,4 +1,3 @@
-// pg-port: sqlite-sync
 import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { policyVersion } from '../db/tables';
@@ -16,6 +15,26 @@ import {
 } from '../contract';
 import { createHarness, type Client, type Harness } from '../testing/harness';
 import { sampleDocx, samplePdf } from '../uploads/testing/samples';
+
+/** A store whose `put` holds every caller until `count` of them have arrived, so uploads overlap. */
+function gatedStore(count: number): MemoryFileStore {
+  const memory = createMemoryStore();
+  let arrived = 0;
+  let open!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return {
+    ...memory,
+    put: async (bytes) => {
+      const stored = await memory.put(bytes);
+      arrived += 1;
+      if (arrived >= count) open();
+      await gate;
+      return stored;
+    },
+  };
+}
 
 const harnesses: Harness[] = [];
 afterEach(async () => {
@@ -46,6 +65,27 @@ async function events(client: Client, id: string): Promise<AuditPage['events']> 
 }
 
 describe('policy versions', () => {
+  it('concurrent uploads number versions once each', async () => {
+    const h = await createHarness({ store: gatedStore(2) });
+    harnesses.push(h);
+    const admin = await h.setupAdmin();
+    const created = await admin.post('/api/policies', { title: 'Access', description: null });
+    const { item } = policyResponseSchema.parse(created.json());
+    const url = `/api/policies/${item.id}/versions`;
+    const responses = await Promise.all([
+      admin.upload(url, bytesOf('sent together, one'), 'one.txt'),
+      admin.upload(url, bytesOf('sent together, two'), 'two.txt'),
+    ]);
+    for (const response of responses) expect(response.statusCode, response.body).toBe(201);
+    const numbers = responses
+      .map((r) => policyResponseSchema.parse(r.json()).item.versions.map((v) => v.version))
+      .map((versions) => Math.max(...versions))
+      .sort();
+    expect(numbers).toEqual([1, 2]);
+    const added = (await events(admin, item.id)).filter((e) => e.action === 'policy.version_added');
+    expect(added.map((e) => (e.after as { version: number }).version).sort()).toEqual([1, 2]);
+  });
+
   it('file versions', async () => {
     const { h, admin, item } = await world();
     const url = `/api/policies/${item.id}/versions`;
@@ -131,7 +171,7 @@ describe('policy versions', () => {
     expect(unknown.statusCode).toBe(404);
 
     expect(h.store.keys()).toEqual([]);
-    expect(h.db.select().from(policyVersion).all()).toEqual([]);
+    expect(await h.db.select().from(policyVersion)).toEqual([]);
 
     // Exactly the limit is accepted.
     // A PDF header padded to the limit, so the content check passes.

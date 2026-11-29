@@ -1,5 +1,6 @@
 import { loadCatalog } from '@rampart/catalog';
 import { afterEach, describe, expect, it } from 'vitest';
+import { assessment, poamItem } from '../db/tables';
 import { poamItemResponseSchema, poamViewSchema, type PoamItem, type PoamView } from '../contract';
 import { ADMIN, createHarness, type Client, type Harness } from '../testing/harness';
 
@@ -195,6 +196,51 @@ describe('GET /api/poam', () => {
       ['AC.L2-3.1.7', 'open'],
       ['AC.L2-3.1.6', 'closed'],
       [ONE_POINT, 'closed'],
+    ]);
+  });
+});
+
+describe('POA&M items have a total order', () => {
+  /** A closed item written straight to the table, so its id and instants are the test's own. */
+  async function seedClosed(
+    h: Harness,
+    admin: Client,
+    row: { id: string; requirementId: string; createdAt: string },
+  ) {
+    const [assessmentRow] = await h.db.select().from(assessment);
+    if (!assessmentRow || !admin.user) throw new Error('no assessment or user');
+    await h.db.insert(poamItem).values({
+      ...row,
+      assessmentId: assessmentRow.id,
+      status: 'closed',
+      plan: 'Fix it',
+      due: '2026-12-31',
+      closedOn: '2026-11-24',
+      confirmedBy: 'organization',
+      closedBy: admin.user.id,
+      createdBy: admin.user.id,
+      updatedBy: admin.user.id,
+      updatedAt: '2026-11-24T09:00:00.000Z',
+    });
+  }
+
+  it('POA&M items have a total order', async () => {
+    const { h, admin } = await world();
+    const at = '2026-11-23T09:00:00.000Z';
+    // Inserted high id first, so insertion order disagrees with id order.
+    await seedClosed(h, admin, { id: 'b-item', requirementId: ONE_POINT, createdAt: at });
+    await seedClosed(h, admin, { id: 'a-item', requirementId: OTHER_ONE_POINT, createdAt: at });
+    expect((await view(admin)).items.map((i) => i.id)).toEqual(['a-item', 'b-item']);
+
+    // One millisecond apart: created order wins whatever the ids.
+    const later = '2026-11-23T09:00:00.001Z';
+    await seedClosed(h, admin, { id: 'c-item', requirementId: 'AC.L2-3.1.6', createdAt: later });
+    await seedClosed(h, admin, { id: 'z-item', requirementId: 'AC.L2-3.1.7', createdAt: at });
+    expect((await view(admin)).items.map((i) => i.id)).toEqual([
+      'a-item',
+      'b-item',
+      'z-item',
+      'c-item',
     ]);
   });
 });

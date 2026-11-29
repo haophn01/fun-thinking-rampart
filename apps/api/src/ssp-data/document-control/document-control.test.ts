@@ -1,14 +1,6 @@
-// pg-port: sqlite-sync
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
+import type { LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
-import { openDb, runMigrations } from '../../../db/client';
 import { auditEvent, sspProfile, sspRevision } from '../../db/tables';
-import { createMemoryStore } from '../../../storage';
-import { buildApp } from '../../app';
-import { loadConfig } from '../../config';
 import {
   approvalResponseSchema,
   auditPageSchema,
@@ -21,16 +13,7 @@ import {
   type SspApproval,
   type SspRevision,
 } from '../../contract';
-import {
-  ADMIN,
-  HARNESS_SECRET_KEY,
-  START,
-  createHarness,
-  signInThroughApi,
-  type Client,
-  type Harness,
-  type MfaSecrets,
-} from '../../testing/harness';
+import { ADMIN, START, createHarness, type Client, type Harness } from '../../testing/harness';
 import { requireAssessmentId } from '../common';
 import { appendExportRevision } from './repository';
 import { writeTx } from '../../db';
@@ -46,10 +29,8 @@ const TOMORROW = '2026-11-24';
 const APPROVED = '2026-11-20';
 
 const harnesses: Harness[] = [];
-const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   for (const h of harnesses.splice(0)) await h.close();
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
 const CONTRIBUTOR = {
@@ -102,8 +83,8 @@ async function events(client: Client, entityType: string): Promise<AuditPage['ev
   return auditPageSchema.parse(response.json()).events;
 }
 
-function eventCount(h: Harness): number {
-  return h.db.select().from(auditEvent).all().length;
+async function eventCount(h: Harness): Promise<number> {
+  return (await h.db.select().from(auditEvent)).length;
 }
 
 /** Stores the profile row as A7's `PATCH /api/ssp/profile` would. */
@@ -112,15 +93,12 @@ async function storeProfile(
   admin: Client,
   review: { reviewCadenceMonths: number; nextReviewDate: string | null },
 ): Promise<void> {
-  h.db
-    .insert(sspProfile)
-    .values({
-      assessmentId: await requireAssessmentId(h.db),
-      ...review,
-      updatedBy: userIdOf(admin),
-      updatedAt: START.toISOString(),
-    })
-    .run();
+  await h.db.insert(sspProfile).values({
+    assessmentId: await requireAssessmentId(h.db),
+    ...review,
+    updatedBy: userIdOf(admin),
+    updatedAt: START.toISOString(),
+  });
 }
 
 describe('document control', () => {
@@ -188,7 +166,7 @@ describe('manual revisions', () => {
       },
     });
     expect((await control(carl)).revisions).toEqual([revision]);
-    expect(h.db.select().from(sspRevision).all()).toHaveLength(1);
+    expect(await h.db.select().from(sspRevision)).toHaveLength(1);
   });
 
   it('keeps a madeBy that is sent, and refuses a blank one', async () => {
@@ -212,7 +190,7 @@ describe('manual revisions', () => {
       message: "The revision date can't be after today.",
       details: [{ path: ['date'] }],
     });
-    expect(h.db.select().from(sspRevision).all()).toEqual([]);
+    expect(await h.db.select().from(sspRevision)).toEqual([]);
     h.clock.advance(1);
     await addRevision(carl, { date: TOMORROW, description: 'Now today' });
   });
@@ -227,7 +205,7 @@ describe('manual revisions', () => {
     ]) {
       expect((await carl.post(REVISIONS, body)).statusCode).toBe(400);
     }
-    expect(h.db.select().from(sspRevision).all()).toEqual([]);
+    expect(await h.db.select().from(sspRevision)).toEqual([]);
   });
 
   it('orders by date, then createdAt, then id', async () => {
@@ -243,13 +221,13 @@ describe('manual revisions', () => {
   it('has no update or delete', async () => {
     const { h, admin } = await world();
     const revision = await addRevision(admin, { date: TODAY, description: 'Keep me' });
-    const before = eventCount(h);
+    const before = await eventCount(h);
     const patched = await admin.patch(`${REVISIONS}/${revision.id}`, { description: 'Changed' });
     const removed = await admin.delete(`${REVISIONS}/${revision.id}`);
     expect([404, 405]).toContain(patched.statusCode);
     expect([404, 405]).toContain(removed.statusCode);
     expect((await control(admin)).revisions).toEqual([revision]);
-    expect(eventCount(h)).toBe(before);
+    expect(await eventCount(h)).toBe(before);
   });
 });
 
@@ -289,7 +267,7 @@ describe('export revision', () => {
   it('adds neither the entry nor its event when the transaction rolls back', async () => {
     const { h, admin } = await world();
     const actor = { userId: userIdOf(admin), now: h.clock.now(), requestId: 'req-2' };
-    const before = eventCount(h);
+    const before = await eventCount(h);
     await expect(
       writeTx(h.db, async (tx) => {
         await appendExportRevision(tx, {
@@ -300,8 +278,8 @@ describe('export revision', () => {
         throw new Error('export failed');
       }),
     ).rejects.toThrow('export failed');
-    expect(h.db.select().from(sspRevision).all()).toEqual([]);
-    expect(eventCount(h)).toBe(before);
+    expect(await h.db.select().from(sspRevision)).toEqual([]);
+    expect(await eventCount(h)).toBe(before);
   });
 });
 
@@ -329,14 +307,14 @@ describe('approvals', () => {
 
     // Sending what is stored changes nothing: no event, updatedAt kept.
     h.clock.advance(STEP);
-    const before = eventCount(h);
+    const before = await eventCount(h);
     const same = await admin.patch(`${APPROVALS}/${approval.id}`, {
       name: 'Ada',
       approvedOn: APPROVED,
     });
     expect(same.statusCode).toBe(200);
     expect(approvalResponseSchema.parse(same.json()).approval.updatedAt).toBe(changedAt);
-    expect(eventCount(h)).toBe(before);
+    expect(await eventCount(h)).toBe(before);
 
     expect((await admin.delete(`${APPROVALS}/${approval.id}`)).statusCode).toBe(204);
     expect((await control(admin)).approvals).toEqual([]);
@@ -396,11 +374,9 @@ describe('approvals', () => {
     expect((await admin.patch(`${APPROVALS}/${ok.id}`, { title: ' ' })).statusCode).toBe(400);
     expect((await admin.patch(`${APPROVALS}/nope`, { title: 'x' })).statusCode).toBe(404);
     expect((await admin.delete(`${APPROVALS}/nope`)).statusCode).toBe(404);
-    const approvalEvents = h.db
-      .select()
-      .from(auditEvent)
-      .all()
-      .filter((e) => e.action.startsWith('ssp_approval'));
+    const approvalEvents = (await h.db.select().from(auditEvent)).filter((e) =>
+      e.action.startsWith('ssp_approval'),
+    );
     expect(approvalEvents).toHaveLength(2);
   });
 
@@ -432,58 +408,22 @@ describe('overdue and persistence', () => {
   });
 
   it('keeps revisions and approvals across a restart', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'rampart-doc-control-'));
-    cleanups.push(() => {
-      rmSync(dir, { recursive: true, force: true });
-    });
-    const path = join(dir, 'rampart.sqlite');
-    const now = () => START;
-
-    function start(): FastifyInstance {
-      const handle = openDb(path);
-      runMigrations(handle.db);
-      const config = loadConfig({
-        DATABASE_PATH: path,
-        LOG_LEVEL: 'silent',
-        RAMPART_SECRET_KEY: HARNESS_SECRET_KEY,
-      });
-      const app = buildApp({ config, db: handle.db, now, store: createMemoryStore() });
-      cleanups.push(async () => {
-        await app.close();
-        if (handle.sqlite.open) handle.sqlite.close();
-      });
-      return app;
-    }
-
-    // Setup or sign-in, then the MFA step as a user would, the secret kept across the restart.
-    const secrets: MfaSecrets = new Map();
-    async function session(app: FastifyInstance, url: string, payload: object) {
-      return signInThroughApi(app, url, payload, { at: now(), secrets });
-    }
-
-    const first = start();
-    const headers = await session(first, '/api/setup', ADMIN);
+    const { h, admin } = await world();
     const writes: [string, object][] = [
       [REVISIONS, { date: TODAY, description: 'Issued' }],
       [APPROVALS, { name: 'Ada', title: 'CEO', approvedOn: TODAY }],
     ];
     for (const [url, payload] of writes) {
-      const response = await first.inject({ method: 'POST', url, headers, payload });
+      const response = await admin.post(url, payload);
       expect(response.statusCode, response.body).toBe(201);
     }
-    const written = documentControlSchema.parse(
-      (await first.inject({ method: 'GET', url: DC, headers })).json(),
-    );
-    await first.close();
+    const written = await control(admin);
 
-    const second = start();
-    const again = await session(second, '/api/session', {
-      email: ADMIN.email,
-      password: ADMIN.password,
-    });
-    const read = documentControlSchema.parse(
-      (await second.inject({ method: 'GET', url: DC, headers: again })).json(),
-    );
+    // A restart: a new app on the same database; sign in again.
+    const again = await h.reopen();
+    harnesses.push(again);
+    const client = await again.signIn(ADMIN.email, ADMIN.password);
+    const read = await control(client);
     expect(read).toEqual(written);
     expect(read.revisions).toHaveLength(1);
     expect(read.approvals).toHaveLength(1);

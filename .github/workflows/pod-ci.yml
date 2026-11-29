@@ -81,6 +81,12 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    # Every e2e server gets its own database on this Postgres, and the hosted one connects with
+    # sslmode=require: the global setup probes TLS and fails without it. Throwaway credentials of a
+    # CI-only server.
+    env:
+      TEST_DATABASE_URL: postgres://rampart:rampart@127.0.0.1:5432/rampart # gitleaks:allow
+      TEST_DATABASE_TLS: 'true'
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
@@ -88,6 +94,16 @@ jobs:
           node-version: 24
           # Same as verify: the default cache would call pnpm before corepack enable.
           package-manager-cache: false
+      # Native Postgres 17 on both OSes, with TLS: `ssl: true` makes a self-signed certificate and
+      # turns ssl on (enough for sslmode=require). Same user, password, database and port as verify.
+      - uses: ikalnytskyi/action-setup-postgres@325155bfd7807b2a21ac9c2c7bb9b9a6eacc44df # v9
+        with:
+          postgres-version: '17'
+          username: rampart
+          password: rampart # gitleaks:allow
+          database: rampart
+          port: 5432
+          ssl: true
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium

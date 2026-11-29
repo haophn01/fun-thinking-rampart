@@ -1,6 +1,5 @@
-// pg-port: sqlite-sync
 import { loadCatalog } from '@rampart/catalog';
-import { like } from 'drizzle-orm';
+import { asc, like } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { auditEvent, poamItem } from '../db/tables';
 import {
@@ -84,18 +83,18 @@ async function closed(client: Client, item: PoamItem, body: Record<string, unkno
   return poamItemResponseSchema.parse(response.json()).item;
 }
 
-function poamEvents(h: Harness) {
-  return h.db
+async function poamEvents(h: Harness) {
+  const rows = await h.db
     .select()
     .from(auditEvent)
     .where(like(auditEvent.action, 'poam_item.%'))
-    .all()
-    .map((e) => ({
-      action: e.action,
-      entityId: e.entityId,
-      before: JSON.parse(e.before ?? 'null') as unknown,
-      after: JSON.parse(e.after ?? 'null') as unknown,
-    }));
+    .orderBy(asc(auditEvent.id));
+  return rows.map((e) => ({
+    action: e.action,
+    entityId: e.entityId,
+    before: JSON.parse(e.before ?? 'null') as unknown,
+    after: JSON.parse(e.after ?? 'null') as unknown,
+  }));
 }
 
 describe('POST /api/poam/:id/closeout', () => {
@@ -105,8 +104,8 @@ describe('POST /api/poam/:id/closeout', () => {
     // Today is 2026-11-25; the item was created on 2026-11-23.
     const admin = await daysLater(h, 2, ADMIN);
     const carl = await h.signIn(CONTRIBUTOR.email, CONTRIBUTOR.password);
-    const rows = h.db.select().from(poamItem).all();
-    const events = poamEvents(h);
+    const rows = await h.db.select().from(poamItem).orderBy(asc(poamItem.id));
+    const events = await poamEvents(h);
     const valid = { closedOn: '2026-11-24', note: 'Verified' };
 
     const contributor = await closeout(carl, item, valid);
@@ -146,8 +145,8 @@ describe('POST /api/poam/:id/closeout', () => {
     });
     expect(unknown.statusCode).toBe(404);
 
-    expect(h.db.select().from(poamItem).all()).toEqual(rows);
-    expect(poamEvents(h)).toEqual(events);
+    expect(await h.db.select().from(poamItem).orderBy(asc(poamItem.id))).toEqual(rows);
+    expect(await poamEvents(h)).toEqual(events);
   });
 
   it('records closeout', async () => {
@@ -176,7 +175,7 @@ describe('POST /api/poam/:id/closeout', () => {
         late: false,
       },
     });
-    expect(poamEvents(h).at(-1)).toEqual({
+    expect((await poamEvents(h)).at(-1)).toEqual({
       action: 'poam_item.closed',
       entityId: item.id,
       before: { status: 'open' },
@@ -189,11 +188,11 @@ describe('POST /api/poam/:id/closeout', () => {
       },
     });
 
-    const eventCount = poamEvents(h).length;
+    const eventCount = (await poamEvents(h)).length;
     const repeat = await closeout(admin, item, { closedOn: '2026-11-23', note: null });
     expect(repeat.statusCode).toBe(409);
     expect(envelope(repeat.body).code).toBe('poam_item_closed');
-    expect(poamEvents(h)).toHaveLength(eventCount);
+    expect(await poamEvents(h)).toHaveLength(eventCount);
 
     // A C3PAO assessment records the C3PAO; changing the type later rewrites neither closeout.
     await setAssessment(admin, { type: 'c3pao' });

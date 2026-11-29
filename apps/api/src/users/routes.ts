@@ -1,6 +1,5 @@
-// pg-port: sqlite-sync
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, ne, sql } from 'drizzle-orm';
+import { and, asc, count, eq, ne, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { user } from '../db/tables';
@@ -56,7 +55,7 @@ function notFound(): AppError {
 async function otherActiveAdmins(db: SessionStore, userId: string): Promise<number> {
   const row = first(
     await db
-      .select({ n: sql<number>`count(*)` })
+      .select({ n: count() })
       .from(user)
       .where(and(eq(user.role, 'admin'), eq(user.active, true), ne(user.id, userId)))
       .limit(1),
@@ -241,13 +240,28 @@ async function resetUserMfa(
   return row;
 }
 
+/** The columns the users list sorts on, from either engine's `user` table. */
+export interface UsersListColumns {
+  id: AnyColumn;
+  displayName: AnyColumn;
+  email: AnyColumn;
+}
+
+/**
+ * The users list order: display name with ASCII letters folded (accented letters aren't, on
+ * either engine), then the display name itself, then the email, then the id.
+ */
+export function usersListOrder(t: UsersListColumns): SQL[] {
+  return [asc(sql`lower(${t.displayName})`), asc(t.displayName), asc(t.email), asc(t.id)];
+}
+
 /** Users: any signed-in user lists them; only admins create or change them. Never deleted. */
 export function registerUserRoutes(app: FastifyInstance, deps: ApiDeps): void {
   app.get('/api/users', async () => {
     const rows = await deps.db
       .select()
       .from(user)
-      .orderBy(sql`${user.displayName} collate nocase`, asc(user.displayName), asc(user.email));
+      .orderBy(...usersListOrder(user));
     return respond(usersResponseSchema, { users: rows.map(toUser) });
   });
 
