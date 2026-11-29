@@ -194,7 +194,7 @@ settings set, the bucket holds it as the object `files/<sha256>`. Without them i
 renamed into place. Either way a write is checked by its hash (the bucket refuses a body that
 changed on the way), and each download is hashed again, so a missing or altered file is reported
 instead of served: 500 `file_integrity_failed`. A bucket that can't answer is 500 `internal_error`,
-never `file_integrity_failed`. Files are not encrypted at rest yet, and the api never deletes them.
+never `file_integrity_failed`. Rampart doesn't encrypt files itself: at rest they rely on the folder's disk encryption or the bucket provider's setting (`SECURITY.md`, Known gaps). The api never deletes them.
 Back up the bucket together with the database and the key, or the `STORAGE_PATH` folder when you
 use the folder.
 
