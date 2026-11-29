@@ -43,6 +43,24 @@ export interface Config {
    * passwords are hashed with PBKDF2-SHA-256 instead of Argon2id.
    */
   fipsMode: FipsMode;
+  /**
+   * `DATABASE_URL`: a Postgres URL, or null when unset (the app then runs on SQLite at
+   * `databasePath`). It carries the database password: never log it.
+   */
+  databaseUrl: string | null;
+  /** The `S3_` settings, all set together, or null when none are set. Never log them. */
+  s3: S3Config | null;
+}
+
+/** Where a hosted app keeps evidence files: an S3-compatible bucket. */
+export interface S3Config {
+  /** `http:` or `https:`, host and port only, with no trailing slash. */
+  endpoint: string;
+  bucket: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  /** `S3_REGION`, default `auto`. */
+  region: string;
 }
 
 /** Thrown when the environment is invalid. `keys` names every bad variable, sorted. */
@@ -95,6 +113,92 @@ const secretKeySetting = z.preprocess(
     .optional(),
 );
 
+export const SSL_MODES = [
+  'disable',
+  'allow',
+  'prefer',
+  'require',
+  'verify-ca',
+  'verify-full',
+] as const;
+
+/** The sslmodes that always encrypt; `prefer` and `allow` may fall back to plain text. */
+const TLS_SSL_MODES: ReadonlySet<string> = new Set(['require', 'verify-ca', 'verify-full']);
+
+/** Parses a URL setting, or null. Whitespace anywhere is refused: the parser would trim it. */
+function parseUrl(value: string): URL | null {
+  if (/\s/.test(value)) return null;
+  try {
+    return new URL(value);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Why a `DATABASE_URL` value is refused, or null when it is a usable Postgres URL. The reasons
+ * never include the value, which holds the password.
+ */
+function databaseUrlProblem(value: string): string | null {
+  const url = parseUrl(value);
+  if (url === null) return 'must be a postgres:// URL';
+  if (url.protocol !== 'postgres:' && url.protocol !== 'postgresql:') {
+    return 'must start with postgres:// or postgresql://';
+  }
+  if (url.hostname === '') return 'must name a host';
+  const segments = url.pathname.split('/').slice(1);
+  if (segments.length !== 1 || segments[0] === '') return 'must name exactly one database';
+  const modes = url.searchParams.getAll('sslmode');
+  if (modes.length > 1) return 'must give sslmode at most once';
+  const [mode] = modes;
+  if (mode !== undefined && !(SSL_MODES as readonly string[]).includes(mode)) {
+    return `sslmode must be one of ${SSL_MODES.join(', ')}`;
+  }
+  return null;
+}
+
+/** True only when the URL's sslmode always encrypts: require, verify-ca or verify-full. */
+export function databaseUsesTls(databaseUrl: string): boolean {
+  const modes = parseUrl(databaseUrl)?.searchParams.getAll('sslmode') ?? [];
+  return modes.length === 1 && TLS_SSL_MODES.has(modes[0] ?? '');
+}
+
+/** Why an `S3_ENDPOINT` is refused, or null. Never includes the value. */
+function s3EndpointProblem(value: string): string | null {
+  const url = parseUrl(value);
+  if (url === null || (url.protocol !== 'http:' && url.protocol !== 'https:')) {
+    return 'must be an http:// or https:// URL';
+  }
+  if (url.username !== '' || url.password !== '') return 'must not contain credentials';
+  if (value.includes('?') || value.includes('#')) return 'must not have a query or hash';
+  if (url.pathname !== '/') return 'must not have a path';
+  return null;
+}
+
+/**
+ * A setting checked by a function that returns why the value is refused. The issue's message is
+ * that reason alone, and its input is blanked, so the value never travels with the error.
+ */
+const checkedString = (problem: (value: string) => string | null) =>
+  z.string().check((ctx) => {
+    const reason = problem(ctx.value);
+    if (reason !== null) ctx.issues.push({ code: 'custom', message: reason, input: '' });
+  });
+
+const IPV4_SHAPED = /^\d+\.\d+\.\d+\.\d+$/;
+
+/** An optional setting: empty means unset; a set value must pass its checks. */
+const optionalSetting = (schema: z.ZodType<string>) =>
+  z.preprocess(unsetIfEmpty, schema.optional());
+
+/** The four S3 settings that are set together or not at all. */
+const S3_REQUIRED_KEYS = [
+  'S3_ACCESS_KEY_ID',
+  'S3_BUCKET',
+  'S3_ENDPOINT',
+  'S3_SECRET_ACCESS_KEY',
+] as const;
+
 const envSchema = z.object({
   API_PORT: z.preprocess(
     unsetIfEmpty,
@@ -109,6 +213,7 @@ const envSchema = z.object({
       .default(3001),
   ),
   DATABASE_PATH: pathSetting('data/rampart.sqlite'),
+  DATABASE_URL: optionalSetting(checkedString(databaseUrlProblem)),
   // Exactly `off` or `required`: `on`, `REQUIRED`, `true` and padded values are refused.
   FIPS_MODE: z.preprocess(
     unsetIfEmpty,
@@ -126,6 +231,26 @@ const envSchema = z.object({
       .pipe(z.number().int().min(1, 'must be from 1 to 1000').max(1000, 'must be from 1 to 1000'))
       .default(1),
   ),
+  S3_ACCESS_KEY_ID: optionalSetting(
+    z.string().regex(/^\S{1,128}$/, 'must be 1 to 128 characters with no whitespace'),
+  ),
+  S3_BUCKET: optionalSetting(
+    z
+      .string()
+      .regex(
+        /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/,
+        'must be 3 to 63 lowercase letters, digits, dots or hyphens, starting and ending with a letter or digit',
+      )
+      .refine((value) => !value.includes('..'), 'must not contain two dots in a row')
+      .refine((value) => !IPV4_SHAPED.test(value), 'must not look like an IPv4 address'),
+  ),
+  S3_ENDPOINT: optionalSetting(checkedString(s3EndpointProblem)),
+  S3_REGION: optionalSetting(
+    z.string().regex(/^[a-z0-9-]{1,32}$/, 'must be 1 to 32 lowercase letters, digits or hyphens'),
+  ),
+  S3_SECRET_ACCESS_KEY: optionalSetting(
+    z.string().regex(/^\S{8,256}$/, 'must be 8 to 256 characters with no whitespace'),
+  ),
   SECRET_KEY_PATH: pathSetting('data/rampart-secret.key'),
   SERVE_WEB: booleanSetting,
   STORAGE_PATH: pathSetting('data/files'),
@@ -142,15 +267,51 @@ function resolveApiPath(value: string): string {
   return resolve(API_ROOT, value);
 }
 
+/**
+ * The S3 keys a partial set leaves out: the four go together, and S3_REGION needs them. Empty
+ * means none when nothing S3 is set, or when all four are.
+ */
+function missingS3Keys(env: Readonly<Record<string, string | undefined>>): string[] {
+  const isSet = (key: string) => env[key] !== undefined && env[key] !== '';
+  const missing = S3_REQUIRED_KEYS.filter((key) => !isSet(key));
+  const anySet = missing.length < S3_REQUIRED_KEYS.length || isSet('S3_REGION');
+  return anySet ? missing : [];
+}
+
+/** The S3 settings, or null when none are set. `loadConfig` has already refused a partial set. */
+function s3Config(data: z.infer<typeof envSchema>): S3Config | null {
+  const { S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, S3_REGION } = data;
+  if (
+    S3_ENDPOINT === undefined ||
+    S3_BUCKET === undefined ||
+    S3_ACCESS_KEY_ID === undefined ||
+    S3_SECRET_ACCESS_KEY === undefined
+  ) {
+    return null;
+  }
+  return {
+    endpoint: S3_ENDPOINT.replace(/\/$/, ''),
+    bucket: S3_BUCKET,
+    accessKeyId: S3_ACCESS_KEY_ID,
+    secretAccessKey: S3_SECRET_ACCESS_KEY,
+    region: S3_REGION ?? 'auto',
+  };
+}
+
 /** Reads and validates the api's settings from environment variables. Pure: touches no files. */
 export function loadConfig(env: Readonly<Record<string, string | undefined>>): Config {
   const result = envSchema.safeParse(env);
+  const problems = new Map<string, string>();
+  for (const key of missingS3Keys(env)) {
+    problems.set(key, 'must be set with the other S3_ settings');
+  }
   if (!result.success) {
-    const problems = new Map<string, string>();
     for (const issue of result.error.issues) {
       const key = String(issue.path[0]);
       if (!problems.has(key)) problems.set(key, issue.message);
     }
+  }
+  if (!result.success || problems.size > 0) {
     const keys = [...problems.keys()].sort();
     const detail = keys.map((key) => `${key} ${problems.get(key) ?? 'is invalid'}`).join('; ');
     throw new ConfigError(keys, `Invalid configuration: ${detail}`);
@@ -168,5 +329,7 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): C
     secretKeyHex: result.data.RAMPART_SECRET_KEY ?? null,
     secretKeyPath: resolveApiPath(result.data.SECRET_KEY_PATH),
     fipsMode: result.data.FIPS_MODE,
+    databaseUrl: result.data.DATABASE_URL ?? null,
+    s3: s3Config(result.data),
   };
 }

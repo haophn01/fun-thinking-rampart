@@ -1,5 +1,5 @@
 import { getFips } from 'node:crypto';
-import type { Config } from '../config';
+import { type Config, databaseUsesTls } from '../config';
 
 /** What `assertSafeStartup` asks about the running process; tests inject their own answer. */
 export interface StartupProbe {
@@ -40,6 +40,26 @@ const STARTUP_RULES: readonly StartupRule[] = [
     broken: (config) => config.hosted && config.secretKeyHex === null,
     explain:
       'HOSTED=true needs RAMPART_SECRET_KEY (64 hex characters); hosted mode never uses a key file',
+  },
+  {
+    id: 'hosted-database-tls',
+    broken: (config) =>
+      config.hosted && config.databaseUrl !== null && !databaseUsesTls(config.databaseUrl),
+    explain:
+      'HOSTED=true needs DATABASE_URL with sslmode=require, verify-ca or verify-full (TLS to the database)',
+  },
+  {
+    // Only with Postgres: a hosted app on SQLite (no DATABASE_URL) still keeps files on disk.
+    id: 'hosted-needs-object-store',
+    broken: (config) => config.hosted && config.databaseUrl !== null && config.s3 === null,
+    explain:
+      'HOSTED=true with DATABASE_URL needs the S3_ settings; a hosted app never keeps files in STORAGE_PATH',
+  },
+  {
+    id: 'hosted-s3-https',
+    broken: (config) =>
+      config.hosted && config.s3 !== null && new URL(config.s3.endpoint).protocol !== 'https:',
+    explain: 'HOSTED=true needs an https S3_ENDPOINT',
   },
   {
     // Local and hosted alike. The probe is asked only when FIPS is required.

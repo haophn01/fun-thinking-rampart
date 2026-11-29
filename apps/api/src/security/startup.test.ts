@@ -20,6 +20,19 @@ function startupError(env: Record<string, string>): StartupCheckError {
 }
 
 const SECRET_KEY = 'fedcba9876543210'.repeat(4);
+// nosemgrep: generic.secrets.security.detected-generic-secret.detected-generic-secret — a made-up test value, not a secret
+const DB_PASSWORD = 'pgStartupOnlyPw4419'; // gitleaks:allow
+/** A Postgres URL with a password and no sslmode: never TLS. */
+const NO_TLS_DB = `postgres://rampart:${DB_PASSWORD}@127.0.0.1:5999/rampart`;
+const TLS_DB = `${NO_TLS_DB}?sslmode=require`;
+const S3_HTTPS = {
+  S3_ENDPOINT: 'https://objects.example.test',
+  S3_BUCKET: 'rampart-files',
+  S3_ACCESS_KEY_ID: 'AKEXAMPLEKEY',
+  // nosemgrep: generic.secrets.security.detected-generic-secret.detected-generic-secret — a made-up test value, not a secret
+  S3_SECRET_ACCESS_KEY: 'startup-only-s3-secret', // gitleaks:allow
+};
+const S3_HTTP = { ...S3_HTTPS, S3_ENDPOINT: 'http://127.0.0.1:9000' };
 
 describe('unsafe hosted combinations are refused', () => {
   const safeHosted = { HOSTED: 'true', SERVE_WEB: 'true', RAMPART_SECRET_KEY: SECRET_KEY };
@@ -89,6 +102,50 @@ describe('unsafe hosted combinations are refused', () => {
       'hosted-log-level',
       'hosted-needs-secret-key',
     ]);
+
+    // The Postgres and object-store rules come after the secret key and before FIPS, which is
+    // last. hosted-needs-object-store needs no S3 and hosted-s3-https needs S3, so no single
+    // config breaks both: each order is checked on its own config.
+    const fipsOff = { fipsEnabled: () => false };
+    const everyOldRule = {
+      HOSTED: 'true',
+      RATE_LIMIT_MULTIPLIER: '5',
+      LOG_LEVEL: 'trace',
+      FIPS_MODE: 'required',
+      DATABASE_URL: NO_TLS_DB,
+    };
+    const ordered = (env: Record<string, string>) => {
+      try {
+        assertSafeStartup(loadConfig(env), fipsOff);
+      } catch (caught) {
+        if (caught instanceof StartupCheckError) {
+          const where = caught.rules.map((rule) => caught.message.indexOf(rule));
+          expect(where.every((index) => index >= 0)).toBe(true);
+          expect([...where].sort((a, b) => a - b)).toEqual(where);
+          return caught.rules;
+        }
+        throw caught;
+      }
+      throw new Error('expected a refusal');
+    };
+    expect(ordered(everyOldRule)).toEqual([
+      'hosted-needs-serve-web',
+      'hosted-real-rate-limits',
+      'hosted-log-level',
+      'hosted-needs-secret-key',
+      'hosted-database-tls',
+      'hosted-needs-object-store',
+      'fips-required-not-enabled',
+    ]);
+    expect(ordered({ ...everyOldRule, ...S3_HTTP })).toEqual([
+      'hosted-needs-serve-web',
+      'hosted-real-rate-limits',
+      'hosted-log-level',
+      'hosted-needs-secret-key',
+      'hosted-database-tls',
+      'hosted-s3-https',
+      'fips-required-not-enabled',
+    ]);
   });
 
   it('local mode passes any combination, with or without a secret key', () => {
@@ -105,6 +162,74 @@ describe('unsafe hosted combinations are refused', () => {
           expect(() => {
             assertSafeStartup(loadConfig({ ...env, HOSTED: 'false' }));
           }).not.toThrow();
+        }
+      }
+    }
+  });
+});
+
+describe('hosted Postgres and object-store rules', () => {
+  const safeHosted = { HOSTED: 'true', SERVE_WEB: 'true', RAMPART_SECRET_KEY: SECRET_KEY };
+
+  it('hosted Postgres and object-store rules', () => {
+    // Today's hosted env, with no DATABASE_URL, passes: SQLite and STORAGE_PATH as before.
+    expect(() => {
+      assertSafeStartup(loadConfig(safeHosted));
+    }).not.toThrow();
+    // Postgres over TLS with an https object store passes, for each TLS mode.
+    for (const mode of ['require', 'verify-ca', 'verify-full']) {
+      const env = { ...safeHosted, ...S3_HTTPS, DATABASE_URL: `${NO_TLS_DB}?sslmode=${mode}` };
+      expect(() => {
+        assertSafeStartup(loadConfig(env));
+      }, mode).not.toThrow();
+    }
+
+    // hosted-database-tls fires alone: no sslmode, or one that isn't TLS.
+    for (const query of ['', '?sslmode=disable', '?sslmode=allow', '?sslmode=prefer']) {
+      const error = startupError({ ...safeHosted, ...S3_HTTPS, DATABASE_URL: NO_TLS_DB + query });
+      expect(error.rules, query).toEqual(['hosted-database-tls']);
+      expect(error.message).toContain(
+        'HOSTED=true needs DATABASE_URL with sslmode=require, verify-ca or verify-full (TLS to the database)',
+      );
+    }
+
+    // hosted-needs-object-store fires alone: Postgres without S3.
+    const noStore = startupError({ ...safeHosted, DATABASE_URL: TLS_DB });
+    expect(noStore.rules).toEqual(['hosted-needs-object-store']);
+    expect(noStore.message).toContain(
+      'HOSTED=true with DATABASE_URL needs the S3_ settings; a hosted app never keeps files in STORAGE_PATH',
+    );
+
+    // hosted-s3-https fires alone: with Postgres over TLS, or with SQLite.
+    for (const db of [{ DATABASE_URL: TLS_DB }, {}]) {
+      const error = startupError({ ...safeHosted, ...S3_HTTP, ...db });
+      expect(error.rules, JSON.stringify(db)).toEqual(['hosted-s3-https']);
+      expect(error.message).toContain('HOSTED=true needs an https S3_ENDPOINT');
+    }
+    // The scheme is read from the parsed URL, so an upper-case HTTPS counts as https.
+    expect(() => {
+      assertSafeStartup(
+        loadConfig({
+          ...safeHosted,
+          ...S3_HTTPS,
+          S3_ENDPOINT: 'HTTPS://objects.example.test',
+          DATABASE_URL: TLS_DB,
+        }),
+      );
+    }).not.toThrow();
+    // SQLite with an https store is fine.
+    expect(() => {
+      assertSafeStartup(loadConfig({ ...safeHosted, ...S3_HTTPS }));
+    }).not.toThrow();
+
+    // Local mode never trips them, whatever the database and store.
+    for (const db of [{}, { DATABASE_URL: NO_TLS_DB }, { DATABASE_URL: TLS_DB }]) {
+      for (const store of [{}, S3_HTTP, S3_HTTPS]) {
+        for (const hosted of [{}, { HOSTED: 'false' }]) {
+          const env = { ...db, ...store, ...hosted };
+          expect(() => {
+            assertSafeStartup(loadConfig(env));
+          }, JSON.stringify(env)).not.toThrow();
         }
       }
     }
@@ -235,6 +360,24 @@ describe('server refuses an unsafe hosted config before opening the database', (
     expect(result.status, output).toBe(1);
     expect(output).toContain('fips-required-not-enabled');
     expect(output).toContain('"level":60');
+    expect(existsSync(databasePath)).toBe(false);
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it('server refuses a hosted database without TLS', { timeout: 120_000 }, () => {
+    const { result, dir, databasePath, output } = runServer({
+      HOSTED: 'true',
+      SERVE_WEB: 'true',
+      RAMPART_SECRET_KEY: SECRET_KEY,
+      DATABASE_URL: NO_TLS_DB,
+      ...S3_HTTPS,
+      API_PORT: '3811',
+    });
+    expect(result.status, output).toBe(1);
+    expect(output).toContain('hosted-database-tls');
+    expect(output).toContain('"level":60');
+    expect(output).not.toContain(DB_PASSWORD);
+    expect(output).not.toContain(S3_HTTPS.S3_SECRET_ACCESS_KEY);
     expect(existsSync(databasePath)).toBe(false);
     expect(readdirSync(dir)).toEqual([]);
   });
