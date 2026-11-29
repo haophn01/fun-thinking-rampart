@@ -32,6 +32,7 @@ import {
   type SignInOptions,
 } from './helpers/api';
 import { e2eDatabaseUrl } from './helpers/databases';
+import { e2eBucket, serverS3Env } from './helpers/object-store';
 
 const API_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../apps/api');
 const HOST = '127.0.0.1';
@@ -70,6 +71,8 @@ async function startServer() {
     cwd: API_DIR,
     env: {
       ...process.env,
+      // The run's bucket, or the five S3_ keys blank: an S3_* in the shell never reaches it.
+      ...serverS3Env(e2eBucket()),
       API_PORT: AUTH_PORT,
       SERVE_WEB: 'true',
       DATABASE_URL: e2eDatabaseUrl('auth'),
