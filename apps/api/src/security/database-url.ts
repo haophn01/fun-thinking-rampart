@@ -63,7 +63,7 @@ const SHOWN_NAME = /^[A-Za-z][A-Za-z0-9_]{0,62}$/;
 const KEPT = 'only sslmode, channel_binding and application_name';
 
 /** Parses a URL, or null. Whitespace anywhere is refused: the parser would trim it. */
-function parseUrl(value: string): URL | null {
+export function parseUrl(value: string): URL | null {
   if (/\s/.test(value)) return null;
   try {
     return new URL(value);

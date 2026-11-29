@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeUrl, readDatabaseUrl, redactPassword } from './database-url';
+import { describeUrl, parseUrl, readDatabaseUrl, redactPassword } from './database-url';
 
 // nosemgrep: generic.secrets.security.detected-generic-secret.detected-generic-secret — a made-up password for the parse tests
 const PASSWORD = 'p@ss/w:rd u1'; // gitleaks:allow
@@ -126,5 +126,20 @@ describe('describeUrl and redactPassword', () => {
     expect(redacted).not.toContain(PASSWORD);
     expect(redacted).not.toContain(ENCODED);
     expect(redacted).toBe(`failed for ${url.replace(ENCODED, '***')} with ***`);
+  });
+});
+
+describe('parseUrl', () => {
+  it('parses a URL, and refuses one with whitespace anywhere or none at all', () => {
+    expect(parseUrl('https://objects.example.test')?.hostname).toBe('objects.example.test');
+    for (const bad of [
+      '',
+      'not a url',
+      ' https://x.test',
+      'https://x.test ',
+      'https://x.test/a\tb',
+    ]) {
+      expect(parseUrl(bad), JSON.stringify(bad)).toBeNull();
+    }
   });
 });

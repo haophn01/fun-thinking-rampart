@@ -1,7 +1,7 @@
 import { isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { readDatabaseUrl, SSL_MODES } from './security/database-url';
+import { parseUrl, readDatabaseUrl, SSL_MODES } from './security/database-url';
 
 export { SSL_MODES };
 
@@ -122,16 +122,6 @@ const secretKeySetting = z.preprocess(
 
 /** The sslmodes that always encrypt; `prefer` and `allow` may fall back to plain text. */
 const TLS_SSL_MODES: ReadonlySet<string> = new Set(['require', 'verify-ca', 'verify-full']);
-
-/** Parses a URL setting, or null. Whitespace anywhere is refused: the parser would trim it. */
-function parseUrl(value: string): URL | null {
-  if (/\s/.test(value)) return null;
-  try {
-    return new URL(value);
-  } catch {
-    return null;
-  }
-}
 
 /**
  * Why a `DATABASE_URL` value is refused, or null when it is a usable Postgres URL. It is the rule
