@@ -1,6 +1,6 @@
 # Rampart: the user manual
 
-*Your CMMC Level 2 readiness workspace*
+_Your CMMC Level 2 readiness workspace_
 
 ---
 
@@ -13,6 +13,7 @@ To win or keep certain contracts with the U.S. Department of Defense (DoD), a co
 Most companies that handle **Controlled Unclassified Information (CUI)** need **CMMC Level 2**. CUI includes drawings, specifications and technical data the government gives you. Level 2 means meeting **110 security requirements** from a government standard called **NIST SP 800-171**. They cover who can log in, how passwords work, how incidents are handled, how computers are protected, and much more.
 
 Getting ready is hard. Companies usually juggle spreadsheets, Word files and email threads to answer three questions:
+
 - **Where do we stand?** Which of the 110 requirements do we meet today?
 - **What's our score?** The DoD uses a score called **SPRS**, from −203 to 110. Your company reports it, and assessors check it.
 - **Can we prove it?** You need written documents, the **System Security Plan** and the **POA&M**, plus evidence for each claim.
@@ -39,26 +40,26 @@ Think of Rampart as **a checklist, a calculator, a filing cabinet and a document
 ### What Rampart is not
 
 - **It doesn't certify you.** Only an official assessor (a **C3PAO**) or your own formal self-assessment does that. Rampart gets you ready for it.
-- **It isn't a place to store CUI** in this version. For evidence that contains CUI, you record *where* it is kept, not the file itself.
+- **It isn't a place to store CUI** in this version. For evidence that contains CUI, you record _where_ it is kept, not the file itself.
 
 ---
 
 ## Part 2: Words you'll see
 
-| Word | Meaning in plain English |
-|---|---|
-| **CMMC Level 2** | The DoD certification level for companies that handle CUI. |
-| **CUI** | Controlled Unclassified Information: sensitive government information that isn't classified but must be protected. |
-| **NIST SP 800-171** | The government standard listing the 110 security requirements. |
-| **Requirement** | One of the 110 rules, for example "Limit system access to authorized users." |
-| **Assessment objective** | A smaller checkable part of a requirement. There are 320 in total. A requirement is met only when all its objectives are. |
-| **Met / Not Met / N/A** | The status of each objective: done, not done, or doesn't apply to you. |
-| **SPRS score** | Your official readiness score, from −203 (nothing done) to 110 (everything done). Each unmet requirement subtracts 1, 3 or 5 points. |
-| **Conditional status** | CMMC lets you pass with a few small gaps if your score is **88 or higher** and those gaps are allowed on a POA&M. You then have **180 days** to close them. |
-| **POA&M** | Plan of Action and Milestones: your written plan for fixing each gap, with dates. |
-| **SSP** | System Security Plan: the main document describing your systems and how you meet each requirement. |
-| **Evidence** | Proof you meet a requirement: a screenshot, a report, a configuration export. |
-| **Assessor / C3PAO** | The independent organization that formally assesses you. |
+| Word                     | Meaning in plain English                                                                                                                                    |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **CMMC Level 2**         | The DoD certification level for companies that handle CUI.                                                                                                  |
+| **CUI**                  | Controlled Unclassified Information: sensitive government information that isn't classified but must be protected.                                          |
+| **NIST SP 800-171**      | The government standard listing the 110 security requirements.                                                                                              |
+| **Requirement**          | One of the 110 rules, for example "Limit system access to authorized users."                                                                                |
+| **Assessment objective** | A smaller checkable part of a requirement. There are 320 in total. A requirement is met only when all its objectives are.                                   |
+| **Met / Not Met / N/A**  | The status of each objective: done, not done, or doesn't apply to you.                                                                                      |
+| **SPRS score**           | Your official readiness score, from −203 (nothing done) to 110 (everything done). Each unmet requirement subtracts 1, 3 or 5 points.                        |
+| **Conditional status**   | CMMC lets you pass with a few small gaps if your score is **88 or higher** and those gaps are allowed on a POA&M. You then have **180 days** to close them. |
+| **POA&M**                | Plan of Action and Milestones: your written plan for fixing each gap, with dates.                                                                           |
+| **SSP**                  | System Security Plan: the main document describing your systems and how you meet each requirement.                                                          |
+| **Evidence**             | Proof you meet a requirement: a screenshot, a report, a configuration export.                                                                               |
+| **Assessor / C3PAO**     | The independent organization that formally assesses you.                                                                                                    |
 
 ---
 
@@ -92,7 +93,7 @@ This is the normal path from first login to an assessor-ready package.
 
 1. Go to **Assessment**. The requirements are grouped into 14 families, such as Access Control and Incident Response.
 2. Open a requirement. For each **objective**, choose **Met**, **Not Met** or **N/A**.
-3. In the **implementation statement**, describe in plain words *how* you meet it. For example: "All users sign in with a password and an authenticator code."
+3. In the **implementation statement**, describe in plain words _how_ you meet it. For example: "All users sign in with a password and an authenticator code."
 4. Watch the **SPRS score** update as you go.
 
 > **Tip:** press **Try changes** to experiment, for example "what if we fixed these three?", and see the score change **without saving anything**.
@@ -100,6 +101,7 @@ This is the normal path from first login to an assessor-ready package.
 ### Step 5: Look at the Dashboard
 
 The **Dashboard** is your status at a glance:
+
 - **The score ruler** shows where you are between −203 and 110, and the gap to 88, the Conditional threshold.
 - **The inspector's stamp** reads **HOLD** if something still blocks a Conditional pass, or **ACCEPT** when you qualify.
 - **Needs attention** lists what to fix next.
@@ -129,14 +131,14 @@ The **Dashboard** is your status at a glance:
 
 Go to **SSP** and work through the tabs:
 
-| Tab | What you do |
-|---|---|
-| **Identification & roles** | Done in Step 3. Review it. |
-| **Environment** | Describe where CUI lives, how it flows, and your network. Link your network diagram. |
-| **Assets** | List your computers, servers and services in the five CMMC categories. An out-of-scope asset needs a reason. |
+| Tab                            | What you do                                                                                                     |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| **Identification & roles**     | Done in Step 3. Review it.                                                                                      |
+| **Environment**                | Describe where CUI lives, how it flows, and your network. Link your network diagram.                            |
+| **Assets**                     | List your computers, servers and services in the five CMMC categories. An out-of-scope asset needs a reason.    |
 | **Service providers & matrix** | List your providers (cloud, IT company) and mark who is responsible for each requirement: you, them, or shared. |
-| **Document control** | Set how often the plan is reviewed, and record approvals. |
-| **Lint & export** | Run the check, fix what it finds, then export. |
+| **Document control**           | Set how often the plan is reviewed, and record approvals.                                                       |
+| **Lint & export**              | Run the check, fix what it finds, then export.                                                                  |
 
 ### Step 10: Run the pre-export check and export
 
@@ -149,6 +151,7 @@ Go to **SSP** and work through the tabs:
    - an overdue review
 
    Each finding links straight to the place to fix it.
+
 2. Click **Export SSP (.docx)**. You get a Word document in **NIST's official SSP layout**, with your diagrams, signature lines and appendices, ready to review and sign.
 
 ### Step 11: Keep it current
@@ -161,25 +164,26 @@ Go to **SSP** and work through the tabs:
 
 ## Part 4: Everyday tasks
 
-| I want to… | Go to |
-|---|---|
-| See our score and readiness | **Dashboard** |
-| Mark a requirement met or not met | **Assessment** › the family › the requirement |
-| Try "what if" changes without saving | **Assessment** › **Try changes** |
-| Plan a fix with dates | **POA&M** |
-| Upload proof | **Evidence** |
-| Upload a policy | **Policies** |
-| Produce the SSP document | **SSP** › **Lint & export** |
-| Add a team member | **Settings** › **Users** (admins) |
-| Show a notice before everyone signs in | **Settings** › **Sign-in notice** (admins) |
-| See who changed what | **Settings** › **Audit log** |
-| Change my password | **Change password**, at the top of the page |
+| I want to…                             | Go to                                         |
+| -------------------------------------- | --------------------------------------------- |
+| See our score and readiness            | **Dashboard**                                 |
+| Mark a requirement met or not met      | **Assessment** › the family › the requirement |
+| Try "what if" changes without saving   | **Assessment** › **Try changes**              |
+| Plan a fix with dates                  | **POA&M**                                     |
+| Upload proof                           | **Evidence**                                  |
+| Upload a policy                        | **Policies**                                  |
+| Produce the SSP document               | **SSP** › **Lint & export**                   |
+| Add a team member                      | **Settings** › **Users** (admins)             |
+| Show a notice before everyone signs in | **Settings** › **Sign-in notice** (admins)    |
+| See who changed what                   | **Settings** › **Audit log**                  |
+| Change my password                     | **Change password**, at the top of the page   |
 
 ---
 
 ## Part 5: Security you'll notice
 
 Rampart protects your data the way CMMC expects you to protect yours:
+
 - **Two-step sign-in** for everyone: a password plus an authenticator code.
 - **Strong passwords:** at least 12 characters, no common passwords, and no reuse of your last 5.
 - **Screen lock** after 15 minutes without activity. Unlock it with your password.
@@ -191,27 +195,30 @@ Rampart protects your data the way CMMC expects you to protect yours:
 
 ## Part 6: Help
 
-| Problem | What to do |
-|---|---|
-| I lost my phone | Sign in with one of your **recovery codes**, or ask an admin to **reset your two-step sign-in** in Settings › Users. |
-| The admin lost their phone and their codes | IT runs this in the Rampart folder: `corepack pnpm admin:reset-mfa admin@yourcompany.com` |
-| "Too many requests" | Wait the seconds shown, then press **Retry**. |
-| My account is locked | Wait 15 minutes, then try again. |
-| My file was refused | Save it as PDF, PNG, JPEG, .docx, .xlsx, or a UTF-8 TXT/CSV, and upload again. |
-| The screen locked | Enter your password to continue. Your unsaved typing is kept. |
+| Problem                                    | What to do                                                                                                           |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| I lost my phone                            | Sign in with one of your **recovery codes**, or ask an admin to **reset your two-step sign-in** in Settings › Users. |
+| The admin lost their phone and their codes | IT runs this in the Rampart folder: `corepack pnpm admin:reset-mfa admin@yourcompany.com`                            |
+| "Too many requests"                        | Wait the seconds shown, then press **Retry**.                                                                        |
+| My account is locked                       | Wait 15 minutes, then try again.                                                                                     |
+| My file was refused                        | Save it as PDF, PNG, JPEG, .docx, .xlsx, or a UTF-8 TXT/CSV, and upload again.                                       |
+| The screen locked                          | Enter your password to continue. Your unsaved typing is kept.                                                        |
 
 ---
 
 ## Appendix: for your IT administrator
 
 **Start Rampart** (Windows PowerShell, in the Rampart folder):
+
 ```
 corepack pnpm install --frozen-lockfile
 corepack pnpm start
 ```
+
 Then open **http://127.0.0.1:3000**. Press `Ctrl+C` to stop it.
 
 **Back up these two files together, regularly, and keep copies off the computer:**
+
 - `apps/api/data/rampart.sqlite`: all your data
 - `apps/api/data/rampart-secret.key`: the key that protects two-step sign-in. Without it, everyone must reset two-step sign-in.
 

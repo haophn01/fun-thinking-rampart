@@ -13,7 +13,7 @@ import { verifyAuditChain } from './chain';
 
 const apiRoot = resolve(import.meta.dirname, '..', '..');
 /** A1's own port, so this never meets the human's app or another slice's server. */
-const PORT = 3212;
+const PORT = 3812; // outside the ranges Windows reserves (see known-issues/windows-excluded-port-ranges.md)
 const LEGACY_EVENTS = 12;
 
 const dirs: string[] = [];
