@@ -185,7 +185,6 @@ async function startHosted() {
       API_PORT: HOSTED_PORT,
       HOSTED: 'true',
       SERVE_WEB: 'true',
-      DATABASE_PATH: join(runDir, 'hosted.sqlite'),
       // Its own database over TLS, and the S3 placeholders hosted mode then needs.
       ...hostedEnv(e2eDatabaseUrl('hosted')),
       STORAGE_PATH: join(runDir, 'files'),

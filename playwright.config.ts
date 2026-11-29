@@ -28,8 +28,8 @@ const runDir = process.env.E2E_RUN_DIR;
 // Every server gets its own Postgres database on TEST_DATABASE_URL, which must speak TLS; without
 // it the run stops here, before the build. This runs while the config loads, not as Playwright's
 // `globalSetup`, because Playwright starts the webServer below first. Workers load the config
-// again and inherit the URLs, so they make nothing. The teardown drops them all. Until the
-// switch to Postgres the servers still keep their data in SQLite at DATABASE_PATH.
+// again and inherit the URLs, so they make nothing. The teardown drops them all. The servers keep
+// their data only there: none is given a DATABASE_PATH, and none opens SQLite.
 await setupE2eDatabases(process.env);
 
 const HOST = '127.0.0.1';
@@ -61,7 +61,6 @@ export default defineConfig({
     env: {
       API_PORT: webPort,
       SERVE_WEB: 'true',
-      DATABASE_PATH: join(runDir, 'e2e.sqlite'),
       DATABASE_URL: e2eDatabaseUrl('web'),
       STORAGE_PATH: join(runDir, 'files'),
       LOG_LEVEL: 'warn',

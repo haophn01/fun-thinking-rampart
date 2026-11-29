@@ -42,6 +42,12 @@ const STARTUP_RULES: readonly StartupRule[] = [
       'HOSTED=true needs RAMPART_SECRET_KEY (64 hex characters); hosted mode never uses a key file',
   },
   {
+    // Every mode: the app keeps its data only in Postgres.
+    id: 'database-url-required',
+    broken: (config) => config.databaseUrl === null,
+    explain: 'DATABASE_URL is not set: Rampart keeps its data in Postgres (see the Smoke recipe)',
+  },
+  {
     id: 'hosted-database-tls',
     broken: (config) =>
       config.hosted && config.databaseUrl !== null && !databaseUsesTls(config.databaseUrl),
@@ -49,7 +55,7 @@ const STARTUP_RULES: readonly StartupRule[] = [
       'HOSTED=true needs DATABASE_URL with sslmode=require, verify-ca or verify-full (TLS to the database)',
   },
   {
-    // Only with Postgres: a hosted app on SQLite (no DATABASE_URL) still keeps files on disk.
+    // Read with database-url-required: a config without DATABASE_URL breaks that rule instead.
     id: 'hosted-needs-object-store',
     broken: (config) => config.hosted && config.databaseUrl !== null && config.s3 === null,
     explain:
@@ -82,9 +88,10 @@ export class StartupCheckError extends Error {
 }
 
 /**
- * Refuses unsafe hosted combinations, and FIPS_MODE=required without FIPS crypto. `server.ts`
- * calls it before opening the database; `buildApp` never does, so tests can build any
- * combination. Local mode passes unless FIPS is required and missing.
+ * Refuses a config without DATABASE_URL, unsafe hosted combinations, and FIPS_MODE=required
+ * without FIPS crypto. `server.ts` calls it before opening the database; `buildApp` never does,
+ * so tests can build any combination. Local mode with a DATABASE_URL passes unless FIPS is
+ * required and missing.
  */
 export function assertSafeStartup(config: Config, probe: StartupProbe = PROCESS_PROBE): void {
   const broken = STARTUP_RULES.filter((rule) => rule.broken(config, probe));

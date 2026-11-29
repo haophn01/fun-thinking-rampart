@@ -285,7 +285,7 @@ describe('registerWebApp', () => {
     harnesses.push(h);
     const build = (path: string) =>
       buildApp({
-        config: loadConfig({ DATABASE_PATH: ':memory:', SERVE_WEB: 'true', WEB_DIST_PATH: path }),
+        config: loadConfig({ DATABASE_URL: h.url, SERVE_WEB: 'true', WEB_DIST_PATH: path }),
         db: h.db,
         logStream: { write: () => undefined },
       });

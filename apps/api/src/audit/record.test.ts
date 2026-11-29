@@ -246,13 +246,14 @@ describe('recordAudit', () => {
     expect(await count()).toBe(0);
     expect(await assessmentType()).toBe('self');
 
-    // A failing audit insert (here a foreign key) rolls the change back too.
+    // A failing audit insert (here a foreign key, 23503, which drizzle wraps) rolls the change
+    // back too.
     await expect(
       writeTx(h.db, async (tx) => {
         await tx.update(assessment).set({ type: 'c3pao' }).where(eq(assessment.id, 'a1'));
         await recordAudit(tx, event({ actorUserId: 'ghost' }));
       }),
-    ).rejects.toThrow(/FOREIGN KEY constraint failed|foreign key constraint/i);
+    ).rejects.toMatchObject({ cause: { code: '23503' } });
     expect(await count()).toBe(0);
     expect(await assessmentType()).toBe('self');
 
@@ -270,7 +271,9 @@ describe('recordAudit', () => {
         }),
       );
     });
-    expect(id).toBe(1);
+    // A Postgres identity isn't transactional: the two rolled-back inserts used ids 1 and 2, so
+    // the stored event is 3. The chain links by prev_hash in id order, so a gap is harmless.
+    expect(id).toBe(3);
     expect(await count()).toBe(1);
     expect(await assessmentType()).toBe('c3pao');
   });

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createMemoryStore } from '../../storage';
@@ -175,9 +175,12 @@ describe('harness', () => {
       expect((await harness()).config).toMatchObject({
         rateLimitMultiplier: 1000,
         hosted: false,
-        databasePath: ':memory:',
         logLevel: 'info',
       });
+      // The app's database is the leased one.
+      const h = await harness();
+      expect(h.config.databaseUrl).toBe(h.url);
+      expect(h.url).toMatch(/^postgres(ql)?:/);
     });
 
     it('merges env over its defaults', async () => {
@@ -198,7 +201,7 @@ describe('harness', () => {
           hosted: true,
           serveWeb: true,
           webDistPath: dist,
-          databasePath: ':memory:',
+          databaseUrl: h.url,
         });
       } finally {
         rmSync(dist, { recursive: true, force: true });
@@ -451,7 +454,9 @@ describe('harness', () => {
       const restarted = await h.reopen();
       harnesses.push(restarted);
       expect(restarted.app).not.toBe(h.app);
-      expect(restarted.db).toBe(h.db);
+      // On Postgres a restart is a new pool on the same leased database.
+      expect(restarted.db).not.toBe(h.db);
+      expect(restarted.url).toBe(h.url);
       expect(restarted.store).toBe(h.store);
       expect(restarted.clock).toBe(h.clock);
       expect(restarted.keys).toEqual(h.keys);
@@ -464,12 +469,6 @@ describe('harness', () => {
       // Closing the first one again is a no-op, and the database stays open for the second.
       await h.close();
       expect((await again.get('/api/users')).statusCode).toBe(200);
-
-      // removeAssessments: no assessment is left, and the assessment reads answer 404.
-      expect(await restarted.db.select().from(assessment)).not.toEqual([]);
-      await restarted.removeAssessments();
-      expect(await restarted.db.select().from(assessment)).toEqual([]);
-      expect((await again.get('/api/assessment')).statusCode).toBe(404);
 
       // tamperAudit and deleteAuditEvent get past the guard once; a plain write is still refused.
       const events = await restarted.db.select().from(auditEvent).orderBy(auditEvent.id);
@@ -484,20 +483,93 @@ describe('harness', () => {
       expect(await restarted.db.select().from(auditEvent).where(eq(auditEvent.id, two.id))).toEqual(
         [],
       );
-      const refused = /append-only/;
+      // drizzle wraps the error the guard raised.
+      const refused = { cause: { message: 'audit_event is append-only' } };
       await expect(
         writeTx(restarted.db, async (tx) => {
           await tx.update(auditEvent).set({ after: '{}' }).where(eq(auditEvent.id, one.id));
         }),
-      ).rejects.toThrow(refused);
+      ).rejects.toMatchObject(refused);
       await expect(
         writeTx(restarted.db, async (tx) => {
           await tx.delete(auditEvent).where(eq(auditEvent.id, one.id));
         }),
-      ).rejects.toThrow(refused);
+      ).rejects.toMatchObject(refused);
       expect(
         first(await restarted.db.select().from(auditEvent).where(eq(auditEvent.id, one.id))),
       ).toEqual(tampered);
+
+      // removeAssessments: no assessment is left, and the assessment reads answer 404. On
+      // Postgres it is TRUNCATE ... CASCADE, so what belongs to one (its audit events too) goes.
+      expect(await restarted.db.select().from(assessment)).not.toEqual([]);
+      await restarted.removeAssessments();
+      expect(await restarted.db.select().from(assessment)).toEqual([]);
+      expect((await again.get('/api/assessment')).statusCode).toBe(404);
+      // The guard is back on after it: a TRUNCATE is still refused.
+      await expect(
+        writeTx(restarted.db, async (tx) => {
+          await tx.execute(sql`truncate table audit_event`);
+        }),
+      ).rejects.toMatchObject(refused);
+    });
+
+    it('failAuditInsert, reopen with env, and no helper outlives its harness', async () => {
+      const h = await harness();
+      const admin = await h.setupAdmin();
+      const count = async () => (await h.db.select().from(auditEvent)).length;
+      const before = await count();
+
+      // failAuditInsert: every audit insert fails with the message, and the write rolls back.
+      const undo = await h.failAuditInsert('no audit today');
+      await expect(
+        writeTx(h.db, async (tx) => {
+          await tx.insert(auditEvent).values({
+            at: h.clock.now().toISOString(),
+            action: 'test.event',
+            entityType: 'test',
+            entityId: 'x',
+          });
+        }),
+      ).rejects.toMatchObject({ cause: { message: 'no audit today' } });
+      const refused = await admin.post('/api/users', {
+        email: 'bea@example.com',
+        displayName: 'Bea',
+        role: 'contributor',
+        password: 'bea temporary password',
+      });
+      expect(refused.statusCode).toBe(500);
+      expect(await h.db.select().from(user).where(eq(user.email, 'bea@example.com'))).toEqual([]);
+      expect(await count()).toBe(before);
+      await undo();
+      const created = await admin.post('/api/users', {
+        email: 'bea@example.com',
+        displayName: 'Bea',
+        role: 'contributor',
+        password: 'bea temporary password',
+      });
+      expect(created.statusCode, created.body).toBe(201);
+
+      // reopen({ env }): the next app reads the changed env, and keeps the rest.
+      expect(h.config.fipsMode).toBe('off');
+      const restarted = await h.reopen({ env: { FIPS_MODE: 'required', LOG_LEVEL: 'silent' } });
+      harnesses.push(restarted);
+      expect(restarted.config).toMatchObject({ fipsMode: 'required', logLevel: 'silent' });
+      expect(restarted.config.rateLimitMultiplier).toBe(1000);
+      expect(restarted.config.databaseUrl).toBe(h.url);
+      expect(restarted.keys).toEqual(h.keys);
+      // A plain reopen after it keeps that env.
+      const again = await restarted.reopen();
+      harnesses.push(again);
+      expect(again.config.fipsMode).toBe('required');
+
+      // A failing trigger left in place dies with the harness: the next lease of this database
+      // (this worker reuses the one released last) writes audit events again.
+      await again.failAuditInsert('left behind');
+      await again.close();
+      const next = await harness();
+      expect(next.url).toBe(h.url);
+      await next.setupAdmin();
+      expect((await next.db.select().from(auditEvent)).length).toBeGreaterThan(0);
     });
   });
 });

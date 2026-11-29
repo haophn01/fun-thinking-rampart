@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { ERROR_STATUS, errorEnvelopeSchema, type ErrorCode, type ErrorEnvelope } from './contract';
+import { isUnstorableText } from './db';
 import { ResponseContractError } from './respond';
 
 /** An error a handler throws on purpose; it becomes an envelope with its code and message. */
@@ -46,8 +47,9 @@ function isFastifyClientError(
 
 /**
  * Maps anything a request can throw to the response the client sees. Only errors the api raised on
- * purpose, zod input errors and Fastify's own client errors keep their message; everything else is
- * a generic 500 so no internals leak.
+ * purpose, zod input errors and Fastify's own client errors keep their message; text the database
+ * can't store (a NUL byte, SQLSTATE 22021) is a 400 with a fixed message; everything else is a
+ * generic 500 so no internals leak.
  */
 export function toErrorResponse(error: unknown): ErrorResponse {
   if (error instanceof AppError) {
@@ -82,6 +84,14 @@ export function toErrorResponse(error: unknown): ErrorResponse {
     }
     // Malformed JSON, an empty JSON body or a bad content-length (400).
     return { statusCode: error.statusCode, code: 'validation_failed', message: error.message };
+  }
+  if (isUnstorableText(error)) {
+    // Postgres text can't hold U+0000: the statement failed and its transaction rolled back.
+    return {
+      statusCode: ERROR_STATUS.validation_failed,
+      code: 'validation_failed',
+      message: 'The request contains a character that cannot be stored (U+0000)',
+    };
   }
   return { statusCode: 500, code: 'internal_error', message: INTERNAL_ERROR_MESSAGE };
 }

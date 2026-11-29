@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from 'vitest';
-import { user } from '../../db/pg/schema';
+import { user } from '../db/tables';
 import { describePg } from '../testing/pg/env';
 import { createHarnessDb, type HarnessDb } from '../testing/pg/harness-db';
 import { usersListOrder } from './routes';

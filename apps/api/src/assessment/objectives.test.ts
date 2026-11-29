@@ -1,6 +1,6 @@
 import { loadCatalog, type RequirementId } from '@rampart/catalog';
 import { REGULATION } from '@rampart/rules/poam';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { objectiveResult } from '../db/tables';
 import {
   assessmentViewSchema,
@@ -11,22 +11,8 @@ import {
 } from '../contract';
 import { createHarness, type Client, type Harness } from '../testing/harness';
 
-// The audit insert is the app's own step, so the failure is injected there, the same on any engine.
-const audit = vi.hoisted(() => ({ failing: false }));
-vi.mock('../audit/record', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../audit/record')>();
-  return {
-    ...actual,
-    recordAudit: (...args: Parameters<typeof actual.recordAudit>) =>
-      audit.failing
-        ? Promise.reject(new Error('audit insert failed (test)'))
-        : actual.recordAudit(...args),
-  };
-});
-
 const harnesses: Harness[] = [];
 afterEach(async () => {
-  audit.failing = false;
   for (const h of harnesses.splice(0)) await h.close();
 });
 
@@ -274,15 +260,16 @@ describe('change and audit are atomic', () => {
     await admin.put(url('3.1.1[a]'), { status: 'met', note: 'Before' });
     const before = await h.db.select().from(objectiveResult);
 
-    audit.failing = true;
+    // A database-level fault: every audit insert fails, as a constraint or I/O error would.
+    const undo = await h.failAuditInsert('audit insert failed (test)');
     const change = await admin.put(url('3.1.1[a]'), { status: 'not_met', note: 'After' });
     expect(change.statusCode).toBe(500);
     expect(code(change.body)).toBe('internal_error');
     const created = await admin.put(url('3.1.1[b]'), { status: 'met', note: null });
     expect(created.statusCode).toBe(500);
 
+    await undo();
     expect(await h.db.select().from(objectiveResult)).toEqual(before);
-    audit.failing = false;
     const view = assessmentViewSchema.parse((await admin.get('/api/assessment')).json());
     expect(view.objectiveResults).toMatchObject([
       { objectiveId: '3.1.1[a]', status: 'met', note: 'Before' },

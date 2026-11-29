@@ -1,9 +1,9 @@
-// The e2e servers' own Postgres databases, on the server at TEST_DATABASE_URL. Names follow the
-// api tests' scratch naming (`apps/api/src/testing/pg/scratch.ts`), so H1's 6 h cleanup drops a
-// run's leftovers. That module can't be imported here: it reaches `vitest` through `env.ts`, and
-// Playwright refuses to load vitest. The pool comes from the api's own `openPgDb`.
-import { randomBytes } from 'node:crypto';
+// The e2e servers' own Postgres databases, on the server at TEST_DATABASE_URL. Names come from the
+// api tests' scratch naming (`apps/api/src/testing/pg/scratch.ts`, free of vitest), so H1's 6 h
+// cleanup drops a run's leftovers. The pool and the password redaction are the api's own.
 import { openPgDb } from '../../apps/api/db/pg/client.ts';
+import { redactPassword } from '../../apps/api/src/security/database-url.ts';
+import { scratchDatabaseName, withDatabase } from '../../apps/api/src/testing/pg/scratch.ts';
 
 /** What `pnpm e2e` says when there is no Postgres to give the servers. */
 export const E2E_DATABASE_URL_REQUIRED =
@@ -66,11 +66,8 @@ export function e2eDatabase(
   { adminUrl, tls = false, now = new Date() }: E2eDatabaseOptions = {},
 ): { name: string; url: string } {
   if (!SERVER_NAME.test(name)) throw new Error('e2e database name must match [a-z0-9]{1,13}');
-  const epoch = String(Math.floor(now.getTime() / 1000));
-  const database = `rampart_t_${epoch}_${randomBytes(4).toString('hex')}_s_e2e${name}`;
-  const parsed = new URL(adminUrl ?? requireE2eDatabaseUrl(process.env));
-  parsed.pathname = `/${database}`;
-  const url = parsed.toString();
+  const database = scratchDatabaseName(`e2e${name}`, now);
+  const url = withDatabase(adminUrl ?? requireE2eDatabaseUrl(process.env), database);
   return { name: database, url: tls ? withSslmodeRequire(url) : url };
 }
 
@@ -99,24 +96,6 @@ export function hostedEnv(databaseUrl: string) {
   };
 }
 
-/** `text` with the URL's password (raw and decoded) replaced, so no message can leak it. */
-function redact(text: string, url: string): string {
-  let password: string;
-  try {
-    password = new URL(url).password;
-  } catch {
-    return text;
-  }
-  if (password === '') return text;
-  let decoded = password;
-  try {
-    decoded = decodeURIComponent(password);
-  } catch {
-    // A malformed escape: only the raw form can appear.
-  }
-  return text.split(password).join('***').split(decoded).join('***');
-}
-
 /** Runs `work` on a one-connection pool at `url`; errors carry no password. */
 async function withSql<T>(
   url: string,
@@ -129,7 +108,7 @@ async function withSql<T>(
     const reason = error instanceof Error ? error.message : String(error);
     // No cause: it could carry the URL's password; the message carries the redacted reason.
     // eslint-disable-next-line preserve-caught-error
-    throw new Error(redact(reason, url));
+    throw new Error(redactPassword(reason, url));
   } finally {
     await handle.close();
   }
@@ -151,7 +130,7 @@ export async function probeTls(url: string): Promise<void> {
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     // eslint-disable-next-line preserve-caught-error
-    throw new Error(`${E2E_NEEDS_TLS}: ${redact(reason, url)}`);
+    throw new Error(`${E2E_NEEDS_TLS}: ${redactPassword(reason, url)}`);
   }
   if (!encrypted) throw new Error(`${E2E_NEEDS_TLS}: the session is not encrypted`);
 }

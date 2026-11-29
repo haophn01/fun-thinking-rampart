@@ -102,7 +102,7 @@ describe('verifies the audit log', () => {
     }
 
     const log: { level: string; obj: unknown; msg: string }[] = [];
-    await prepareDatabase(h.db, {
+    await prepareDatabase({ url: h.url, db: h.db }, {
       info: (obj: unknown, msg: string) => log.push({ level: 'info', obj, msg }),
       warn: (obj: unknown, msg: string) => log.push({ level: 'warn', obj, msg }),
     } as never);

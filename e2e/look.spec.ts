@@ -94,7 +94,6 @@ async function startApi() {
     env: {
       ...process.env,
       API_PORT,
-      DATABASE_PATH: join(runDir, 'look.sqlite'),
       DATABASE_URL: e2eDatabaseUrl('look'),
       STORAGE_PATH: join(runDir, 'files'),
       LOG_LEVEL: 'warn',
