@@ -54,6 +54,7 @@ import { BODY_TEXT_MIN, LARGE_TEXT_MIN, contrastRatio } from '../apps/web/src/lo
 import { COLORS, TEXT_SIZES_PX } from '../apps/web/src/look/tokens.ts';
 import { SSP_TABS } from '../apps/web/src/pages/ssp/tabs.ts';
 import { api, ensureOk, manualKey, nextTotpCode, setUp, signIn, type Api } from './helpers/api';
+import { e2eDatabaseUrl } from './helpers/databases';
 import {
   firstObjectiveId,
   planHold,
@@ -94,6 +95,7 @@ async function startApi() {
       ...process.env,
       API_PORT,
       DATABASE_PATH: join(runDir, 'look.sqlite'),
+      DATABASE_URL: e2eDatabaseUrl('look'),
       STORAGE_PATH: join(runDir, 'files'),
       LOG_LEVEL: 'warn',
       // As the config's api: real limits, raised so the suite never trips them.

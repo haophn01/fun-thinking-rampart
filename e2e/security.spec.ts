@@ -14,6 +14,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type APIResponse, type Page } from '@playwright/test';
 import { PRODUCT_NAME } from '../apps/api/src/contract/index.ts';
+import { e2eDatabaseUrl, hostedEnv } from './helpers/databases';
 
 const API_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../apps/api');
 const HOST = '127.0.0.1';
@@ -185,6 +186,8 @@ async function startHosted() {
       HOSTED: 'true',
       SERVE_WEB: 'true',
       DATABASE_PATH: join(runDir, 'hosted.sqlite'),
+      // Its own database over TLS, and the S3 placeholders hosted mode then needs.
+      ...hostedEnv(e2eDatabaseUrl('hosted')),
       STORAGE_PATH: join(runDir, 'files'),
       LOG_LEVEL: 'warn',
       // Hosted mode refuses any other multiplier: the real limits, so few requests.
