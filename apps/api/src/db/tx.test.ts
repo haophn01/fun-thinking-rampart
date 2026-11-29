@@ -74,6 +74,11 @@ describe('writeTx', () => {
       await tx.insert(assessment).values({ id: 'next', catalogVersion: CATALOG });
     });
     expect(await ids(h)).toEqual(['kept', 'next']);
+
+    // A lock timeout that isn't positive is refused before anything runs.
+    const never = vi.fn(() => Promise.resolve());
+    await expect(writeTx(h.db, never, { lockTimeoutMs: 0 })).rejects.toThrow(RangeError);
+    expect(never).not.toHaveBeenCalled();
   });
 
   it('writers run one at a time', async () => {

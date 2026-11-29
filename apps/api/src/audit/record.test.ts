@@ -1,6 +1,6 @@
 import { asc, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { first, writeTx } from '../db';
+import { first, readTx, writeTx } from '../db';
 import { assessment, auditEvent, user } from '../db/tables';
 import { createHarness, type Harness } from '../testing/harness';
 import { recordAudit, type AuditEventInput } from './record';
@@ -214,6 +214,11 @@ describe('recordAudit', () => {
   it('recordAudit needs writeTx', async () => {
     // Outside a write transaction it refuses, and writes nothing.
     await expect(Promise.resolve().then(() => recordAudit(h.db, event()))).rejects.toThrow(
+      'recordAudit must run inside writeTx',
+    );
+    expect(await count()).toBe(0);
+    // A read transaction is not a write one.
+    await expect(readTx(h.db, (tx) => recordAudit(tx, event()))).rejects.toThrow(
       'recordAudit must run inside writeTx',
     );
     expect(await count()).toBe(0);
