@@ -35,7 +35,13 @@ const REQUIREMENTS = [
   '3.14.2',
 ] as const;
 
-const STRIDE_COMPONENTS = ['api', 'web', 'file store', 'CI'] as const;
+const STRIDE_COMPONENTS = ['api', 'web', 'file store', 'CI', 'migration tool'] as const;
+
+/** The migration tool's own code (data-migration M1); its STRIDE row cites it in every cell. */
+const MIGRATION_TOOL_DIR = 'apps/api/db/sqlite-to-postgres/';
+
+/** Where the startup rules are defined, each as `id: '<rule>'`. */
+const STARTUP_RULES = 'apps/api/src/security/startup.ts';
 
 const VERIFICATION_ITEMS = [
   'Route matrix',
@@ -148,6 +154,7 @@ describe('SECURITY.md', () => {
       /ACL/,
       /synchronous/i,
       /WebAuthn/,
+      /env file .*plain text/i,
     ]) {
       expect(gaps).toMatch(needle);
     }
@@ -175,6 +182,43 @@ describe('SECURITY.md', () => {
           if (problem !== null) problems.push(`${component} ${letter}: ${problem}`);
         }
       });
+    }
+    expect(problems).toEqual([]);
+  });
+
+  it("the migration tool's row and the api's information-disclosure cell cite what exists", () => {
+    const rows = tableRows(section(securityText(), 'Threat model (STRIDE)'));
+    const problems: string[] = [];
+    const cited = (cell: string) => backticked(/\(([^()]*)\)\s*$/.exec(cell)?.[1] ?? '');
+
+    // Each of the tool's six cells cites its own code, and every path it cites exists.
+    const tool = rows.find((r) => r[0] === 'migration tool');
+    if (tool === undefined) problems.push('migration tool: no row');
+    tool?.slice(1).forEach((cell, i) => {
+      const letter = 'STRIDE'[i] ?? '?';
+      const paths = cited(cell);
+      if (!paths.some((p) => p.startsWith(MIGRATION_TOOL_DIR))) {
+        problems.push(`migration tool ${letter}: cites nothing in ${MIGRATION_TOOL_DIR}`);
+      }
+      for (const p of paths) {
+        const problem = repoPathProblem(p, 'any');
+        if (problem !== null) problems.push(`migration tool ${letter}: ${problem}`);
+      }
+    });
+
+    // The api's I cell names the hosted TLS rule, and every startup rule it names is one that
+    // startup.ts defines, which the cell cites.
+    const api = rows.find((r) => r[0] === 'api');
+    const disclosure = api?.[4] ?? '';
+    const rules = backticked(disclosure).filter((token) =>
+      /^[a-z0-9]+(?:-[a-z0-9]+)+$/.test(token),
+    );
+    if (!rules.includes('hosted-database-tls')) problems.push('api I: no hosted-database-tls');
+    if (!cited(disclosure).includes(STARTUP_RULES))
+      problems.push(`api I: doesn't cite ${STARTUP_RULES}`);
+    const startup = readFileSync(join(root, STARTUP_RULES), 'utf8');
+    for (const rule of rules) {
+      if (!startup.includes(`id: '${rule}'`)) problems.push(`api I: ${rule} isn't a startup rule`);
     }
     expect(problems).toEqual([]);
   });
