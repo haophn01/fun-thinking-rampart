@@ -1,5 +1,9 @@
+import { DrizzleQueryError } from 'drizzle-orm/errors';
+import { pino } from 'pino';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CSRF_HEADER } from './contract';
+import { user } from './db/tables';
+import { AppError } from './errors';
 import { REDACT_PATHS, createLogger } from './logger';
 import { createHarness, type Harness } from './testing/harness';
 
@@ -137,5 +141,116 @@ describe('redaction paths', () => {
     });
     // Redaction works on the serialized copy: the caller's object keeps its value.
     expect(body.password).toBe('a-password-value');
+  });
+});
+
+describe('database errors', () => {
+  /** The app's logger at `trace`, its lines parsed into the returned list. */
+  function captured() {
+    const lines: Record<string, unknown>[] = [];
+    const log = createLogger('trace', {
+      write(line: string) {
+        lines.push(JSON.parse(line) as Record<string, unknown>);
+      },
+    });
+    return { log, lines };
+  }
+
+  it('database errors never log their values', async () => {
+    const h = await createHarness({ logLevel: 'silent' });
+    harnesses.push(h);
+    // A row the user table's role check refuses. drizzle's error holds the statement and every
+    // parameter, in its message and stack too, and the server's detail holds the whole row.
+    const notARole: string = 'superuser';
+    const row = {
+      id: 'u1-row-id-4417',
+      email: 'u1-row-4417@example.com',
+      displayName: 'U1 Row 4417',
+      role: notARole as 'admin',
+      passwordHash: '$argon2id$v=19$m=19456,t=2,p=1$dTFzYWx0NDQxNw$dTFoYXNoNDQxNw', // gitleaks:allow
+      mfaSecretEnc: 'v1.dTFpdjQ0MTc.dTFzZWFsZWQ0NDE3.dTF0YWc0NDE3', // gitleaks:allow
+    };
+    const failed: unknown = await h.db
+      .insert(user)
+      .values(row)
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+    expect(failed).toBeInstanceOf(DrizzleQueryError);
+    const query = failed as DrizzleQueryError;
+    expect(query.message).toContain(row.passwordHash);
+    expect(query.cause).toMatchObject({ code: '23514', constraint_name: 'user_role_check' });
+    const server = query.cause as Error & { detail?: string };
+    expect(server.detail).toContain(row.mfaSecretEnc);
+
+    const { log, lines } = captured();
+    log.error({ err: failed }, 'request failed');
+    // Without a message pino would take the error's own, which holds every parameter.
+    log.error(failed);
+    log.error({ err: failed });
+    // Fastify's default error handler passes the error's message as the line's.
+    log.error({ err: failed }, query.message);
+    log.warn({ err: server }, 'the server refused a row');
+    log.error(
+      { err: new AppError('db_unavailable', 'The database is not available', { cause: failed }) },
+      'wrapped',
+    );
+    log.error({ err: new AggregateError([failed], 'several writes failed') }, 'several');
+
+    const kept = [
+      row.id,
+      row.email,
+      row.displayName,
+      row.passwordHash,
+      row.mfaSecretEnc,
+      'dTFoYXNoNDQxNw',
+      'dTFzZWFsZWQ0NDE3',
+      'insert into',
+      '"password_hash"',
+      'Failed query',
+      'params:',
+      'Failing row',
+      'superuser',
+    ];
+    for (const [index, line] of lines.entries()) {
+      const text = JSON.stringify(line);
+      for (const value of kept) expect(text, `line ${String(index + 1)}`).not.toContain(value);
+    }
+    // Each is its class, code, constraint and table, and nothing else: no message, no stack.
+    const named = { errorCode: '23514', constraint: 'user_role_check', table: 'user' };
+    const drizzle = { type: 'DrizzleQueryError', ...named };
+    expect(lines.map((line) => [line.msg, line.err])).toEqual([
+      ['request failed', drizzle],
+      ['database error', drizzle],
+      ['database error', drizzle],
+      ['database error', drizzle],
+      ['the server refused a row', { type: 'PostgresError', ...named }],
+      [
+        'wrapped',
+        expect.objectContaining({
+          type: 'AppError',
+          message: 'The database is not available',
+          cause: drizzle,
+        }),
+      ],
+      [
+        'several',
+        expect.objectContaining({
+          type: 'AggregateError',
+          message: 'several writes failed',
+          aggregateErrors: [drizzle],
+        }),
+      ],
+    ]);
+
+    // Other errors log as they always have: pino's own serializer, message, stack and fields.
+    const plain = Object.assign(new Error('a plain failure'), { reason: 'kept as today' });
+    const wrapped = new Error('an outer failure', { cause: plain });
+    log.error({ err: plain }, 'plain');
+    log.error({ err: wrapped }, 'wrapped plain');
+    const asPino = (error: Error): unknown =>
+      JSON.parse(JSON.stringify(pino.stdSerializers.err(error))) as unknown;
+    expect(lines.slice(-2).map((line) => line.err)).toEqual([asPino(plain), asPino(wrapped)]);
   });
 });
