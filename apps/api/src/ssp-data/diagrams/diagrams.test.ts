@@ -1,16 +1,9 @@
-// pg-port: sqlite-sync
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
+import type { LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
-import { openDb, runMigrations, type DbHandle } from '../../../db/client';
-import { auditEvent, diagramLink } from '../../db/tables';
-import { createMemoryStore } from '../../../storage';
+import { assessment, auditEvent, diagramLink } from '../../db/tables';
+import { first } from '../../db';
 import { jpegOf, pngOf } from '../../../ssp/testing/docx-text';
-import { buildApp } from '../../app';
-import { loadConfig } from '../../config';
 import {
   CSRF_HEADER,
   auditPageSchema,
@@ -22,16 +15,7 @@ import {
   type DiagramLink,
   type EvidenceItem,
 } from '../../contract';
-import {
-  ADMIN,
-  HARNESS_SECRET_KEY,
-  START,
-  createHarness,
-  signInThroughApi,
-  type Client,
-  type Harness,
-  type MfaSecrets,
-} from '../../testing/harness';
+import { ADMIN, START, createHarness, type Client, type Harness } from '../../testing/harness';
 import { samplePdf } from '../../uploads/testing/samples';
 import { loadDiagramLinks } from './repository';
 
@@ -39,10 +23,8 @@ const URL = '/api/ssp/diagrams';
 const MISSING_ID = '00000000-0000-4000-8000-000000000000';
 
 const harnesses: Harness[] = [];
-const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   for (const h of harnesses.splice(0)) await h.close();
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
 async function world(): Promise<{ h: Harness; admin: Client }> {
@@ -128,12 +110,6 @@ async function link(
     }),
     201,
   );
-}
-
-function dropAssessment(h: Harness): void {
-  h.handle.sqlite.pragma('foreign_keys = OFF');
-  h.handle.sqlite.exec('DELETE FROM assessment');
-  h.handle.sqlite.pragma('foreign_keys = ON');
 }
 
 describe('diagram links', () => {
@@ -323,7 +299,7 @@ describe('diagram links', () => {
       const bad = await admin.post(URL, body);
       expect(bad.statusCode, JSON.stringify(body)).toBe(400);
     }
-    expect(h.db.select().from(diagramLink).all()).toEqual([]);
+    expect(await h.db.select().from(diagramLink)).toEqual([]);
 
     // Linking the same item twice makes two links.
     const first = await link(admin, item);
@@ -346,9 +322,9 @@ describe('diagram links', () => {
 
   it('diagram lifecycle', async () => {
     const { h, admin } = await world();
-    const assessmentId = (
-      h.handle.sqlite.prepare('SELECT id FROM assessment').get() as { id: string }
-    ).id;
+    const active = first(await h.db.select({ id: assessment.id }).from(assessment));
+    if (!active) throw new Error('no assessment');
+    const assessmentId = active.id;
     const item = await evidence(admin, 'Network map', false);
     await uploadBytes(admin, item, PNG, 'map.png');
 
@@ -408,11 +384,7 @@ describe('diagram links', () => {
       after: null,
     });
     expect((await list(admin)).map((d) => d.id)).toEqual([net.id, net2.id, other.id]);
-    const row = h.db
-      .select()
-      .from(diagramLink)
-      .all()
-      .find((r) => r.id === made.id);
+    const row = (await h.db.select().from(diagramLink)).find((r) => r.id === made.id);
     expect(row?.removedAt).toBe(h.clock.now().toISOString());
 
     // A second DELETE, a PATCH of a removed link and an unknown id: 404, nothing written.
@@ -423,7 +395,7 @@ describe('diagram links', () => {
     expect((await admin.patch(`${URL}/${MISSING_ID}`, { caption: 'Y' })).statusCode).toBe(404);
     expect((await admin.patch(`${URL}/${MISSING_ID}`, {})).statusCode).toBe(400);
     expect(await events(admin, made.id)).toHaveLength(3);
-    for (const e of h.db.select().from(auditEvent).all()) {
+    for (const e of await h.db.select().from(auditEvent)) {
       if (e.entityType === 'diagram_link') expect(e.assessmentId).toBe(assessmentId);
     }
 
@@ -433,7 +405,7 @@ describe('diagram links', () => {
     const forged = await admin.delete(`${URL}/${net.id}`, { headers: { [CSRF_HEADER]: null } });
     expect(forged.statusCode).toBe(403);
     expect(errorOf(forged).code).toBe('csrf_failed');
-    dropAssessment(h);
+    await h.removeAssessments();
     expect((await admin.get(URL)).statusCode).toBe(404);
     const body = { evidenceId: item.id, kind: 'network', caption: 'X', version: null };
     expect((await admin.post(URL, body)).statusCode).toBe(404);
@@ -441,85 +413,23 @@ describe('diagram links', () => {
   });
 
   it('links survive a restart', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'rampart-diagrams-'));
-    cleanups.push(() => {
-      rmSync(dir, { recursive: true, force: true });
-    });
-    const path = join(dir, 'rampart.sqlite');
-    const now = () => START;
-    const store = createMemoryStore();
-
-    function start(): { app: FastifyInstance; handle: DbHandle } {
-      const handle = openDb(path);
-      runMigrations(handle.db);
-      const config = loadConfig({
-        DATABASE_PATH: path,
-        LOG_LEVEL: 'silent',
-        RAMPART_SECRET_KEY: HARNESS_SECRET_KEY,
-      });
-      const app = buildApp({ config, db: handle.db, now, store });
-      cleanups.push(async () => {
-        await app.close();
-        if (handle.sqlite.open) handle.sqlite.close();
-      });
-      return { app, handle };
-    }
-
-    // Setup or sign-in, then the MFA step as a user would, the secret kept across the restart.
-    const secrets: MfaSecrets = new Map();
-    async function session(app: FastifyInstance, url: string, payload: unknown) {
-      return signInThroughApi(app, url, payload, { at: now(), secrets });
-    }
-
-    const first = start();
-    const headers = await session(first.app, '/api/setup', ADMIN);
-    const json = { ...headers, 'content-type': 'application/json' };
-    const made = await first.app.inject({
-      method: 'POST',
-      url: '/api/evidence',
-      headers: json,
-      payload: JSON.stringify({ title: 'Map', description: null, containsCui: false }),
-    });
-    const item = evidenceItemResponseSchema.parse(made.json()).item;
-    const uploaded = await first.app.inject({
-      method: 'POST',
-      url: `/api/evidence/${item.id}/versions`,
-      headers: { ...headers, 'content-type': 'application/octet-stream', 'x-file-name': 'a.png' },
-      payload: Buffer.from(PNG),
-    });
-    expect(uploaded.statusCode, uploaded.body).toBe(201);
-    const post = (payload: unknown) =>
-      first.app.inject({
-        method: 'POST',
-        url: URL,
-        headers: json,
-        payload: JSON.stringify(payload),
-      });
-    diagramOf(await post({ evidenceId: item.id, kind: 'network', caption: 'N', version: 1 }), 201);
-    const gone = diagramOf(
-      await post({ evidenceId: item.id, kind: 'other', caption: 'Gone', version: null }),
-      201,
-    );
-    diagramOf(
-      await post({ evidenceId: item.id, kind: 'data_flow', caption: 'F', version: null }),
-      201,
-    );
-    const removed = await first.app.inject({ method: 'DELETE', url: `${URL}/${gone.id}`, headers });
-    expect(removed.statusCode).toBe(204);
-    const before = diagramsResponseSchema.parse(
-      (await first.app.inject({ method: 'GET', url: URL, headers })).json(),
-    ).diagrams;
+    const { h, admin } = await world();
+    const item = await evidence(admin, 'Map', false);
+    await uploadBytes(admin, item, PNG, 'a.png');
+    await link(admin, item, { caption: 'N', version: 1 });
+    const gone = await link(admin, item, { kind: 'other', caption: 'Gone' });
+    await link(admin, item, { kind: 'data_flow', caption: 'F' });
+    expect((await admin.delete(`${URL}/${gone.id}`)).statusCode).toBe(204);
+    const before = await list(admin);
     expect(before.map((d) => d.caption)).toEqual(['N', 'F']);
-    await first.app.close();
-    first.handle.sqlite.close();
 
-    const second = start();
-    const again = await session(second.app, '/api/session', {
-      email: ADMIN.email,
-      password: ADMIN.password,
-    });
-    const read = await second.app.inject({ method: 'GET', url: URL, headers: again });
-    expect(read.statusCode, read.body).toBe(200);
-    expect(diagramsResponseSchema.parse(read.json()).diagrams).toEqual(before);
+    // A restart: a new app on the same database and store; sign in again.
+    const again = await h.reopen();
+    harnesses.push(again);
+    const client = await again.signIn(ADMIN.email, ADMIN.password);
+    expect(await list(client)).toEqual(before);
+    // The removal is soft: the row is still stored.
+    const stored = await again.db.select().from(diagramLink);
+    expect(stored.find((row) => row.id === gone.id)?.removedAt).not.toBeNull();
   });
 });
