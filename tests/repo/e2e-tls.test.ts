@@ -233,6 +233,11 @@ describe('the e2e TLS helpers', () => {
     expect(current.validToDate.getTime()).toBeGreaterThan(Date.now() + DAY_MS);
     const oneDay = new X509Certificate(selfSignedCertificate({ now, days: 1 }).cert);
     expect(oneDay.validToDate.toISOString()).toBe('2026-11-30T12:34:56.000Z');
+    // Across 2050, where X.509 dates switch from UTCTime to GeneralizedTime (RFC 5280).
+    const late = selfSignedCertificate({ now: new Date('2049-12-31T12:00:00Z') });
+    const lateX509 = new X509Certificate(late.cert);
+    expect(lateX509.validFromDate.toISOString()).toBe('2049-12-31T11:00:00.000Z');
+    expect(lateX509.validToDate.toISOString()).toBe('2050-01-02T12:00:00.000Z');
     const other = new X509Certificate(selfSignedCertificate({ ip: '10.1.2.3' }).cert);
     expect(other.subjectAltName).toBe('IP Address:10.1.2.3');
     for (const days of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, 3651]) {
