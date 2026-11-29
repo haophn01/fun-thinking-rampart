@@ -273,3 +273,8 @@ Consequences: near the end of the US day, countdowns and "due today" can be off 
 
 - **What:** `.gitignore` ignores `*.sqlite`, its `-wal`, `-shm` and `-journal` files, `*.db`, `rampart-secret.key` and `*.env` anywhere, not only inside `apps/api/data/`. `tests/repo/gitignore.test.ts` asks git itself, and also checks that the source, the docs and the install file stay tracked.
 - **Why:** a copy of a customer's database, its key or an install's `rampart.env` placed anywhere else in the checkout could have been committed. CONTRIBUTING's rule alone didn't enforce it.
+
+## 2026-11-29 — The rollback tag was pushed as a lightweight tag (orchestrator)
+
+- **What:** `rampart-sqlite-final` names f291ef9 as a lightweight tag, not the annotated tag the data-migration sprint described. It is pushed to GitHub, and the runbook checks only the commit it names (`rev-parse rampart-sqlite-final^{commit}`), so the rollback works the same.
+- **Why it stays:** replacing a pushed tag would need a forced push, and the tag already names the right commit.

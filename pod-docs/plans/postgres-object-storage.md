@@ -1,9 +1,9 @@
 # Plan: Postgres and object storage: Rampart's production data layer
 
-_Generated: 2026-11-28 · Status: active · Grilled-with: pod (fast)_
+_Generated: 2026-11-28 · Status: complete · Completed: 2026-11-29 · Grilled-with: pod (fast)_
 
 Port base: 3800
-<!-- autopilot-run: started=2026-11-28T10:00:00-08:00 sprints=3 waves=8 -->
+<!-- autopilot-run: started=2026-11-28T10:00:00-08:00 sprints=4 waves=10 -->
 
 ## Goal
 Move Rampart's data from a local SQLite file and disk folder to **Postgres** (Neon in production) and **S3-compatible object storage** (Cloudflare R2 or Tigris). After that, the app holds no state on its own server, can deploy with no downtime, and is ready for the launch plan that follows. Every behaviour, security control and test from earlier plans keeps working unchanged. A one-time tool moves the human's existing data across and verifies it.
@@ -102,7 +102,7 @@ sequenceDiagram
 | pg-foundation | Docker Compose; the pg-core schema, baseline migration and plpgsql triggers, with parity tests against today's schema; config; a Postgres test harness; CI Postgres and MinIO on both OSes | complete | — |
 | pg-port | Every repository, route and transaction converted to async Postgres with no behaviour change; the whole unit suite green on Postgres | complete | pg-foundation |
 | object-storage | The S3 file-store adapter, hash-checked reads, MinIO in dev and CI, hosted startup rules; the e2e and look specs green on Postgres and MinIO | complete | pg-port |
-| data-migration | The SQLite-to-Postgres-plus-bucket tool with verification; docs; moving the human's app; plan-end parity | active | object-storage |
+| data-migration | The SQLite-to-Postgres-plus-bucket tool with verification; docs; moving the human's app; plan-end parity | complete | object-storage |
 
 ## Look
 `none — no UI`. Existing screens are unchanged. The look is still C · Inspection, from plan cmmc-l2-grc.

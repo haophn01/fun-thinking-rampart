@@ -72,3 +72,4 @@ sequenceDiagram
 - 2026-11-28 · plan postgres-object-storage · `DATABASE_URL` and `S3_*` settings, and the hosted rules `hosted-database-tls`, `hosted-needs-object-store` and `hosted-s3-https` (pg-foundation sprint, K1); nothing uses them yet
 - 2026-11-29 · plan postgres-object-storage · the S3 store and its hash-checked reads (object-storage sprint, A1); the store choice, the startup bucket check and `hosted-needs-object-store` without its DATABASE_URL condition (object-storage sprint, W1)
 - 2026-11-29 · plan postgres-object-storage · startup logs `file store opened` and `database ready` say where the data lives (data-migration sprint, wave 1, PR #76)
+- 2026-11-29 · plan postgres-object-storage · plan complete: sessions and users on Postgres; the human's install switched and signed in · [report](../reports/postgres-object-storage.html) · [PR #81](https://github.com/haophn01/fun-thinking-rampart/pull/81)
