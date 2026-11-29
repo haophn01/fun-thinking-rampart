@@ -1,8 +1,9 @@
+// pg-port: sqlite-sync
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, ne, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { user } from '../../db/schema';
+import { user } from '../db/tables';
 import { recordAudit } from '../audit/record';
 import { clearSessionCookie } from '../auth/cookie';
 import { clearFailures } from '../auth/lockout';
@@ -20,6 +21,7 @@ import {
 import { AppError } from '../errors';
 import { respond } from '../respond';
 import type { ApiDeps } from '../routes';
+import { first, writeTx } from '../db';
 
 type UserRow = typeof user.$inferSelect;
 
@@ -42,8 +44,8 @@ function toUser(row: UserRow): User {
   };
 }
 
-function findUser(db: SessionStore, id: string): UserRow | undefined {
-  return db.select().from(user).where(eq(user.id, id)).get();
+async function findUser(db: SessionStore, id: string): Promise<UserRow | undefined> {
+  return first(await db.select().from(user).where(eq(user.id, id)).limit(1));
 }
 
 function notFound(): AppError {
@@ -51,12 +53,14 @@ function notFound(): AppError {
 }
 
 /** Active admins other than `userId`. */
-function otherActiveAdmins(db: SessionStore, userId: string): number {
-  const row = db
-    .select({ n: sql<number>`count(*)` })
-    .from(user)
-    .where(and(eq(user.role, 'admin'), eq(user.active, true), ne(user.id, userId)))
-    .get();
+async function otherActiveAdmins(db: SessionStore, userId: string): Promise<number> {
+  const row = first(
+    await db
+      .select({ n: sql<number>`count(*)` })
+      .from(user)
+      .where(and(eq(user.role, 'admin'), eq(user.active, true), ne(user.id, userId)))
+      .limit(1),
+  );
   return row?.n ?? 0;
 }
 
@@ -81,14 +85,20 @@ async function createUser(deps: ApiDeps, request: FastifyRequest): Promise<UserR
   const body = createUserRequestSchema.parse(request.body);
   checkNewPassword(body.password);
   const taken = () => new AppError('email_taken', 'That email is already used.');
-  if (deps.db.select({ id: user.id }).from(user).where(eq(user.email, body.email)).get()) {
+  if (
+    first(
+      await deps.db.select({ id: user.id }).from(user).where(eq(user.email, body.email)).limit(1),
+    )
+  ) {
     throw taken();
   }
   const passwordHash = await hashPassword(body.password, passwordSchemeFor(deps.config));
   const now = deps.now();
   const at = now.toISOString();
-  return deps.db.transaction((tx) => {
-    if (tx.select({ id: user.id }).from(user).where(eq(user.email, body.email)).get()) {
+  return writeTx(deps.db, async (tx) => {
+    if (
+      first(await tx.select({ id: user.id }).from(user).where(eq(user.email, body.email)).limit(1))
+    ) {
       throw taken();
     }
     const id = randomUUID();
@@ -99,18 +109,16 @@ async function createUser(deps: ApiDeps, request: FastifyRequest): Promise<UserR
       active: true,
     };
     // An admin-set password is temporary: the user chooses their own at first sign-in.
-    tx.insert(user)
-      .values({
-        id,
-        ...created,
-        passwordHash,
-        mustChangePassword: true,
-        passwordChangedAt: at,
-        createdAt: at,
-        updatedAt: at,
-      })
-      .run();
-    recordAudit(tx, {
+    await tx.insert(user).values({
+      id,
+      ...created,
+      passwordHash,
+      mustChangePassword: true,
+      passwordChangedAt: at,
+      createdAt: at,
+      updatedAt: at,
+    });
+    await recordAudit(tx, {
       at: now,
       actorUserId: request.auth?.user.id ?? null,
       action: 'user.created',
@@ -120,7 +128,7 @@ async function createUser(deps: ApiDeps, request: FastifyRequest): Promise<UserR
       after: created,
       requestId: request.id,
     });
-    const row = findUser(tx, id);
+    const row = await findUser(tx, id);
     if (!row) throw new Error('created user is missing');
     return row;
   });
@@ -133,7 +141,7 @@ async function updateUser(
 ): Promise<UserRow> {
   const { id } = paramsSchema.parse(request.params);
   const body = updateUserRequestSchema.parse(request.body);
-  if (!findUser(deps.db, id)) throw notFound();
+  if (!(await findUser(deps.db, id))) throw notFound();
   if (body.password !== undefined) checkNewPassword(body.password);
   const passwordHash =
     body.password === undefined
@@ -142,8 +150,8 @@ async function updateUser(
   const now = deps.now();
   const actorUserId = request.auth?.user.id ?? null;
 
-  const { row, endedOwnSession } = deps.db.transaction((tx) => {
-    const current = findUser(tx, id);
+  const { row, endedOwnSession } = await writeTx(deps.db, async (tx) => {
+    const current = await findUser(tx, id);
     if (!current) throw notFound();
     const { before, after } = profileChanges(current, body);
     const changed = Object.keys(after).length > 0;
@@ -151,7 +159,7 @@ async function updateUser(
 
     const losesAdmin = after.role === 'contributor' || after.active === false;
     if (current.role === 'admin' && current.active && losesAdmin) {
-      if (otherActiveAdmins(tx, id) === 0) {
+      if ((await otherActiveAdmins(tx, id)) === 0) {
         throw new AppError('last_admin', 'At least one active admin must remain.');
       }
     }
@@ -159,10 +167,11 @@ async function updateUser(
     if (passwordHash !== null) {
       // A reset is temporary and remembered: the replaced hash goes to history, the user must
       // choose their own at next sign-in, and a lockout lifts so the new password works at once.
-      pushPasswordHistory(tx, id, current.passwordHash, now);
-      clearFailures(tx, id);
+      await pushPasswordHistory(tx, id, current.passwordHash, now);
+      await clearFailures(tx, id);
     }
-    tx.update(user)
+    await tx
+      .update(user)
       .set({
         ...after,
         ...(passwordHash === null
@@ -170,10 +179,9 @@ async function updateUser(
           : { passwordHash, mustChangePassword: true, passwordChangedAt: now.toISOString() }),
         updatedAt: now.toISOString(),
       })
-      .where(eq(user.id, id))
-      .run();
+      .where(eq(user.id, id));
     if (changed) {
-      recordAudit(tx, {
+      await recordAudit(tx, {
         at: now,
         actorUserId,
         action: 'user.updated',
@@ -185,7 +193,7 @@ async function updateUser(
       });
     }
     if (passwordHash !== null) {
-      recordAudit(tx, {
+      await recordAudit(tx, {
         at: now,
         actorUserId,
         action: 'user.password_reset',
@@ -199,8 +207,8 @@ async function updateUser(
     // A reset, a deactivation or a real role change signs the user out everywhere.
     const endsSessions =
       passwordHash !== null || after.active === false || after.role !== undefined;
-    if (endsSessions) deleteUserSessions(tx, id);
-    const updated = findUser(tx, id);
+    if (endsSessions) await deleteUserSessions(tx, id);
+    const updated = await findUser(tx, id);
     if (!updated) throw notFound();
     return { row: updated, endedOwnSession: endsSessions && id === actorUserId };
   });
@@ -214,14 +222,18 @@ async function updateUser(
  * `POST /api/users/:id/mfa/reset`: clears the user's two-step sign-in and ends all their sessions
  * (clearing the cookie when they are the caller). Nothing stored: 200 with nothing changed.
  */
-function resetUserMfa(deps: ApiDeps, request: FastifyRequest, reply: FastifyReply): UserRow {
+async function resetUserMfa(
+  deps: ApiDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<UserRow> {
   const { id } = paramsSchema.parse(request.params);
   const actorUserId = request.auth?.user.id ?? null;
   const now = deps.now();
-  const { row, changed } = deps.db.transaction((tx) => {
-    if (!findUser(tx, id)) throw notFound();
-    const changed = resetMfa(tx, id, { actorUserId, requestId: request.id, now });
-    const updated = findUser(tx, id);
+  const { row, changed } = await writeTx(deps.db, async (tx) => {
+    if (!(await findUser(tx, id))) throw notFound();
+    const changed = await resetMfa(tx, id, { actorUserId, requestId: request.id, now });
+    const updated = await findUser(tx, id);
     if (!updated) throw notFound();
     return { row: updated, changed };
   });
@@ -231,12 +243,11 @@ function resetUserMfa(deps: ApiDeps, request: FastifyRequest, reply: FastifyRepl
 
 /** Users: any signed-in user lists them; only admins create or change them. Never deleted. */
 export function registerUserRoutes(app: FastifyInstance, deps: ApiDeps): void {
-  app.get('/api/users', () => {
-    const rows = deps.db
+  app.get('/api/users', async () => {
+    const rows = await deps.db
       .select()
       .from(user)
-      .orderBy(sql`${user.displayName} collate nocase`, asc(user.displayName), asc(user.email))
-      .all();
+      .orderBy(sql`${user.displayName} collate nocase`, asc(user.displayName), asc(user.email));
     return respond(usersResponseSchema, { users: rows.map(toUser) });
   });
 
@@ -250,8 +261,8 @@ export function registerUserRoutes(app: FastifyInstance, deps: ApiDeps): void {
     return respond(userResponseSchema, { user: toUser(row) });
   });
 
-  app.post('/api/users/:id/mfa/reset', { config: { role: 'admin' } }, (request, reply) => {
-    const row = resetUserMfa(deps, request, reply);
+  app.post('/api/users/:id/mfa/reset', { config: { role: 'admin' } }, async (request, reply) => {
+    const row = await resetUserMfa(deps, request, reply);
     return respond(userResponseSchema, { user: toUser(row) });
   });
 }

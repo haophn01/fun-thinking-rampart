@@ -16,7 +16,7 @@ const BARRED = 'AC.L2-3.1.20';
 const ENCRYPTION = 'SC.L2-3.13.11';
 
 async function world(): Promise<{ h: Harness; admin: Client }> {
-  const h = createHarness();
+  const h = await createHarness();
   harnesses.push(h);
   return { h, admin: await h.setupAdmin() };
 }

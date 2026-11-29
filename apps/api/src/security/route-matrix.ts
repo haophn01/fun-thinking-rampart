@@ -1,3 +1,4 @@
+// pg-port: sqlite-sync
 import { randomUUID } from 'node:crypto';
 import { loadCatalog } from '@rampart/catalog';
 import { asc, count, eq, sql } from 'drizzle-orm';

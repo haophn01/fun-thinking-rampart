@@ -21,7 +21,7 @@ const CONTRIBUTOR = {
 };
 
 async function world(start?: Date): Promise<{ h: Harness; admin: Client }> {
-  const h = createHarness(start === undefined ? {} : { start });
+  const h = await createHarness(start === undefined ? {} : { start });
   harnesses.push(h);
   const admin = await h.setupAdmin();
   return { h, admin };

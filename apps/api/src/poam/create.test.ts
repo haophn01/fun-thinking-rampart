@@ -1,8 +1,9 @@
+// pg-port: sqlite-sync
 import { loadCatalog } from '@rampart/catalog';
 import { REGULATION } from '@rampart/rules/poam';
 import { like } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
-import { auditEvent, poamItem } from '../../db/schema';
+import { auditEvent, poamItem } from '../db/tables';
 import {
   errorEnvelopeSchema,
   poamItemResponseSchema,
@@ -25,7 +26,7 @@ const ENCRYPTION = 'SC.L2-3.13.11';
 const NOT_MET_CITATION = '32 CFR 170.24(c)(2)(i)(B)(6)';
 
 async function world(): Promise<{ h: Harness; admin: Client }> {
-  const h = createHarness();
+  const h = await createHarness();
   harnesses.push(h);
   return { h, admin: await h.setupAdmin() };
 }

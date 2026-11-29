@@ -1,3 +1,4 @@
+// pg-port: sqlite-sync
 import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -5,7 +6,7 @@ import { join } from 'node:path';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openDb, runMigrations, type DbHandle } from '../../../db/client';
-import { auditEvent, diagramLink } from '../../../db/schema';
+import { auditEvent, diagramLink } from '../../db/tables';
 import { createMemoryStore } from '../../../storage';
 import { jpegOf, pngOf } from '../../../ssp/testing/docx-text';
 import { buildApp } from '../../app';
@@ -45,7 +46,7 @@ afterEach(async () => {
 });
 
 async function world(): Promise<{ h: Harness; admin: Client }> {
-  const h = createHarness();
+  const h = await createHarness();
   harnesses.push(h);
   return { h, admin: await h.setupAdmin() };
 }
@@ -393,7 +394,7 @@ describe('diagram links', () => {
     h.clock.advance(1000);
     const net2 = await link(admin, item, { kind: 'network', caption: 'A network' });
     expect((await list(admin)).map((d) => d.id)).toEqual([net.id, net2.id, made.id, other.id]);
-    expect(loadDiagramLinks(h.db, assessmentId)).toEqual(await list(admin));
+    expect(await loadDiagramLinks(h.db, assessmentId)).toEqual(await list(admin));
 
     // Removal: 204, an event with every stored field before, gone from the list.
     h.clock.advance(60_000);

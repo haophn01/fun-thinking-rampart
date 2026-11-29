@@ -1,3 +1,4 @@
+// pg-port: sqlite-sync
 import { loadCatalog } from '@rampart/catalog';
 import { SSP_LINT_VERSION, lintSspFrom, type SspLintFinding } from '@rampart/rules';
 import type { LightMyRequestResponse } from 'fastify';
@@ -55,7 +56,7 @@ afterEach(async () => {
 });
 
 async function world(): Promise<{ h: Harness; admin: Client }> {
-  const h = createHarness({ start: START });
+  const h = await createHarness({ start: START });
   harnesses.push(h);
   const admin = await h.setupAdmin();
   return { h, admin };

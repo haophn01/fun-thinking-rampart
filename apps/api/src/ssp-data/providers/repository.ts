@@ -1,7 +1,7 @@
 import { loadCatalog } from '@rampart/catalog';
 import { and, eq, isNull } from 'drizzle-orm';
-import type { AppDb } from '../../../db/client';
-import { responsibility, serviceProvider } from '../../../db/schema';
+import { first, writeTx, type AppDb } from '../../db';
+import { responsibility, serviceProvider } from '../../db/tables';
 import type { Actor } from '../../assessment/repository';
 import { recordAudit } from '../../audit/record';
 import type {
@@ -42,44 +42,47 @@ function compareRows(a: ProviderRow, b: ProviderRow): number {
 }
 
 /** The assessment's live (not removed) provider with this ID, or undefined. */
-export function findLiveProvider(
+export async function findLiveProvider(
   db: Reader,
   assessmentId: string,
   id: string,
-): ProviderRow | undefined {
-  return db
-    .select()
-    .from(serviceProvider)
-    .where(
-      and(
-        eq(serviceProvider.assessmentId, assessmentId),
-        eq(serviceProvider.id, id),
-        isNull(serviceProvider.removedAt),
-      ),
-    )
-    .get();
+): Promise<ProviderRow | undefined> {
+  return first(
+    await db
+      .select()
+      .from(serviceProvider)
+      .where(
+        and(
+          eq(serviceProvider.assessmentId, assessmentId),
+          eq(serviceProvider.id, id),
+          isNull(serviceProvider.removedAt),
+        ),
+      )
+      .limit(1),
+  );
 }
 
-function requireProvider(db: Reader, assessmentId: string, id: string): ProviderRow {
-  const row = findLiveProvider(db, assessmentId, id);
+async function requireProvider(db: Reader, assessmentId: string, id: string): Promise<ProviderRow> {
+  const row = await findLiveProvider(db, assessmentId, id);
   if (!row) throw new AppError('not_found', 'No such service provider.');
   return row;
 }
 
 /** The assessment's live providers, by name. Exported for the SSP export. */
-export function loadProviders(db: Reader, assessmentId: string): ServiceProvider[] {
-  return db
-    .select()
-    .from(serviceProvider)
-    .where(and(eq(serviceProvider.assessmentId, assessmentId), isNull(serviceProvider.removedAt)))
-    .all()
+export async function loadProviders(db: Reader, assessmentId: string): Promise<ServiceProvider[]> {
+  return (
+    await db
+      .select()
+      .from(serviceProvider)
+      .where(and(eq(serviceProvider.assessmentId, assessmentId), isNull(serviceProvider.removedAt)))
+  )
     .sort(compareRows)
     .map(toProvider);
 }
 
 /** `GET /api/ssp/providers`. */
-export function listProviders(db: Reader): ServiceProvider[] {
-  return loadProviders(db, requireAssessmentId(db));
+export async function listProviders(db: Reader): Promise<ServiceProvider[]> {
+  return await loadProviders(db, await requireAssessmentId(db));
 }
 
 function auditBase(assessmentId: string, id: string, actor: Actor) {
@@ -98,30 +101,28 @@ export function createProvider(
   db: AppDb,
   body: CreateServiceProviderRequest,
   actor: Actor,
-): ServiceProvider {
-  return db.transaction((tx) => {
-    const assessmentId = requireAssessmentId(tx);
+): Promise<ServiceProvider> {
+  return writeTx(db, async (tx) => {
+    const assessmentId = await requireAssessmentId(tx);
     const id = newId();
     const stamp = actor.now.toISOString();
     const fields = fieldsOf(body);
-    tx.insert(serviceProvider)
-      .values({
-        id,
-        assessmentId,
-        ...fields,
-        createdBy: actor.userId,
-        createdAt: stamp,
-        updatedBy: actor.userId,
-        updatedAt: stamp,
-      })
-      .run();
-    recordAudit(tx, {
+    await tx.insert(serviceProvider).values({
+      id,
+      assessmentId,
+      ...fields,
+      createdBy: actor.userId,
+      createdAt: stamp,
+      updatedBy: actor.userId,
+      updatedAt: stamp,
+    });
+    await recordAudit(tx, {
       ...auditBase(assessmentId, id, actor),
       action: 'service_provider.created',
       before: null,
       after: fields,
     });
-    return toProvider(requireProvider(tx, assessmentId, id));
+    return toProvider(await requireProvider(tx, assessmentId, id));
   });
 }
 
@@ -131,23 +132,23 @@ export function patchProvider(
   id: string,
   body: PatchServiceProviderRequest,
   actor: Actor,
-): ServiceProvider {
-  return db.transaction((tx) => {
-    const assessmentId = requireAssessmentId(tx);
-    const current = requireProvider(tx, assessmentId, id);
+): Promise<ServiceProvider> {
+  return writeTx(db, async (tx) => {
+    const assessmentId = await requireAssessmentId(tx);
+    const current = await requireProvider(tx, assessmentId, id);
     const { before, after } = changedFields(fieldsOf(current), body, FIELDS);
     if (Object.keys(after).length === 0) return toProvider(current);
-    tx.update(serviceProvider)
+    await tx
+      .update(serviceProvider)
       .set({ ...after, updatedBy: actor.userId, updatedAt: actor.now.toISOString() })
-      .where(eq(serviceProvider.id, id))
-      .run();
-    recordAudit(tx, {
+      .where(eq(serviceProvider.id, id));
+    await recordAudit(tx, {
       ...auditBase(assessmentId, id, actor),
       action: 'service_provider.updated',
       before,
       after,
     });
-    return toProvider(requireProvider(tx, assessmentId, id));
+    return toProvider(await requireProvider(tx, assessmentId, id));
   });
 }
 
@@ -162,15 +163,16 @@ function requirementPosition(id: string): number {
  * `DELETE /api/ssp/providers/:id`: soft removal with a `service_provider.removed` event. A
  * provider a responsibility row still names is refused with `provider_in_use`.
  */
-export function removeProvider(db: AppDb, id: string, actor: Actor): void {
-  db.transaction((tx) => {
-    const assessmentId = requireAssessmentId(tx);
-    const current = requireProvider(tx, assessmentId, id);
-    const named = tx
-      .select({ requirementId: responsibility.requirementId })
-      .from(responsibility)
-      .where(eq(responsibility.providerId, id))
-      .all()
+export async function removeProvider(db: AppDb, id: string, actor: Actor): Promise<void> {
+  await writeTx(db, async (tx) => {
+    const assessmentId = await requireAssessmentId(tx);
+    const current = await requireProvider(tx, assessmentId, id);
+    const named = (
+      await tx
+        .select({ requirementId: responsibility.requirementId })
+        .from(responsibility)
+        .where(eq(responsibility.providerId, id))
+    )
       .map((row) => row.requirementId)
       .sort((a, b) => requirementPosition(a) - requirementPosition(b));
     if (named.length > 0) {
@@ -181,11 +183,11 @@ export function removeProvider(db: AppDb, id: string, actor: Actor): void {
       );
     }
     const stamp = actor.now.toISOString();
-    tx.update(serviceProvider)
+    await tx
+      .update(serviceProvider)
       .set({ removedAt: stamp, updatedBy: actor.userId, updatedAt: stamp })
-      .where(eq(serviceProvider.id, id))
-      .run();
-    recordAudit(tx, {
+      .where(eq(serviceProvider.id, id));
+    await recordAudit(tx, {
       ...auditBase(assessmentId, id, actor),
       action: 'service_provider.removed',
       before: fieldsOf(current),

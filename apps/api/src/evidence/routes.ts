@@ -49,28 +49,28 @@ export function registerEvidenceRoutes(api: FastifyInstance, deps: ApiDeps): voi
   void api.register((scope, _options, done) => {
     registerUploadBodyParser(scope);
 
-    scope.get('/api/evidence', (request) => {
+    scope.get('/api/evidence', async (request) => {
       const { objectiveId } = evidenceQuerySchema.parse(request.query);
-      return respond(evidenceListSchema, { items: listEvidence(deps.db, objectiveId) });
+      return respond(evidenceListSchema, { items: await listEvidence(deps.db, objectiveId) });
     });
 
     scope.post('/api/evidence', async (request, reply) => {
       const body = createEvidenceRequestSchema.parse(request.body);
-      const item = createEvidence(deps.db, body, actorOf(request, deps));
+      const item = await createEvidence(deps.db, body, actorOf(request, deps));
       return reply.code(201).send(respond(evidenceItemResponseSchema, { item }));
     });
 
-    scope.patch('/api/evidence/:id', (request) => {
+    scope.patch('/api/evidence/:id', async (request) => {
       const { id } = itemParams.parse(request.params);
       const body = patchEvidenceRequestSchema.parse(request.body);
-      const item = patchEvidence(deps.db, id, body, actorOf(request, deps));
+      const item = await patchEvidence(deps.db, id, body, actorOf(request, deps));
       return respond(evidenceItemResponseSchema, { item });
     });
 
-    scope.put('/api/evidence/:id/objectives', (request) => {
+    scope.put('/api/evidence/:id/objectives', async (request) => {
       const { id } = itemParams.parse(request.params);
       const { objectiveIds } = putEvidenceObjectivesRequestSchema.parse(request.body);
-      const item = putEvidenceObjectives(deps.db, id, objectiveIds, actorOf(request, deps));
+      const item = await putEvidenceObjectives(deps.db, id, objectiveIds, actorOf(request, deps));
       return respond(evidenceItemResponseSchema, { item });
     });
 
@@ -86,7 +86,7 @@ export function registerEvidenceRoutes(api: FastifyInstance, deps: ApiDeps): voi
     scope.post('/api/evidence/:id/references', async (request, reply) => {
       const { id } = itemParams.parse(request.params);
       const body = addReferenceRequestSchema.parse(request.body);
-      const result = addReference(deps.db, id, body, actorOf(request, deps));
+      const result = await addReference(deps.db, id, body, actorOf(request, deps));
       return reply
         .code(result.created ? 201 : 200)
         .send(respond(evidenceItemResponseSchema, { item: result.item }));

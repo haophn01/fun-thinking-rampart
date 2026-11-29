@@ -1,7 +1,8 @@
+// pg-port: sqlite-sync
 import { loadCatalog, type RequirementId } from '@rampart/catalog';
 import { REGULATION } from '@rampart/rules/poam';
 import { afterEach, describe, expect, it } from 'vitest';
-import { objectiveResult } from '../../db/schema';
+import { objectiveResult } from '../db/tables';
 import {
   assessmentViewSchema,
   auditPageSchema,
@@ -25,7 +26,7 @@ const CONTRIBUTOR = {
 };
 
 async function world(): Promise<{ h: Harness; admin: Client }> {
-  const h = createHarness();
+  const h = await createHarness();
   harnesses.push(h);
   const admin = await h.setupAdmin();
   return { h, admin };

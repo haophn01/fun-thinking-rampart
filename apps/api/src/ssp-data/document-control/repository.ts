@@ -1,6 +1,6 @@
 import { and, eq, isNull } from 'drizzle-orm';
-import type { AppDb } from '../../../db/client';
-import { sspApproval, sspProfile, sspRevision, user } from '../../../db/schema';
+import { first, writeTx, type AppDb } from '../../db';
+import { sspApproval, sspProfile, sspRevision, user } from '../../db/tables';
 import type { Actor } from '../../assessment/repository';
 import { recordAudit } from '../../audit/record';
 import {
@@ -73,46 +73,43 @@ function refuseFuture(
  * The profile's review settings. The `ssp_profile` row may not exist yet: then the cadence is the
  * contract's default and there is no stored next review date.
  */
-function reviewSettings(
+async function reviewSettings(
   db: Reader,
   assessmentId: string,
-): { reviewCadenceMonths: number; nextReviewDate: string | null } {
-  const row = db
-    .select({
-      reviewCadenceMonths: sspProfile.reviewCadenceMonths,
-      nextReviewDate: sspProfile.nextReviewDate,
-    })
-    .from(sspProfile)
-    .where(eq(sspProfile.assessmentId, assessmentId))
-    .get();
+): Promise<{ reviewCadenceMonths: number; nextReviewDate: string | null }> {
+  const row = first(
+    await db
+      .select({
+        reviewCadenceMonths: sspProfile.reviewCadenceMonths,
+        nextReviewDate: sspProfile.nextReviewDate,
+      })
+      .from(sspProfile)
+      .where(eq(sspProfile.assessmentId, assessmentId))
+      .limit(1),
+  );
   return row ?? { reviewCadenceMonths: DEFAULT_REVIEW_CADENCE_MONTHS, nextReviewDate: null };
 }
 
-function liveApprovals(db: Reader, assessmentId: string): ApprovalRow[] {
-  return db
-    .select()
-    .from(sspApproval)
-    .where(and(eq(sspApproval.assessmentId, assessmentId), isNull(sspApproval.removedAt)))
-    .all()
-    .sort((a, b) => compare(a.createdAt, b.createdAt) || compare(a.id, b.id));
+async function liveApprovals(db: Reader, assessmentId: string): Promise<ApprovalRow[]> {
+  return (
+    await db
+      .select()
+      .from(sspApproval)
+      .where(and(eq(sspApproval.assessmentId, assessmentId), isNull(sspApproval.removedAt)))
+  ).sort((a, b) => compare(a.createdAt, b.createdAt) || compare(a.id, b.id));
 }
 
 /** `GET /api/ssp/document-control`: revisions, live approvals and the review schedule. */
-export function loadDocumentControl(db: Reader, now: Date): DocumentControl {
-  const assessmentId = requireAssessmentId(db);
-  const settings = reviewSettings(db, assessmentId);
-  const approvals = liveApprovals(db, assessmentId);
-  const revisions = db
-    .select()
-    .from(sspRevision)
-    .where(eq(sspRevision.assessmentId, assessmentId))
-    .all()
-    .sort(
-      (a, b) =>
-        compare(a.revisedOn, b.revisedOn) ||
-        compare(a.createdAt, b.createdAt) ||
-        compare(a.id, b.id),
-    );
+export async function loadDocumentControl(db: Reader, now: Date): Promise<DocumentControl> {
+  const assessmentId = await requireAssessmentId(db);
+  const settings = await reviewSettings(db, assessmentId);
+  const approvals = await liveApprovals(db, assessmentId);
+  const revisions = (
+    await db.select().from(sspRevision).where(eq(sspRevision.assessmentId, assessmentId))
+  ).sort(
+    (a, b) =>
+      compare(a.revisedOn, b.revisedOn) || compare(a.createdAt, b.createdAt) || compare(a.id, b.id),
+  );
   return {
     ...settings,
     ...reviewStatus({
@@ -125,35 +122,37 @@ export function loadDocumentControl(db: Reader, now: Date): DocumentControl {
   };
 }
 
-function displayNameOf(db: Reader, userId: string): string {
-  const row = db
-    .select({ displayName: user.displayName })
-    .from(user)
-    .where(eq(user.id, userId))
-    .get();
+async function displayNameOf(db: Reader, userId: string): Promise<string> {
+  const row = first(
+    await db
+      .select({ displayName: user.displayName })
+      .from(user)
+      .where(eq(user.id, userId))
+      .limit(1),
+  );
   if (!row) throw new Error(`no user ${userId} for a revision`);
   return row.displayName;
 }
 
-function insertRevision(
+async function insertRevision(
   tx: Writer,
   assessmentId: string,
   actor: Actor,
   entry: { kind: RevisionKind; date: string; description: string; madeBy: string | undefined },
-): SspRevision {
+): Promise<SspRevision> {
   const row: RevisionRow = {
     id: newId(),
     assessmentId,
     kind: entry.kind,
     revisedOn: entry.date,
     description: entry.description,
-    madeBy: entry.madeBy ?? displayNameOf(tx, actor.userId),
+    madeBy: entry.madeBy ?? (await displayNameOf(tx, actor.userId)),
     createdBy: actor.userId,
     createdAt: actor.now.toISOString(),
   };
-  tx.insert(sspRevision).values(row).run();
+  await tx.insert(sspRevision).values(row);
   const revision = toRevision(row);
-  recordAudit(tx, {
+  await recordAudit(tx, {
     at: actor.now,
     actorUserId: actor.userId,
     assessmentId,
@@ -173,15 +172,21 @@ function insertRevision(
 }
 
 /** `POST /api/ssp/revisions`: a manual entry dated today or earlier. Revisions never change. */
-export function createRevision(db: AppDb, body: CreateRevisionRequest, actor: Actor): SspRevision {
+export function createRevision(
+  db: AppDb,
+  body: CreateRevisionRequest,
+  actor: Actor,
+): Promise<SspRevision> {
   refuseFuture(body.date, actor.now, 'date', 'revision date');
-  return db.transaction((tx) =>
-    insertRevision(tx, requireAssessmentId(tx), actor, {
-      kind: 'manual',
-      date: body.date,
-      description: body.description,
-      madeBy: body.madeBy,
-    }),
+  return writeTx(
+    db,
+    async (tx) =>
+      await insertRevision(tx, await requireAssessmentId(tx), actor, {
+        kind: 'manual',
+        date: body.date,
+        description: body.description,
+        madeBy: body.madeBy,
+      }),
   );
 }
 
@@ -190,11 +195,11 @@ export function createRevision(db: AppDb, body: CreateRevisionRequest, actor: Ac
  * `ssp_revision.created` event, inside the caller's transaction: if the export rolls back, so do
  * both. Each call adds an entry.
  */
-export function appendExportRevision(
+export async function appendExportRevision(
   tx: Writer,
   input: { assessmentId: string; actor: Actor; description: string },
-): SspRevision {
-  return insertRevision(tx, input.assessmentId, input.actor, {
+): Promise<SspRevision> {
+  return await insertRevision(tx, input.assessmentId, input.actor, {
     kind: 'export',
     date: utcDate(input.actor.now),
     description: input.description,
@@ -213,27 +218,33 @@ function auditApproval(assessmentId: string, id: string, actor: Actor) {
   };
 }
 
-function requireApproval(db: Reader, assessmentId: string, id: string): ApprovalRow {
-  const row = db
-    .select()
-    .from(sspApproval)
-    .where(
-      and(
-        eq(sspApproval.assessmentId, assessmentId),
-        eq(sspApproval.id, id),
-        isNull(sspApproval.removedAt),
-      ),
-    )
-    .get();
+async function requireApproval(db: Reader, assessmentId: string, id: string): Promise<ApprovalRow> {
+  const row = first(
+    await db
+      .select()
+      .from(sspApproval)
+      .where(
+        and(
+          eq(sspApproval.assessmentId, assessmentId),
+          eq(sspApproval.id, id),
+          isNull(sspApproval.removedAt),
+        ),
+      )
+      .limit(1),
+  );
   if (!row) throw new AppError('not_found', 'No such approval.');
   return row;
 }
 
 /** `POST /api/ssp/approvals` (admin). */
-export function createApproval(db: AppDb, body: CreateApprovalRequest, actor: Actor): SspApproval {
+export function createApproval(
+  db: AppDb,
+  body: CreateApprovalRequest,
+  actor: Actor,
+): Promise<SspApproval> {
   refuseFuture(body.approvedOn, actor.now, 'approvedOn', 'approval date');
-  return db.transaction((tx) => {
-    const assessmentId = requireAssessmentId(tx);
+  return writeTx(db, async (tx) => {
+    const assessmentId = await requireAssessmentId(tx);
     const stamp = actor.now.toISOString();
     const row: ApprovalRow = {
       id: newId(),
@@ -247,8 +258,8 @@ export function createApproval(db: AppDb, body: CreateApprovalRequest, actor: Ac
       updatedAt: stamp,
       removedAt: null,
     };
-    tx.insert(sspApproval).values(row).run();
-    recordAudit(tx, {
+    await tx.insert(sspApproval).values(row);
+    await recordAudit(tx, {
       ...auditApproval(assessmentId, row.id, actor),
       action: 'ssp_approval.created',
       before: null,
@@ -264,19 +275,19 @@ export function patchApproval(
   id: string,
   body: PatchApprovalRequest,
   actor: Actor,
-): SspApproval {
+): Promise<SspApproval> {
   refuseFuture(body.approvedOn, actor.now, 'approvedOn', 'approval date');
-  return db.transaction((tx) => {
-    const assessmentId = requireAssessmentId(tx);
-    const current = requireApproval(tx, assessmentId, id);
+  return writeTx(db, async (tx) => {
+    const assessmentId = await requireAssessmentId(tx);
+    const current = await requireApproval(tx, assessmentId, id);
     const { before, after } = changedFields(approvalFields(current), body, APPROVAL_KEYS);
     if (Object.keys(after).length === 0) return toApproval(current);
     const stamp = actor.now.toISOString();
-    tx.update(sspApproval)
+    await tx
+      .update(sspApproval)
       .set({ ...after, updatedBy: actor.userId, updatedAt: stamp })
-      .where(eq(sspApproval.id, id))
-      .run();
-    recordAudit(tx, {
+      .where(eq(sspApproval.id, id));
+    await recordAudit(tx, {
       ...auditApproval(assessmentId, id, actor),
       action: 'ssp_approval.updated',
       before,
@@ -287,15 +298,15 @@ export function patchApproval(
 }
 
 /** `DELETE /api/ssp/approvals/:id` (admin): a soft removal; a second one is a 404. */
-export function removeApproval(db: AppDb, id: string, actor: Actor): void {
-  db.transaction((tx) => {
-    const assessmentId = requireAssessmentId(tx);
-    const current = requireApproval(tx, assessmentId, id);
-    tx.update(sspApproval)
+export async function removeApproval(db: AppDb, id: string, actor: Actor): Promise<void> {
+  await writeTx(db, async (tx) => {
+    const assessmentId = await requireAssessmentId(tx);
+    const current = await requireApproval(tx, assessmentId, id);
+    await tx
+      .update(sspApproval)
       .set({ removedAt: actor.now.toISOString() })
-      .where(eq(sspApproval.id, id))
-      .run();
-    recordAudit(tx, {
+      .where(eq(sspApproval.id, id));
+    await recordAudit(tx, {
       ...auditApproval(assessmentId, id, actor),
       action: 'ssp_approval.removed',
       before: approvalFields(current),

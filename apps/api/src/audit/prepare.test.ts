@@ -1,3 +1,4 @@
+// pg-port: sqlite-sync
 import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,7 +9,7 @@ import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openDb } from '../../db/client';
-import { auditEvent } from '../../db/schema';
+import { auditEvent } from '../db/tables';
 import { verifyAuditChain } from './chain';
 
 const apiRoot = resolve(import.meta.dirname, '..', '..');
@@ -64,13 +65,13 @@ function legacyDb(dir: string, upTo?: string): string {
 }
 
 /** Every event is hashed and the chain verifies, over the whole file. */
-function expectChained(path: string): void {
+async function expectChained(path: string): Promise<void> {
   const handle = openDb(path);
   try {
     const rows = handle.db.select().from(auditEvent).orderBy(asc(auditEvent.id)).all();
     expect(rows).toHaveLength(LEGACY_EVENTS);
     expect(rows.every((row) => row.hash !== null)).toBe(true);
-    expect(verifyAuditChain(handle.db, new Date())).toMatchObject({
+    expect(await verifyAuditChain(handle.db, new Date())).toMatchObject({
       ok: true,
       checked: LEGACY_EVENTS,
       total: LEGACY_EVENTS,
@@ -93,7 +94,7 @@ function baseEnv(dir: string, databasePath: string): Record<string, string> {
 
 describe('the migrate command', () => {
   // Spawns tsx; Windows CI needs far more than vitest's 5 s.
-  it('db:migrate chains a legacy log', { timeout: 120_000 }, () => {
+  it('db:migrate chains a legacy log', { timeout: 120_000 }, async () => {
     const dir = tempDir();
     // Built before sec-auth: the migration adds the hash columns, then the backfill fills them.
     const path = legacyDb(dir, '0005_ssp_data');
@@ -108,7 +109,7 @@ describe('the migrate command', () => {
     expect(output).toContain(`"chained":${String(LEGACY_EVENTS)}`);
     expect(output).toContain('audit events chained');
     expect(output).not.toContain('"level":40');
-    expectChained(path);
+    await expectChained(path);
 
     // A second run is a no-op: nothing to chain, nothing logged about it.
     const again = spawnSync(process.execPath, ['--import', 'tsx', 'db/migrate.ts'], {
@@ -120,7 +121,7 @@ describe('the migrate command', () => {
     const againOutput = `${again.stdout}${again.stderr}`;
     expect(again.status, againOutput).toBe(0);
     expect(againOutput).not.toContain('chained');
-    expectChained(path);
+    await expectChained(path);
   });
 });
 
@@ -172,6 +173,6 @@ describe('the server', () => {
       child.kill();
       await exited;
     }
-    expectChained(path);
+    await expectChained(path);
   });
 });

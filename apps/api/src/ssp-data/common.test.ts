@@ -1,3 +1,4 @@
+// pg-port: sqlite-sync
 import type { FastifyRequest } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openDb, runMigrations, type DbHandle } from '../../db/client';
@@ -19,7 +20,7 @@ function migrated(): DbHandle {
 }
 
 describe('ssp-data common', () => {
-  it('shared helpers', () => {
+  it('shared helpers', async () => {
     // utcDate: the UTC day, whatever the offset the instant was written with.
     expect(utcDate(new Date('2026-11-25T23:59:59.999Z'))).toBe('2026-11-25');
     expect(utcDate(new Date('2026-11-26T00:00:00.000Z'))).toBe('2026-11-26');
@@ -31,7 +32,7 @@ describe('ssp-data common', () => {
     const handle = migrated();
     let thrown: unknown;
     try {
-      requireAssessmentId(handle.db);
+      await requireAssessmentId(handle.db);
     } catch (error) {
       thrown = error;
     }
@@ -43,7 +44,7 @@ describe('ssp-data common', () => {
     );
     add.run('later', '2026-11-25T00:00:00.001Z', '2026-11-25T00:00:00.001Z');
     add.run('first', '2026-11-25T00:00:00.000Z', '2026-11-25T00:00:00.000Z');
-    expect(requireAssessmentId(handle.db)).toBe('first');
+    expect(await requireAssessmentId(handle.db)).toBe('first');
 
     // changedFields: undefined means "not sent", equal values are no change, null is a value.
     const current = { name: 'Server', owner: null as string | null, count: 2, kept: 'x' };

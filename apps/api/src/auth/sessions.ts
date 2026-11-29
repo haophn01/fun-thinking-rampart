@@ -1,7 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { and, eq, isNull, ne } from 'drizzle-orm';
-import type { AppDb } from '../../db/client';
-import { session, user } from '../../db/schema';
+import { first, writeTx, type AppDb, type Queryable } from '../db';
+import { session, user } from '../db/tables';
 import {
   SESSION_ABSOLUTE_LIMIT_MS,
   SESSION_IDLE_LIMIT_MS,
@@ -16,8 +16,8 @@ export const ABSOLUTE_LIMIT_MS = SESSION_ABSOLUTE_LIMIT_MS;
 /** The cookie's Max-Age, equal to the absolute limit. */
 export const SESSION_MAX_AGE_SECONDS = ABSOLUTE_LIMIT_MS / 1000;
 
-/** The app's database or a transaction from `db.transaction(...)`. */
-export type SessionStore = Pick<AppDb, 'insert' | 'select' | 'update' | 'delete'>;
+/** The caller's `writeTx` transaction (or, for reads, the database). */
+export type SessionStore = Pick<Queryable, 'insert' | 'select' | 'update' | 'delete'>;
 
 /** A valid session with its user as they are now (role changes apply on the next request). */
 export interface ActiveSession {
@@ -82,25 +82,23 @@ export interface CreateSessionOptions {
 }
 
 /** Starts a session for `userId`. */
-export function createSession(
+export async function createSession(
   db: SessionStore,
   userId: string,
   now: Date,
   options: CreateSessionOptions = {},
-): NewSession {
+): Promise<NewSession> {
   const token = randomToken();
   const csrfToken = randomToken();
   const id = tokenDigest(token);
-  db.insert(session)
-    .values({
-      id,
-      userId,
-      csrfToken,
-      createdAt: options.createdAt ?? now.toISOString(),
-      lastSeenAt: now.toISOString(),
-      mfaPending: options.mfaPending ?? false,
-    })
-    .run();
+  await db.insert(session).values({
+    id,
+    userId,
+    csrfToken,
+    createdAt: options.createdAt ?? now.toISOString(),
+    lastSeenAt: now.toISOString(),
+    mfaPending: options.mfaPending ?? false,
+  });
   return { token, csrfToken, id };
 }
 
@@ -111,15 +109,21 @@ export function createSession(
  * can't reach, rotate. Null when the session is gone. The caller sets the cookie to the returned
  * token.
  */
-export function rotateSession(db: SessionStore, sessionId: string, now: Date): NewSession | null {
-  const row = db
-    .select({ userId: session.userId, createdAt: session.createdAt })
-    .from(session)
-    .where(eq(session.id, sessionId))
-    .get();
+export async function rotateSession(
+  db: SessionStore,
+  sessionId: string,
+  now: Date,
+): Promise<NewSession | null> {
+  const row = first(
+    await db
+      .select({ userId: session.userId, createdAt: session.createdAt })
+      .from(session)
+      .where(eq(session.id, sessionId))
+      .limit(1),
+  );
   if (!row) return null;
-  deleteSession(db, sessionId);
-  return createSession(db, row.userId, now, { createdAt: row.createdAt });
+  await deleteSession(db, sessionId);
+  return await createSession(db, row.userId, now, { createdAt: row.createdAt });
 }
 
 /**
@@ -131,36 +135,47 @@ export function rotateSession(db: SessionStore, sessionId: string, now: Date): N
  * marked pending here, so once the user enrolls (in this session or another) it asks for a code
  * instead of becoming a full session that never passed one.
  */
-export function resolveSession(
-  db: SessionStore,
+export async function resolveSession(
+  db: AppDb,
   token: string | undefined,
   now: Date,
-): ActiveSession | null {
+): Promise<ActiveSession | null> {
   if (token === undefined || !TOKEN.test(token)) return null;
   const id = tokenDigest(token);
-  const row = db
-    .select({
-      id: session.id,
-      csrfToken: session.csrfToken,
-      createdAt: session.createdAt,
-      lastSeenAt: session.lastSeenAt,
-      lockedAt: session.lockedAt,
-      userId: user.id,
-      email: user.email,
-      displayName: user.displayName,
-      role: user.role,
-      active: user.active,
-      mustChangePassword: user.mustChangePassword,
-      mfaEnrolledAt: user.mfaEnrolledAt,
-      mfaPending: session.mfaPending,
-    })
-    .from(session)
-    .innerJoin(user, eq(user.id, session.userId))
-    .where(eq(session.id, id))
-    .get();
+  // The read and its delete or touch are one write transaction.
+  return writeTx(db, (tx) => resolveSessionIn(tx, id, now));
+}
+
+async function resolveSessionIn(
+  db: SessionStore,
+  id: string,
+  now: Date,
+): Promise<ActiveSession | null> {
+  const row = first(
+    await db
+      .select({
+        id: session.id,
+        csrfToken: session.csrfToken,
+        createdAt: session.createdAt,
+        lastSeenAt: session.lastSeenAt,
+        lockedAt: session.lockedAt,
+        userId: user.id,
+        email: user.email,
+        displayName: user.displayName,
+        role: user.role,
+        active: user.active,
+        mustChangePassword: user.mustChangePassword,
+        mfaEnrolledAt: user.mfaEnrolledAt,
+        mfaPending: session.mfaPending,
+      })
+      .from(session)
+      .innerJoin(user, eq(user.id, session.userId))
+      .where(eq(session.id, id))
+      .limit(1),
+  );
   if (!row) return null;
   if (!row.active || isExpired(row, now)) {
-    deleteSession(db, id);
+    await deleteSession(db, id);
     return null;
   }
   const locked = row.lockedAt !== null;
@@ -170,7 +185,7 @@ export function resolveSession(
     ...(mfaPending && !row.mfaPending ? { mfaPending: true } : {}),
   };
   if (Object.keys(changes).length > 0) {
-    db.update(session).set(changes).where(eq(session.id, id)).run();
+    await db.update(session).set(changes).where(eq(session.id, id));
   }
   return {
     id,
@@ -183,51 +198,58 @@ export function resolveSession(
 }
 
 /** Locks a session. Returns true only when it was unlocked, so a repeat records nothing. */
-export function lockSession(db: SessionStore, id: string, now: Date): boolean {
-  const result = db
+export async function lockSession(db: SessionStore, id: string, now: Date): Promise<boolean> {
+  const locked = await db
     .update(session)
     .set({ lockedAt: now.toISOString() })
     .where(and(eq(session.id, id), isNull(session.lockedAt)))
-    .run();
-  return result.changes > 0;
+    .returning({ id: session.id });
+  return locked.length > 0;
 }
 
 /**
  * Unlocks a session and moves `last_seen_at` to `now`. Returns true only when it was locked.
  * The token stays: tabs share the cookie.
  */
-export function unlockSession(db: SessionStore, id: string, now: Date): boolean {
-  const row = db
-    .select({ lockedAt: session.lockedAt })
-    .from(session)
-    .where(eq(session.id, id))
-    .get();
-  db.update(session)
+export async function unlockSession(db: SessionStore, id: string, now: Date): Promise<boolean> {
+  const row = first(
+    await db
+      .select({ lockedAt: session.lockedAt })
+      .from(session)
+      .where(eq(session.id, id))
+      .limit(1),
+  );
+  await db
+    .update(session)
     .set({ lockedAt: null, lastSeenAt: now.toISOString() })
-    .where(eq(session.id, id))
-    .run();
+    .where(eq(session.id, id));
   return row !== undefined && row.lockedAt !== null;
 }
 
 /** Deletes the session a cookie token names, if any. */
-export function deleteSessionByToken(db: SessionStore, token: string | undefined): void {
-  if (token !== undefined && TOKEN.test(token)) deleteSession(db, tokenDigest(token));
+export async function deleteSessionByToken(
+  db: SessionStore,
+  token: string | undefined,
+): Promise<void> {
+  if (token !== undefined && TOKEN.test(token)) await deleteSession(db, tokenDigest(token));
 }
 
-export function deleteSession(db: SessionStore, id: string): void {
-  db.delete(session).where(eq(session.id, id)).run();
+export async function deleteSession(db: SessionStore, id: string): Promise<void> {
+  await db.delete(session).where(eq(session.id, id));
 }
 
 /** Ends every session a user has (deactivation, password reset). */
-export function deleteUserSessions(db: SessionStore, userId: string): void {
-  db.delete(session).where(eq(session.userId, userId)).run();
+export async function deleteUserSessions(db: SessionStore, userId: string): Promise<void> {
+  await db.delete(session).where(eq(session.userId, userId));
 }
 
 /** Ends every session of a user except `keepId` (a password change keeps the caller's). */
-export function deleteOtherSessions(db: SessionStore, userId: string, keepId: string): void {
-  db.delete(session)
-    .where(and(eq(session.userId, userId), ne(session.id, keepId)))
-    .run();
+export async function deleteOtherSessions(
+  db: SessionStore,
+  userId: string,
+  keepId: string,
+): Promise<void> {
+  await db.delete(session).where(and(eq(session.userId, userId), ne(session.id, keepId)));
 }
 
 /** Compares a request's CSRF header with the session's token in constant time. */

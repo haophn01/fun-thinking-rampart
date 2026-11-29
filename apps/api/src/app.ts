@@ -1,11 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { sql } from 'drizzle-orm';
 import Fastify, { LogController, type FastifyInstance } from 'fastify';
 import type { DestinationStream } from 'pino';
-import type { AppDb } from '../db/client';
 import { createLocalStore, type FileStore } from '../storage';
 import type { Config } from './config';
 import { healthResponseSchema } from './contract';
+import { ping, type AppDb } from './db';
 import { AppError, registerEarlyNotFound, registerErrorHandling } from './errors';
 import { createLogger } from './logger';
 import { respond } from './respond';
@@ -89,9 +88,9 @@ export function buildApp({
   app.removeContentTypeParser('text/plain');
   registerErrorHandling(app);
 
-  app.get('/api/health', () => {
+  app.get('/api/health', async () => {
     try {
-      db.get(sql`select 1`);
+      await ping(db);
     } catch (error) {
       throw new AppError('db_unavailable', 'The database is not available', { cause: error });
     }

@@ -38,6 +38,7 @@ import {
   type MfaAccount,
 } from './repository';
 import { generateSecret, matchTotp, otpauthUri } from './totp';
+import { writeTx } from '../../db';
 
 const SIGNED_OUT = 'Sign in to continue.';
 
@@ -46,8 +47,8 @@ function sessionOf(request: FastifyRequest): ActiveSession {
   return request.auth;
 }
 
-function accountOf(deps: ApiDeps, userId: string): MfaAccount {
-  const account = findMfaAccount(deps.db, userId);
+async function accountOf(deps: ApiDeps, userId: string): Promise<MfaAccount> {
+  const account = await findMfaAccount(deps.db, userId);
   if (!account) throw new AppError('unauthenticated', SIGNED_OUT);
   return account;
 }
@@ -82,19 +83,19 @@ function storedSecret(deps: ApiDeps, request: FastifyRequest, account: MfaAccoun
 }
 
 /** The full session's answer after an MFA step, with the (rotated) session's CSRF token. */
-function fullSession(
+async function fullSession(
   deps: ApiDeps,
   auth: ActiveSession,
   account: MfaAccount,
   csrfToken: string,
-): SessionResponse {
+): Promise<SessionResponse> {
   return {
     setupRequired: false,
     user: auth.user,
     csrfToken,
     locked: false,
     mustChangePassword: account.mustChangePassword,
-    signInNotice: getSignInNotice(deps.db),
+    signInNotice: await getSignInNotice(deps.db),
     mfa: 'none',
   };
 }
@@ -117,9 +118,9 @@ function pendingSecretBytes(deps: ApiDeps, account: MfaAccount): Buffer | null {
  * stored sealed with the last step cleared. Not audited: only finishing enrollment is. 409 once
  * enrolled.
  */
-function enroll(deps: ApiDeps, request: FastifyRequest): MfaEnrollmentResponse {
+async function enroll(deps: ApiDeps, request: FastifyRequest): Promise<MfaEnrollmentResponse> {
   const auth = sessionOf(request);
-  const account = accountOf(deps, auth.user.id);
+  const account = await accountOf(deps, auth.user.id);
   if (account.enrolledAt !== null) throw wrongStep();
   const pending = pendingSecretBytes(deps, account);
   if (pending !== null) {
@@ -133,7 +134,10 @@ function enroll(deps: ApiDeps, request: FastifyRequest): MfaEnrollmentResponse {
   const secret = generateSecret();
   const encoded = base32Encode(secret);
   const sealed = encryptSecret(deps.keys.mfaSecret, encoded, secretAad(account.id));
-  if (!storePendingSecret(deps.db, account.id, sealed, deps.now())) throw wrongStep();
+  const stored = await writeTx(deps.db, (tx) =>
+    storePendingSecret(tx, account.id, sealed, deps.now()),
+  );
+  if (!stored) throw wrongStep();
   const uri = otpauthUri({ issuer: PRODUCT_NAME, account: account.email, secret });
   return { secret: encoded, otpauthUri: uri, qr: qrPath(uri) };
 }
@@ -155,10 +159,14 @@ function newRecoveryCodes(deps: ApiDeps): { codes: string[]; hashes: string[] } 
  * enrolls the user at the matched step, replaces their recovery codes, rotates the session (not
  * pending) and writes `auth.mfa_enrolled`.
  */
-function confirm(deps: ApiDeps, request: FastifyRequest, reply: FastifyReply): MfaEnrolledResponse {
+async function confirm(
+  deps: ApiDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<MfaEnrolledResponse> {
   const auth = sessionOf(request);
   const body = mfaConfirmRequestSchema.parse(request.body);
-  const account = accountOf(deps, auth.user.id);
+  const account = await accountOf(deps, auth.user.id);
   const pendingSecret = account.secretEnc;
   if (account.enrolledAt !== null || pendingSecret === null) throw wrongStep();
   const now = deps.now();
@@ -166,13 +174,13 @@ function confirm(deps: ApiDeps, request: FastifyRequest, reply: FastifyReply): M
   if (step === null) throw invalidCode();
   const { codes, hashes } = newRecoveryCodes(deps);
 
-  const rotated = deps.db.transaction((tx) => {
+  const rotated = await writeTx(deps.db, async (tx) => {
     // A newer enroll replaced the secret, or another confirm finished first.
-    if (!markEnrolled(tx, account.id, pendingSecret, step, now)) throw wrongStep();
-    replaceRecoveryCodes(tx, account.id, hashes, now);
-    const next = rotateSession(tx, auth.id, now);
+    if (!(await markEnrolled(tx, account.id, pendingSecret, step, now))) throw wrongStep();
+    await replaceRecoveryCodes(tx, account.id, hashes, now);
+    const next = await rotateSession(tx, auth.id, now);
     if (next === null) throw new AppError('unauthenticated', SIGNED_OUT);
-    recordAudit(tx, {
+    await recordAudit(tx, {
       at: now,
       actorUserId: account.id,
       action: 'auth.mfa_enrolled',
@@ -185,7 +193,7 @@ function confirm(deps: ApiDeps, request: FastifyRequest, reply: FastifyReply): M
     return next;
   });
   setSessionCookie(reply, deps, rotated.token);
-  return { ...fullSession(deps, auth, account, rotated.csrfToken), recoveryCodes: codes };
+  return { ...(await fullSession(deps, auth, account, rotated.csrfToken)), recoveryCodes: codes };
 }
 
 /** What `auth.mfa_verified` records about the step that passed. */
@@ -196,14 +204,14 @@ type VerifiedBy = { method: 'totp' } | { method: 'recovery_code'; remaining: num
  * sign-in, unlock and change password; the failure that locks the account also ended every
  * session of the user, so the cookie is cleared and the answer is 401 `unauthenticated`.
  */
-function failedCode(
+async function failedCode(
   deps: ApiDeps,
   request: FastifyRequest,
   reply: FastifyReply,
   userId: string,
   now: Date,
-): AppError {
-  const locked = recordFailure(deps, userId, now, request.id, { fromSession: true });
+): Promise<AppError> {
+  const locked = await recordFailure(deps, userId, now, request.id, { fromSession: true });
   if (!locked) return invalidCode();
   clearSessionCookie(reply, deps);
   return new AppError('unauthenticated', SIGNED_OUT);
@@ -216,35 +224,40 @@ function failedCode(
  * conditional UPDATE in the same transaction that rotates the session (not pending), clears the
  * failures and writes `auth.mfa_verified`. Anything else counts as a failure.
  */
-function verify(deps: ApiDeps, request: FastifyRequest, reply: FastifyReply): SessionResponse {
+async function verify(
+  deps: ApiDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<SessionResponse> {
   const auth = sessionOf(request);
   const body = mfaVerifyRequestSchema.parse(request.body);
-  const account = accountOf(deps, auth.user.id);
-  if (account.enrolledAt === null || sessionMfaPending(deps.db, auth.id) !== true) {
+  const account = await accountOf(deps, auth.user.id);
+  if (account.enrolledAt === null || (await sessionMfaPending(deps.db, auth.id)) !== true) {
     throw wrongStep();
   }
   const now = deps.now();
   assertAccountUnlocked(reply, account.lockedUntil, now);
 
-  let pass: (tx: SessionStore) => VerifiedBy | null;
+  let pass: (tx: SessionStore) => Promise<VerifiedBy | null>;
   if ('code' in body) {
     const step = matchTotp(storedSecret(deps, request, account), body.code, now);
-    pass = (tx) => (step !== null && acceptStep(tx, account.id, step) ? { method: 'totp' } : null);
+    pass = async (tx) =>
+      step !== null && (await acceptStep(tx, account.id, step)) ? { method: 'totp' } : null;
   } else {
     const hash = hashRecoveryCode(deps.keys.recoveryCode, body.recoveryCode);
-    pass = (tx) =>
-      spendRecoveryCode(tx, account.id, hash, now)
-        ? { method: 'recovery_code', remaining: unusedRecoveryCodes(tx, account.id) }
+    pass = async (tx) =>
+      (await spendRecoveryCode(tx, account.id, hash, now))
+        ? { method: 'recovery_code', remaining: await unusedRecoveryCodes(tx, account.id) }
         : null;
   }
 
-  const rotated = deps.db.transaction((tx) => {
-    const by = pass(tx);
+  const rotated = await writeTx(deps.db, async (tx) => {
+    const by = await pass(tx);
     if (by === null) return null;
-    clearFailures(tx, account.id);
-    const next = rotateSession(tx, auth.id, now);
+    await clearFailures(tx, account.id);
+    const next = await rotateSession(tx, auth.id, now);
     if (next === null) throw new AppError('unauthenticated', SIGNED_OUT);
-    recordAudit(tx, {
+    await recordAudit(tx, {
       at: now,
       actorUserId: account.id,
       action: 'auth.mfa_verified',
@@ -256,22 +269,22 @@ function verify(deps: ApiDeps, request: FastifyRequest, reply: FastifyReply): Se
     });
     return next;
   });
-  if (rotated === null) throw failedCode(deps, request, reply, account.id, now);
+  if (rotated === null) throw await failedCode(deps, request, reply, account.id, now);
   setSessionCookie(reply, deps, rotated.token);
-  return fullSession(deps, auth, account, rotated.csrfToken);
+  return await fullSession(deps, auth, account, rotated.csrfToken);
 }
 
 /** The session's MFA routes. Inside the guarded plugin: each needs a session and CSRF. */
 export function registerMfaRoutes(app: FastifyInstance, deps: ApiDeps): void {
-  app.post('/api/session/mfa/enroll', (request) =>
-    respond(mfaEnrollmentResponseSchema, enroll(deps, request)),
+  app.post('/api/session/mfa/enroll', async (request) =>
+    respond(mfaEnrollmentResponseSchema, await enroll(deps, request)),
   );
 
-  app.post('/api/session/mfa/enroll/confirm', (request, reply) =>
-    respond(mfaEnrolledResponseSchema, confirm(deps, request, reply)),
+  app.post('/api/session/mfa/enroll/confirm', async (request, reply) =>
+    respond(mfaEnrolledResponseSchema, await confirm(deps, request, reply)),
   );
 
-  app.post('/api/session/mfa/verify', (request, reply) =>
-    respond(sessionResponseSchema, verify(deps, request, reply)),
+  app.post('/api/session/mfa/verify', async (request, reply) =>
+    respond(sessionResponseSchema, await verify(deps, request, reply)),
   );
 }

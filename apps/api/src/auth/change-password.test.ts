@@ -1,6 +1,7 @@
+// pg-port: sqlite-sync
 import { asc, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
-import { auditEvent, passwordHistory, session, user } from '../../db/schema';
+import { auditEvent, passwordHistory, session, user } from '../db/tables';
 import { errorEnvelopeSchema, sessionResponseSchema } from '../contract';
 import { ADMIN, START, createHarness, type Client, type Harness } from '../testing/harness';
 import { verifyPassword } from './password';
@@ -22,7 +23,7 @@ afterEach(async () => {
 });
 
 async function world(): Promise<{ h: Harness; admin: Client; carl: Client }> {
-  const h = createHarness();
+  const h = await createHarness();
   harnesses.push(h);
   const admin = await h.setupAdmin();
   expect((await admin.post('/api/users', CARL)).statusCode).toBe(201);
@@ -313,7 +314,9 @@ describe('password change gate', () => {
     });
     expect(sessionResponseSchema.parse(signedIn.json()).mustChangePassword).toBe(true);
     // The code comes first (MFA is gated before the password change), then the flag gates.
-    const verified = await fresh.post('/api/session/mfa/verify', { code: h.totp(CARL.email) });
+    const verified = await fresh.post('/api/session/mfa/verify', {
+      code: await h.totp(CARL.email),
+    });
     expect(verified.statusCode, verified.body).toBe(200);
     expect(sessionResponseSchema.parse(verified.json()).mustChangePassword).toBe(true);
 

@@ -10,8 +10,8 @@ const API_CSP = "default-src 'none';base-uri 'none';form-action 'none';frame-anc
 
 const harnesses: Harness[] = [];
 
-function harness(options: HarnessOptions = {}): Harness {
-  const made = createHarness(options);
+async function harness(options: HarnessOptions = {}): Promise<Harness> {
+  const made = await createHarness(options);
   harnesses.push(made);
   return made;
 }
@@ -66,7 +66,7 @@ function addIpRoute(h: Harness): void {
 
 describe('local behaviour is unchanged', () => {
   it('/api/health and an unknown route keep the api CSP, nosniff and DENY', async () => {
-    const h = harness();
+    const h = await harness();
     for (const url of ['/api/health', '/api/nope', '/nope']) {
       const response = await h.app.inject({ url });
       // The CSP splits by path: api paths keep the api CSP, anything else gets the web CSP.
@@ -82,8 +82,8 @@ describe('local behaviour is unchanged', () => {
     expect((await h.app.inject({ url: '/api/nope' })).statusCode).toBe(404);
   });
 
-  it('the app is in local mode by default', () => {
-    const h = harness();
+  it('the app is in local mode by default', async () => {
+    const h = await harness();
     expect(h.config.hosted).toBe(false);
     expect(h.config.serveWeb).toBe(false);
   });
@@ -91,7 +91,7 @@ describe('local behaviour is unchanged', () => {
 
 describe('local cookie is unchanged', () => {
   it('setup sets rampart_session HttpOnly, SameSite=Strict, Path=/, Max-Age and no Secure', async () => {
-    const h = harness();
+    const h = await harness();
     const response = await h.client().post('/api/setup', ADMIN);
     expect(response.statusCode).toBe(201);
     const cookie = onlyCookie(response);
@@ -109,7 +109,7 @@ describe('local cookie is unchanged', () => {
   });
 
   it('sign-out clears rampart_session without Secure', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     const response = await admin.delete('/api/session');
     expect(response.statusCode).toBe(204);
@@ -121,7 +121,7 @@ describe('local cookie is unchanged', () => {
   });
 
   it('a __Host- cookie is not read locally', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     const token = admin.cookie ?? '';
     const ownName = await h.app.inject({
@@ -150,7 +150,7 @@ describe('hosted cookie is __Host- and Secure', () => {
   }
 
   it('setup sets __Host-rampart_session with HttpOnly; Secure; SameSite=Strict; Path=/', async () => {
-    const h = harness(hosted);
+    const h = await harness(hosted);
     const response = await h.client().post('/api/setup', ADMIN);
     expect(response.statusCode).toBe(201);
     const cookie = onlyCookie(response);
@@ -160,7 +160,7 @@ describe('hosted cookie is __Host- and Secure', () => {
   });
 
   it('sign-in sets the same cookie', async () => {
-    const h = harness(hosted);
+    const h = await harness(hosted);
     await h.setupAdmin();
     const response = await h.client().post('/api/session', {
       email: ADMIN.email,
@@ -171,7 +171,7 @@ describe('hosted cookie is __Host- and Secure', () => {
   });
 
   it('sign-out clears it with the same attributes', async () => {
-    const h = harness(hosted);
+    const h = await harness(hosted);
     const admin = await h.setupAdmin();
     const response = await admin.delete('/api/session');
     expect(response.statusCode).toBe(204);
@@ -181,7 +181,7 @@ describe('hosted cookie is __Host- and Secure', () => {
   });
 
   it('a self-reset of the password clears it with the same attributes', async () => {
-    const h = harness(hosted);
+    const h = await harness(hosted);
     const admin = await h.setupAdmin();
     const id = admin.user?.id ?? '';
     const response = await admin.patch(`/api/users/${id}`, { password: 'a brand new passphrase' });
@@ -193,7 +193,7 @@ describe('hosted cookie is __Host- and Secure', () => {
   });
 
   it('a password change rotates it with the same attributes and Max-Age', async () => {
-    const h = harness(hosted);
+    const h = await harness(hosted);
     const admin = await h.setupAdmin();
     const before = admin.cookie;
     const response = await admin.post('/api/session/password', {
@@ -210,7 +210,7 @@ describe('hosted cookie is __Host- and Secure', () => {
   });
 
   it('a lockout from a session clears it with the same attributes', async () => {
-    const h = harness(hosted);
+    const h = await harness(hosted);
     const admin = await h.setupAdmin();
     let last: LightMyRequestResponse | undefined;
     for (let i = 0; i < 5; i += 1) {
@@ -226,7 +226,7 @@ describe('hosted cookie is __Host- and Secure', () => {
 
 describe('hosted mode reads only its own cookie name', () => {
   it('a rampart_session cookie is ignored and gives 401', async () => {
-    const h = harness({ env: { HOSTED: 'true' } });
+    const h = await harness({ env: { HOSTED: 'true' } });
     const admin = await h.setupAdmin();
     const token = admin.cookie ?? '';
     expect(token).not.toBe('');
@@ -260,7 +260,7 @@ describe('trustProxy only for the local proxy when hosted', () => {
   }
 
   it('locally X-Forwarded-For never changes request.ip', async () => {
-    const h = harness();
+    const h = await harness();
     addIpRoute(h);
     expect(await ipOf(h, '127.0.0.1', '203.0.113.7')).toBe('127.0.0.1');
     expect(await ipOf(h, '10.0.0.5', '203.0.113.7')).toBe('10.0.0.5');
@@ -268,7 +268,7 @@ describe('trustProxy only for the local proxy when hosted', () => {
   });
 
   it('hosted, it is honoured from 127.0.0.1 and not from 10.0.0.5', async () => {
-    const h = harness({ env: { HOSTED: 'true' } });
+    const h = await harness({ env: { HOSTED: 'true' } });
     addIpRoute(h);
     expect(await ipOf(h, '127.0.0.1', '203.0.113.7')).toBe('203.0.113.7');
     expect(await ipOf(h, '10.0.0.5', '203.0.113.7')).toBe('10.0.0.5');
@@ -276,7 +276,7 @@ describe('trustProxy only for the local proxy when hosted', () => {
   });
 
   it('hosted, a client-sent X-Forwarded-For cannot hide the address the proxy saw', async () => {
-    const h = harness({ env: { HOSTED: 'true' } });
+    const h = await harness({ env: { HOSTED: 'true' } });
     addIpRoute(h);
     // The proxy appends the peer it saw, so only the last hop is the proxy's word.
     expect(await ipOf(h, '127.0.0.1', '198.51.100.9, 203.0.113.7')).toBe('203.0.113.7');

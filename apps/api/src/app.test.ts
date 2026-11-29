@@ -1,51 +1,34 @@
 import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { openDb, runMigrations, type DbHandle } from '../db/client';
-import { buildApp, type BuildAppOptions } from './app';
-import { loadConfig } from './config';
+import type { LogLevel } from './config';
 import { errorEnvelopeSchema } from './contract';
+import { createHarness, type Harness } from './testing/harness';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const ONE_MIB = 1024 * 1024;
 
-const handles: DbHandle[] = [];
-const apps: FastifyInstance[] = [];
+const harnesses: Harness[] = [];
 
 interface Setup {
   app: FastifyInstance;
-  handle: DbHandle;
+  h: Harness;
   logs: Record<string, unknown>[];
 }
 
-/** A fresh app on a migrated in-memory DB. `routes` adds test-only routes before it is ready. */
-function setup(
+/** A fresh app on a migrated DB. `routes` adds test-only routes before it is ready. */
+async function setup(
   routes: (app: FastifyInstance) => void = () => undefined,
-  options: { logLevel?: string } = {},
-): Setup {
-  const handle = openDb(':memory:');
-  runMigrations(handle.db);
-  handles.push(handle);
-  const logs: Record<string, unknown>[] = [];
-  const config = loadConfig({ DATABASE_PATH: ':memory:', LOG_LEVEL: options.logLevel ?? 'silent' });
-  const appOptions: BuildAppOptions = {
-    config,
-    db: handle.db,
-    logStream: {
-      write(line: string) {
-        logs.push(JSON.parse(line) as Record<string, unknown>);
-      },
-    },
-  };
-  const app = buildApp(appOptions);
-  routes(app);
-  apps.push(app);
-  return { app, handle, logs };
+  options: { logLevel?: LogLevel } = {},
+): Promise<Setup> {
+  const h = await createHarness({ logLevel: options.logLevel ?? 'silent' });
+  harnesses.push(h);
+  routes(h.app);
+  return { app: h.app, h, logs: h.logs };
 }
 
 afterEach(async () => {
-  for (const app of apps.splice(0)) await app.close();
-  for (const handle of handles.splice(0)) if (handle.sqlite.open) handle.sqlite.close();
+  for (const h of harnesses.splice(0)) await h.close();
 });
 
 function envelope(body: string) {
@@ -54,13 +37,13 @@ function envelope(body: string) {
 
 describe('api app', () => {
   it('health reports db state', async () => {
-    const { app, handle } = setup();
+    const { app, h } = await setup();
     const ok = await app.inject({ method: 'GET', url: '/api/health' });
     expect(ok.statusCode).toBe(200);
     expect(ok.headers['content-type']).toMatch(/^application\/json/);
     expect(ok.json()).toEqual({ status: 'ok', db: 'ok' });
 
-    handle.sqlite.close();
+    await h.closeDatabase();
     const down = await app.inject({ method: 'GET', url: '/api/health' });
     expect(down.statusCode).toBe(503);
     const body = envelope(down.body);
@@ -70,7 +53,7 @@ describe('api app', () => {
   });
 
   it('not found envelope', async () => {
-    const { app } = setup();
+    const { app } = await setup();
     for (const method of ['GET', 'POST'] as const) {
       const response = await app.inject({ method, url: '/api/nope' });
       expect(response.statusCode).toBe(404);
@@ -83,7 +66,7 @@ describe('api app', () => {
   });
 
   it('body limit', async () => {
-    const { app } = setup((instance) => {
+    const { app } = await setup((instance) => {
       instance.post('/api/test/echo', (request) => ({ size: JSON.stringify(request.body).length }));
     });
     const overhead = JSON.stringify({ data: '' }).length;
@@ -111,7 +94,7 @@ describe('api app', () => {
   });
 
   it('internal errors do not leak', async () => {
-    const { app } = setup((instance) => {
+    const { app } = await setup((instance) => {
       instance.get('/api/test/boom', () => {
         throw new Error('password=hunter2 at /srv/secret.ts');
       });
@@ -136,7 +119,7 @@ describe('api app', () => {
   });
 
   it('validation errors use the envelope with zod issues', async () => {
-    const { app } = setup((instance) => {
+    const { app } = await setup((instance) => {
       instance.post('/api/test/validate', (request) =>
         z.object({ name: z.string() }).parse(request.body),
       );
@@ -165,7 +148,7 @@ describe('api app', () => {
 
   it('only json bodies are parsed', async () => {
     let reached = 0;
-    const { app } = setup((instance) => {
+    const { app } = await setup((instance) => {
       for (const method of ['POST', 'PUT', 'PATCH', 'DELETE'] as const) {
         instance.route({
           method,
@@ -224,7 +207,7 @@ describe('api app', () => {
   });
 
   it('not found wins over body errors', async () => {
-    const { app } = setup((instance) => {
+    const { app } = await setup((instance) => {
       instance.post('/api/test/validate', (request) =>
         z.object({ name: z.string() }).parse(request.body),
       );
@@ -290,7 +273,7 @@ describe('api app', () => {
   });
 
   it('request id', async () => {
-    const { app } = setup();
+    const { app } = await setup();
     const valid = ['abc-123', 'A'.repeat(64)];
     for (const id of valid) {
       const response = await app.inject({ url: '/api/nope', headers: { 'x-request-id': id } });
@@ -312,7 +295,7 @@ describe('api app', () => {
   });
 
   it('security headers', async () => {
-    const { app } = setup((instance) => {
+    const { app } = await setup((instance) => {
       instance.get('/api/test/boom', () => {
         throw new Error('boom');
       });
@@ -335,7 +318,7 @@ describe('api app', () => {
   });
 
   it('logs are redacted', async () => {
-    const { app, logs } = setup(
+    const { app, logs } = await setup(
       (instance) => {
         instance.get('/api/test/cookie', (_request, reply) => {
           void reply.header('set-cookie', 'sid=leaked-session; HttpOnly');

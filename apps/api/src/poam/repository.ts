@@ -10,8 +10,8 @@ import {
 } from '@rampart/rules/poam';
 import { and, eq } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
-import type { AppDb } from '../../db/client';
-import { poamItem, user } from '../../db/schema';
+import { first, writeTx, type AppDb } from '../db';
+import { poamItem, user } from '../db/tables';
 import type { Actor } from '../assessment/repository';
 import { evaluateStored, findActiveAssessment, loadInput } from '../assessment/repository';
 import { recordAudit } from '../audit/record';
@@ -27,7 +27,7 @@ import { AppError } from '../errors';
 
 /** The app's database or a transaction inside it, for reads. */
 type Reader = Pick<AppDb, 'select'>;
-type AssessmentRow = NonNullable<ReturnType<typeof findActiveAssessment>>;
+type AssessmentRow = NonNullable<Awaited<ReturnType<typeof findActiveAssessment>>>;
 type PoamRow = typeof poamItem.$inferSelect;
 
 const DAY_MS = 86_400_000;
@@ -50,8 +50,8 @@ function requirementPositions(): ReadonlyMap<RequirementId, number> {
   return cachedPositions;
 }
 
-function requireAssessment(db: Reader): AssessmentRow {
-  const row = findActiveAssessment(db);
+async function requireAssessment(db: Reader): Promise<AssessmentRow> {
+  const row = await findActiveAssessment(db);
   if (!row) throw new AppError('not_found', 'There is no assessment yet. Run setup first.');
   return row;
 }
@@ -63,17 +63,17 @@ function invalid(path: (string | number)[], message: string): AppError {
 /** Where every requirement stands right now: its status and its stored level. */
 interface Standing {
   evaluation: Evaluation;
-  levels: ReturnType<typeof loadInput>['implementationLevels'];
+  levels: Awaited<ReturnType<typeof loadInput>>['implementationLevels'];
   /** `closeoutClock` for the assessment's CSD and today, or null without a CSD. */
   deadline: string | null;
   today: string;
 }
 
-function standingOf(db: Reader, assessment: AssessmentRow, now: Date): Standing {
+async function standingOf(db: Reader, assessment: AssessmentRow, now: Date): Promise<Standing> {
   const today = utcDate(now);
   return {
-    evaluation: evaluateStored(db, assessment.id),
-    levels: loadInput(db, assessment.id).implementationLevels,
+    evaluation: await evaluateStored(db, assessment.id),
+    levels: (await loadInput(db, assessment.id)).implementationLevels,
     deadline:
       assessment.conditionalStatusDate === null
         ? null
@@ -102,8 +102,8 @@ function eligibilityOf(standing: Standing, requirementId: RequirementId): Eligib
 const createdByUser = alias(user, 'created_by_user');
 const closedByUser = alias(user, 'closed_by_user');
 
-function selectItems(db: Reader, assessmentId: string, id?: string) {
-  return db
+async function selectItems(db: Reader, assessmentId: string, id?: string) {
+  return await db
     .select({ row: poamItem, owner: user, createdBy: createdByUser, closedBy: closedByUser })
     .from(poamItem)
     .leftJoin(user, eq(user.id, poamItem.ownerUserId))
@@ -114,11 +114,10 @@ function selectItems(db: Reader, assessmentId: string, id?: string) {
         eq(poamItem.assessmentId, assessmentId),
         id === undefined ? undefined : eq(poamItem.id, id),
       ),
-    )
-    .all();
+    );
 }
 
-type ItemJoin = ReturnType<typeof selectItems>[number];
+type ItemJoin = Awaited<ReturnType<typeof selectItems>>[number];
 
 function parseMilestones(text: string): Milestone[] {
   return JSON.parse(text) as Milestone[];
@@ -177,17 +176,22 @@ function compareItems(a: PoamItem, b: PoamItem): number {
   return a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0;
 }
 
-function readItem(db: Reader, assessment: AssessmentRow, id: string, now: Date): PoamItem {
-  const [join] = selectItems(db, assessment.id, id);
+async function readItem(
+  db: Reader,
+  assessment: AssessmentRow,
+  id: string,
+  now: Date,
+): Promise<PoamItem> {
+  const [join] = await selectItems(db, assessment.id, id);
   if (!join) throw new AppError('not_found', 'No such POA&M item.');
-  return toItem(join, standingOf(db, assessment, now));
+  return toItem(join, await standingOf(db, assessment, now));
 }
 
 /** `GET /api/poam`: every item, the Not Met requirements with no open item, and the clock. */
-export function readPoamView(db: Reader, now: Date): PoamView {
-  const assessment = requireAssessment(db);
-  const standing = standingOf(db, assessment, now);
-  const items = selectItems(db, assessment.id)
+export async function readPoamView(db: Reader, now: Date): Promise<PoamView> {
+  const assessment = await requireAssessment(db);
+  const standing = await standingOf(db, assessment, now);
+  const items = (await selectItems(db, assessment.id))
     .map((join) => toItem(join, standing))
     .sort(compareItems);
   const openRequirements = new Set(
@@ -232,8 +236,10 @@ function checkMilestonesDone(milestones: readonly Milestone[], today: string): v
 }
 
 /** The same rule as requirement owners: an active user, or 400. */
-function checkOwner(db: Reader, ownerId: string): void {
-  const owner = db.select({ active: user.active }).from(user).where(eq(user.id, ownerId)).get();
+async function checkOwner(db: Reader, ownerId: string): Promise<void> {
+  const owner = first(
+    await db.select({ active: user.active }).from(user).where(eq(user.id, ownerId)).limit(1),
+  );
   if (owner?.active !== true) throw invalid(['ownerId'], 'The owner must be an active user.');
 }
 
@@ -253,34 +259,43 @@ function audit(actor: Actor, assessmentId: string, itemId: string) {
  * `not_found` for a requirement the catalog doesn't have, `poam_ineligible` with every reason,
  * and `poam_item_exists` when the requirement already has an open item.
  */
-export function createPoamItem(db: AppDb, body: CreatePoamItemRequest, actor: Actor): PoamItem {
+export function createPoamItem(
+  db: AppDb,
+  body: CreatePoamItemRequest,
+  actor: Actor,
+): Promise<PoamItem> {
   checkMilestonesDue(body.milestones, body.due);
   checkMilestonesDone(body.milestones, utcDate(actor.now));
   const ownerId = body.ownerId ?? null;
 
-  return db.transaction((tx) => {
-    if (ownerId !== null) checkOwner(tx, ownerId);
+  return writeTx(db, async (tx) => {
+    if (ownerId !== null) await checkOwner(tx, ownerId);
     if (!requirementPositions().has(body.requirementId)) {
       throw new AppError('not_found', `No requirement ${body.requirementId} in the catalog.`);
     }
-    const assessment = requireAssessment(tx);
-    const eligibility = eligibilityOf(standingOf(tx, assessment, actor.now), body.requirementId);
+    const assessment = await requireAssessment(tx);
+    const eligibility = eligibilityOf(
+      await standingOf(tx, assessment, actor.now),
+      body.requirementId,
+    );
     if (!eligibility.eligible) {
       throw new AppError('poam_ineligible', `${body.requirementId} can't go on a POA&M.`, {
         details: { reasons: eligibility.reasons },
       });
     }
-    const existing = tx
-      .select({ id: poamItem.id })
-      .from(poamItem)
-      .where(
-        and(
-          eq(poamItem.assessmentId, assessment.id),
-          eq(poamItem.requirementId, body.requirementId),
-          eq(poamItem.status, 'open'),
-        ),
-      )
-      .get();
+    const existing = first(
+      await tx
+        .select({ id: poamItem.id })
+        .from(poamItem)
+        .where(
+          and(
+            eq(poamItem.assessmentId, assessment.id),
+            eq(poamItem.requirementId, body.requirementId),
+            eq(poamItem.status, 'open'),
+          ),
+        )
+        .limit(1),
+    );
     if (existing) {
       throw new AppError('poam_item_exists', `${body.requirementId} already has an open item.`, {
         details: { itemId: existing.id },
@@ -289,22 +304,20 @@ export function createPoamItem(db: AppDb, body: CreatePoamItemRequest, actor: Ac
 
     const id = randomUUID();
     const stamp = actor.now.toISOString();
-    tx.insert(poamItem)
-      .values({
-        id,
-        assessmentId: assessment.id,
-        requirementId: body.requirementId,
-        plan: body.plan,
-        due: body.due,
-        milestones: JSON.stringify(body.milestones),
-        ownerUserId: ownerId,
-        createdBy: actor.userId,
-        createdAt: stamp,
-        updatedBy: actor.userId,
-        updatedAt: stamp,
-      })
-      .run();
-    recordAudit(tx, {
+    await tx.insert(poamItem).values({
+      id,
+      assessmentId: assessment.id,
+      requirementId: body.requirementId,
+      plan: body.plan,
+      due: body.due,
+      milestones: JSON.stringify(body.milestones),
+      ownerUserId: ownerId,
+      createdBy: actor.userId,
+      createdAt: stamp,
+      updatedBy: actor.userId,
+      updatedAt: stamp,
+    });
+    await recordAudit(tx, {
       ...audit(actor, assessment.id, id),
       action: 'poam_item.created',
       before: null,
@@ -316,16 +329,22 @@ export function createPoamItem(db: AppDb, body: CreatePoamItemRequest, actor: Ac
         milestones: body.milestones,
       },
     });
-    return readItem(tx, assessment, id, actor.now);
+    return await readItem(tx, assessment, id, actor.now);
   });
 }
 
-function requireOpenItem(db: Reader, assessment: AssessmentRow, id: string): PoamRow {
-  const row = db
-    .select()
-    .from(poamItem)
-    .where(and(eq(poamItem.assessmentId, assessment.id), eq(poamItem.id, id)))
-    .get();
+async function requireOpenItem(
+  db: Reader,
+  assessment: AssessmentRow,
+  id: string,
+): Promise<PoamRow> {
+  const row = first(
+    await db
+      .select()
+      .from(poamItem)
+      .where(and(eq(poamItem.assessmentId, assessment.id), eq(poamItem.id, id)))
+      .limit(1),
+  );
   if (!row) throw new AppError('not_found', 'No such POA&M item.');
   if (row.status === 'closed') {
     throw new AppError('poam_item_closed', 'This POA&M item is closed, so it takes no changes.');
@@ -351,13 +370,13 @@ export function patchPoamItem(
   id: string,
   body: PatchPoamItemRequest,
   actor: Actor,
-): PoamItem {
+): Promise<PoamItem> {
   if (body.milestones !== undefined) checkMilestonesDone(body.milestones, utcDate(actor.now));
 
-  return db.transaction((tx) => {
-    if (body.ownerId !== undefined && body.ownerId !== null) checkOwner(tx, body.ownerId);
-    const assessment = requireAssessment(tx);
-    const row = requireOpenItem(tx, assessment, id);
+  return writeTx(db, async (tx) => {
+    if (body.ownerId !== undefined && body.ownerId !== null) await checkOwner(tx, body.ownerId);
+    const assessment = await requireAssessment(tx);
+    const row = await requireOpenItem(tx, assessment, id);
     const current: EditableFields = {
       plan: row.plan,
       due: row.due,
@@ -381,7 +400,8 @@ export function patchPoamItem(
       }
     }
     if (Object.keys(after).length > 0) {
-      tx.update(poamItem)
+      await tx
+        .update(poamItem)
         .set({
           plan: next.plan,
           due: next.due,
@@ -390,16 +410,15 @@ export function patchPoamItem(
           updatedBy: actor.userId,
           updatedAt: actor.now.toISOString(),
         })
-        .where(eq(poamItem.id, id))
-        .run();
-      recordAudit(tx, {
+        .where(eq(poamItem.id, id));
+      await recordAudit(tx, {
         ...audit(actor, assessment.id, id),
         action: 'poam_item.updated',
         before,
         after,
       });
     }
-    return readItem(tx, assessment, id, actor.now);
+    return await readItem(tx, assessment, id, actor.now);
   });
 }
 
@@ -413,13 +432,13 @@ export function closeoutPoamItem(
   id: string,
   body: CloseoutRequest,
   actor: Actor,
-): PoamItem {
+): Promise<PoamItem> {
   const today = utcDate(actor.now);
   if (body.closedOn > today) throw invalid(['closedOn'], "The closeout can't be after today.");
 
-  return db.transaction((tx) => {
-    const assessment = requireAssessment(tx);
-    const row = requireOpenItem(tx, assessment, id);
+  return writeTx(db, async (tx) => {
+    const assessment = await requireAssessment(tx);
+    const row = await requireOpenItem(tx, assessment, id);
     if (body.closedOn < row.createdAt.slice(0, 10)) {
       throw invalid(['closedOn'], "The closeout can't be before the item was created.");
     }
@@ -434,7 +453,10 @@ export function closeoutPoamItem(
         'A self-assessment is confirmed by the organization, not a C3PAO.',
       );
     }
-    const requirementStatus = statusOf(standingOf(tx, assessment, actor.now), row.requirementId);
+    const requirementStatus = statusOf(
+      await standingOf(tx, assessment, actor.now),
+      row.requirementId,
+    );
     if (requirementStatus !== 'met') {
       throw new AppError(
         'closeout_not_ready',
@@ -443,7 +465,8 @@ export function closeoutPoamItem(
       );
     }
 
-    tx.update(poamItem)
+    await tx
+      .update(poamItem)
       .set({
         status: 'closed',
         closedOn: body.closedOn,
@@ -454,14 +477,13 @@ export function closeoutPoamItem(
         updatedBy: actor.userId,
         updatedAt: actor.now.toISOString(),
       })
-      .where(eq(poamItem.id, id))
-      .run();
-    recordAudit(tx, {
+      .where(eq(poamItem.id, id));
+    await recordAudit(tx, {
       ...audit(actor, assessment.id, id),
       action: 'poam_item.closed',
       before: { status: 'open' },
       after: { status: 'closed', closedOn: body.closedOn, note: body.note, confirmedBy, c3paoName },
     });
-    return readItem(tx, assessment, id, actor.now);
+    return await readItem(tx, assessment, id, actor.now);
   });
 }

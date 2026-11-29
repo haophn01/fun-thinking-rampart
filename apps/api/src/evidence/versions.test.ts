@@ -1,6 +1,7 @@
+// pg-port: sqlite-sync
 import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
-import { auditEvent, evidenceVersion } from '../../db/schema';
+import { auditEvent, evidenceVersion } from '../db/tables';
 import {
   UPLOAD_EXTENSIONS,
   UPLOAD_MAX_BYTES,
@@ -19,7 +20,7 @@ afterEach(async () => {
 });
 
 async function world(): Promise<{ h: Harness; admin: Client }> {
-  const h = createHarness();
+  const h = await createHarness();
   harnesses.push(h);
   return { h, admin: await h.setupAdmin() };
 }

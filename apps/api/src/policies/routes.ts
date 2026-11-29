@@ -40,29 +40,32 @@ export function registerPolicyRoutes(api: FastifyInstance, deps: ApiDeps): void 
   void api.register(async (scope) => {
     registerUploadBodyParser(scope);
 
-    scope.get('/api/policies', (request) =>
-      respond(policyListSchema, listPolicies(deps.db, policyQuerySchema.parse(request.query))),
+    scope.get('/api/policies', async (request) =>
+      respond(
+        policyListSchema,
+        await listPolicies(deps.db, policyQuerySchema.parse(request.query)),
+      ),
     );
 
-    scope.post('/api/policies', (request, reply) => {
+    scope.post('/api/policies', async (request, reply) => {
       const body = createPolicyRequestSchema.parse(request.body);
-      const item = createPolicy(deps.db, body, actorOf(request, deps));
+      const item = await createPolicy(deps.db, body, actorOf(request, deps));
       return reply.code(201).send(respond(policyResponseSchema, { item }));
     });
 
-    scope.patch('/api/policies/:id', (request) => {
+    scope.patch('/api/policies/:id', async (request) => {
       const { id } = idParams.parse(request.params);
       const body = patchPolicyRequestSchema.parse(request.body);
       return respond(policyResponseSchema, {
-        item: patchPolicy(deps.db, id, body, actorOf(request, deps)),
+        item: await patchPolicy(deps.db, id, body, actorOf(request, deps)),
       });
     });
 
-    scope.put('/api/policies/:id/requirements', (request) => {
+    scope.put('/api/policies/:id/requirements', async (request) => {
       const { id } = idParams.parse(request.params);
       const body = putPolicyRequirementsRequestSchema.parse(request.body);
       return respond(policyResponseSchema, {
-        item: putPolicyRequirements(deps.db, id, body, actorOf(request, deps)),
+        item: await putPolicyRequirements(deps.db, id, body, actorOf(request, deps)),
       });
     });
 

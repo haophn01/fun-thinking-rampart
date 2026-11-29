@@ -96,24 +96,18 @@ const MESSAGES: Partial<Record<ErrorCode, string>> = {
  */
 export function registerGuard(app: FastifyInstance, deps: ApiDeps): void {
   app.decorateRequest('auth', null);
-  app.addHook('onRequest', (request, _reply, done) => {
-    try {
-      const config = request.routeOptions.config;
-      request.auth = resolveSession(deps.db, readSessionToken(request, deps), deps.now());
-      const refusal = checkAccess({
-        method: request.method,
-        route: `${request.method} ${request.routeOptions.url ?? ''}`,
-        auth: request.auth,
-        csrfHeader: request.headers[CSRF_HEADER],
-        public: config.public,
-        skipCsrf: config.skipCsrf,
-        role: config.role,
-      });
-      if (refusal !== null) throw new AppError(refusal, MESSAGES[refusal] ?? refusal);
-    } catch (error) {
-      done(error as Error);
-      return;
-    }
-    done();
+  app.addHook('onRequest', async (request) => {
+    const config = request.routeOptions.config;
+    request.auth = await resolveSession(deps.db, readSessionToken(request, deps), deps.now());
+    const refusal = checkAccess({
+      method: request.method,
+      route: `${request.method} ${request.routeOptions.url ?? ''}`,
+      auth: request.auth,
+      csrfHeader: request.headers[CSRF_HEADER],
+      public: config.public,
+      skipCsrf: config.skipCsrf,
+      role: config.role,
+    });
+    if (refusal !== null) throw new AppError(refusal, MESSAGES[refusal] ?? refusal);
   });
 }

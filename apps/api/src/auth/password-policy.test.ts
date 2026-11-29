@@ -1,6 +1,7 @@
+// pg-port: sqlite-sync
 import { asc, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
-import { passwordHistory } from '../../db/schema';
+import { passwordHistory } from '../db/tables';
 import { ERROR_MESSAGES, PASSWORD_HISTORY_DEPTH } from '../contract';
 import { AppError } from '../errors';
 import { createHarness, type Harness } from '../testing/harness';
@@ -13,7 +14,7 @@ afterEach(async () => {
 });
 
 async function world() {
-  const h = createHarness();
+  const h = await createHarness();
   harnesses.push(h);
   const admin = await h.setupAdmin();
   const created = await admin.post('/api/users', {
@@ -52,10 +53,10 @@ async function codeOf(run: () => unknown): Promise<string | null> {
 describe('history is pruned to the depth', () => {
   it('keeps the newest 4 rows per user, ordered by id, and leaves other users alone', async () => {
     const { h, adminId, carlId } = await world();
-    pushPasswordHistory(h.db, carlId, 'carl-old', h.clock.now());
+    await pushPasswordHistory(h.db, carlId, 'carl-old', h.clock.now());
     // Same-moment rows: id decides which are newest.
     for (let i = 1; i <= 6; i += 1) {
-      pushPasswordHistory(h.db, adminId, `hash-${String(i)}`, h.clock.now());
+      await pushPasswordHistory(h.db, adminId, `hash-${String(i)}`, h.clock.now());
     }
     expect(PASSWORD_HISTORY_DEPTH - 1).toBe(4);
     expect(historyOf(h, adminId)).toEqual(['hash-3', 'hash-4', 'hash-5', 'hash-6']);

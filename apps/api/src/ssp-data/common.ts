@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
-import type { AppDb } from '../../db/client';
+import { type AppDb } from '../db';
 import { findActiveAssessment, type Actor } from '../assessment/repository';
 import { AppError } from '../errors';
 import type { ApiDeps } from '../routes';
@@ -12,8 +12,8 @@ import type { ApiDeps } from '../routes';
 export type Reader = Pick<AppDb, 'select'>;
 
 /** The active assessment's ID (the earliest-created assessment); `not_found` when there is none. */
-export function requireAssessmentId(db: Reader): string {
-  const row = findActiveAssessment(db);
+export async function requireAssessmentId(db: Reader): Promise<string> {
+  const row = await findActiveAssessment(db);
   if (!row) throw new AppError('not_found', 'There is no assessment yet. Run setup first.');
   return row.id;
 }

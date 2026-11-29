@@ -1,6 +1,6 @@
 import cookie from '@fastify/cookie';
 import type { FastifyInstance } from 'fastify';
-import type { AppDb } from '../../db/client';
+import type { AppDb } from '../db';
 import type { FileStore } from '../../storage';
 import type { Config } from '../config';
 import { registerAssessmentRoutes } from '../assessment/routes';

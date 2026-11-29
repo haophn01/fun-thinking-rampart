@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { auditPageSchema, errorEnvelopeSchema, type AuditPage } from '../contract';
 import { START, createHarness, type Client, type Harness } from '../testing/harness';
 import { recordAudit } from './record';
+import { writeTx } from '../db';
 
 const harnesses: Harness[] = [];
 afterEach(async () => {
@@ -10,21 +11,23 @@ afterEach(async () => {
 
 /** Setup writes ids 1 and 2; this adds 3..12 as objective results on two objectives. */
 async function world(): Promise<{ h: Harness; admin: Client; adminId: string }> {
-  const h = createHarness();
+  const h = await createHarness();
   harnesses.push(h);
   const admin = await h.setupAdmin();
   const adminId = admin.user?.id ?? '';
   for (let i = 0; i < 10; i += 1) {
-    recordAudit(h.db, {
-      at: new Date(START.getTime() + i * 1000),
-      actorUserId: i === 9 ? null : adminId,
-      action: 'objective_result.updated',
-      entityType: 'objective_result',
-      entityId: i % 2 === 0 ? '3.1.1[a]' : '3.1.1[b]',
-      before: null,
-      after: { status: 'met', note: `n${String(i)}`, password: 'never shown' },
-      requestId: `req-${String(i)}`,
-    });
+    await writeTx(h.db, (tx) =>
+      recordAudit(tx, {
+        at: new Date(START.getTime() + i * 1000),
+        actorUserId: i === 9 ? null : adminId,
+        action: 'objective_result.updated',
+        entityType: 'objective_result',
+        entityId: i % 2 === 0 ? '3.1.1[a]' : '3.1.1[b]',
+        before: null,
+        after: { status: 'met', note: `n${String(i)}`, password: 'never shown' },
+        requestId: `req-${String(i)}`,
+      }),
+    );
   }
   return { h, admin, adminId };
 }

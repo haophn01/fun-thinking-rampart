@@ -14,13 +14,13 @@ function actorOf(request: FastifyRequest, deps: ApiDeps): Actor {
 
 /** The system profile under `/api/system-profile`: any signed-in user reads and writes it. */
 export function registerSystemProfileRoutes(app: FastifyInstance, deps: ApiDeps): void {
-  app.get('/api/system-profile', () =>
-    respond(systemProfileResponseSchema, { profile: readSystemProfile(deps.db) }),
+  app.get('/api/system-profile', async () =>
+    respond(systemProfileResponseSchema, { profile: await readSystemProfile(deps.db) }),
   );
 
-  app.patch('/api/system-profile', (request) => {
+  app.patch('/api/system-profile', async (request) => {
     const body = patchSystemProfileRequestSchema.parse(request.body);
-    const profile = patchSystemProfile(deps.db, body, actorOf(request, deps));
+    const profile = await patchSystemProfile(deps.db, body, actorOf(request, deps));
     return respond(systemProfileResponseSchema, { profile });
   });
 }

@@ -1,33 +1,35 @@
 import { asc, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { openDb, runMigrations, type DbHandle } from '../../db/client';
-import { assessment, auditEvent, user } from '../../db/schema';
+import { first, writeTx } from '../db';
+import { assessment, auditEvent, user } from '../db/tables';
+import { createHarness, type Harness } from '../testing/harness';
 import { auditHash, chainAuditLog, type AuditRow, type HashedAuditFields } from './chain';
 import { recordAudit, type AuditEventInput } from './record';
 
 const AT = new Date('2026-11-23T22:30:00.000Z');
 
-let handle: DbHandle;
+let h: Harness;
 
-beforeEach(() => {
-  handle = openDb(':memory:');
-  runMigrations(handle.db);
-  handle.db.insert(assessment).values({ id: 'a1', catalogVersion: 'nist-800-171-r2@1.0.0' }).run();
-  handle.db
-    .insert(user)
-    .values({
-      id: 'u1',
-      email: 'admin@example.com',
-      displayName: 'Admin',
-      role: 'admin',
-      passwordHash: '$argon2id$fake',
-    })
-    .run();
+beforeEach(async () => {
+  h = await createHarness({ logLevel: 'silent' });
+  await h.db.insert(assessment).values({ id: 'a1', catalogVersion: 'nist-800-171-r2@1.0.0' });
+  await h.db.insert(user).values({
+    id: 'u1',
+    email: 'admin@example.com',
+    displayName: 'Admin',
+    role: 'admin',
+    passwordHash: '$argon2id$fake',
+  });
 });
 
-afterEach(() => {
-  handle.sqlite.close();
+afterEach(async () => {
+  await h.close();
 });
+
+/** One event in its own write transaction. */
+function record(input: AuditEventInput): Promise<number | null> {
+  return writeTx(h.db, (tx) => recordAudit(tx, input));
+}
 
 function event(overrides: Partial<AuditEventInput> = {}): AuditEventInput {
   return {
@@ -44,8 +46,8 @@ function event(overrides: Partial<AuditEventInput> = {}): AuditEventInput {
   };
 }
 
-function rows(): AuditRow[] {
-  return handle.db.select().from(auditEvent).orderBy(asc(auditEvent.id)).all();
+function rows(): Promise<AuditRow[]> {
+  return h.db.select().from(auditEvent).orderBy(asc(auditEvent.id));
 }
 
 /** A row as the code before the chain wrote it: no prev_hash, no hash. */
@@ -64,19 +66,9 @@ function legacy(id: number, i: number) {
   };
 }
 
-/** Records every UPDATE on audit_event, in order, in a temp table only this connection sees. */
-function watchUpdates(): () => number[] {
-  handle.sqlite.exec(`
-    CREATE TEMP TABLE seen_update (row_id INTEGER);
-    CREATE TEMP TRIGGER watch_update AFTER UPDATE ON main.audit_event
-    BEGIN INSERT INTO seen_update VALUES (NEW.id); END;
-  `);
-  return () =>
-    (
-      handle.sqlite.prepare('select row_id from seen_update order by rowid').all() as {
-        row_id: number;
-      }[]
-    ).map((row) => row.row_id);
+/** Inserts legacy rows one at a time, in the order given. */
+async function insertLegacy(rowsToInsert: ReturnType<typeof legacy>[]): Promise<void> {
+  for (const row of rowsToInsert) await h.db.insert(auditEvent).values(row);
 }
 
 describe('auditHash', () => {
@@ -124,17 +116,17 @@ describe('auditHash', () => {
 });
 
 describe('hash on write', () => {
-  it('recordAudit links each event to the one before', () => {
-    expect(recordAudit(handle.db, event({ requestId: 'r1' }))).toBe(1);
-    expect(recordAudit(handle.db, event({ requestId: 'r2', before: null }))).toBe(2);
+  it('recordAudit links each event to the one before', async () => {
+    expect(await record(event({ requestId: 'r1' }))).toBe(1);
+    expect(await record(event({ requestId: 'r2', before: null }))).toBe(2);
 
     // Two events in one transaction chain in order.
-    handle.db.transaction((tx) => {
-      expect(recordAudit(tx, event({ requestId: 'r3' }))).toBe(3);
-      expect(recordAudit(tx, event({ requestId: 'r4', after: { status: 'na' } }))).toBe(4);
+    await writeTx(h.db, async (tx) => {
+      expect(await recordAudit(tx, event({ requestId: 'r3' }))).toBe(3);
+      expect(await recordAudit(tx, event({ requestId: 'r4', after: { status: 'na' } }))).toBe(4);
     });
 
-    const stored = rows();
+    const stored = await rows();
     expect(stored.map((row) => row.id)).toEqual([1, 2, 3, 4]);
     expect(stored[0]?.prevHash).toBeNull();
     for (const [index, row] of stored.entries()) {
@@ -145,41 +137,43 @@ describe('hash on write', () => {
     expect(new Set(stored.map((row) => row.hash)).size).toBe(4);
 
     // A no-op reads and writes nothing.
-    const select = vi.fn(handle.db.select.bind(handle.db));
-    const insert = vi.fn(handle.db.insert.bind(handle.db));
-    const watched = { select, insert } as unknown as Pick<typeof handle.db, 'insert' | 'select'>;
-    expect(recordAudit(watched, event({ before: { a: 1 }, after: { a: 1 } }))).toBeNull();
+    const select = vi.fn(h.db.select.bind(h.db));
+    const insert = vi.fn(h.db.insert.bind(h.db));
+    const watched = { select, insert } as unknown as Pick<Harness['db'], 'insert' | 'select'>;
+    expect(
+      await writeTx(h.db, () => recordAudit(watched, event({ before: { a: 1 }, after: { a: 1 } }))),
+    ).toBeNull();
     expect(select).not.toHaveBeenCalled();
     expect(insert).not.toHaveBeenCalled();
-    expect(rows()).toEqual(stored);
+    expect(await rows()).toEqual(stored);
 
     // The next real event still links to the newest one.
-    expect(recordAudit(watched, event({ requestId: 'r5' }))).toBe(5);
+    expect(await writeTx(h.db, () => recordAudit(watched, event({ requestId: 'r5' })))).toBe(5);
     expect(select).toHaveBeenCalled();
-    expect(rows()[4]?.prevHash).toBe(stored[3]?.hash);
+    expect((await rows())[4]?.prevHash).toBe(stored[3]?.hash);
   });
 
-  it('a rolled-back event leaves the chain intact', () => {
-    recordAudit(handle.db, event({ requestId: 'kept' }));
-    const kept = rows()[0];
+  it('a rolled-back event leaves the chain intact', async () => {
+    await record(event({ requestId: 'kept' }));
+    const kept = (await rows())[0];
 
-    expect(() =>
-      handle.db.transaction((tx) => {
-        recordAudit(tx, event({ requestId: 'lost-1' }));
-        recordAudit(tx, event({ requestId: 'lost-2' }));
+    await expect(
+      writeTx(h.db, async (tx) => {
+        await recordAudit(tx, event({ requestId: 'lost-1' }));
+        await recordAudit(tx, event({ requestId: 'lost-2' }));
         throw new Error('later step failed');
       }),
-    ).toThrow('later step failed');
-    expect(rows()).toEqual([kept]);
+    ).rejects.toThrow('later step failed');
+    expect(await rows()).toEqual([kept]);
 
     // A failing insert (a foreign key) also leaves nothing.
-    expect(() => recordAudit(handle.db, event({ actorUserId: 'ghost' }))).toThrow(
-      /FOREIGN KEY constraint failed/,
+    await expect(record(event({ actorUserId: 'ghost' }))).rejects.toThrow(
+      /FOREIGN KEY constraint failed|foreign key constraint/i,
     );
-    expect(rows()).toEqual([kept]);
+    expect(await rows()).toEqual([kept]);
 
-    recordAudit(handle.db, event({ requestId: 'next' }));
-    const after = rows();
+    await record(event({ requestId: 'next' }));
+    const after = await rows();
     expect(after).toHaveLength(2);
     expect(after[1]).toMatchObject({ requestId: 'next', prevHash: kept?.hash });
     expect(after[1]?.hash).toBe(auditHash(after[1] as AuditRow));
@@ -187,24 +181,22 @@ describe('hash on write', () => {
 });
 
 describe('legacy backfill', () => {
-  it('chains legacy events once, in id order, across batches', () => {
+  it('chains legacy events once, in id order, across batches', async () => {
     // An empty log chains nothing.
-    expect(chainAuditLog(handle.db)).toEqual({ chained: 0, unchained: 0 });
+    expect(await chainAuditLog(h.db)).toEqual({ chained: 0, unchained: 0 });
 
     // 1,201 rows across three batches of 500, inserted newest id first, with a gap at 600.
     const ids = Array.from({ length: 1201 }, (_, i) => (i < 599 ? i + 1 : i + 2));
-    for (const [i, id] of [...ids.entries()].reverse()) {
-      handle.db.insert(auditEvent).values(legacy(id, i)).run();
-    }
-    const before = rows();
+    await insertLegacy([...ids.entries()].reverse().map(([i, id]) => legacy(id, i)));
+    const before = await rows();
     expect(before.every((row) => row.hash === null && row.prevHash === null)).toBe(true);
-    const updates = watchUpdates();
+    const updates = await h.watchAuditUpdates();
 
-    expect(chainAuditLog(handle.db)).toEqual({ chained: 1201, unchained: 0 });
+    expect(await chainAuditLog(h.db)).toEqual({ chained: 1201, unchained: 0 });
 
     // One UPDATE per row, in id order.
-    expect(updates()).toEqual(ids);
-    const after = rows();
+    expect(await updates()).toEqual(ids);
+    const after = await rows();
     expect(after.map((row) => row.id)).toEqual(ids);
     let prev: string | null = null;
     for (const [index, row] of after.entries()) {
@@ -216,40 +208,36 @@ describe('legacy backfill', () => {
     }
 
     // A second run fills nothing and writes nothing.
-    expect(chainAuditLog(handle.db)).toEqual({ chained: 0, unchained: 0 });
-    expect(updates()).toHaveLength(1201);
-    expect(rows()).toEqual(after);
+    expect(await chainAuditLog(h.db)).toEqual({ chained: 0, unchained: 0 });
+    expect(await updates()).toHaveLength(1201);
+    expect(await rows()).toEqual(after);
 
     // New events link to the backfilled chain.
-    recordAudit(handle.db, event());
-    expect(rows().at(-1)?.prevHash).toBe(prev);
+    await record(event());
+    expect((await rows()).at(-1)?.prevHash).toBe(prev);
   });
 
-  it('leaves unhashed events alone once the chain has started', () => {
-    recordAudit(handle.db, event());
-    handle.db.insert(auditEvent).values(legacy(2, 2)).run();
-    handle.db.insert(auditEvent).values(legacy(3, 3)).run();
-    const before = rows();
-    const updates = watchUpdates();
+  it('leaves unhashed events alone once the chain has started', async () => {
+    await record(event());
+    await insertLegacy([legacy(2, 2), legacy(3, 3)]);
+    const before = await rows();
+    const updates = await h.watchAuditUpdates();
 
-    expect(chainAuditLog(handle.db)).toEqual({ chained: 0, unchained: 2 });
-    expect(updates()).toEqual([]);
-    expect(rows()).toEqual(before);
-    expect(rows()[1]).toMatchObject({ prevHash: null, hash: null });
+    expect(await chainAuditLog(h.db)).toEqual({ chained: 0, unchained: 2 });
+    expect(await updates()).toEqual([]);
+    expect(await rows()).toEqual(before);
+    expect((await rows())[1]).toMatchObject({ prevHash: null, hash: null });
   });
 
-  it('the backfill is one transaction', () => {
-    for (let i = 1; i <= 5; i += 1) handle.db.insert(auditEvent).values(legacy(i, i)).run();
-    handle.sqlite.exec(`
-      CREATE TEMP TRIGGER stop_at_3 BEFORE UPDATE ON main.audit_event WHEN NEW.id = 3
-      BEGIN SELECT RAISE(ABORT, 'stopped at row 3'); END;
-    `);
-    const updates = watchUpdates();
+  it('the backfill is one transaction', async () => {
+    await insertLegacy([1, 2, 3, 4, 5].map((i) => legacy(i, i)));
+    const undo = await h.failAuditUpdate(3, 'stopped at row 3');
+    const updates = await h.watchAuditUpdates();
 
-    expect(() => chainAuditLog(handle.db)).toThrow('stopped at row 3');
+    await expect(chainAuditLog(h.db)).rejects.toThrow('stopped at row 3');
     // Rows 1 and 2 were filled inside the transaction, then rolled back with it.
-    expect(updates()).toEqual([]);
-    const after = rows();
+    expect(await updates()).toEqual([]);
+    const after = await rows();
     expect(after.map((row) => [row.id, row.prevHash, row.hash])).toEqual([
       [1, null, null],
       [2, null, null],
@@ -259,13 +247,13 @@ describe('legacy backfill', () => {
     ]);
 
     // Once the cause is gone, a rerun chains them all.
-    handle.sqlite.exec('DROP TRIGGER temp.stop_at_3');
-    expect(chainAuditLog(handle.db)).toEqual({ chained: 5, unchained: 0 });
-    expect(rows().find((row) => row.id === 1)?.hash).toBe(
-      auditHash(rows().find((row) => row.id === 1) as AuditRow),
+    await undo();
+    expect(await chainAuditLog(h.db)).toEqual({ chained: 5, unchained: 0 });
+    const chained = await rows();
+    expect(chained.find((row) => row.id === 1)?.hash).toBe(
+      auditHash(chained.find((row) => row.id === 1) as AuditRow),
     );
-    expect(handle.db.select().from(auditEvent).where(eq(auditEvent.id, 5)).get()?.prevHash).toBe(
-      rows()[3]?.hash,
-    );
+    const fifth = first(await h.db.select().from(auditEvent).where(eq(auditEvent.id, 5)));
+    expect(fifth?.prevHash).toBe(chained[3]?.hash);
   });
 });

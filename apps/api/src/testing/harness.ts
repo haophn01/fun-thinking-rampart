@@ -1,8 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { and, eq, isNull, max } from 'drizzle-orm';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
-import { openDb, runMigrations, type AppDb, type DbHandle } from '../../db/client';
-import { evidenceItem, evidenceVersion, session, user } from '../../db/schema';
+import { openDb, type DbHandle } from '../../db/client';
 import { createMemoryStore, type MemoryFileStore } from '../../storage';
 import { buildApp } from '../app';
 import { sessionCookieName } from '../auth/cookie';
@@ -17,6 +16,8 @@ import {
   sessionResponseSchema,
   type SessionUser,
 } from '../contract';
+import { first, migrateDatabase, writeTx, type AppDb, type AppTx } from '../db';
+import { auditEvent, evidenceItem, evidenceVersion, session, user } from '../db/tables';
 import { decryptSecret, deriveKeys, encryptSecret, type DerivedKeys } from '../security/secrets';
 
 /** The admin `setupAdmin()` creates unless told otherwise. */
@@ -95,6 +96,7 @@ export interface Harness {
   /** The app's file store: a fresh memory store unless one was passed in. */
   store: MemoryFileStore;
   db: AppDb;
+  /** The raw SQLite handle (engine-specific: suites use the helpers below instead). */
   handle: DbHandle;
   clock: Clock;
   /** Every log line the app wrote, parsed. */
@@ -120,15 +122,43 @@ export interface Harness {
    */
   signIn(email: string, password: string, options?: SignInOptions): Promise<Client>;
   /** The TOTP code for the user's stored secret at `at` (the harness clock by default). */
-  totp(email: string, at?: Date): string;
+  totp(email: string, at?: Date): Promise<string>;
   /**
    * Stores a file version on an evidence item as an upload from before the content guard did:
    * the bytes go into the store and the row is inserted directly, so no check runs and no audit
    * event is written. It is the item creator's, at the harness clock. Returns the version number.
    */
   seedFileVersion(input: SeedFileVersion): Promise<number>;
+  /**
+   * A restart: closes this app (not the database) and gives a new app on the same database,
+   * store, clock and keys, with the same options and its own `logs`. The database closes when
+   * the last harness on it closes.
+   */
+  reopen(): Promise<Harness>;
+  /** Leaves the database with no assessment (and so nothing that belongs to one), for 404 checks. */
+  removeAssessments(): Promise<void>;
+  /**
+   * Changes stored audit event `id` past the append-only guard, as someone with direct database
+   * access could, in one transaction; the guard is on again after.
+   */
+  tamperAudit(id: number, set: AuditTamper): Promise<void>;
+  /** Deletes audit event `id` past the append-only guard, in one transaction; the guard stays on. */
+  deleteAuditEvent(id: number): Promise<void>;
+  /**
+   * Records the id of every UPDATE on audit_event from now on; the returned function reads them,
+   * in the order they ran (rolled-back ones are not kept).
+   */
+  watchAuditUpdates(): Promise<() => Promise<number[]>>;
+  /** Makes any UPDATE of audit event `id` fail with `message` until the returned undo runs. */
+  failAuditUpdate(id: number, message: string): Promise<() => Promise<void>>;
+  /** Closes the database under the running app, for the "database is down" checks. */
+  closeDatabase(): Promise<void>;
+  /** Closes the app, and the database if no other harness on it is open. A repeat does nothing. */
   close(): Promise<void>;
 }
+
+/** The stored columns `tamperAudit` may set. */
+export type AuditTamper = Partial<Omit<typeof auditEvent.$inferSelect, 'id'>>;
 
 export interface SeedFileVersion {
   evidenceItemId: string;
@@ -180,11 +210,24 @@ function cookieFrom(
   return cookie;
 }
 
+/** What every harness on one database shares: `reopen` hands it to the next app. */
+interface Shared {
+  handle: DbHandle;
+  store: MemoryFileStore;
+  clock: Clock;
+  config: Config;
+  masterKey: Buffer;
+  keys: DerivedKeys;
+  options: HarnessOptions;
+  /** Harnesses on this database not yet closed. */
+  open: number;
+}
+
 /** A fresh app on a migrated in-memory DB with a clock the test sets. */
-export function createHarness(options: HarnessOptions = {}): Harness {
+export async function createHarness(options: HarnessOptions = {}): Promise<Harness> {
   const store = options.store ?? createMemoryStore();
   const handle = openDb(':memory:');
-  runMigrations(handle.db);
+  await migrateDatabase(handle.db);
   let current = new Date((options.start ?? START).getTime());
   const clock: Clock = {
     now: () => new Date(current.getTime()),
@@ -195,7 +238,6 @@ export function createHarness(options: HarnessOptions = {}): Harness {
       current = new Date(current.getTime() + ms);
     },
   };
-  const logs: Record<string, unknown>[] = [];
   const config = loadConfig({
     DATABASE_PATH: ':memory:',
     LOG_LEVEL: options.logLevel ?? 'info',
@@ -203,12 +245,20 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     RAMPART_SECRET_KEY: HARNESS_SECRET_KEY,
     ...options.env,
   });
-  // The client keeps whichever session cookie the app's mode uses.
-  const cookieName = sessionCookieName(config);
   // The harness holds the master key, so it can seal the secrets it enrolls under the app's keys.
   const masterKey =
     config.secretKeyHex === null ? randomBytes(32) : Buffer.from(config.secretKeyHex, 'hex');
   const keys = deriveKeys(masterKey);
+  return harnessOn({ handle, store, clock, config, masterKey, keys, options, open: 0 });
+}
+
+/** A new app, with its own logs, on the shared database. */
+function harnessOn(shared: Shared): Harness {
+  const { handle, store, clock, config, masterKey, keys } = shared;
+  shared.open += 1;
+  const logs: Record<string, unknown>[] = [];
+  // The client keeps whichever session cookie the app's mode uses.
+  const cookieName = sessionCookieName(config);
   const app = buildApp({
     config,
     db: handle.db,
@@ -275,23 +325,24 @@ export function createHarness(options: HarnessOptions = {}): Harness {
   }
 
   /** Enrolls the client's user with `HARNESS_MFA_SECRET` if unenrolled; its session is made full. */
-  function completeMfa(c: Client): void {
-    if (c.user === null || c.cookie === null) throw new Error('the api left no session');
-    const userId = c.user.id;
-    handle.db
-      .update(user)
-      .set({
-        mfaSecretEnc: encryptSecret(keys.mfaSecret, HARNESS_MFA_SECRET, `user:${userId}`),
-        mfaLastStep: null,
-        mfaEnrolledAt: clock.now().toISOString(),
-      })
-      .where(and(eq(user.id, userId), isNull(user.mfaEnrolledAt)))
-      .run();
-    handle.db
-      .update(session)
-      .set({ mfaPending: false })
-      .where(eq(session.id, tokenDigest(c.cookie)))
-      .run();
+  async function completeMfa(c: Client): Promise<void> {
+    const { user: signedIn, cookie } = c;
+    if (signedIn === null || cookie === null) throw new Error('the api left no session');
+    const userId = signedIn.id;
+    await writeTx(handle.db, async (tx) => {
+      await tx
+        .update(user)
+        .set({
+          mfaSecretEnc: encryptSecret(keys.mfaSecret, HARNESS_MFA_SECRET, `user:${userId}`),
+          mfaLastStep: null,
+          mfaEnrolledAt: clock.now().toISOString(),
+        })
+        .where(and(eq(user.id, userId), isNull(user.mfaEnrolledAt)));
+      await tx
+        .update(session)
+        .set({ mfaPending: false })
+        .where(eq(session.id, tokenDigest(cookie)));
+    });
   }
 
   async function setupAdmin(
@@ -303,16 +354,18 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     if (response.statusCode !== 201) {
       throw new Error(`setup answered ${String(response.statusCode)}: ${response.body}`);
     }
-    if (options.mfa !== 'as_stored') completeMfa(c);
+    if (options.mfa !== 'as_stored') await completeMfa(c);
     return c;
   }
 
-  function totp(email: string, at: Date = clock.now()): string {
-    const row = handle.db
-      .select({ id: user.id, enc: user.mfaSecretEnc })
-      .from(user)
-      .where(eq(user.email, email.trim().toLowerCase()))
-      .get();
+  async function totp(email: string, at: Date = clock.now()): Promise<string> {
+    const row = first(
+      await handle.db
+        .select({ id: user.id, enc: user.mfaSecretEnc })
+        .from(user)
+        .where(eq(user.email, email.trim().toLowerCase()))
+        .limit(1),
+    );
     if (row === undefined || row.enc === null) throw new Error(`no stored MFA secret for ${email}`);
     const secret = decryptSecret(keys.mfaSecret, row.enc, `user:${row.id}`);
     return totpAt(base32Decode(secret), at);
@@ -322,34 +375,38 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     if (options.temporary !== true) {
       // Emails are stored trimmed and lowercased.
       const stored = email.trim().toLowerCase();
-      handle.db.update(user).set({ mustChangePassword: false }).where(eq(user.email, stored)).run();
+      await writeTx(handle.db, async (tx) => {
+        await tx.update(user).set({ mustChangePassword: false }).where(eq(user.email, stored));
+      });
     }
     const c = client();
     const response = await c.post('/api/session', { email, password });
     if (response.statusCode !== 200) {
       throw new Error(`sign-in answered ${String(response.statusCode)}: ${response.body}`);
     }
-    if (options.mfa !== 'as_stored') completeMfa(c);
+    if (options.mfa !== 'as_stored') await completeMfa(c);
     return c;
   }
 
   async function seedFileVersion({ evidenceItemId, bytes, fileName }: SeedFileVersion) {
-    const item = handle.db
-      .select({ createdBy: evidenceItem.createdBy })
-      .from(evidenceItem)
-      .where(eq(evidenceItem.id, evidenceItemId))
-      .get();
+    const item = first(
+      await handle.db
+        .select({ createdBy: evidenceItem.createdBy })
+        .from(evidenceItem)
+        .where(eq(evidenceItem.id, evidenceItemId))
+        .limit(1),
+    );
     if (item === undefined) throw new Error(`no evidence item ${evidenceItemId}`);
     const stored = await store.put(bytes);
-    const newest = handle.db
-      .select({ version: max(evidenceVersion.version) })
-      .from(evidenceVersion)
-      .where(eq(evidenceVersion.evidenceId, evidenceItemId))
-      .get();
-    const version = (newest?.version ?? 0) + 1;
-    handle.db
-      .insert(evidenceVersion)
-      .values({
+    return writeTx(handle.db, async (tx) => {
+      const newest = first(
+        await tx
+          .select({ version: max(evidenceVersion.version) })
+          .from(evidenceVersion)
+          .where(eq(evidenceVersion.evidenceId, evidenceItemId)),
+      );
+      const version = (newest?.version ?? 0) + 1;
+      await tx.insert(evidenceVersion).values({
         evidenceId: evidenceItemId,
         version,
         containsCui: false,
@@ -359,9 +416,41 @@ export function createHarness(options: HarnessOptions = {}): Harness {
         storageKey: stored.key,
         createdBy: item.createdBy,
         createdAt: clock.now().toISOString(),
-      })
-      .run();
-    return version;
+      });
+      return version;
+    });
+  }
+
+  /**
+   * Runs `fn` in one write transaction with the named audit guard trigger dropped, and puts the
+   * trigger back, as it was defined, before the commit (a rollback restores it too).
+   */
+  async function bypassAuditGuard(
+    which: 'update' | 'delete',
+    fn: (tx: AppTx) => Promise<unknown>,
+  ): Promise<void> {
+    const name = `audit_event_no_${which}`;
+    await writeTx(handle.db, async (tx) => {
+      const trigger = handle.sqlite
+        .prepare("select sql from sqlite_master where type = 'trigger' and name = ?")
+        .get(name) as { sql: string } | undefined;
+      if (trigger === undefined) throw new Error(`no trigger ${name}`);
+      handle.sqlite.exec(`DROP TRIGGER ${name}`);
+      try {
+        await fn(tx);
+      } finally {
+        handle.sqlite.exec(trigger.sql);
+      }
+    });
+  }
+
+  let closed = false;
+  async function closeApp(): Promise<void> {
+    if (closed) return;
+    closed = true;
+    await app.close();
+    shared.open -= 1;
+    if (shared.open === 0 && handle.sqlite.open) handle.sqlite.close();
   }
 
   return {
@@ -378,10 +467,56 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     signIn,
     totp,
     seedFileVersion,
-    async close() {
-      await app.close();
-      if (handle.sqlite.open) handle.sqlite.close();
+    async reopen() {
+      if (closed) throw new Error('this harness is closed');
+      // The new app counts as open first, so closing this one keeps the database.
+      const next = harnessOn(shared);
+      await closeApp();
+      return next;
     },
+    removeAssessments() {
+      handle.sqlite.pragma('foreign_keys = OFF');
+      try {
+        handle.sqlite.exec('DELETE FROM assessment');
+      } finally {
+        handle.sqlite.pragma('foreign_keys = ON');
+      }
+      return Promise.resolve();
+    },
+    tamperAudit: (id, set) =>
+      bypassAuditGuard('update', (tx) =>
+        tx.update(auditEvent).set(set).where(eq(auditEvent.id, id)),
+      ),
+    deleteAuditEvent: (id) =>
+      bypassAuditGuard('delete', (tx) => tx.delete(auditEvent).where(eq(auditEvent.id, id))),
+    watchAuditUpdates() {
+      handle.sqlite.exec(`
+        CREATE TEMP TABLE IF NOT EXISTS harness_seen_update (row_id INTEGER);
+        DELETE FROM harness_seen_update;
+        CREATE TEMP TRIGGER IF NOT EXISTS harness_watch_update AFTER UPDATE ON main.audit_event
+        BEGIN INSERT INTO harness_seen_update VALUES (NEW.id); END;
+      `);
+      const read = handle.sqlite.prepare('select row_id from harness_seen_update order by rowid');
+      return Promise.resolve(() =>
+        Promise.resolve((read.all() as { row_id: number }[]).map((row) => row.row_id)),
+      );
+    },
+    failAuditUpdate(id, message) {
+      const name = `harness_fail_update_${String(id)}`;
+      handle.sqlite.exec(`
+        CREATE TEMP TRIGGER ${name} BEFORE UPDATE ON main.audit_event WHEN NEW.id = ${String(id)}
+        BEGIN SELECT RAISE(ABORT, '${message.replaceAll("'", "''")}'); END;
+      `);
+      return Promise.resolve(() => {
+        handle.sqlite.exec(`DROP TRIGGER IF EXISTS temp.${name}`);
+        return Promise.resolve();
+      });
+    },
+    closeDatabase() {
+      if (handle.sqlite.open) handle.sqlite.close();
+      return Promise.resolve();
+    },
+    close: closeApp,
   };
 }
 

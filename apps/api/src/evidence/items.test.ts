@@ -1,5 +1,6 @@
+// pg-port: sqlite-sync
 import { afterEach, describe, expect, it } from 'vitest';
-import { evidenceLink } from '../../db/schema';
+import { evidenceLink } from '../db/tables';
 import {
   auditPageSchema,
   errorEnvelopeSchema,
@@ -24,7 +25,7 @@ const CONTRIBUTOR = {
 };
 
 async function world(): Promise<{ h: Harness; admin: Client }> {
-  const h = createHarness();
+  const h = await createHarness();
   harnesses.push(h);
   return { h, admin: await h.setupAdmin() };
 }

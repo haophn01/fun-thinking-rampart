@@ -27,33 +27,33 @@ const ADMIN_ONLY = { config: { role: 'admin' as const } };
  * admin-only to write.
  */
 export const registerDocumentControlRoutes: SspDataRoutes = (api, deps) => {
-  api.get('/api/ssp/document-control', () =>
-    respond(documentControlSchema, loadDocumentControl(deps.db, deps.now())),
+  api.get('/api/ssp/document-control', async () =>
+    respond(documentControlSchema, await loadDocumentControl(deps.db, deps.now())),
   );
 
-  api.post('/api/ssp/revisions', (request, reply) => {
+  api.post('/api/ssp/revisions', async (request, reply) => {
     const body = createRevisionRequestSchema.parse(request.body);
-    const revision = createRevision(deps.db, body, actorOf(request, deps));
+    const revision = await createRevision(deps.db, body, actorOf(request, deps));
     return reply.code(201).send(respond(revisionResponseSchema, { revision }));
   });
 
-  api.post('/api/ssp/approvals', ADMIN_ONLY, (request, reply) => {
+  api.post('/api/ssp/approvals', ADMIN_ONLY, async (request, reply) => {
     const body = createApprovalRequestSchema.parse(request.body);
-    const approval = createApproval(deps.db, body, actorOf(request, deps));
+    const approval = await createApproval(deps.db, body, actorOf(request, deps));
     return reply.code(201).send(respond(approvalResponseSchema, { approval }));
   });
 
-  api.patch('/api/ssp/approvals/:id', ADMIN_ONLY, (request) => {
+  api.patch('/api/ssp/approvals/:id', ADMIN_ONLY, async (request) => {
     const { id } = idParams.parse(request.params);
     const body = patchApprovalRequestSchema.parse(request.body);
     return respond(approvalResponseSchema, {
-      approval: patchApproval(deps.db, id, body, actorOf(request, deps)),
+      approval: await patchApproval(deps.db, id, body, actorOf(request, deps)),
     });
   });
 
-  api.delete('/api/ssp/approvals/:id', ADMIN_ONLY, (request, reply) => {
+  api.delete('/api/ssp/approvals/:id', ADMIN_ONLY, async (request, reply) => {
     const { id } = idParams.parse(request.params);
-    removeApproval(deps.db, id, actorOf(request, deps));
+    await removeApproval(deps.db, id, actorOf(request, deps));
     return reply.code(204).send();
   });
 };

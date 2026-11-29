@@ -1,7 +1,8 @@
+// pg-port: sqlite-sync
 import { createHash } from 'node:crypto';
 import { asc, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
-import { auditEvent, user } from '../../db/schema';
+import { auditEvent, user } from '../db/tables';
 import { errorEnvelopeSchema } from '../contract';
 import { ADMIN, createHarness, type Client, type Harness } from '../testing/harness';
 
@@ -20,7 +21,7 @@ const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').diges
 async function world(
   notice: string | null = NOTICE,
 ): Promise<{ h: Harness; admin: Client; carlId: string }> {
-  const h = createHarness();
+  const h = await createHarness();
   harnesses.push(h);
   const admin = await h.setupAdmin();
   const created = await admin.post('/api/users', {
@@ -217,7 +218,7 @@ describe('no notice, no gate', () => {
   });
 
   it('never gates setup, and setup reports no notice', async () => {
-    const h = createHarness();
+    const h = await createHarness();
     harnesses.push(h);
     const response = await h.client().post('/api/setup', ADMIN);
     expect(response.statusCode).toBe(201);

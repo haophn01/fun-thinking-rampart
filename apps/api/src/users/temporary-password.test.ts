@@ -1,6 +1,7 @@
+// pg-port: sqlite-sync
 import { asc, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
-import { auditEvent, passwordHistory, session, user } from '../../db/schema';
+import { auditEvent, passwordHistory, session, user } from '../db/tables';
 import { errorEnvelopeSchema, sessionResponseSchema } from '../contract';
 import { ADMIN, START, createHarness, type Client, type Harness } from '../testing/harness';
 
@@ -21,8 +22,8 @@ afterEach(async () => {
   for (const h of harnesses.splice(0)) await h.close();
 });
 
-function harness(): Harness {
-  const h = createHarness();
+async function harness(): Promise<Harness> {
+  const h = await createHarness();
   harnesses.push(h);
   return h;
 }
@@ -57,7 +58,7 @@ function state(h: Harness) {
 
 describe('created users must change the temporary password', () => {
   it('signs in flagged, is gated, and works normally after changing', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     h.clock.advance(MINUTE);
     const created = await admin.post('/api/users', CARL);
@@ -105,7 +106,7 @@ describe('created users must change the temporary password', () => {
 
 describe('reset is temporary and remembered', () => {
   it('flags another user, ends their sessions and keeps the old hash in history', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     const carlId = (await admin.post('/api/users', CARL)).json<{ user: { id: string } }>().user.id;
     const first = await signInAsUser(h, CARL.email, TEMPORARY);
@@ -157,7 +158,7 @@ describe('reset is temporary and remembered', () => {
   });
 
   it('flags an admin who resets their own password and signs them out', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     const other = await h.signIn(ADMIN.email, ADMIN.password);
     const adminId = admin.user?.id ?? '';
@@ -188,7 +189,7 @@ describe('reset is temporary and remembered', () => {
   });
 
   it('keeps only the newest history rows after repeated resets', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     const carlId = (await admin.post('/api/users', CARL)).json<{ user: { id: string } }>().user.id;
     for (let i = 0; i < 6; i += 1) {
@@ -210,7 +211,7 @@ describe('reset is temporary and remembered', () => {
 
 describe('temporary passwords pass the blocklist', () => {
   it('refuses a common password on create and changes nothing', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     const before = state(h);
     const refused = await admin.post('/api/users', { ...CARL, password: COMMON });
@@ -220,7 +221,7 @@ describe('temporary passwords pass the blocklist', () => {
   });
 
   it('refuses a common password on reset, even with other fields, and changes nothing', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     const carlId = (await admin.post('/api/users', CARL)).json<{ user: { id: string } }>().user.id;
     const carl = await h.signIn(CARL.email, TEMPORARY);
