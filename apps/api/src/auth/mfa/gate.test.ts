@@ -1,4 +1,3 @@
-// pg-port: sqlite-sync
 // MFA required for every user (A2): sign-in and setup leave a pending session, and the guard
 // answers 403 `mfa_required` everywhere but the lock and MFA routes until the user enrolls or
 // enters a code.
@@ -130,7 +129,7 @@ describe('sign-in waits for the code', () => {
     const { c } = await passwordOnly(h, ADMIN.email, ADMIN.password);
     expect((await c.delete('/api/session')).statusCode).toBe(204);
     expect(c.cookie).toBeNull();
-    expect(h.db.select().from(session).all()).toHaveLength(1); // only setupAdmin's own session
+    expect(await h.db.select().from(session)).toHaveLength(1); // only setupAdmin's own session
   });
 
   it('a second sign-in while full gives a new pending session, not the old full one', async () => {
@@ -187,7 +186,7 @@ describe('every user must enroll', () => {
     const h = await harness();
     const admin = await h.setupAdmin();
     expect((await admin.post('/api/users', CARL)).statusCode).toBe(201);
-    h.db.update(user).set({ mustChangePassword: false }).where(eq(user.email, CARL.email)).run();
+    await h.db.update(user).set({ mustChangePassword: false }).where(eq(user.email, CARL.email));
     const { c, response } = await passwordOnly(h, CARL.email, CARL.password);
     expect(rawMfa(response)).toBe('enroll');
     await expectGated(c, 'carl enroll');
@@ -199,7 +198,7 @@ describe('every user must enroll', () => {
     const h = await harness();
     const admin = await h.setupAdmin();
     expect((await admin.post('/api/users', CARL)).statusCode).toBe(201);
-    h.db.update(user).set({ mustChangePassword: false }).where(eq(user.email, CARL.email)).run();
+    await h.db.update(user).set({ mustChangePassword: false }).where(eq(user.email, CARL.email));
     const first = await passwordOnly(h, CARL.email, CARL.password);
     const second = await passwordOnly(h, CARL.email, CARL.password);
     await enrollThroughApi(h, first.c);
@@ -210,18 +209,16 @@ describe('every user must enroll', () => {
 
 describe('existing account enrolls at next use and keeps its data', () => {
   /** Puts the admin back as a pre-sprint database had it: no MFA columns, a full session. */
-  function asBeforeThisSprint(h: Harness, c: Client): void {
-    h.db
+  async function asBeforeThisSprint(h: Harness, c: Client): Promise<void> {
+    await h.db
       .update(user)
       .set({ mfaSecretEnc: null, mfaLastStep: null, mfaEnrolledAt: null })
-      .where(eq(user.email, ADMIN.email))
-      .run();
+      .where(eq(user.email, ADMIN.email));
     if (c.cookie === null) throw new Error('no session');
-    h.db
+    await h.db
       .update(session)
       .set({ mfaPending: false })
-      .where(eq(session.id, tokenDigest(c.cookie)))
-      .run();
+      .where(eq(session.id, tokenDigest(c.cookie)));
   }
 
   it('reads enroll, enrolls, reads its assessment unchanged and still signs in', async () => {
@@ -230,7 +227,7 @@ describe('existing account enrolls at next use and keeps its data', () => {
     const written = await admin.put(OBJECTIVE, { status: 'met', note: 'kept across the change' });
     expect(written.statusCode).toBe(200);
     const before = assessmentViewSchema.parse((await admin.get('/api/assessment')).json());
-    asBeforeThisSprint(h, admin);
+    await asBeforeThisSprint(h, admin);
 
     expect(await mfaOf(admin)).toBe('enroll');
     expect(codeOf(await admin.get('/api/assessment'))).toBe('mfa_required');
@@ -251,8 +248,8 @@ describe('existing account enrolls at next use and keeps its data', () => {
     const h = await harness();
     const admin = await h.setupAdmin();
     const other = await h.signIn(ADMIN.email, ADMIN.password);
-    asBeforeThisSprint(h, admin);
-    asBeforeThisSprint(h, other);
+    await asBeforeThisSprint(h, admin);
+    await asBeforeThisSprint(h, other);
     expect(await mfaOf(other)).toBe('enroll');
     await enrollThroughApi(h, admin);
     expect(await mfaOf(other)).toBe('challenge');

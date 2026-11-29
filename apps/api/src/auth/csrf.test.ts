@@ -1,4 +1,3 @@
-// pg-port: sqlite-sync
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { user } from '../db/tables';
@@ -137,7 +136,7 @@ describe('csrf and check order', () => {
     expect(code(lockedWrite.body)).toBe('session_locked');
 
     // Locked and must-change: the lock wins.
-    h.db.update(user).set({ mustChangePassword: true }).run();
+    await h.db.update(user).set({ mustChangePassword: true });
     expect(code((await admin.get('/api/assessment')).body)).toBe('session_locked');
     expect(code((await admin.post('/api/session/password', {})).body)).toBe('session_locked');
 
@@ -163,7 +162,7 @@ describe('csrf and check order', () => {
     // (challenge).
     const dana = { ...NEW_USER, email: 'dana@example.com' };
     expect((await admin.post('/api/users', dana)).statusCode).toBe(201);
-    h.db.update(user).set({ mustChangePassword: false }).run();
+    await h.db.update(user).set({ mustChangePassword: false });
     const pendingDana = h.client();
     expect(
       (await pendingDana.post('/api/session', { email: dana.email, password: dana.password }))
@@ -199,7 +198,7 @@ describe('csrf and check order', () => {
     );
 
     // Pending with a temporary password: MFA first, then the password change.
-    h.db.update(user).set({ mustChangePassword: true }).where(eq(user.email, dana.email)).run();
+    await h.db.update(user).set({ mustChangePassword: true }).where(eq(user.email, dana.email));
     expect(code((await pendingDana.get('/api/assessment')).body)).toBe('mfa_required');
     expect(code((await pendingDana.post('/api/session/password', {})).body)).toBe('mfa_required');
     const started = await pendingDana.post('/api/session/mfa/enroll');

@@ -1,4 +1,3 @@
-// pg-port: sqlite-sync
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { auditEvent, session } from '../db/tables';
@@ -24,8 +23,8 @@ async function harness(): Promise<Harness> {
   return h;
 }
 
-function sessionRows(h: Harness) {
-  return h.db.select().from(session).all();
+async function sessionRows(h: Harness) {
+  return await h.db.select().from(session);
 }
 
 describe('30 min idle and 8 h absolute', () => {
@@ -36,7 +35,7 @@ describe('30 min idle and 8 h absolute', () => {
     const alive = await c.get('/api/users');
     expect(alive.statusCode).toBe(200);
     // That request moved last_seen_at forward, so the idle limit restarts from here.
-    expect(sessionRows(h)[0]?.lastSeenAt).toBe(h.clock.now().toISOString());
+    expect((await sessionRows(h))[0]?.lastSeenAt).toBe(h.clock.now().toISOString());
 
     h.clock.advance(30 * MINUTE - 1);
     expect((await c.get('/api/users')).statusCode).toBe(200);
@@ -45,7 +44,7 @@ describe('30 min idle and 8 h absolute', () => {
     const dead = await c.get('/api/users');
     expect(dead.statusCode).toBe(401);
     expect(errorEnvelopeSchema.parse(dead.json()).error.code).toBe('unauthenticated');
-    expect(sessionRows(h)).toHaveLength(0);
+    expect(await sessionRows(h)).toHaveLength(0);
   });
 
   it('treats a public session check the same way', async () => {
@@ -62,7 +61,7 @@ describe('30 min idle and 8 h absolute', () => {
       signInNotice: null,
       mfa: 'none',
     });
-    expect(sessionRows(h)).toHaveLength(0);
+    expect(await sessionRows(h)).toHaveLength(0);
   });
 
   it('ends a busy session at exactly 8 h after sign-in', async () => {
@@ -77,7 +76,7 @@ describe('30 min idle and 8 h absolute', () => {
     expect((await c.get('/api/users')).statusCode).toBe(200);
     h.clock.set(new Date(START.getTime() + 8 * HOUR));
     expect((await c.get('/api/users')).statusCode).toBe(401);
-    expect(sessionRows(h)).toHaveLength(0);
+    expect(await sessionRows(h)).toHaveLength(0);
   });
 
   it('sets Max-Age 28800 on the cookie and keeps the old constant names', async () => {
@@ -115,7 +114,7 @@ describe('rotation at sign-in', () => {
     const c = await h.setupAdmin();
     const oldToken = c.cookie;
     const oldCsrf = c.csrfToken;
-    const oldId = sessionRows(h)[0]?.id;
+    const oldId = (await sessionRows(h))[0]?.id;
     h.clock.advance(MINUTE);
 
     const again = await c.post('/api/session', { email: ADMIN.email, password: ADMIN.password });
@@ -123,7 +122,7 @@ describe('rotation at sign-in', () => {
     expect(c.cookie).not.toBeNull();
     expect(c.cookie).not.toBe(oldToken);
     expect(c.csrfToken).not.toBe(oldCsrf);
-    const rows = sessionRows(h);
+    const rows = await sessionRows(h);
     expect(rows).toHaveLength(1);
     expect(rows[0]?.id).not.toBe(oldId);
     // A fresh sign-in starts a fresh 8 h.
@@ -178,7 +177,7 @@ describe('sign out is idempotent', () => {
     const h = await harness();
     const c = await h.setupAdmin();
     const token = c.cookie;
-    expect(sessionRows(h)).toHaveLength(1);
+    expect(await sessionRows(h)).toHaveLength(1);
 
     const out = await c.delete('/api/session');
     expect(out.statusCode).toBe(204);
@@ -187,7 +186,7 @@ describe('sign out is idempotent', () => {
     expect(cleared?.value).toBe('');
     expect(cleared).toMatchObject({ path: '/', httpOnly: true, sameSite: 'Strict' });
     expect(new Date(cleared?.expires ?? Date.now()).getTime()).toBeLessThanOrEqual(Date.now());
-    expect(sessionRows(h)).toHaveLength(0);
+    expect(await sessionRows(h)).toHaveLength(0);
 
     // The old token is dead.
     const stale = h.client();
@@ -199,11 +198,10 @@ describe('sign out is idempotent', () => {
     const anonymous = await h.client().delete('/api/session');
     expect(anonymous.statusCode).toBe(204);
 
-    const signOuts = h.db
+    const signOuts = await h.db
       .select()
       .from(auditEvent)
-      .where(eq(auditEvent.action, 'auth.signed_out'))
-      .all();
+      .where(eq(auditEvent.action, 'auth.signed_out'));
     expect(signOuts).toHaveLength(1);
   });
 
@@ -213,6 +211,6 @@ describe('sign out is idempotent', () => {
     const refused = await c.delete('/api/session', { headers: { 'x-csrf-token': null } });
     expect(refused.statusCode).toBe(403);
     expect(errorEnvelopeSchema.parse(refused.json()).error.code).toBe('csrf_failed');
-    expect(sessionRows(h)).toHaveLength(1);
+    expect(await sessionRows(h)).toHaveLength(1);
   });
 });
