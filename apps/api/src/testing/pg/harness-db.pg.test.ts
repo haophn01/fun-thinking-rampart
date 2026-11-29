@@ -97,9 +97,9 @@ describePg('the Postgres harness DB helpers', () => {
     await h.enrollForHarness('u2');
     const u1 = await userRow(h, 'u1');
     expect(u1.mfaSecretEnc).not.toBeNull();
-    expect(decryptSecret(h.keys.mfaSecret, u1.mfaSecretEnc ?? '', 'user:u1')).toBe(
-      HARNESS_MFA_SECRET,
-    );
+    // A column, not a secret: gitleaks takes this line for a generic key.
+    const sealed = u1.mfaSecretEnc ?? ''; // gitleaks:allow
+    expect(decryptSecret(h.keys.mfaSecret, sealed, 'user:u1')).toBe(HARNESS_MFA_SECRET);
     expect({ step: u1.mfaLastStep, at: u1.mfaEnrolledAt }).toEqual({
       step: null,
       at: START.toISOString(),
