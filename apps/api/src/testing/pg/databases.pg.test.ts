@@ -1,5 +1,5 @@
 import postgres from 'postgres';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { describePg } from './env';
 import { leaseDatabase, resetDatabase, type Lease } from './databases';
 
@@ -221,6 +221,25 @@ describePg('leased test databases', () => {
     expect(outcome).toBe('55P03');
     expect(await rowCounts(sql)).toEqual(before);
     await expectGuardOn(sql);
+  });
+
+  it('a lease takes over, reset, a database an earlier test file on its worker left', async () => {
+    // A fresh module stands in for the next test file on this worker: its counter starts at 0
+    // again, so its first name is one the earlier file already made.
+    vi.resetModules();
+    const earlier = await import('./databases');
+    const left = await earlier.leaseDatabase();
+    await fillEveryTable(left.handle.sql);
+    await left.release();
+    vi.resetModules();
+    const later = await import('./databases');
+    const taken = await later.leaseDatabase();
+    leases.push(taken);
+    expect(taken.name).toBe(left.name);
+    expect(await rowCounts(taken.handle.sql)).toEqual(
+      allZero(await publicTables(taken.handle.sql)),
+    );
+    expect(await auditId(taken.handle.sql)).toBe(1);
   });
 
   it('reset is fast', { timeout: 120_000 }, async () => {
