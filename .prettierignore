@@ -10,6 +10,7 @@ tests/fixtures/supply-chain/vulnerable/pnpm-lock.yaml
 pod-docs
 apps/api/data
 apps/api/db/migrations
+apps/api/db/pg/migrations
 packages/catalog/sources
 packages/catalog/data
 
