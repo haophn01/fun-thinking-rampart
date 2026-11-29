@@ -1,8 +1,8 @@
 # Sprint: Data migration: the SQLite-to-Postgres tool, the install runbook, and the human's switch
 
-_From plan: pod-docs/plans/postgres-object-storage.md · Slug: data-migration · Status: active · Generated: 2026-11-29_
+_From plan: pod-docs/plans/postgres-object-storage.md · Slug: data-migration · Status: complete · Generated: 2026-11-29 · Completed: 2026-11-29_
 
-<!-- autopilot-run: started=2026-11-28T10:00:00-08:00 sprints=3 waves=2 -->
+<!-- autopilot-run: started=2026-11-28T10:00:00-08:00 sprints=4 waves=2 -->
 
 ## Status board
 
@@ -397,4 +397,8 @@ This step works only on copies, all deleted afterwards. The human's app keeps ru
 - **The backup:** step 5's cold backup is `D:/Projects/Rampart-backups/2026-11-29-pre-postgres`: 4 files with `SHA256SUMS.csv`, matching the data.
 - **The migration:** step 6 ended `RESULT: OK`: all 25 tables matched, Verify ok 27 of 27, head `ebf2a8da…`, the same head as the rehearsal. The source was unchanged, no temp copy was left, and the backup still matches `apps/api/data`. The report is beside the backup.
 - **The new app:** step 7 started it on 3800 in a visible window (`D:/Projects/Rampart-install/start-rampart.ps1`). `file store opened` named bucket `rampart` at `http://127.0.0.1:3802`, and `database ready` named `127.0.0.1:3801/rampart`. Health was ok, `setupRequired: false`, and the web app was served. The log held no secret.
-- **Step 8, the human's check:** asked of the human (sign in with the authenticator, Verify audit log, look at the pages). Awaiting their answer.
+- **Step 8, the human's check: confirmed on 2026-11-29.** The human signed in with their authenticator, ran Verify audit log and looked through their pages: "the app looks fine to me". The plan's last Verification item holds.
+- **After the switch, at the human's request:**
+  - The three older in-place copies (`rampart.pre-0005`, `pre-0006`, `pre-chain`, with their `-shm` and `-wal`) moved out of `apps/api/data` into `D:/Projects/Rampart-backups/older-copies`, each SHA-256 unchanged.
+  - The rollback's files, `rampart.sqlite` with its `-wal` and `-shm` and the key, stay in place.
+  - The rollback build at `D:/Projects/Rampart-sqlite-final` stays for now.

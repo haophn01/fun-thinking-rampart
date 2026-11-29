@@ -41,3 +41,4 @@ flowchart TD
 - 2026-11-27 · plan security-hardening · plan complete: byte-based upload checks merged to main; a .txt starting <body><script> is still accepted (queued, someday) · [report](../reports/security-hardening.html) · [PR #45](https://github.com/haophn01/fun-thinking-rampart/pull/45)
 - 2026-11-29 · plan postgres-object-storage · files in the S3 bucket when the `S3_` settings are set, with hash-checked reads and the 500 answers above (object-storage sprint, A1 and W1)
 - 2026-11-29 · plan postgres-object-storage · the migration tool moves the stored files into the bucket and refuses one that is lost or changed (data-migration sprint, wave 1, PR #76)
+- 2026-11-29 · plan postgres-object-storage · plan complete: files in the bucket, and the human's files moved and checked by SHA-256 · [report](../reports/postgres-object-storage.html) · [PR #81](https://github.com/haophn01/fun-thinking-rampart/pull/81)

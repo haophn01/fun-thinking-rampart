@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plan report: Postgres and object storage</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #fff; --fg: #1b1b1f; --muted: #5d5d66; --line: #d9d9e0; --soft: #f4f4f7;
+  --accent: #E10600; --ok: #1d7a3e; --bad: #b42318; --warn: #a15c07;
+  --display: "Space Grotesk", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #131316; --fg: #ececf1; --muted: #a2a2ad; --line: #34343c; --soft: #1d1d22;
+          --accent: #8da2ff; --ok: #5cc98a; --bad: #ff8a80; --warn: #f0b45c; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.55 system-ui, sans-serif; }
+main { max-width: 980px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+h1, h2, h3 { font-family: var(--display); line-height: 1.25; }
+h1 { font-size: 1.9rem; margin: 0 0 .25rem; }
+h2 { font-size: 1.4rem; margin: 2.5rem 0 .75rem; padding-top: .5rem; border-top: 1px solid var(--line); }
+h3 { font-size: 1.1rem; margin: 1.25rem 0 .5rem; }
+a { color: var(--accent); }
+code, pre { font: 15px/1.45 ui-monospace, Consolas, monospace; }
+pre { background: var(--soft); padding: .75rem; overflow-x: auto; border-radius: 6px; }
+.meta { color: var(--muted); margin: 0 0 1rem; }
+nav.toc { background: var(--soft); border-radius: 8px; padding: .75rem 1rem; }
+nav.toc ol { margin: 0; padding-left: 1.25rem; columns: 2 14rem; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; margin: .5rem 0; }
+th, td { border: 1px solid var(--line); padding: .4rem .6rem; text-align: left; vertical-align: top; }
+th { background: var(--soft); }
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; margin: 1rem 0 .25rem; }
+.stat { background: var(--soft); border-radius: 8px; padding: .5rem .75rem; }
+.stat b { display: block; font-size: 1.3rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stat span { color: var(--muted); font-size: .9rem; }
+.note { color: var(--muted); font-size: .9rem; margin: 0 0 1rem; }
+.pill { display: inline-block; padding: 0 .5rem; border-radius: 99px; font-size: .9rem; border: 1px solid currentColor; white-space: nowrap; }
+.ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); } .muted { color: var(--muted); }
+.lead { font-size: 1.1rem; font-weight: 600; margin: 0 0 .75rem; }
+details { border: 1px solid var(--line); border-radius: 8px; padding: .5rem .9rem; margin: .5rem 0; }
+details > summary { cursor: pointer; font-weight: 600; }
+details[open] > summary { margin-bottom: .5rem; }
+table.decisions td:first-child { font-weight: 600; min-width: 12rem; }
+.shots { display: grid; grid-template-columns: 3fr 1fr; gap: .75rem; align-items: start; }
+.shots figure { margin: 0; } .shots img { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; }
+figcaption { color: var(--muted); font-size: .9rem; }
+.small { display: block; color: var(--muted); font-size: .9rem; }
+table.risks td:first-child { font-weight: 600; }
+pre.mermaid { background: var(--soft); text-align: center; }
+@media (max-width: 520px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { body { font-size: 16px; } .shots { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Postgres and object storage: Rampart's production data layer</h1>
+<p class="meta">Plan <code>postgres-object-storage</code> · final PR <a href="https://github.com/haophn01/fun-thinking-rampart/pull/81">#81, verdict pass (round 3)</a> · merged to <code>main</code> as e2ee2a5 on 2026-11-29 · written 2026-11-29 by pod:reporter · no screenshots: the plan has no UI and the human asked to save tokens</p>
+
+<nav class="toc" aria-label="Contents"><ol>
+  <li><a href="#glance">At a glance</a></li>
+  <li><a href="#first">Look here first</a></li>
+  <li><a href="#features">Key features</a></li>
+  <li><a href="#proof">Proof</a></li>
+  <li><a href="#risks">Risks and undo</a></li>
+  <li><a href="#fit">How it fits together, as built</a></li>
+  <li><a href="#decisions">Key decisions</a></li>
+  <li><a href="#left">What's left</a></li>
+  <li><a href="#gaps">Gaps in this report</a></li>
+</ol></nav>
+
+<section id="glance">
+<h2>At a glance</h2>
+<p><b>The human's goal:</b> "a platform I want to help small business with", a real product for paying customers, no longer a local-only tool.</p>
+<p><b>Goal:</b> move Rampart's data from a SQLite file and a disk folder to Postgres and S3-compatible object storage, so the server holds no state. Every behaviour, security control and test from earlier plans stays. A one-time tool moves the human's existing data, and verifies it.</p>
+<p><b>Shipped:</b></p>
+<ul>
+  <li>Postgres is the app's only engine. Every write goes through one function, <code>writeTx</code>, which takes one advisory lock.</li>
+  <li>Files live in a private bucket (RustFS in dev and CI; R2 or Tigris planned for production). Every read is checked against the file's SHA-256.</li>
+  <li><code>corepack pnpm migrate:sqlite-to-postgres</code> moves a SQLite install into Postgres and the bucket, then proves the move.</li>
+  <li>An install file (<code>docker-compose.install.yml</code>) and an 11-step PowerShell runbook, with a rollback.</li>
+  <li><b>The human's own install was switched on 2026-11-29.</b> The runbook was followed after a rehearsal on a copy of their data. The tool matched all 25 tables row by row and verified the audit chain 27 of 27 events. The human confirmed the same day: "the app looks fine to me". The rollback build is the tag <code>rampart-sqlite-final</code> (f291ef9).</li>
+</ul>
+<div class="stats">
+  <div class="stat"><b>4 · 10 · 23</b><span>sprints · waves · slices</span></div>
+  <div class="stat"><b>11</b><span>PRs (10 wave PRs and #81)</span></div>
+  <div class="stat"><b>254 · +34,006 −4,596</b><span>files · lines changed vs main</span></div>
+  <div class="stat"><b>~18 h</b><span>wall time</span></div>
+  <div class="stat"><b>not recorded</b><span>agent context</span></div>
+  <div class="stat"><b>pass</b><span>review, 3 rounds</span></div>
+</div>
+<p class="note">Wall time is the plan's first commit (2026-11-28 17:20 -0800) to the merge (2026-11-29 11:44 -0800), pauses included, so it overstates work time. The plan said 8 waves and the sprints took 10. No sprint doc has a Sprint summary section, so agent context can't be summed. Lines and files are GitHub's count for #81 against <code>main</code>.</p>
+<p><b>Final PR:</b> <a href="https://github.com/haophn01/fun-thinking-rampart/pull/81">#81</a>, verdict <b>pass</b> in round 3. Round 1 found the runbook's rollback hard-coded port 3800 (fixed in 81b7310). Round 2 found PR-body gaps and a windows CI job that failed once; a rerun went green. Round 3 passed after running the PR's Try it as written.</p>
+</section>
+
+<section id="first">
+<h2>Look here first</h2>
+<ol>
+  <li><code>apps/api/src/db/index.ts</code> (<code>writeTx</code>): every write takes one advisory lock, so throughput is one writer at a time. It is the riskiest piece and the least bounded: there is no statement timeout, and the in-process queue has no wait limit. A stuck statement can hold up every signed-in request, because each request's session touch is a write.</li>
+  <li><code>apps/api/db/sqlite-to-postgres/</code>: the tool that ran on the human's only copy of their compliance evidence. Read <code>migrate.ts</code>, <code>source.ts</code> and <code>bucket.ts</code>. The reviewer ran seven failure modes on it, and the human's run is the only real-data check.</li>
+  <li><code>apps/api/db/pg/migrations/0001_audit_triggers.sql</code>: the plpgsql copy of the append-only audit rule, plus a new no-TRUNCATE trigger. The app connects as the table owner, so its own credential can switch the triggers off (SECURITY.md Known gaps).</li>
+  <li><code>apps/api/src/security/database-url.ts</code> and <code>apps/api/src/logger.ts</code>: security fixes found mid-plan. Some URLs that loaded before are now refused. Before the logger fix, a failed write logged a password hash or a sealed secret.</li>
+  <li><code>docs/runbook-sqlite-to-postgres.md</code> section 11 (Rollback): the undo for the one-way door. Round 1 found a real bug here. The reviewer ran it in PowerShell 5.1 and the orchestrator ran it once on a copy, but it has not run on the human's live data.</li>
+</ol>
+</section>
+
+<section id="features">
+<h2>Key features</h2>
+<p class="lead">Nothing a user sees changed. What changed is where the data lives and how it is moved. The plan has no UI, so each feature is shown by its result.</p>
+<div class="scroll"><table>
+  <tr><th>Feature</th><th>What changed</th><th>Shown by</th></tr>
+  <tr><td><a href="../feature-details/postgres-data-layer.md">Postgres data layer</a></td><td>One engine, one writer function, one database-URL rule</td><td>result: 1,650 tests pass on Postgres (reviewer's run); the human's app runs on it</td></tr>
+  <tr><td><a href="../feature-details/object-storage.md">Object storage</a></td><td>Files in a private bucket, hash-checked on every read</td><td>result: the Try it download answered 200 with the stored SHA-256</td></tr>
+  <tr><td><a href="../feature-details/sqlite-to-postgres-migration.md">SQLite-to-Postgres migration</a></td><td>A verified, refusing move, with an install file and runbook</td><td>result: <code>RESULT: OK</code>, 25 of 25 tables, Verify 27 of 27</td></tr>
+  <tr><td><a href="../feature-details/audit-log.md">Audit log</a></td><td>Same rule in plpgsql; the tool fills or refuses a chain</td><td>result: the same head hash in rehearsal and switch</td></tr>
+  <tr><td><a href="../feature-details/evidence.md">Evidence</a> and <a href="../feature-details/policies.md">policies</a></td><td>Files in the bucket; a bucket outage is a 500, not a tamper alarm</td><td>result: byte-identical download</td></tr>
+  <tr><td><a href="../feature-details/mfa.md">Two-step sign-in</a> and <a href="../feature-details/setup-and-sign-in.md">sign-in</a></td><td>Race-safe on Postgres; the key must open every sealed secret before a move</td><td>result: the key opened 1 of 1 sealed secrets</td></tr>
+</table></div>
+</section>
+
+<section id="proof">
+<h2>Proof</h2>
+<p class="lead">7 of 9 rows are met and two are met only in part: the race tests and the hosted TLS rule.</p>
+<div class="scroll"><table>
+  <tr><th>Criterion or feature</th><th>Result</th><th>Checked by</th><th>How</th></tr>
+  <tr><td>Schema parity with SQLite</td><td><span class="pill ok">met</span></td><td>engineer's tests, reviewer</td><td>parity tests compare every table, column, CHECK and unique; the reviewer's <code>pnpm verify</code> had 1,650 passed</td></tr>
+  <tr><td>Triggers: no edit but one hash fill</td><td><span class="pill ok">met</span></td><td>engineer's tests, reviewer</td><td><code>triggers.pg.test.ts</code>; the reviewer removed the one-time fill and its test went red</td></tr>
+  <tr><td>All tests on Postgres and the bucket; CI green on both OSes</td><td><span class="pill ok">met</span></td><td>CI, reviewer</td><td>CI run 46299615268 attempt 2 on bc34c01 is 7/7. The S3 suites and hosted e2e run on ubuntu only; windows skips them (decision of 2026-11-29)</td></tr>
+  <tr><td>Concurrency: one winner, intact chain</td><td><span class="pill warn">met in part</span></td><td>engineer's tests, reviewer</td><td>the audit-chain races go red without the lock. The replay-guard and recovery-code races pass without it, because their conditional UPDATEs are atomic on their own; the reviewer called those two tests hollow as proof of the lock</td></tr>
+  <tr><td>Files byte-identical; a tampered object fails SHA-256</td><td><span class="pill ok">met</span></td><td>engineer's tests, reviewer</td><td>store tests against RustFS; the reviewer's Try it download matched, and RustFS refused a body that didn't match its signed hash</td></tr>
+  <tr><td>Hosted startup refuses a non-TLS URL and a missing S3 setting</td><td><span class="pill warn">met in part</span></td><td>engineer's tests, reviewer</td><td>both refusals are tested, and the reviewer red-checked the remote-TLS rule. But <code>sslmode=require</code> encrypts without checking the certificate (queued)</td></tr>
+  <tr><td>Migration tool on a real install</td><td><span class="pill ok">met</span></td><td>reviewer, orchestrator, human</td><td>reviewer: fixtures, seven failure modes each ending <code>RESULT: FAILED</code> with no secret printed, a rerun refused. Orchestrator: a rehearsal on a copy, then the switch, <code>RESULT: OK</code> twice with the same head <code>ebf2a8da…</code></td></tr>
+  <tr><td>The human's app on Postgres, signed in with MFA</td><td><span class="pill ok">met</span></td><td>human</td><td>switched 2026-11-29; "the app looks fine to me". The sprint doc's Results still says the check was awaited (see Gaps)</td></tr>
+  <tr><td>All 13 features.md rows</td><td><span class="pill ok">met</span></td><td>reviewer</td><td>driven in a browser on the built app on Postgres and the bucket, in round 1; the log held no password, TOTP secret, S3 secret or hash</td></tr>
+</table></div>
+<h3>Not checked by this report</h3>
+<ul>
+  <li>I did not rerun <code>pnpm verify</code>, <code>pnpm e2e</code>, the tool or the runbook. Every result above is read from the PR comments, the sprint docs and the decisions.</li>
+  <li>Nothing has run against Neon, R2 or Tigris. Production's TLS, key permissions and locale are untested.</li>
+  <li>The Windows vitest worker crash costs local reruns on the human's machine (a postgres.js and Node 24 native crash); CI windows hasn't shown it.</li>
+  <li>The rollback ran on scratch installs in PowerShell 5.1 and on a copy. It has not run on the human's live data, and was not needed.</li>
+</ul>
+</section>
+
+<section id="risks">
+<h2>Risks and undo</h2>
+<p class="lead">Merging changed no one's data. The one-way door was the human's own switch, which is done. Data entered since 2026-11-29 lives only in Postgres.</p>
+<div class="scroll"><table class="risks">
+  <tr><th>Risk</th><th>Undo</th></tr>
+  <tr><td>The human's install moved off SQLite<span class="small"><code>docs/runbook-sqlite-to-postgres.md</code> section 11</span></td><td>Stop the new app and start the build tagged <code>rampart-sqlite-final</code> (f291ef9) on the untouched files, as the runbook's Rollback says. Anything entered after the switch must be entered again. The pre-switch backup is in <code>D:/Projects/Rampart-backups/2026-11-29-pre-postgres</code>.</td></tr>
+  <tr><td>The code is Postgres-only<span class="small">PR #81, e2ee2a5</span></td><td><code>git revert -m 1 e2ee2a5</code>. The reverted code can't read Postgres data, so revert only together with the rollback above.</td></tr>
+  <tr><td>The app's own role can disable the audit triggers<span class="small"><code>docker-compose.install.yml</code>, SECURITY.md Known gaps</span></td><td>Never edit <code>0001_audit_triggers.sql</code>; a rule change is a new migration. A non-owner app role is queued.</td></tr>
+  <tr><td>Some <code>DATABASE_URL</code> forms are refused<span class="small"><code>apps/api/src/security/database-url.ts</code></span></td><td>Remove the extra query parameter (<code>search_path</code>, <code>sslrootcert</code>, <code>pgbouncer</code>); use <code>NODE_EXTRA_CA_CERTS</code> for a private CA.</td></tr>
+  <tr><td>Whoever holds the S3 keys can replace or delete files<span class="small"><code>apps/api/storage/s3.ts</code></span></td><td>Reads refuse a changed object, but nothing restores it. Back up the bucket with the database and the key. Production gets a no-delete key and versioning (queued).</td></tr>
+  <tr><td>The install's env file holds secrets in plain text<span class="small"><code>D:/Projects/Rampart-install/</code></span></td><td>The folder is limited with <code>icacls</code>; keep it out of sync folders and protect its backups.</td></tr>
+  <tr><td>Old SQLite files and the pre-switch backup stay on disk<span class="small">the human's machine</span></td><td>They are the rollback. Delete them only when you decide to give it up.</td></tr>
+</table></div>
+</section>
+
+<section id="fit">
+<h2>How it fits together, as built</h2>
+<p class="lead">The shape matches the plan. Names and places differ, and three parts were added that the plan didn't draw: the engine seam, the install file and the URL rule.</p>
+<pre class="mermaid">
+flowchart LR
+  W["apps/web"] -- "HTTPS same origin" --> R["api routes and repositories"]
+  R -- "writeTx, readTx" --> SEAM["src/db/index.ts (the seam)"]
+  SEAM -- "advisory lock, postgres.js, TLS when hosted" --> PG[("Postgres: db/pg schema and triggers")]
+  R -- "put, get with sha256" --> ST["storage/select.ts, s3.ts, sigv4.ts"]
+  ST -- "signed PUT, GET, HEAD" --> S3[("Bucket: files/sha256")]
+  CFG["security/database-url.ts"] -- "one URL rule" --> SEAM
+  TOOL["db/sqlite-to-postgres CLI"] -- "reads a copy" --> OLD[("rampart.sqlite, files, key")]
+  TOOL -- "one transaction, then verifies" --> PG
+  TOOL -- "put, then get" --> S3
+</pre>
+<h3>Differences from the plan</h3>
+<ul>
+  <li><b>The migration tool</b> lives in <code>apps/api/db/sqlite-to-postgres/</code>, not <code>apps/api/src/migrate-sqlite</code>. Lint keeps SQLite out of <code>src/</code>.</li>
+  <li><b>RustFS replaces MinIO</b> (human, 2026-11-28): MinIO no longer publishes community images.</li>
+  <li><b>The file store</b> is in <code>apps/api/storage/</code>, not <code>src/files</code>. It talks to S3 with an in-repo SigV4 signer on <code>node:crypto</code> and <code>fetch</code>; no S3 SDK was added.</li>
+  <li><b>An engine seam</b> (<code>apps/api/src/db/</code>) that the plan didn't name. The port ran in stages behind it: async on SQLite first, then a one-wave switch. It is where <code>writeTx</code> lives.</li>
+  <li><b>Added after the plan:</b> <code>docker-compose.install.yml</code>, the runbook, <code>database-url.ts</code> (one rule for every URL reader), the by-code database-error logger, the startup lines <code>file store opened</code> and <code>database ready</code>, and the <code>rampart-sqlite-final</code> tag.</li>
+  <li><b>Windows CI</b> runs Postgres natively and skips the S3 suites; they and the hosted e2e checks run on ubuntu only.</li>
+  <li><b>10 waves, not 8,</b> and the autopilot marker's "sprints=3" undercounts the four sprints that ran.</li>
+  <li>The plan's own Parts table still says <code>src/migrate-sqlite</code> and MinIO. The reviewer dismissed that, because the sprint contract and decisions supersede it in writing.</li>
+</ul>
+</section>
+
+<section id="decisions">
+<h2>Key decisions</h2>
+<p class="lead">The human chose Postgres, Neon, the bucket, the migration, the two-plan order and RustFS. Agents settled the writer lock, the S3 client, the URL rule and the backup shape.</p>
+<div class="scroll"><table class="decisions">
+  <tr><th>Decision</th><th>By</th><th>Why</th><th>Instead of</th><th>Consequence</th></tr>
+  <tr><td>Postgres, Neon in production, files in a bucket</td><td>human</td><td>A real platform for small businesses; no state on the server, zero-downtime deploys</td><td>SQLite with Litestream (the research's pick)</td><td>Docker Desktop is needed locally; production-launch needs Neon and R2 or Tigris accounts</td></tr>
+  <tr><td>One instance per customer; two plans in a row</td><td>human</td><td>Multi-tenant is harder, and Postgres eases it later</td><td>One big plan; multi-tenant now</td><td>This plan stops before hosting</td></tr>
+  <tr><td><a href="../decisions.md#2026-11-28--rustfs-replaces-minio-as-the-dev-and-ci-s3-stand-in-human">RustFS replaces MinIO</a></td><td>human</td><td>MinIO's community images are gone</td><td>LocalStack, SeaweedFS, building MinIO</td><td>S3 suites run on ubuntu only</td></tr>
+  <tr><td><a href="../decisions.md#2026-11-28--the-postgres-port-is-staged-behind-one-seam-writes-run-one-at-a-time-under-one-lock-pg-port-f1">One seam; all writes under one advisory lock</a></td><td>agent</td><td>Keeps SQLite's single-writer guarantees for the replay guard, recovery codes and the audit chain</td><td>Per-feature row locks or serializable transactions</td><td>One writer at a time; throughput and stuck-statement risks are queued</td></tr>
+  <tr><td><a href="../decisions.md#2026-11-28--postgresjs-411-with-drizzle-045-agent-default">postgres.js 4.1.1 with drizzle 0.45</a></td><td>agent</td><td>D1's tests pass on it</td><td>postgres.js 3.4.9 or <code>pg</code></td><td>A one-line fallback pin</td></tr>
+  <tr><td><a href="../decisions.md#2026-11-29--the-s3-client-is-in-repo-sigv4-on-nodecrypto-and-fetch-no-dependency-object-storage-a1">In-repo SigV4, no S3 SDK</a></td><td>agent</td><td>Three request kinds; an SDK is about 100 packages under supply-chain gates</td><td><code>@aws-sdk/client-s3</code></td><td>The signer is proven against AWS's published example</td></tr>
+  <tr><td><a href="../decisions.md#2026-11-29--objects-are-filessha256-path-style-each-write-is-one-signed-put-each-read-is-hash-checked-object-storage-a1">Objects are <code>files/&lt;sha256&gt;</code>; reads hash-checked; an outage is a 500</a></td><td>agent</td><td>Equal bytes share one object; an outage must never read as tampering</td><td>A fallback to the folder on a miss</td><td>One source of truth. A least-privilege key may turn a missing object into a 403 (queued)</td></tr>
+  <tr><td><a href="../decisions.md#2026-11-29--the-sqlite-to-postgres-tool-its-folder-and-its-nine-rules-data-migration-m1">The tool's nine rules</a></td><td>agent</td><td>It runs on a customer's only copy and must never report success over lost data</td><td>A looser copy with a count check</td><td>It refuses on any doubt, and the source is only read</td></tr>
+  <tr><td><a href="../decisions.md#2026-11-29--a-database-url-means-exactly-what-it-says-data-migration-u1-orchestrator-reviewed">A database URL means exactly what it says</a></td><td>agent, orchestrator-reviewed</td><td>postgres.js took host, port and TLS from a URL's query and from <code>PG*</code> variables</td><td>Passing the URL through</td><td>Several URL forms that loaded before are now refused</td></tr>
+  <tr><td><a href="../decisions.md#2026-11-29--database-errors-are-logged-by-their-code-never-their-values-data-migration-u1">Database errors log by code, never values</a></td><td>agent</td><td>A failed write had logged a password hash or a sealed secret</td><td>Logging the error as drizzle gives it</td><td>Less to debug from a log; the code, constraint, table and column remain</td></tr>
+  <tr><td><a href="../decisions.md#2026-11-29--an-installs-backup-is-a-cold-copy-of-both-volumes-made-with-its-own-postgres-image-data-migration-r1">Backup is a cold copy of both volumes</a></td><td>agent</td><td>The database and bucket are copied at one moment</td><td><code>pg_dump</code>; a copy of running volumes</td><td>Rampart is down a minute or two per backup</td></tr>
+  <tr><td><a href="../decisions.md#2026-11-29--the-rollback-is-the-tag-rampart-sqlite-final-built-in-its-own-worktree-on-the-untouched-sqlite-files-data-migration-r1">Rollback is a tag, built in its own worktree</a></td><td>agent</td><td>The old app must start on exactly the bytes it stopped with</td><td>Building at rollback time</td><td>Needs no download or network. The tag pushed was lightweight, not annotated as the entry says</td></tr>
+  <tr><td>The switch waited for the human's approval, after the rehearsal</td><td>human</td><td>It is a one-way door</td><td>Switching at merge</td><td>Done 2026-11-29</td></tr>
+</table></div>
+</section>
+
+<section id="left">
+<h2>What's left</h2>
+<p class="lead">The next plan, <b>production-launch</b>, takes the hosting items. After it comes the interactive landing page the human asked for.</p>
+<h3>Fix next</h3>
+<ul>
+  <li>Production-launch opens with a look round of three interactive directions (motion, live demo widgets, a guided tour of the CMMC journey) for the landing page. The human picks one.</li>
+  <li>The windows CI hang in <code>startup.test.ts</code> is queued as a watch item. If it recurs, make the helper report <code>result.signal</code> and <code>result.error</code>.</li>
+  <li>The human's leftovers that agents may not delete: worktree link folders under <code>.claude/worktrees/</code> and <code>$HOME/d1-edit</code>.</li>
+</ul>
+<h3>Before hosting</h3>
+<ul>
+  <li><b>Hosted TLS:</b> <code>sslmode=require</code> doesn't check the certificate. Require <code>verify-full</code> or <code>channel_binding=require</code>.</li>
+  <li><b>Timeouts:</b> set <code>statement_timeout</code> and <code>idle_in_transaction_session_timeout</code>, and bound the <code>writeTx</code> queue wait.</li>
+  <li><b>Write-lock throughput:</b> every signed-in request takes the one lock. Measure it, and consider touching sessions outside it.</li>
+  <li><b>Neon's direct endpoint,</b> not <code>-pooler</code>, because the migrator holds a session lock and postgres.js prepares statements.</li>
+  <li><b>The bucket key:</b> only PutObject, GetObject and HeadBucket on its one bucket. Check the startup HEAD, the 403-for-missing case and the 20 s per-attempt limit.</li>
+  <li><b>Bucket versioning</b> or object lock, so a customer file can't be silently replaced.</li>
+  <li><b>The production database locale:</b> pick <code>C</code> or <code>C.UTF-8</code> on purpose, since <code>citext</code> folding of non-ASCII email depends on it.</li>
+  <li>Earlier items still open: Windows key-file ACLs, a production web build with CSP, GitHub private vulnerability reporting.</li>
+</ul>
+<h3>Someday</h3>
+<ul>
+  <li>Give the app a role that owns no tables, so its URL can't disable the audit triggers.</li>
+  <li>Reword "Nothing was written" for a drop at COMMIT; merge the duplicate <code>endpointOrigin</code> and <code>parseUrl</code>; move <code>shape.ts</code> out of <code>testing/</code>.</li>
+  <li>Sweep stale <code>rampart_t_*</code> test roles; give the test-only admin pools the URL rule; route <code>admin:reset-mfa</code> errors through the database-error rule.</li>
+  <li>Pin that an SSP export during a bucket outage is a 500; remove the e2e run folder in teardown; raise or split the <code>web-app.test.ts</code> 30 s test if CI shows it.</li>
+  <li>The Windows vitest worker crash with postgres.js 4.1.1 on Node 24.15 (<code>known-issues/vitest-worker-crash-windows.md</code>).</li>
+</ul>
+</section>
+
+<section id="gaps">
+<h2>Gaps in this report</h2>
+<ul>
+  <li>No Sprint summary sections exist in the four sprint docs, so the agent-token figure is missing.</li>
+  <li>The human's "the app looks fine to me" comes from the orchestrator's brief. The sprint doc's Results still says the check is awaited, and I found no queue Resolution holding it.</li>
+  <li>The page template <code>pod-docs/reports/postgres-object-storage.html</code> did not exist, so the page follows the layout of the earlier reports.</li>
+  <li>No screenshots, as asked; the plan changed no UI.</li>
+</ul>
+</section>
+
+</main>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs";
+const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+mermaid.initialize({ startOnLoad: true, theme: dark ? "dark" : "neutral", securityLevel: "strict" });
+</script>
+</body>
+</html>
