@@ -27,6 +27,7 @@ Use [Conventional Commits](https://www.conventionalcommits.org/), scoped by the 
   is the app's own, so use a real one.
 - Never weaken a test to make it pass.
 - Keep logic out of glue (entry files, wiring, route handlers) so tests can reach it.
+- The migration tool's tests (`apps/api/db/sqlite-to-postgres/`) build their SQLite fixtures in temp folders. No database, key or customer file is ever committed.
 
 ## Database changes: migrations only
 
