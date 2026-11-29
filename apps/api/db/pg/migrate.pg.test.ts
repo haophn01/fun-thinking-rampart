@@ -148,7 +148,8 @@ describePg('runPgMigrations', () => {
     const locks = await query<{ held: number }>(
       url,
       `select count(*)::int as held from pg_locks where locktype = 'advisory'
-        and objid = ${String(MIGRATION_LOCK_KEY)}`,
+        and objid = ${String(MIGRATION_LOCK_KEY)}
+        and database = (select oid from pg_database where datname = current_database())`,
     );
     expect(locks).toEqual([{ held: 0 }]);
 
@@ -156,6 +157,38 @@ describePg('runPgMigrations', () => {
     expect(await publicTables(url)).toEqual(SQLITE_TABLES);
     expect(await recorded(url)).toHaveLength(2);
   });
+
+  it(
+    'connects only where the URL says, whatever the PG* variables say',
+    { timeout: 60_000 },
+    async () => {
+      const { url } = await scratchDb('pgenv');
+      // A shell profile or a host's environment naming somewhere else, and TLS the URL doesn't ask
+      // for. postgres.js reads each for a part a raw URL leaves out.
+      const elsewhere = {
+        PGHOST: '192.0.2.1',
+        PGPORT: '1',
+        PGDATABASE: 'postgres',
+        PGUSER: 'not_the_user',
+        PGSSLMODE: 'require',
+        PGSSLNEGOTIATION: 'direct',
+        PGCHANNELBINDING: 'require',
+        PGDEBUG: 'true',
+      };
+      const before = Object.keys(elsewhere).map((key) => [key, process.env[key]] as const);
+      Object.assign(process.env, elsewhere);
+      try {
+        await runPgMigrations(url);
+      } finally {
+        for (const [key, value] of before) {
+          if (value === undefined) Reflect.deleteProperty(process.env, key);
+          else process.env[key] = value;
+        }
+      }
+      expect(await publicTables(url)).toEqual(SQLITE_TABLES);
+      expect(await recorded(url)).toHaveLength(2);
+    },
+  );
 
   it('holds the lock while it migrates, so a second run waits', { timeout: 60_000 }, async () => {
     const { url } = await scratchDb('waits');

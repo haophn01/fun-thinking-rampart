@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import postgres from 'postgres';
+import { pgConnectionOptions } from './client';
 
 /**
  * `apps/api/db/pg/migrations`. Resolved from this file, so it works from source; a bundled caller
@@ -26,12 +27,14 @@ export async function runPgMigrations(
   { migrationsFolder = MIGRATIONS_FOLDER }: PgMigrateOptions = {},
 ): Promise<void> {
   // One connection, never closed while idle: the advisory lock belongs to that session.
-  const sql = postgres(url, {
+  // Only where the URL says, as the app's pool connects (pgConnectionOptions): no URL query and no
+  // PG* variable can point the migrations at another server, or change their TLS.
+  const sql = postgres({
+    ...pgConnectionOptions(url, 'rampart-migrate'),
     max: 1,
     connect_timeout: 10,
     idle_timeout: 0,
     onnotice: () => undefined,
-    connection: { application_name: 'rampart-migrate' },
   });
   let locked = false;
   try {

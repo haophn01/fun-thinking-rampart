@@ -223,6 +223,51 @@ describe('flags and target settings', () => {
     }
   });
 
+  it("a target URL can't point elsewhere", async () => {
+    // A URL on this computer needs no TLS, but postgres.js 4.1.1 would take its query's host and
+    // port instead, or its database, user, ssl or server options: the target and the "another
+    // computer needs TLS" rule would then not be where the tool connects. Each is refused,
+    // named, before anything is read or reached; no part of its value is shown.
+    const local = `postgres://tool:${DB_PASSWORD}@127.0.0.1:5432/rampart`;
+    const refusals: [query: string, named: string][] = [
+      ['host=db.example.com', 'the parameter host ('],
+      ['host=db.example.com&port=6543', 'the parameters host, port ('],
+      ['port=6543', 'the parameter port ('],
+      ['database=elsewhere_db', 'the parameter database ('],
+      ['user=elsewhere_user', 'the parameter user ('],
+      ['ssl=true', 'the parameter ssl ('],
+      ['options=-c%20search_path%3Delsewhere_schema', 'the parameter options ('],
+      ['sslmode=require&elsewhere_setting=1', 'the parameter elsewhere_setting ('],
+    ];
+    for (const [query, named] of refusals) {
+      const result = await cli(FLAGS, settings({ DATABASE_URL: `${local}?${query}` }));
+      expect(result.code, query).toBe(1);
+      expect(result.out.at(-2), query).toBe(
+        `RESULT: FAILED: Invalid configuration: DATABASE_URL must not carry ${named}only sslmode, channel_binding and application_name)`,
+      );
+      expect(result.out.at(-1), query).toBe(
+        'Nothing was written to Postgres; the source is unchanged.',
+      );
+      expectNoSecrets(
+        [result.all],
+        [DB_PASSWORD, S3_SECRET, 'example.com', 'elsewhere_db', 'elsewhere_user'],
+      );
+      for (const value of ['6543', 'elsewhere_schema']) {
+        expect(result.all, query).not.toContain(value);
+      }
+    }
+    // An IPv6 loopback with its brackets is this computer; one host with TLS anywhere goes on.
+    for (const url of [
+      `postgres://tool:${DB_PASSWORD}@[::1]/rampart`,
+      `postgres://tool:${DB_PASSWORD}@db.example.com/rampart?sslmode=require&channel_binding=require`,
+    ]) {
+      const result = await cli(FLAGS, settings({ DATABASE_URL: url }));
+      expect(result.out.at(-2), url).toBe(
+        `RESULT: FAILED: the SQLite file ${SQLITE} does not exist`,
+      );
+    }
+  });
+
   it('the command runs the tool and exits with its code', { timeout: 120_000 }, async () => {
     const help = await spawnCli(['--help'], {});
     expect(help.code).toBe(0);
@@ -247,7 +292,7 @@ describe('flags and target settings', () => {
     };
     expect(api.scripts['migrate:sqlite-to-postgres']).toBe('tsx db/sqlite-to-postgres/cli.ts');
     expect(root.scripts['migrate:sqlite-to-postgres']).toBe(
-      'pnpm --filter @rampart/api migrate:sqlite-to-postgres',
+      'corepack pnpm --filter @rampart/api migrate:sqlite-to-postgres',
     );
   });
 });

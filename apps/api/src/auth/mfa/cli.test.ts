@@ -305,7 +305,10 @@ describe('scripts are wired', () => {
           scripts: Record<string, string>;
         }
       ).scripts;
-    expect(read(repoRoot)['admin:reset-mfa']).toBe('pnpm --filter @rampart/api admin:reset-mfa');
+    // corepack itself, so it runs where no pnpm shim is on PATH (tests/repo/tooling.test.ts).
+    expect(read(repoRoot)['admin:reset-mfa']).toBe(
+      'corepack pnpm --filter @rampart/api admin:reset-mfa',
+    );
     expect(read(apiRoot)['admin:reset-mfa']).toBe('tsx src/auth/mfa/cli.ts');
   });
 });

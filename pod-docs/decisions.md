@@ -203,3 +203,73 @@ Consequences: near the end of the US day, countdowns and "due today" can be off 
   9. **The target is empty, and the values fit it.** The 25 tables have no rows and `public` holds nothing else (an app start's schema is fine). After `runPgMigrations`, the schema compare must equal `PINNED_DIFFERENCES`. Storage classes, the integer range, 0/1 booleans and strict UTF-8 without U+0000 are checked before any write, and named by table, key and column, never by value.
 - **Why:** the tool runs on a customer's only copy of their compliance evidence. A run must never report success over lost or altered data, never leave a half-written target, and never print a secret.
 - **Agent defaults (override anytime):** "Nothing was written to Postgres" means no rows: a failed run may leave the app's empty schema, which the next run accepts. A `session` row is named by its rowid, since its key is a token's digest; so is any row whose key is the bad value. A legacy log with a stray `prev_hash` is refused, since the app's own fill would fail on it. An unknown flag is named without what follows its `=`.
+
+## 2026-11-29 — An install runs on its own compose file and env file, and each compose command names the prefix as its project (data-migration, R1)
+
+- **`docker-compose.install.yml`** (repo root), apart from the dev file, whose credentials are public: project `rampart-install`, the dev file's three services on its image digests. Every setting comes from the env with no default (`${RAMPART_INSTALL_PG_PASSWORD:?…}`, `…_S3_SECRET`, `…_PG_PORT`, `…_S3_PORT` and `…_VOLUME_PREFIX`), so without the env file loaded every compose command refuses, naming the variable. Ports on 127.0.0.1 only; RustFS without its console (`RUSTFS_CONSOLE_ENABLE=false`, no 9001); `restart: unless-stopped`; `POSTGRES_INITDB_ARGS: --locale=C --encoding=UTF8`, so text sorts by byte and case folds for ASCII only, as SQLite's BINARY and NOCASE did; the init makes the private bucket `rampart`; `no-new-privileges` on all three. The volumes `<prefix>-pgdata` and `<prefix>-s3data` are `external: true`: the runbook makes them, and no compose command creates or deletes them, `down -v` included. `tests/repo/install-compose.test.ts` pins all of it.
+- **The env file** lives outside the checkout (the human's: `D:\Projects\Rampart-install\rampart.env`), where no git command or new clone reaches it, in a folder `icacls` limits to the user, SYSTEM and Administrators. It is 13 ASCII `KEY=VALUE` lines with forward-slash paths: the five `RAMPART_INSTALL_*` (ports 3801 and 3802, prefix `rampart-install`), `WEB_PORT=3800`, `DATABASE_URL` (user `rampart`, no query parameter), the five `S3_` settings and `SECRET_KEY_PATH` (the checkout's `apps/api/data/rampart-secret.key`). No `LOG_LEVEL`, so the two startup lines (info) show. The runbook writes it once with fresh 48-hex secrets from `node -e`, which nothing prints, and refuses when it exists, since a new password would lock the app out of its own database. One pasted line loads it into a PowerShell window, for compose, the tool and the app.
+- **Each compose command passes `-p $env:RAMPART_INSTALL_VOLUME_PREFIX`** (agent default, override anytime): the project is the prefix, so a project and its volumes always go together. Two env files can't put two Postgres containers on one data volume, and a rehearsal or a dry run needs only its own env file. `name: rampart-install` is the human's prefix, and what compose uses without `-p`.
+- **`$Install\bin\pnpm.cmd`** (`@corepack pnpm %*`), put first on the PATH by the runbook's top-of-window lines (agent default): the root scripts `migrate:sqlite-to-postgres`, `build` and `admin:reset-mfa` call `pnpm` by name, which isn't on the PATH where `corepack enable` fails with EPERM, as on the human's machine. corepack's own shims point at one Node version's folder; this one doesn't.
+- **Agent defaults:** both services' Docker logs are capped at 3 files of 10 MB, since an install runs for months; Postgres gets a 1-minute stop grace period, so a cold backup starts from a clean stop.
+- **Why:** a customer's evidence needs its own secrets, and data that only a person's decision removes. A browser page can send requests to a loopback port, so nothing listens there without a secret, and nothing that isn't needed listens at all.
+- **Not chosen:** compose's `--env-file` (the tool and the app need the same values, so one loader serves all three); defaults in the install file (a window without the env file would start an install on public values); compose-made volumes (`down -v` deletes them).
+
+## 2026-11-29 — An install's backup is a cold copy of both volumes, made with its own Postgres image (data-migration, R1)
+
+- **Back up** (`USER-GUIDE.md`, the IT appendix): stop Rampart, then both services; `docker compose … run --rm --no-deps --entrypoint tar postgres` writes `pgdata.tar` and `s3data.tar`, with numeric owners, into a new dated folder; copy the key and the env file beside them; record each file's SHA-256 (`Get-FileHash`) in `SHA256SUMS.csv`; start both again; keep the copy off the computer, protected like the data, since it holds the passwords and the key.
+- **Restore:** into new, empty volumes under a new prefix, unpacked with the same image; then switch the env file's prefix, keeping a copy of it as it was. The old volumes stay as they were. In R1's dry run the restored install gave the same Verify head and served the same files.
+- **Why:** the database and the bucket are copied at one moment, so every file a row names is in the same backup, and a restore is exactly the state Verify last checked. It needs nothing beyond the pinned image, deletes nothing, and never writes over a volume.
+- **Cost:** Rampart is down for a minute or two, and the copy restores onto the same Postgres major (17).
+- **Not chosen:** `pg_dump` (portable across versions, but it leaves out the bucket and adds a second restore path to test); a copy of running volumes (inconsistent).
+
+## 2026-11-29 — The rollback is the tag rampart-sqlite-final, built in its own worktree, on the untouched SQLite files (data-migration, R1)
+
+- **The tag:** `rampart-sqlite-final`, annotated, on f291ef9: `main`'s head before the plan's final PR merges, the last reviewed commit whose app runs on SQLite (migrations 0000–0006). The orchestrator creates and pushes it at the switch, as part of the approved one-way door; no slice creates it. `$OldBuild` (the human's: `D:\Projects\Rampart-sqlite-final`) is a worktree of it, installed and built before the switch and kept on disk, so a rollback needs no download, build or network.
+- **The pre-switch backup** (the runbook's step 5): after the old app stops, the SQLite file with its `-wal` and `-shm`, the key and the files folder go into a new folder `<date>-pre-postgres`, with each file's SHA-256 in `SHA256SUMS.csv`. A second backup on the same day refuses rather than writing into the first.
+- **The rollback** stops the new app, checks `apps/api/data` against those sums (and names any new `-wal`, `-shm` or `-journal`, which SQLite would read), then runs `node dist/server.js` from `$OldBuild\apps\api` with `DATABASE_PATH`, `SECRET_KEY_PATH` and `STORAGE_PATH` on those files. A file that differs is copied back from the backup, and the changed one is kept beside it as `<name>.changed-<time>`, inside the ignored `apps/api/data`; nothing is deleted. Anything entered after the switch must be entered again, and the Postgres data and the bucket stay until the human decides.
+- **A rehearsal** (agent default): a checkout of its own (a worktree), with the copy in its `apps\api\data` and its own env file, ports and prefix, follows the runbook with `$Repo` set to it, so no command of the rehearsal names the real data. R1's dry run did this with M1's fixture.
+- **Why:** the old app starts on exactly the bytes it stopped with, and every step that could lose data either refuses or keeps both copies.
+
+## 2026-11-29 — A database URL means exactly what it says (data-migration U1, orchestrator-reviewed)
+
+- **The rule:** `readDatabaseUrl` (`apps/api/src/security/database-url.ts`) is the one rule that `loadConfig`, `openPgDb`, `runPgMigrations` and the migration tool read a URL by.
+  - **The parts:** one host by name or IP address, a port (5432 when there is none; 0 refused), exactly one database, a user, and an optional password.
+  - **The query** may carry `sslmode` (the six values), `channel_binding` (`disable`, `prefer` or `require`) and `application_name` (no control characters), each at most once. Anything else is refused, naming the parameter and never its value.
+- **Two parameters are kept beyond the plan's "sslmode only":**
+  - `channel_binding`, because postgres.js 4.1.1 honours it. `require` refuses any login it can't bind to the server's certificate, so Neon's `channel_binding=require` keeps real channel binding. It was checked live: it connects over TLS and refuses without.
+  - `application_name`, because a test uses it. It can only label the session.
+- **The connection:** `openPgDb` and `runPgMigrations` give postgres.js the URL's parts as explicit options (`pgConnectionOptions`), never the URL. No query parameter and no `PG*` variable can change where they connect or their TLS. The migration runner's half was the orchestrator's wave-check fix; its test went red first, on a TLS handshake the URL never asked for.
+- **sslmode is unchanged,** pinned by `client.pg.test.ts › sslmode keeps its meaning`:
+  - `none` and `disable` are plain.
+  - `allow` and `prefer` ask for TLS and stay plain only when the server says no.
+  - `require` encrypts without checking the certificate.
+  - `verify-ca` checks the certificate and the host name, exactly as `verify-full` does, as postgres.js 4.1.1 always has.
+- **Refused now,** though they loaded before:
+  - any query parameter but the three, among them `host`, `hostaddr`, `port`, `dbname`, `user`, `password`, `ssl`, `options`, `search_path`, `sslrootcert` and the other `ssl*` files, `target_session_attrs`, `connect_timeout` and `pgbouncer`
+  - an upper-case `SSLMODE`, and a duplicate of any kept parameter
+  - a URL without a user, more than one host, a percent-escaped host (give a non-ASCII host in punycode), and port 0
+
+  A private CA now goes through `NODE_EXTRA_CA_CERTS` instead of `sslrootcert`.
+- **Still open:** an empty password falls back to `PGPASSWORD` and the password file, as libpq's does. That changes the credential, never the place. `PGTARGETSESSIONATTRS` can't be pinned in postgres.js 4.1.1; with one host it can only make a connection fail. The test-only admin pools read `TEST_DATABASE_URL` raw (queued).
+- **Why:** S1 found that postgres.js takes the host, port, database, user, TLS and server settings from a URL's query, and `PG*` variables for anything a URL leaves out. A `DATABASE_URL` could connect somewhere other than it named, past `hosted-database-tls` and the tool's "another computer needs TLS" rule.
+
+## 2026-11-29 — Database errors are logged by their code, never their values (data-migration U1)
+
+- **What counts as a database error:** drizzle's `DrizzleQueryError`, postgres.js's `PostgresError`, or any error carrying `query`, `params`, `parameters`, `detail`, `hint`, `where` or `internal_query`.
+- **How it is logged:** the `err` serializer in `apps/api/src/logger.ts` logs it as `{ type, errorCode, constraint, table, column }`. Each value comes from the error itself or from its first cause that has one.
+  - It never logs the message, stack, statement, parameters, detail, hint or context.
+  - The field is `errorCode` because `code` is a censored log key.
+  - A line whose message would be the database error's own says `database error`.
+- **Errors that hold one,** such as an `AppError`'s cause or an `AggregateError`, keep their own message and stack, and each database error inside them is logged by the same rule. Other errors log exactly as before.
+- **Connection errors** now log by code only, for example `CHANNEL_BINDING_REQUIRED`, `28P01` or `ECONNREFUSED`.
+- **Why:** M1 found that a 500 logged drizzle's `query` and `params`, and that the message and stack embed the parameters. A failed password change logged the new hash, and a failed enrollment logged the sealed secret. The server's own message (`invalid input syntax …: "<value>"`) and `detail` can hold values too.
+
+## 2026-11-29 — The commands an IT person runs work without pnpm on PATH (orchestrator, data-migration wave 2 check)
+
+- **What:** the root scripts `db:migrate`, `admin:reset-mfa` and `migrate:sqlite-to-postgres` call `corepack pnpm --filter @rampart/api …` instead of `pnpm --filter …`. `tests/repo/tooling.test.ts` pins them.
+- **Why:** USER-GUIDE.md tells IT to run `corepack pnpm admin:reset-mfa <email>`, and the runbook runs the tool the same way. Where `corepack enable` can't put a `pnpm` shim on PATH, as on the human's machine, a script that calls `pnpm` by name failed with "'pnpm' is not recognized". It was checked from PowerShell with no `pnpm` on PATH: each command now reaches its own program. Developer scripts (`dev`, `verify`, `build`) still call `pnpm`, and `pnpm start` writes its own launchers.
+
+## 2026-11-29 — Customer data and secrets are ignored wherever they sit (orchestrator, data-migration wave 2 check)
+
+- **What:** `.gitignore` ignores `*.sqlite`, its `-wal`, `-shm` and `-journal` files, `*.db`, `rampart-secret.key` and `*.env` anywhere, not only inside `apps/api/data/`. `tests/repo/gitignore.test.ts` asks git itself, and also checks that the source, the docs and the install file stay tracked.
+- **Why:** a copy of a customer's database, its key or an install's `rampart.env` placed anywhere else in the checkout could have been committed. CONTRIBUTING's rule alone didn't enforce it.
