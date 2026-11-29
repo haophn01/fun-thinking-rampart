@@ -54,6 +54,8 @@ import { BODY_TEXT_MIN, LARGE_TEXT_MIN, contrastRatio } from '../apps/web/src/lo
 import { COLORS, TEXT_SIZES_PX } from '../apps/web/src/look/tokens.ts';
 import { SSP_TABS } from '../apps/web/src/pages/ssp/tabs.ts';
 import { api, ensureOk, manualKey, nextTotpCode, setUp, signIn, type Api } from './helpers/api';
+import { e2eDatabaseUrl } from './helpers/databases';
+import { e2eBucket, serverS3Env } from './helpers/object-store';
 import {
   firstObjectiveId,
   planHold,
@@ -92,9 +94,15 @@ async function startApi() {
     cwd: API_DIR,
     env: {
       ...process.env,
+      // The run's bucket, or the five S3_ keys blank: an S3_* in the shell never reaches it.
+      ...serverS3Env(e2eBucket()),
       API_PORT,
-      DATABASE_PATH: join(runDir, 'look.sqlite'),
+      DATABASE_URL: e2eDatabaseUrl('look'),
       STORAGE_PATH: join(runDir, 'files'),
+      // This run's own master key, never the checkout's apps/api/data key; a RAMPART_SECRET_KEY
+      // inherited from the shell is blanked so it can't win.
+      SECRET_KEY_PATH: join(runDir, 'rampart-secret.key'),
+      RAMPART_SECRET_KEY: '',
       LOG_LEVEL: 'warn',
       // As the config's api: real limits, raised so the suite never trips them.
       RATE_LIMIT_MULTIPLIER: '100',

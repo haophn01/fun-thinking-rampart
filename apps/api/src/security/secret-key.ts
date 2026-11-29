@@ -94,10 +94,8 @@ function createKeyFile(path: string): Buffer | null {
  * file is read, or created on the first start with one info line naming its path.
  */
 export function loadSecretKey(config: SecretKeyConfig, log?: SecretKeyLog): Buffer {
-  if (config.secretKeyHex !== null) return Buffer.from(config.secretKeyHex, 'hex');
-  if (config.hosted) {
-    throw new Error('HOSTED=true needs RAMPART_SECRET_KEY; no key file is used when hosted');
-  }
+  const fromEnv = envKey(config);
+  if (fromEnv !== null) return fromEnv;
   const path = config.secretKeyPath;
   const existing = readKeyFile(path);
   if (existing !== null) return existing;
@@ -110,6 +108,29 @@ export function loadSecretKey(config: SecretKeyConfig, log?: SecretKeyLog): Buff
   }
   log?.info({ path }, 'created the secret key file; back it up with the database');
   return created;
+}
+
+/**
+ * The master key by `loadSecretKey`'s rules, only ever read: `RAMPART_SECRET_KEY`, else the key
+ * file (hosted, the env var is required). A missing file throws `SecretKeyFileError` instead of
+ * being created, and nothing is written or logged, so a tool that must use the key the app will
+ * start with (the data-migration tool) can't make a new one, which would open nothing sealed.
+ */
+export function readSecretKey(config: SecretKeyConfig): Buffer {
+  const fromEnv = envKey(config);
+  if (fromEnv !== null) return fromEnv;
+  const key = readKeyFile(config.secretKeyPath);
+  if (key === null) throw new SecretKeyFileError(config.secretKeyPath, 'does not exist');
+  return key;
+}
+
+/** `RAMPART_SECRET_KEY` as bytes, or null when the key file decides; hosted needs the variable. */
+function envKey(config: SecretKeyConfig): Buffer | null {
+  if (config.secretKeyHex !== null) return Buffer.from(config.secretKeyHex, 'hex');
+  if (config.hosted) {
+    throw new Error('HOSTED=true needs RAMPART_SECRET_KEY; no key file is used when hosted');
+  }
+  return null;
 }
 
 /**

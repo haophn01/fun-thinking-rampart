@@ -8,12 +8,33 @@
 // their own on 3294, with its own database: hosted mode keeps the real rate limits, so it gets
 // only a handful of requests. `__Host-` cookies need TLS in a browser, so the cookie is read from
 // the Set-Cookie header through Playwright's request API, never from the browser's jar.
+//
+// Hosted mode needs an https bucket, so the hosted checks run only when the run has one
+// (TEST_S3_*: the compose RustFS, as on ubuntu CI) and skip otherwise (windows CI). The server
+// reaches the bucket through a TLS endpoint this file starts in front of it, with a certificate
+// the run makes and the server trusts through NODE_EXTRA_CA_CERTS, and checks it with a signed
+// HEAD before it opens its database and serves.
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type APIResponse, type Page } from '@playwright/test';
+import type { S3Config } from '../apps/api/src/config.ts';
 import { PRODUCT_NAME } from '../apps/api/src/contract/index.ts';
+import { e2eDatabaseUrl } from './helpers/databases';
+import {
+  anonymousHead,
+  bucketTarget,
+  e2eBucket,
+  hostedEnv,
+  type HostedTls,
+} from './helpers/object-store';
+import {
+  loopbackInterceptor,
+  selfSignedCertificate,
+  startTlsEndpoint,
+  type TlsEndpoint,
+} from './helpers/tls';
 
 const API_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../apps/api');
 const HOST = '127.0.0.1';
@@ -164,15 +185,47 @@ test.describe('production serving on the config server', () => {
 
 // ---------- a hosted server of this file's own ----------
 
+/** The run's bucket: without one there is no https bucket for hosted mode, and its checks skip. */
+const bucket = e2eBucket();
+
 let hosted: ChildProcess | null = null;
 const hostedOutput: string[] = [];
+/** The TLS endpoint in front of the bucket, while the hosted checks run. */
+let s3Endpoint: TlsEndpoint | null = null;
+/** The endpoint's connections once this file's own probe is done, and once the server serves. */
+let connectionsAfterProbe = 0;
+let connectionsAtHealth = 0;
 
 function hostedRunDir() {
   return join(process.env.E2E_RUN_DIR ?? '', 'hosted');
 }
 
+/**
+ * The TLS endpoint in front of `run`'s bucket: a certificate for 127.0.0.1, of which only the
+ * certificate is written (to `<run>/hosted/s3-ca.pem`; the key stays in memory), the endpoint,
+ * then one https HEAD of the bucket through it that trusts only that certificate (any HTTP answer
+ * passes). Where something re-signs loopback TLS on its way, it stops, naming it.
+ */
+async function startS3Endpoint(run: S3Config): Promise<HostedTls> {
+  const runDir = hostedRunDir();
+  mkdirSync(runDir, { recursive: true });
+  const { cert, key } = selfSignedCertificate();
+  const caFile = join(runDir, 's3-ca.pem');
+  writeFileSync(caFile, cert);
+  const endpoint = await startTlsEndpoint({ cert, key, target: bucketTarget(run) });
+  s3Endpoint = endpoint;
+  const interceptor = await loopbackInterceptor(endpoint, cert);
+  if (interceptor !== null) {
+    throw new Error(
+      `TLS to 127.0.0.1 is re-signed on this machine by ${interceptor}, so the hosted server can't trust the run's TLS endpoint. Exclude node from that HTTPS scanning, or unset TEST_S3_* to skip the hosted checks.`,
+    );
+  }
+  await anonymousHead(`${endpoint.url}/${run.bucket}`, { ca: cert });
+  return { url: endpoint.url, caFile };
+}
+
 /** The built api (`node dist/server.js`) in hosted mode, on a database in the run folder. */
-async function startHosted() {
+async function startHosted(run: S3Config, tls: HostedTls) {
   const entry = join(API_DIR, 'dist', 'server.js');
   if (!existsSync(entry)) throw new Error(`${entry} is missing: the config server builds it.`);
   const runDir = hostedRunDir();
@@ -184,7 +237,9 @@ async function startHosted() {
       API_PORT: HOSTED_PORT,
       HOSTED: 'true',
       SERVE_WEB: 'true',
-      DATABASE_PATH: join(runDir, 'hosted.sqlite'),
+      // Its own database over TLS, and the run's bucket over https, through the TLS endpoint
+      // whose certificate it trusts through NODE_EXTRA_CA_CERTS.
+      ...hostedEnv(e2eDatabaseUrl('hosted'), run, tls),
       STORAGE_PATH: join(runDir, 'files'),
       LOG_LEVEL: 'warn',
       // Hosted mode refuses any other multiplier: the real limits, so few requests.
@@ -225,12 +280,29 @@ async function stopHosted() {
 }
 
 test.describe('hosted mode', () => {
+  test.skip(
+    bucket === null,
+    'hosted mode needs an https bucket: set TEST_S3_* (RustFS), as ubuntu CI does',
+  );
   test.beforeAll(async () => {
     test.setTimeout(90_000);
-    await startHosted();
+    if (bucket === null) throw new Error('the hosted checks need TEST_S3_*');
+    const tls = await startS3Endpoint(bucket);
+    // Every connection so far is this file's own (the interception check, which hangs up as soon
+    // as it has the certificate and so may not count, and the probe). Any more are the server's.
+    connectionsAfterProbe = s3Endpoint?.connections() ?? 0;
+    await startHosted(bucket, tls);
+    connectionsAtHealth = s3Endpoint?.connections() ?? 0;
   });
   test.afterAll(async () => {
     await stopHosted();
+    await s3Endpoint?.close();
+  });
+
+  test('hosted mode checks its bucket over TLS before it serves', () => {
+    // The server answered health only after its startup check: a signed HEAD of the bucket that
+    // reached it over https, through the endpoint, trusting only the run's certificate.
+    expect(connectionsAtHealth).toBeGreaterThan(connectionsAfterProbe);
   });
 
   test('hosted mode sends HSTS and a __Host- Secure cookie', async ({ playwright }) => {

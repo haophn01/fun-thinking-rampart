@@ -2,9 +2,9 @@
 // named step goes through the UI; bulk writes go through the api as the same signed-in user.
 // Scores are planned from the catalog and the regulation data, never from spelled-out points.
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { expect, test, type Page, type Response } from '@playwright/test';
 import { loadCatalog, type Requirement } from '@rampart/catalog';
 import { SSP_LINT_RULES, scoreMax } from '@rampart/rules';
@@ -49,9 +49,13 @@ import {
   sampleXlsx,
   zipBombDocx,
 } from '../apps/api/src/uploads/testing/samples.ts';
+import { getRawObject } from '../apps/api/storage/testing/s3-objects.ts';
 import { ACTION_LABELS } from '../apps/web/src/pages/settings/auditLabels.ts';
+import { openPgDb } from '../apps/api/db/pg/client.ts';
 import { api, linkDiagram, manualKey, nextTotpCode, uploadEvidence, type Api } from './helpers/api';
+import { e2eDatabaseUrl } from './helpers/databases';
 import { docxMedia, docxText } from './helpers/docx';
+import { e2eBucket } from './helpers/object-store';
 import {
   firstObjectiveId,
   planHold,
@@ -103,6 +107,10 @@ const POLICY_FILE = {
   bytes: Buffer.from('# Access policy\n\nLeast privilege.\n'),
 };
 const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+/** The run's bucket, when TEST_S3_* name one: every server then keeps its files there. */
+const bucket = e2eBucket();
+/** The config server's STORAGE_PATH (playwright.config.ts), used only when there is no bucket. */
+const CONFIG_STORAGE_PATH = join(process.env.E2E_RUN_DIR ?? '', 'files');
 const bytesOf = (text: string) => new TextEncoder().encode(text);
 /** What Evidence shows for a program renamed .pdf: `fileRefusedMessage`'s exact text. */
 const PROGRAM_AS_PDF = "This file's contents aren't a real PDF file. It looks like a program.";
@@ -476,6 +484,17 @@ test.describe('verification path', () => {
     });
     expect((await uploaded).status()).toBe(201);
     await expect(card.getByText(sha256(EVIDENCE_FILE.bytes)).first()).toBeVisible();
+
+    // Where the file is kept: with the run's bucket, at files/<sha256> there, byte for byte, and
+    // the config server's STORAGE_PATH is never made; without one, in that folder.
+    if (bucket === null) {
+      expect(existsSync(CONFIG_STORAGE_PATH)).toBe(true);
+    } else {
+      const object = await getRawObject(bucket, `files/${sha256(EVIDENCE_FILE.bytes)}`);
+      expect(object.status).toBe(200);
+      expect(Buffer.from(object.bytes)).toEqual(EVIDENCE_FILE.bytes);
+      expect(existsSync(CONFIG_STORAGE_PATH)).toBe(false);
+    }
 
     // Link it to the linked requirement's first objective, so the SSP lists it there.
     await client.write(
@@ -1084,7 +1103,7 @@ test.describe('verification path', () => {
     const target = events.find((e) => e.action === 'evidence.version_added');
     expect(target, 'an evidence.version_added event').toBeDefined();
     if (target === undefined) return;
-    editAuditEventAfter(target.id);
+    await editAuditEventAfter(target.id);
 
     const verified = await openVerify(page);
     const shown = auditVerifyResponseSchema.parse(await verified.json());
@@ -1129,22 +1148,25 @@ async function openVerify(page: Page): Promise<Response> {
 }
 
 /**
- * Rewrites one audit event's `after` in this run's scratch database, as someone with the file
- * could. The update trigger refuses that edit, so it is dropped first. Only the e2e run's own
- * database (the config's `E2E_RUN_DIR`) is ever opened.
+ * Rewrites one audit event's `after` in this run's own Postgres database (the config server's),
+ * as someone with database access could. The update trigger refuses that edit, so it is disabled
+ * for that one statement, inside one transaction: a failure rolls the trigger back on. Only the
+ * e2e run's own database (`E2E_DATABASE_URL_WEB`, made by the global setup) is ever opened.
  */
-function editAuditEventAfter(id: number) {
-  const runDir = process.env.E2E_RUN_DIR;
-  if (runDir === undefined || runDir === '') throw new Error('E2E_RUN_DIR is not set');
-  const db = new DatabaseSync(join(runDir, 'e2e.sqlite'));
+async function editAuditEventAfter(id: number) {
+  const handle = openPgDb(e2eDatabaseUrl('web'), { max: 1 });
   try {
-    db.exec('DROP TRIGGER IF EXISTS audit_event_no_update');
-    const changed = db
-      .prepare('UPDATE audit_event SET after = ? WHERE id = ?')
-      .run(JSON.stringify({ edited: 'outside Rampart' }), id);
-    expect(changed.changes).toBe(1);
+    const changed = await handle.sql.begin(async (tx) => {
+      await tx`alter table audit_event disable trigger audit_event_no_update`;
+      const rows = await tx`
+        update audit_event set after = ${JSON.stringify({ edited: 'outside Rampart' })}
+        where id = ${id} returning id`;
+      await tx`alter table audit_event enable trigger audit_event_no_update`;
+      return rows.length;
+    });
+    expect(changed).toBe(1);
   } finally {
-    db.close();
+    await handle.close();
   }
 }
 

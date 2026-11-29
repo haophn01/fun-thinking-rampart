@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
-import { openDb } from '../../db/client';
 import { buildApp } from '../app';
 import { loadConfig } from '../config';
 import { createHarness, type Harness } from '../testing/harness';
@@ -38,8 +37,8 @@ function makeBuild(files: Record<string, string | Buffer>): { root: string; dist
   return { root, dist };
 }
 
-function serving(dist: string, env: Record<string, string> = {}): Harness {
-  const made = createHarness({ env: { SERVE_WEB: 'true', WEB_DIST_PATH: dist, ...env } });
+async function serving(dist: string, env: Record<string, string> = {}): Promise<Harness> {
+  const made = await createHarness({ env: { SERVE_WEB: 'true', WEB_DIST_PATH: dist, ...env } });
   harnesses.push(made);
   return made;
 }
@@ -97,7 +96,7 @@ describe('registerWebApp', () => {
       'site.webmanifest': '{"name":"Rampart"}',
       'page.html': '<p>page</p>',
     });
-    const { app } = serving(dist);
+    const { app } = await serving(dist);
 
     const cases: [string, string, string | Buffer][] = [
       ['/assets/index-abc123.js', 'text/javascript; charset=utf-8', 'console.log(1);'],
@@ -136,7 +135,7 @@ describe('registerWebApp', () => {
 
   it('SPA fallback for page paths', async () => {
     const { dist } = makeBuild({ 'index.html': INDEX, 'assets/a.js': 'a' });
-    const { app } = serving(dist);
+    const { app } = await serving(dist);
 
     for (const url of ['/', '/assessment', '/ssp?tab=export', '/poam/', '/apix', '/assets']) {
       expectIndex(await get(app, url));
@@ -156,7 +155,7 @@ describe('registerWebApp', () => {
 
   it('missing assets and api paths stay JSON 404', async () => {
     const { dist } = makeBuild({ 'index.html': INDEX, 'assets/a.js': 'a' });
-    const { app } = serving(dist);
+    const { app } = await serving(dist);
     // The web app is on: the file next door is served, so the 404s below are its decisions.
     expect((await get(app, '/assets/a.js')).statusCode).toBe(200);
 
@@ -205,7 +204,7 @@ describe('registerWebApp', () => {
       `//${posix.replace(/^\//, '')}`,
       '/assets/..%00/secret.txt',
     ];
-    const { app } = serving(dist);
+    const { app } = await serving(dist);
     // The web app is on, so each answer below is its decision, not a missing route.
     expectIndex(await get(app, '/'));
     expect((await get(app, '/assets/a.js')).body).toBe('a');
@@ -219,7 +218,7 @@ describe('registerWebApp', () => {
 
     // The same request lines over a real socket, where no client tidies the path first.
     for (const target of attempts) {
-      const fresh = serving(dist);
+      const fresh = await serving(dist);
       const raw = await rawGet(fresh.app, target);
       expect(raw, target).toMatch(/^HTTP\/1\.1 \d{3}/);
       expect(raw, target).not.toContain(SENTINEL);
@@ -251,7 +250,7 @@ describe('registerWebApp', () => {
       fileLink = false;
     }
 
-    const { app } = serving(dist);
+    const { app } = await serving(dist);
     // Added after the app was built: not in the manifest.
     writeFileSync(join(dist, 'late.js'), SENTINEL);
     mkdirSync(join(dist, 'assets'), { recursive: true });
@@ -282,39 +281,36 @@ describe('registerWebApp', () => {
 
   it('serve-web off and build missing', async () => {
     const { dist } = makeBuild({ 'assets/a.js': 'a' });
-    const handle = openDb(':memory:');
-    try {
-      const build = (path: string) =>
-        buildApp({
-          config: loadConfig({ DATABASE_PATH: ':memory:', SERVE_WEB: 'true', WEB_DIST_PATH: path }),
-          db: handle.db,
-          logStream: { write: () => undefined },
-        });
-      for (const path of [dist, join(dist, 'no-such-folder')]) {
-        let thrown: unknown;
-        try {
-          await build(path).close();
-        } catch (error) {
-          thrown = error;
-        }
-        expect(thrown, path).toBeInstanceOf(WebBuildMissingError);
-        expect((thrown as Error).name).toBe('WebBuildMissingError');
-        expect((thrown as Error).message).toBe(
-          `SERVE_WEB=true but ${path}/index.html is missing. Run \`pnpm build\` first.`,
-        );
+    const h = await createHarness();
+    harnesses.push(h);
+    const build = (path: string) =>
+      buildApp({
+        config: loadConfig({ DATABASE_URL: h.url, SERVE_WEB: 'true', WEB_DIST_PATH: path }),
+        db: h.db,
+        logStream: { write: () => undefined },
+      });
+    for (const path of [dist, join(dist, 'no-such-folder')]) {
+      let thrown: unknown;
+      try {
+        await build(path).close();
+      } catch (error) {
+        thrown = error;
       }
-    } finally {
-      handle.sqlite.close();
+      expect(thrown, path).toBeInstanceOf(WebBuildMissingError);
+      expect((thrown as Error).name).toBe('WebBuildMissingError');
+      expect((thrown as Error).message).toBe(
+        `SERVE_WEB=true but ${path}/index.html is missing. Run \`pnpm build\` first.`,
+      );
     }
 
     // Without SERVE_WEB nothing is served, even with a full build in place.
     const built = makeBuild({ 'index.html': INDEX, 'assets/a.js': 'a' });
-    const off = createHarness({ env: { WEB_DIST_PATH: built.dist } });
+    const off = await createHarness({ env: { WEB_DIST_PATH: built.dist } });
     harnesses.push(off);
     expectJson404(await get(off.app, '/'), 'No route for GET /');
     expectJson404(await get(off.app, '/assessment'), 'No route for GET /assessment');
     expectJson404(await get(off.app, '/assets/a.js'), 'No route for GET /assets/a.js');
-    const explicit = serving(built.dist, { SERVE_WEB: 'false' });
+    const explicit = await serving(built.dist, { SERVE_WEB: 'false' });
     expectJson404(await get(explicit.app, '/'), 'No route for GET /');
   });
 });

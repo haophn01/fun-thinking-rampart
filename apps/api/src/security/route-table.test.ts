@@ -11,7 +11,7 @@ afterEach(async () => {
 
 /** A ready harness app; `routes` adds test-only routes on the root before it is ready. */
 async function routesOf(routes: (h: Harness) => void = () => undefined): Promise<RouteEntry[]> {
-  const h = createHarness();
+  const h = await createHarness();
   harnesses.push(h);
   routes(h);
   await h.app.ready();

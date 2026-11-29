@@ -4,7 +4,7 @@
 import { eq } from 'drizzle-orm';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
-import { session, user } from '../../../db/schema';
+import { session, user } from '../../db/tables';
 import {
   assessmentViewSchema,
   errorEnvelopeSchema,
@@ -32,8 +32,8 @@ afterEach(async () => {
   for (const h of harnesses.splice(0)) await h.close();
 });
 
-function harness(): Harness {
-  const h = createHarness();
+async function harness(): Promise<Harness> {
+  const h = await createHarness();
   harnesses.push(h);
   return h;
 }
@@ -92,7 +92,7 @@ async function expectGated(c: Client, label: string): Promise<void> {
 
 describe('sign-in waits for the code', () => {
   it('gives challenge, gates every guarded route, and verify makes a new full session', async () => {
-    const h = harness();
+    const h = await harness();
     await h.setupAdmin(); // enrolled with the harness secret
     const { c, response } = await passwordOnly(h, ADMIN.email, ADMIN.password);
     expect(rawMfa(response)).toBe('challenge');
@@ -112,7 +112,7 @@ describe('sign-in waits for the code', () => {
     expect(codeOf(await c.get('/api/assessment'))).toBe('mfa_required');
 
     const before = c.cookie;
-    const verified = await c.post('/api/session/mfa/verify', { code: h.totp(ADMIN.email) });
+    const verified = await c.post('/api/session/mfa/verify', { code: await h.totp(ADMIN.email) });
     expect(verified.statusCode, verified.body).toBe(200);
     expect(rawMfa(verified)).toBe('none');
     expect(c.cookie).not.toBeNull();
@@ -124,16 +124,16 @@ describe('sign-in waits for the code', () => {
   });
 
   it('signs out from a pending session', async () => {
-    const h = harness();
+    const h = await harness();
     await h.setupAdmin();
     const { c } = await passwordOnly(h, ADMIN.email, ADMIN.password);
     expect((await c.delete('/api/session')).statusCode).toBe(204);
     expect(c.cookie).toBeNull();
-    expect(h.db.select().from(session).all()).toHaveLength(1); // only setupAdmin's own session
+    expect(await h.db.select().from(session)).toHaveLength(1); // only setupAdmin's own session
   });
 
   it('a second sign-in while full gives a new pending session, not the old full one', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     const again = await admin.post('/api/session', {
       email: ADMIN.email,
@@ -145,11 +145,11 @@ describe('sign-in waits for the code', () => {
   });
 
   it('a pending session still ends after 30 min idle', async () => {
-    const h = harness();
+    const h = await harness();
     await h.setupAdmin();
     const { c } = await passwordOnly(h, ADMIN.email, ADMIN.password);
     h.clock.advance(30 * 60_000);
-    const late = await c.post('/api/session/mfa/verify', { code: h.totp(ADMIN.email) });
+    const late = await c.post('/api/session/mfa/verify', { code: await h.totp(ADMIN.email) });
     expect(late.statusCode).toBe(401);
     expect(codeOf(late)).toBe('unauthenticated');
   });
@@ -157,7 +157,7 @@ describe('sign-in waits for the code', () => {
 
 describe('every user must enroll', () => {
   it('setup gives enroll; only the MFA and lock routes answer; confirm makes it none', async () => {
-    const h = harness();
+    const h = await harness();
     const c = h.client();
     const created = await c.post('/api/setup', ADMIN);
     expect(created.statusCode).toBe(201);
@@ -183,10 +183,10 @@ describe('every user must enroll', () => {
   });
 
   it("an unenrolled user's sign-in gives enroll", async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     expect((await admin.post('/api/users', CARL)).statusCode).toBe(201);
-    h.db.update(user).set({ mustChangePassword: false }).where(eq(user.email, CARL.email)).run();
+    await h.db.update(user).set({ mustChangePassword: false }).where(eq(user.email, CARL.email));
     const { c, response } = await passwordOnly(h, CARL.email, CARL.password);
     expect(rawMfa(response)).toBe('enroll');
     await expectGated(c, 'carl enroll');
@@ -195,10 +195,10 @@ describe('every user must enroll', () => {
   });
 
   it('a second session made while unenrolled asks for the code once the user enrolls', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     expect((await admin.post('/api/users', CARL)).statusCode).toBe(201);
-    h.db.update(user).set({ mustChangePassword: false }).where(eq(user.email, CARL.email)).run();
+    await h.db.update(user).set({ mustChangePassword: false }).where(eq(user.email, CARL.email));
     const first = await passwordOnly(h, CARL.email, CARL.password);
     const second = await passwordOnly(h, CARL.email, CARL.password);
     await enrollThroughApi(h, first.c);
@@ -209,27 +209,25 @@ describe('every user must enroll', () => {
 
 describe('existing account enrolls at next use and keeps its data', () => {
   /** Puts the admin back as a pre-sprint database had it: no MFA columns, a full session. */
-  function asBeforeThisSprint(h: Harness, c: Client): void {
-    h.db
+  async function asBeforeThisSprint(h: Harness, c: Client): Promise<void> {
+    await h.db
       .update(user)
       .set({ mfaSecretEnc: null, mfaLastStep: null, mfaEnrolledAt: null })
-      .where(eq(user.email, ADMIN.email))
-      .run();
+      .where(eq(user.email, ADMIN.email));
     if (c.cookie === null) throw new Error('no session');
-    h.db
+    await h.db
       .update(session)
       .set({ mfaPending: false })
-      .where(eq(session.id, tokenDigest(c.cookie)))
-      .run();
+      .where(eq(session.id, tokenDigest(c.cookie)));
   }
 
   it('reads enroll, enrolls, reads its assessment unchanged and still signs in', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     const written = await admin.put(OBJECTIVE, { status: 'met', note: 'kept across the change' });
     expect(written.statusCode).toBe(200);
     const before = assessmentViewSchema.parse((await admin.get('/api/assessment')).json());
-    asBeforeThisSprint(h, admin);
+    await asBeforeThisSprint(h, admin);
 
     expect(await mfaOf(admin)).toBe('enroll');
     expect(codeOf(await admin.get('/api/assessment'))).toBe('mfa_required');
@@ -241,17 +239,17 @@ describe('existing account enrolls at next use and keeps its data', () => {
     const { c, response } = await passwordOnly(h, ADMIN.email, ADMIN.password);
     expect(rawMfa(response)).toBe('challenge');
     expect(
-      (await c.post('/api/session/mfa/verify', { code: h.totp(ADMIN.email) })).statusCode,
+      (await c.post('/api/session/mfa/verify', { code: await h.totp(ADMIN.email) })).statusCode,
     ).toBe(200);
     expect(assessmentViewSchema.parse((await c.get('/api/assessment')).json())).toEqual(before);
   });
 
   it('an old full session of an unenrolled user never skips the code once they enroll elsewhere', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     const other = await h.signIn(ADMIN.email, ADMIN.password);
-    asBeforeThisSprint(h, admin);
-    asBeforeThisSprint(h, other);
+    await asBeforeThisSprint(h, admin);
+    await asBeforeThisSprint(h, other);
     expect(await mfaOf(other)).toBe('enroll');
     await enrollThroughApi(h, admin);
     expect(await mfaOf(other)).toBe('challenge');
@@ -261,7 +259,7 @@ describe('existing account enrolls at next use and keeps its data', () => {
 
 describe('reset forces re-enrollment', () => {
   it("after an admin reset the user's next sign-in reads enroll", async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     const created = await admin.post('/api/users', CARL);
     expect(created.statusCode).toBe(201);

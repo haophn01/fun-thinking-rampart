@@ -17,8 +17,8 @@ import { MIN_SECRET_LENGTH, expectNoSecrets } from '../testing/redaction';
 
 const harnesses: Harness[] = [];
 
-function harness(options: HarnessOptions): Harness {
-  const made = createHarness(options);
+async function harness(options: HarnessOptions): Promise<Harness> {
+  const made = await createHarness(options);
   harnesses.push(made);
   return made;
 }
@@ -274,7 +274,7 @@ async function runFlows(h: Harness): Promise<string[]> {
   expect(signedOut.statusCode).toBeLessThan(300);
 
   // A 500: the database goes away under a signed-in request.
-  h.handle.sqlite.close();
+  await h.closeDatabase();
   const failed = secrets.response(await admin.get('/api/users'));
   expect(failed.statusCode).toBe(500);
 
@@ -315,7 +315,7 @@ function expectRedactedTraffic(h: Harness): void {
 
 describe('log redaction', () => {
   it('no secret reaches the logs in local mode', async () => {
-    const h = harness({ logLevel: 'trace' });
+    const h = await harness({ logLevel: 'trace' });
     expect(h.config.hosted).toBe(false);
     expect(h.config.logLevel).toBe('trace');
 
@@ -327,7 +327,7 @@ describe('log redaction', () => {
 
   it('no secret reaches the logs in hosted mode', async () => {
     // `info` is the most a hosted api logs: the startup check refuses `debug` and `trace`.
-    const h = harness({ env: { HOSTED: 'true', LOG_LEVEL: 'info' } });
+    const h = await harness({ env: { HOSTED: 'true', LOG_LEVEL: 'info' } });
     expect(h.config.hosted).toBe(true);
     expect(h.config.logLevel).toBe('info');
     expect(sessionCookieName(h.config)).toBe('__Host-rampart_session');
@@ -339,7 +339,7 @@ describe('log redaction', () => {
   });
 
   it('a rejected request logs its error code, not hidden by the code redaction', async () => {
-    const h = harness({ logLevel: 'info' });
+    const h = await harness({ logLevel: 'info' });
     await h.app.ready();
     const res = await h.app.inject({ method: 'GET', url: '/api/assessment' });
     expect(res.statusCode).toBe(401);

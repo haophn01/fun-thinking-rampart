@@ -49,3 +49,18 @@ export function assertIntact(bytes: Uint8Array, sha256: string): void {
 
 export { createLocalStore } from './local';
 export { createMemoryStore, type MemoryFileStore } from './memory';
+export {
+  createS3Store,
+  ObjectStoreError,
+  S3_OBJECT_PREFIX,
+  type ObjectStoreOperation,
+  type S3FileStore,
+  type S3StoreOptions,
+} from './s3';
+export {
+  createFileStore,
+  describeFileStore,
+  openFileStore,
+  type FileStoreConfig,
+  type FileStoreDescription,
+} from './select';

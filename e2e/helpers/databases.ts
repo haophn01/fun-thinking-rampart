@@ -1,0 +1,144 @@
+// The e2e servers' own Postgres databases, on the server at TEST_DATABASE_URL. Names come from the
+// api tests' scratch naming (`apps/api/src/testing/pg/scratch.ts`, free of vitest), so H1's 6 h
+// cleanup drops a run's leftovers. The pool and the password redaction are the api's own.
+import { openPgDb } from '../../apps/api/db/pg/client.ts';
+import { redactPassword } from '../../apps/api/src/security/database-url.ts';
+import { scratchDatabaseName, withDatabase } from '../../apps/api/src/testing/pg/scratch.ts';
+
+/** What `pnpm e2e` says when there is no Postgres to give the servers. */
+export const E2E_DATABASE_URL_REQUIRED =
+  'TEST_DATABASE_URL is not set: pnpm e2e gives every server its own Postgres database (see the Smoke recipe)';
+
+/** What the TLS probe says when the server at TEST_DATABASE_URL doesn't speak TLS. */
+export const E2E_NEEDS_TLS =
+  'pnpm e2e needs a Postgres with TLS at TEST_DATABASE_URL (the hosted check uses sslmode=require)';
+
+/** Every e2e server and whether its URL demands TLS: only the hosted one, as hosted mode must. */
+export const E2E_SERVERS = {
+  web: { tls: false },
+  auth: { tls: false },
+  look: { tls: false },
+  hosted: { tls: true },
+} as const satisfies Record<string, { tls: boolean }>;
+
+export type E2eServer = keyof typeof E2E_SERVERS;
+
+/** The env key the global setup records a server's database URL under. */
+export function e2eDatabaseEnvKey(server: string): string {
+  return `E2E_DATABASE_URL_${server.toUpperCase()}`;
+}
+
+const SERVER_NAME = /^[a-z0-9]{1,13}$/;
+
+/** A database this helper names: `rampart_t_<epoch>_<8 hex>_s_e2e<name>`. */
+export const E2E_DATABASE_NAME = /^rampart_t_\d+_[0-9a-f]{8}_s_e2e[a-z0-9]{1,13}$/;
+
+/** TEST_DATABASE_URL, or a throw naming it when it is unset or empty. */
+export function requireE2eDatabaseUrl(env: NodeJS.ProcessEnv): string {
+  const url = env.TEST_DATABASE_URL;
+  if (url === undefined || url === '') throw new Error(E2E_DATABASE_URL_REQUIRED);
+  return url;
+}
+
+/** `url` with exactly one `sslmode=require`, whatever sslmode it had; the rest is kept. */
+export function withSslmodeRequire(url: string): string {
+  const parsed = new URL(url);
+  parsed.searchParams.delete('sslmode');
+  parsed.searchParams.append('sslmode', 'require');
+  return parsed.toString();
+}
+
+export interface E2eDatabaseOptions {
+  /** The server's admin URL; TEST_DATABASE_URL by default. */
+  adminUrl?: string;
+  /** Give the URL `sslmode=require`, replacing any other sslmode. */
+  tls?: boolean;
+  now?: Date;
+}
+
+/**
+ * The name and URL of a new e2e database for `name` (1 to 13 of `[a-z0-9]`). Pure: it makes
+ * nothing; `createE2eDatabases` does. The URL is the admin URL with only its path changed (and,
+ * with `tls`, its sslmode).
+ */
+export function e2eDatabase(
+  name: string,
+  { adminUrl, tls = false, now = new Date() }: E2eDatabaseOptions = {},
+): { name: string; url: string } {
+  if (!SERVER_NAME.test(name)) throw new Error('e2e database name must match [a-z0-9]{1,13}');
+  const database = scratchDatabaseName(`e2e${name}`, now);
+  const url = withDatabase(adminUrl ?? requireE2eDatabaseUrl(process.env), database);
+  return { name: database, url: tls ? withSslmodeRequire(url) : url };
+}
+
+/** The database URL the global setup recorded for `server`, or a throw saying it didn't run. */
+export function e2eDatabaseUrl(server: string, env: NodeJS.ProcessEnv = process.env): string {
+  const key = e2eDatabaseEnvKey(server);
+  const url = env[key];
+  if (url === undefined || url === '') {
+    throw new Error(`${key} is not set: the e2e global setup (e2e/global-setup.ts) makes it`);
+  }
+  return url;
+}
+
+/** Runs `work` on a one-connection pool at `url`; errors carry no password. */
+async function withSql<T>(
+  url: string,
+  work: (sql: ReturnType<typeof openPgDb>['sql']) => Promise<T>,
+): Promise<T> {
+  const handle = openPgDb(url, { max: 1 });
+  try {
+    return await work(handle.sql);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    // No cause: it could carry the URL's password; the message carries the redacted reason.
+    // eslint-disable-next-line preserve-caught-error
+    throw new Error(redactPassword(reason, url));
+  } finally {
+    await handle.close();
+  }
+}
+
+/**
+ * Resolves when `url` (forced to `sslmode=require`) connects and the session is encrypted;
+ * otherwise rejects with `E2E_NEEDS_TLS` and the redacted reason.
+ */
+export async function probeTls(url: string): Promise<void> {
+  const tlsUrl = withSslmodeRequire(url);
+  let encrypted: boolean;
+  try {
+    encrypted = await withSql(tlsUrl, async (sql) => {
+      const [row] = await sql<{ ssl: boolean }[]>`
+        select ssl from pg_stat_ssl where pid = pg_backend_pid()`;
+      return row?.ssl === true;
+    });
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    // eslint-disable-next-line preserve-caught-error
+    throw new Error(`${E2E_NEEDS_TLS}: ${redactPassword(reason, url)}`);
+  }
+  if (!encrypted) throw new Error(`${E2E_NEEDS_TLS}: the session is not encrypted`);
+}
+
+function checkedName(name: string): string {
+  // Interpolated into SQL below: only names this helper makes get that far.
+  if (!E2E_DATABASE_NAME.test(name)) throw new Error('not an e2e database name');
+  return name;
+}
+
+/** Creates the named databases on the admin URL's server, in order. */
+export async function createE2eDatabases(adminUrl: string, names: readonly string[]) {
+  await withSql(adminUrl, async (sql) => {
+    for (const name of names) await sql.unsafe(`CREATE DATABASE "${checkedName(name)}"`);
+  });
+}
+
+/** Drops the named databases (those that exist), closing their connections first. */
+export async function dropE2eDatabases(adminUrl: string, names: readonly string[]) {
+  if (names.length === 0) return;
+  await withSql(adminUrl, async (sql) => {
+    for (const name of names) {
+      await sql.unsafe(`DROP DATABASE IF EXISTS "${checkedName(name)}" WITH (FORCE)`);
+    }
+  });
+}

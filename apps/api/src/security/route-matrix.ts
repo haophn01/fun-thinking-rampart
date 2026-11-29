@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { loadCatalog } from '@rampart/catalog';
-import { asc, count, eq, sql } from 'drizzle-orm';
-import type { AppDb } from '../../db/client';
+import { asc, count, eq } from 'drizzle-orm';
+import { first, type AppDb } from '../db';
 import {
   asset,
   assessment,
@@ -14,7 +14,7 @@ import {
   serviceProvider,
   sspApproval,
   systemRole,
-} from '../../db/schema';
+} from '../db/tables';
 import type { RouteEntry } from './route-table';
 
 /**
@@ -48,12 +48,12 @@ export interface SeedContext {
   /** The timestamp every seeded row carries. */
   at: string;
   /** An evidence item; `withFile` also adds version 1 as a stored file. */
-  evidence(options: { containsCui: boolean; withFile?: boolean }): string;
-  provider(): string;
+  evidence(options: { containsCui: boolean; withFile?: boolean }): Promise<string>;
+  provider(): Promise<string>;
 }
 
 /** Creates a row under the second assessment and returns the route's url naming it. */
-export type IdorSeeder = (ctx: SeedContext) => string;
+export type IdorSeeder = (ctx: SeedContext) => Promise<string>;
 
 export interface MatrixEntry {
   access: Access;
@@ -91,115 +91,97 @@ const stamps = (ctx: SeedContext) => ({
 });
 
 /** An open item on the next requirement without one: one open item per requirement is allowed. */
-function seedPoam(ctx: SeedContext): string {
+async function seedPoam(ctx: SeedContext): Promise<string> {
   const id = randomUUID();
-  const [held] = ctx.db
-    .select({ n: count() })
-    .from(poamItem)
-    .where(eq(poamItem.assessmentId, ctx.assessmentId))
-    .all();
+  const held = first(
+    await ctx.db
+      .select({ n: count() })
+      .from(poamItem)
+      .where(eq(poamItem.assessmentId, ctx.assessmentId)),
+  );
   const requirement = loadCatalog().requirements[held?.n ?? 0];
   if (requirement === undefined) throw new Error('seedPoam ran out of requirements');
-  ctx.db
-    .insert(poamItem)
-    .values({
-      id,
-      assessmentId: ctx.assessmentId,
-      requirementId: requirement.id,
-      plan: 'Another assessment’s plan',
-      due: '2027-01-01',
-      ...stamps(ctx),
-    })
-    .run();
+  await ctx.db.insert(poamItem).values({
+    id,
+    assessmentId: ctx.assessmentId,
+    requirementId: requirement.id,
+    plan: 'Another assessment’s plan',
+    due: '2027-01-01',
+    ...stamps(ctx),
+  });
   return id;
 }
 
-function seedPolicy(ctx: SeedContext, withFile = false): string {
+async function seedPolicy(ctx: SeedContext, withFile = false): Promise<string> {
   const id = randomUUID();
-  ctx.db
+  await ctx.db
     .insert(policy)
-    .values({ id, assessmentId: ctx.assessmentId, title: 'Another policy', ...stamps(ctx) })
-    .run();
+    .values({ id, assessmentId: ctx.assessmentId, title: 'Another policy', ...stamps(ctx) });
   if (withFile) {
-    ctx.db
-      .insert(policyVersion)
-      .values({
-        policyId: id,
-        version: 1,
-        fileName: 'other-policy.txt',
-        size: 5,
-        sha256: FAKE_SHA,
-        storageKey: 'other-policy',
-        createdBy: ctx.userId,
-        createdAt: ctx.at,
-      })
-      .run();
+    await ctx.db.insert(policyVersion).values({
+      policyId: id,
+      version: 1,
+      fileName: 'other-policy.txt',
+      size: 5,
+      sha256: FAKE_SHA,
+      storageKey: 'other-policy',
+      createdBy: ctx.userId,
+      createdAt: ctx.at,
+    });
   }
   return id;
 }
 
-function seedRole(ctx: SeedContext): string {
+async function seedRole(ctx: SeedContext): Promise<string> {
   const id = randomUUID();
-  ctx.db
-    .insert(systemRole)
-    .values({
-      id,
-      assessmentId: ctx.assessmentId,
-      title: 'Another role',
-      userCount: 1,
-      privileged: false,
-      ...stamps(ctx),
-    })
-    .run();
+  await ctx.db.insert(systemRole).values({
+    id,
+    assessmentId: ctx.assessmentId,
+    title: 'Another role',
+    userCount: 1,
+    privileged: false,
+    ...stamps(ctx),
+  });
   return id;
 }
 
-function seedAsset(ctx: SeedContext): string {
+async function seedAsset(ctx: SeedContext): Promise<string> {
   const id = randomUUID();
-  ctx.db
-    .insert(asset)
-    .values({
-      id,
-      assessmentId: ctx.assessmentId,
-      name: 'Another laptop',
-      category: 'cui',
-      ...stamps(ctx),
-    })
-    .run();
+  await ctx.db.insert(asset).values({
+    id,
+    assessmentId: ctx.assessmentId,
+    name: 'Another laptop',
+    category: 'cui',
+    ...stamps(ctx),
+  });
   return id;
 }
 
-function seedDiagram(ctx: SeedContext): string {
+async function seedDiagram(ctx: SeedContext): Promise<string> {
   const id = randomUUID();
-  const evidenceId = ctx.evidence({ containsCui: false, withFile: true });
-  ctx.db
-    .insert(diagramLink)
-    .values({
-      id,
-      assessmentId: ctx.assessmentId,
-      evidenceId,
-      version: null,
-      kind: 'network',
-      caption: 'Another network',
-      ...stamps(ctx),
-    })
-    .run();
+  const evidenceId = await ctx.evidence({ containsCui: false, withFile: true });
+  await ctx.db.insert(diagramLink).values({
+    id,
+    assessmentId: ctx.assessmentId,
+    evidenceId,
+    version: null,
+    kind: 'network',
+    caption: 'Another network',
+    ...stamps(ctx),
+  });
   return id;
 }
 
-function seedApproval(ctx: SeedContext): string {
+async function seedApproval(ctx: SeedContext): Promise<string> {
   const id = randomUUID();
-  ctx.db
-    .insert(sspApproval)
-    .values({
-      id,
-      assessmentId: ctx.assessmentId,
-      name: 'Another Approver',
-      title: 'CEO',
-      approvedOn: null,
-      ...stamps(ctx),
-    })
-    .run();
+  await ctx.db.insert(sspApproval).values({
+    id,
+    assessmentId: ctx.assessmentId,
+    name: 'Another Approver',
+    title: 'CEO',
+    approvedOn: null,
+    ...stamps(ctx),
+  });
   return id;
 }
 
@@ -338,12 +320,12 @@ export const ROUTE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'PATCH /api/poam/:id': {
     access: 'session',
     sample: { url: `/api/poam/${NO_ROW}`, body: { plan: 'Changed by the matrix.' } },
-    idor: (ctx) => `/api/poam/${seedPoam(ctx)}`,
+    idor: async (ctx) => `/api/poam/${await seedPoam(ctx)}`,
   },
   'POST /api/poam/:id/closeout': {
     access: 'admin',
     sample: { url: `/api/poam/${NO_ROW}/closeout`, body: { closedOn: '2026-11-23', note: null } },
-    idor: (ctx) => `/api/poam/${seedPoam(ctx)}/closeout`,
+    idor: async (ctx) => `/api/poam/${await seedPoam(ctx)}/closeout`,
   },
 
   // Evidence.
@@ -359,12 +341,12 @@ export const ROUTE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'PATCH /api/evidence/:id': {
     access: 'session',
     sample: { url: `/api/evidence/${NO_ROW}`, body: { title: 'Changed by the matrix' } },
-    idor: (ctx) => `/api/evidence/${ctx.evidence({ containsCui: false })}`,
+    idor: async (ctx) => `/api/evidence/${await ctx.evidence({ containsCui: false })}`,
   },
   'PUT /api/evidence/:id/objectives': {
     access: 'session',
     sample: { url: `/api/evidence/${NO_ROW}/objectives`, body: { objectiveIds: ['3.1.1[a]'] } },
-    idor: (ctx) => `/api/evidence/${ctx.evidence({ containsCui: false })}/objectives`,
+    idor: async (ctx) => `/api/evidence/${await ctx.evidence({ containsCui: false })}/objectives`,
   },
   'POST /api/evidence/:id/references': {
     access: 'session',
@@ -372,18 +354,18 @@ export const ROUTE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
       url: `/api/evidence/${NO_ROW}/references`,
       body: { location: 'Matrix vault, shelf 2', note: null },
     },
-    idor: (ctx) => `/api/evidence/${ctx.evidence({ containsCui: true })}/references`,
+    idor: async (ctx) => `/api/evidence/${await ctx.evidence({ containsCui: true })}/references`,
   },
   'POST /api/evidence/:id/versions': {
     access: 'session',
     sample: { url: `/api/evidence/${NO_ROW}/versions`, upload: UPLOAD },
-    idor: (ctx) => `/api/evidence/${ctx.evidence({ containsCui: false })}/versions`,
+    idor: async (ctx) => `/api/evidence/${await ctx.evidence({ containsCui: false })}/versions`,
   },
   'GET /api/evidence/:id/versions/:version/file': {
     access: 'session',
     sample: { url: `/api/evidence/${NO_ROW}/versions/1/file` },
-    idor: (ctx) =>
-      `/api/evidence/${ctx.evidence({ containsCui: false, withFile: true })}/versions/1/file`,
+    idor: async (ctx) =>
+      `/api/evidence/${await ctx.evidence({ containsCui: false, withFile: true })}/versions/1/file`,
   },
 
   // Policies.
@@ -396,7 +378,7 @@ export const ROUTE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'PATCH /api/policies/:id': {
     access: 'session',
     sample: { url: `/api/policies/${NO_ROW}`, body: { title: 'Changed by the matrix' } },
-    idor: (ctx) => `/api/policies/${seedPolicy(ctx)}`,
+    idor: async (ctx) => `/api/policies/${await seedPolicy(ctx)}`,
   },
   'PUT /api/policies/:id/requirements': {
     access: 'session',
@@ -404,17 +386,17 @@ export const ROUTE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
       url: `/api/policies/${NO_ROW}/requirements`,
       body: { requirementIds: [REQUIREMENT] },
     },
-    idor: (ctx) => `/api/policies/${seedPolicy(ctx)}/requirements`,
+    idor: async (ctx) => `/api/policies/${await seedPolicy(ctx)}/requirements`,
   },
   'POST /api/policies/:id/versions': {
     access: 'session',
     sample: { url: `/api/policies/${NO_ROW}/versions`, upload: UPLOAD },
-    idor: (ctx) => `/api/policies/${seedPolicy(ctx)}/versions`,
+    idor: async (ctx) => `/api/policies/${await seedPolicy(ctx)}/versions`,
   },
   'GET /api/policies/:id/versions/:version/file': {
     access: 'session',
     sample: { url: `/api/policies/${NO_ROW}/versions/1/file` },
-    idor: (ctx) => `/api/policies/${seedPolicy(ctx, true)}/versions/1/file`,
+    idor: async (ctx) => `/api/policies/${await seedPolicy(ctx, true)}/versions/1/file`,
   },
 
   // The system profile.
@@ -455,12 +437,12 @@ export const ROUTE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'PATCH /api/ssp/roles/:id': {
     access: 'session',
     sample: { url: `/api/ssp/roles/${NO_ROW}`, body: { title: 'Changed by the matrix' } },
-    idor: (ctx) => `/api/ssp/roles/${seedRole(ctx)}`,
+    idor: async (ctx) => `/api/ssp/roles/${await seedRole(ctx)}`,
   },
   'DELETE /api/ssp/roles/:id': {
     access: 'session',
     sample: { url: `/api/ssp/roles/${NO_ROW}` },
-    idor: (ctx) => `/api/ssp/roles/${seedRole(ctx)}`,
+    idor: async (ctx) => `/api/ssp/roles/${await seedRole(ctx)}`,
   },
 
   'GET /api/ssp/assets': { access: 'session', sample: { url: '/api/ssp/assets' }, idor: NO_URL_ID },
@@ -472,12 +454,12 @@ export const ROUTE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'PATCH /api/ssp/assets/:id': {
     access: 'session',
     sample: { url: `/api/ssp/assets/${NO_ROW}`, body: { name: 'Changed by the matrix' } },
-    idor: (ctx) => `/api/ssp/assets/${seedAsset(ctx)}`,
+    idor: async (ctx) => `/api/ssp/assets/${await seedAsset(ctx)}`,
   },
   'DELETE /api/ssp/assets/:id': {
     access: 'session',
     sample: { url: `/api/ssp/assets/${NO_ROW}` },
-    idor: (ctx) => `/api/ssp/assets/${seedAsset(ctx)}`,
+    idor: async (ctx) => `/api/ssp/assets/${await seedAsset(ctx)}`,
   },
 
   'GET /api/ssp/diagrams': {
@@ -496,12 +478,12 @@ export const ROUTE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'PATCH /api/ssp/diagrams/:id': {
     access: 'session',
     sample: { url: `/api/ssp/diagrams/${NO_ROW}`, body: { caption: 'Changed by the matrix' } },
-    idor: (ctx) => `/api/ssp/diagrams/${seedDiagram(ctx)}`,
+    idor: async (ctx) => `/api/ssp/diagrams/${await seedDiagram(ctx)}`,
   },
   'DELETE /api/ssp/diagrams/:id': {
     access: 'session',
     sample: { url: `/api/ssp/diagrams/${NO_ROW}` },
-    idor: (ctx) => `/api/ssp/diagrams/${seedDiagram(ctx)}`,
+    idor: async (ctx) => `/api/ssp/diagrams/${await seedDiagram(ctx)}`,
   },
 
   'GET /api/ssp/providers': {
@@ -517,12 +499,12 @@ export const ROUTE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'PATCH /api/ssp/providers/:id': {
     access: 'session',
     sample: { url: `/api/ssp/providers/${NO_ROW}`, body: { name: 'Changed by the matrix' } },
-    idor: (ctx) => `/api/ssp/providers/${ctx.provider()}`,
+    idor: async (ctx) => `/api/ssp/providers/${await ctx.provider()}`,
   },
   'DELETE /api/ssp/providers/:id': {
     access: 'session',
     sample: { url: `/api/ssp/providers/${NO_ROW}` },
-    idor: (ctx) => `/api/ssp/providers/${ctx.provider()}`,
+    idor: async (ctx) => `/api/ssp/providers/${await ctx.provider()}`,
   },
 
   'GET /api/ssp/responsibilities': {
@@ -563,12 +545,12 @@ export const ROUTE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'PATCH /api/ssp/approvals/:id': {
     access: 'admin',
     sample: { url: `/api/ssp/approvals/${NO_ROW}`, body: { title: 'Changed by the matrix' } },
-    idor: (ctx) => `/api/ssp/approvals/${seedApproval(ctx)}`,
+    idor: async (ctx) => `/api/ssp/approvals/${await seedApproval(ctx)}`,
   },
   'DELETE /api/ssp/approvals/:id': {
     access: 'admin',
     sample: { url: `/api/ssp/approvals/${NO_ROW}` },
-    idor: (ctx) => `/api/ssp/approvals/${seedApproval(ctx)}`,
+    idor: async (ctx) => `/api/ssp/approvals/${await seedApproval(ctx)}`,
   },
 };
 
@@ -608,63 +590,58 @@ export function urlMatchesPattern(url: string, pattern: string): boolean {
  * Inserts a second assessment, created a day after the active one so the active one stays
  * active, and returns the context its seeders write in. Call it after setup.
  */
-export function seedOtherAssessment(db: AppDb, userId: string): SeedContext {
-  const active = db
-    .select()
-    .from(assessment)
-    .orderBy(asc(assessment.createdAt), sql`rowid`)
-    .limit(1)
-    .get();
+export async function seedOtherAssessment(db: AppDb, userId: string): Promise<SeedContext> {
+  const active = first(
+    await db
+      .select()
+      .from(assessment)
+      .orderBy(asc(assessment.createdAt), asc(assessment.id))
+      .limit(1),
+  );
   if (!active) throw new Error('seedOtherAssessment needs the active assessment: run setup first');
   const at = new Date(new Date(active.createdAt).getTime() + 86_400_000).toISOString();
   const assessmentId = randomUUID();
-  db.insert(assessment)
-    .values({
-      id: assessmentId,
-      catalogVersion: active.catalogVersion,
-      createdAt: at,
-      updatedAt: at,
-    })
-    .run();
+  await db.insert(assessment).values({
+    id: assessmentId,
+    catalogVersion: active.catalogVersion,
+    createdAt: at,
+    updatedAt: at,
+  });
 
   const ctx: SeedContext = {
     db,
     assessmentId,
     userId,
     at,
-    evidence({ containsCui, withFile = false }) {
+    async evidence({ containsCui, withFile = false }) {
       const id = randomUUID();
-      db.insert(evidenceItem)
-        .values({ id, assessmentId, title: 'Another item', containsCui, ...stamps(ctx) })
-        .run();
+      await db
+        .insert(evidenceItem)
+        .values({ id, assessmentId, title: 'Another item', containsCui, ...stamps(ctx) });
       if (withFile && !containsCui) {
-        db.insert(evidenceVersion)
-          .values({
-            evidenceId: id,
-            version: 1,
-            containsCui: false,
-            fileName: 'other.txt',
-            size: 5,
-            sha256: FAKE_SHA,
-            storageKey: 'other-evidence',
-            createdBy: userId,
-            createdAt: at,
-          })
-          .run();
+        await db.insert(evidenceVersion).values({
+          evidenceId: id,
+          version: 1,
+          containsCui: false,
+          fileName: 'other.txt',
+          size: 5,
+          sha256: FAKE_SHA,
+          storageKey: 'other-evidence',
+          createdBy: userId,
+          createdAt: at,
+        });
       }
       return id;
     },
-    provider() {
+    async provider() {
       const id = randomUUID();
-      db.insert(serviceProvider)
-        .values({
-          id,
-          assessmentId,
-          name: 'Another Cloud',
-          providerType: 'cloud',
-          ...stamps(ctx),
-        })
-        .run();
+      await db.insert(serviceProvider).values({
+        id,
+        assessmentId,
+        name: 'Another Cloud',
+        providerType: 'cloud',
+        ...stamps(ctx),
+      });
       return id;
     },
   };

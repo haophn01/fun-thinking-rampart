@@ -1,13 +1,7 @@
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
+import type { LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
-import { openDb, runMigrations, type DbHandle } from '../../db/client';
-import { auditEvent, systemProfile } from '../../db/schema';
-import { createMemoryStore } from '../../storage';
-import { buildApp } from '../app';
-import { loadConfig } from '../config';
+import { first } from '../db';
+import { assessment, auditEvent, systemProfile } from '../db/tables';
 import {
   CSRF_HEADER,
   SYSTEM_PROFILE_FIELDS,
@@ -18,16 +12,7 @@ import {
   type AuditPage,
   type SystemProfile,
 } from '../contract';
-import {
-  ADMIN,
-  HARNESS_SECRET_KEY,
-  START,
-  createHarness,
-  signInThroughApi,
-  type Client,
-  type Harness,
-  type MfaSecrets,
-} from '../testing/harness';
+import { ADMIN, START, createHarness, type Client, type Harness } from '../testing/harness';
 import { loadSystemProfile } from './repository';
 
 const URL = '/api/system-profile';
@@ -50,7 +35,7 @@ const CONTRIBUTOR = {
 const EMPTY_FIELDS = Object.fromEntries(SYSTEM_PROFILE_FIELDS.map(({ key }) => [key, null]));
 
 async function world(): Promise<{ h: Harness; admin: Client }> {
-  const h = createHarness();
+  const h = await createHarness();
   harnesses.push(h);
   const admin = await h.setupAdmin();
   return { h, admin };
@@ -70,17 +55,15 @@ async function profileEvents(client: Client): Promise<AuditPage['events']> {
   return auditPageSchema.parse(response.json()).events;
 }
 
-function activeAssessmentId(h: Harness): string {
-  const row = h.handle.sqlite.prepare('select id from assessment').pluck().get();
-  if (typeof row !== 'string') throw new Error('no assessment');
-  return row;
+async function activeAssessmentId(h: Harness): Promise<string> {
+  const row = first(await h.db.select({ id: assessment.id }).from(assessment).limit(1));
+  if (!row) throw new Error('no assessment');
+  return row.id;
 }
 
-function dropAssessment(h: Harness): void {
+async function dropAssessment(h: Harness): Promise<void> {
   // Setup always creates the assessment; remove it to reach the state the routes guard against.
-  h.handle.sqlite.pragma('foreign_keys = OFF');
-  h.handle.sqlite.exec('DELETE FROM assessment');
-  h.handle.sqlite.pragma('foreign_keys = ON');
+  await h.removeAssessments();
 }
 
 describe('system profile routes', () => {
@@ -90,21 +73,21 @@ describe('system profile routes', () => {
     const profile = profileOf(await admin.get(URL));
     expect(profile).toEqual({ ...EMPTY_FIELDS, updatedAt: null, updatedBy: null });
     // Reading creates nothing.
-    expect(h.db.select().from(systemProfile).all()).toEqual([]);
-    expect(loadSystemProfile(h.db, activeAssessmentId(h))).toEqual(profile);
+    expect(await h.db.select().from(systemProfile)).toEqual([]);
+    expect(await loadSystemProfile(h.db, await activeAssessmentId(h))).toEqual(profile);
     // An unknown assessment reads as empty too: the read path never throws for a missing row.
-    expect(loadSystemProfile(h.db, 'no-such-assessment')).toEqual(profile);
+    expect(await loadSystemProfile(h.db, 'no-such-assessment')).toEqual(profile);
   });
 
   it('audit edges', async () => {
     const { h, admin } = await world();
-    const assessmentId = activeAssessmentId(h);
+    const assessmentId = await activeAssessmentId(h);
     const adminRef = { id: admin.user?.id, displayName: ADMIN.displayName };
 
     // A patch that sets nothing new (only nulls on an empty profile) writes no row and no event.
     const noop = profileOf(await admin.patch(URL, { systemName: '   ', cageCode: null }));
     expect(noop).toEqual({ ...EMPTY_FIELDS, updatedAt: null, updatedBy: null });
-    expect(h.db.select().from(systemProfile).all()).toEqual([]);
+    expect(await h.db.select().from(systemProfile)).toEqual([]);
     expect(await profileEvents(admin)).toEqual([]);
 
     // The first save creates the row and audits with `before` null and the set fields after.
@@ -176,12 +159,12 @@ describe('system profile routes', () => {
     );
     expect(again).toEqual(second);
     expect(await profileEvents(admin)).toHaveLength(2);
-    const rows = h.db.select().from(systemProfile).all();
+    const rows = await h.db.select().from(systemProfile);
     expect(rows).toHaveLength(1);
     expect(rows[0]?.updatedAt).toBe(secondAt);
 
     // Every audit row ties back to the assessment.
-    const stored = h.db.select().from(auditEvent).all();
+    const stored = await h.db.select().from(auditEvent);
     for (const row of stored.filter((event) => event.entityType === 'system_profile')) {
       expect(row.assessmentId).toBe(assessmentId);
     }
@@ -225,7 +208,7 @@ describe('system profile routes', () => {
     expect(await profileEvents(admin)).toHaveLength(1);
 
     // No assessment: 404 for both, but a bad body is still a 400 first.
-    dropAssessment(h);
+    await dropAssessment(h);
     const missingGet = await admin.get(URL);
     expect(missingGet.statusCode).toBe(404);
     expect(code(missingGet)).toBe('not_found');
@@ -245,53 +228,16 @@ describe('system profile routes', () => {
   });
 
   it('persists across restart', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'rampart-profile-'));
-    cleanups.push(() => {
-      rmSync(dir, { recursive: true, force: true });
-    });
-    const path = join(dir, 'rampart.sqlite');
-    const now = () => START;
+    const { h, admin } = await world();
+    const saved = profileOf(
+      await admin.patch(URL, { systemName: 'Durable', securityContactEmail: 'SOC@example.com' }),
+    );
 
-    function start(): { app: FastifyInstance; handle: DbHandle } {
-      const handle = openDb(path);
-      runMigrations(handle.db);
-      const config = loadConfig({
-        DATABASE_PATH: path,
-        LOG_LEVEL: 'silent',
-        RAMPART_SECRET_KEY: HARNESS_SECRET_KEY,
-      });
-      const app = buildApp({ config, db: handle.db, now, store: createMemoryStore() });
-      cleanups.push(async () => {
-        await app.close();
-        if (handle.sqlite.open) handle.sqlite.close();
-      });
-      return { app, handle };
-    }
-
-    // Setup or sign-in, then the MFA step as a user would, the secret kept across the restart.
-    const secrets: MfaSecrets = new Map();
-    async function session(app: FastifyInstance, url: string, payload: unknown) {
-      return signInThroughApi(app, url, payload, { at: now(), secrets });
-    }
-
-    const first = start();
-    const headers = await session(first.app, '/api/setup', ADMIN);
-    const written = await first.app.inject({
-      method: 'PATCH',
-      url: URL,
-      headers: { ...headers, 'content-type': 'application/json' },
-      payload: JSON.stringify({ systemName: 'Durable', securityContactEmail: 'SOC@example.com' }),
-    });
-    const saved = profileOf(written);
-    await first.app.close();
-    first.handle.sqlite.close();
-
-    const second = start();
-    const again = await session(second.app, '/api/session', {
-      email: ADMIN.email,
-      password: ADMIN.password,
-    });
-    const read = profileOf(await second.app.inject({ method: 'GET', url: URL, headers: again }));
+    // A new app on the same database, signed in again as a user would after a restart.
+    const restarted = await h.reopen();
+    harnesses.push(restarted);
+    const again = await restarted.signIn(ADMIN.email, ADMIN.password);
+    const read = profileOf(await again.get(URL));
     expect(read).toEqual(saved);
     expect(read).toMatchObject({
       systemName: 'Durable',

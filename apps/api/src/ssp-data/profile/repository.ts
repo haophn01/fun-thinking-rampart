@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
-import type { AppDb } from '../../../db/client';
-import { sspProfile, user } from '../../../db/schema';
+import { first, writeTx, type AppDb } from '../../db';
+import { sspProfile, user } from '../../db/tables';
 import type { Actor } from '../../assessment/repository';
 import { recordAudit } from '../../audit/record';
 import {
@@ -50,13 +50,15 @@ function requested(body: PatchSspProfileRequest): Requested {
  * export read through it). With no saved row it reads the defaults (`DEFAULT_CATEGORIZATION`,
  * cadence 12, every other field null) and creates nothing.
  */
-export function loadSspProfile(db: Reader, assessmentId: string): SspProfile {
-  const row = db
-    .select({ profile: sspProfile, updatedByName: user.displayName })
-    .from(sspProfile)
-    .innerJoin(user, eq(user.id, sspProfile.updatedBy))
-    .where(eq(sspProfile.assessmentId, assessmentId))
-    .get();
+export async function loadSspProfile(db: Reader, assessmentId: string): Promise<SspProfile> {
+  const row = first(
+    await db
+      .select({ profile: sspProfile, updatedByName: user.displayName })
+      .from(sspProfile)
+      .innerJoin(user, eq(user.id, sspProfile.updatedBy))
+      .where(eq(sspProfile.assessmentId, assessmentId))
+      .limit(1),
+  );
   if (!row) return { ...effective(EMPTY_STORED), updatedAt: null, updatedBy: null };
   const stored = Object.fromEntries(
     FIELD_KEYS.map((key) => [key, row.profile[key]]),
@@ -69,8 +71,8 @@ export function loadSspProfile(db: Reader, assessmentId: string): SspProfile {
 }
 
 /** `GET /api/ssp/profile`. Throws `not_found` when there is no assessment. */
-export function readSspProfile(db: Reader): SspProfile {
-  return loadSspProfile(db, requireAssessmentId(db));
+export async function readSspProfile(db: Reader): Promise<SspProfile> {
+  return await loadSspProfile(db, await requireAssessmentId(db));
 }
 
 /**
@@ -79,26 +81,30 @@ export function readSspProfile(db: Reader): SspProfile {
  * unless sent) and is audited with `before: null`; later changes audit only the changed fields.
  * A patch that changes nothing writes neither a row nor an event and keeps `updatedAt`.
  */
-export function patchSspProfile(db: AppDb, body: PatchSspProfileRequest, actor: Actor): SspProfile {
-  return db.transaction((tx) => {
-    const assessmentId = requireAssessmentId(tx);
-    const current = loadSspProfile(tx, assessmentId);
+export function patchSspProfile(
+  db: AppDb,
+  body: PatchSspProfileRequest,
+  actor: Actor,
+): Promise<SspProfile> {
+  return writeTx(db, async (tx) => {
+    const assessmentId = await requireAssessmentId(tx);
+    const current = await loadSspProfile(tx, assessmentId);
     const { before, after } = changedFields<Fields>(current, requested(body), FIELD_KEYS);
     if (Object.keys(after).length === 0) return current;
 
     const stamp = { updatedBy: actor.userId, updatedAt: actor.now.toISOString() };
     const isFirstSave = current.updatedAt === null;
     if (isFirstSave) {
-      tx.insert(sspProfile)
-        .values({ ...EMPTY_STORED, ...toStored(after), ...stamp, assessmentId })
-        .run();
+      await tx
+        .insert(sspProfile)
+        .values({ ...EMPTY_STORED, ...toStored(after), ...stamp, assessmentId });
     } else {
-      tx.update(sspProfile)
+      await tx
+        .update(sspProfile)
         .set({ ...toStored(after), ...stamp })
-        .where(eq(sspProfile.assessmentId, assessmentId))
-        .run();
+        .where(eq(sspProfile.assessmentId, assessmentId));
     }
-    recordAudit(tx, {
+    await recordAudit(tx, {
       at: actor.now,
       actorUserId: actor.userId,
       assessmentId,
@@ -109,6 +115,6 @@ export function patchSspProfile(db: AppDb, body: PatchSspProfileRequest, actor: 
       after,
       requestId: actor.requestId,
     });
-    return loadSspProfile(tx, assessmentId);
+    return await loadSspProfile(tx, assessmentId);
   });
 }

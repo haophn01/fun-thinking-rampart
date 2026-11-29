@@ -1,13 +1,7 @@
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
+import type { LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
-import { openDb, runMigrations, type DbHandle } from '../../../db/client';
-import { sspProfile } from '../../../db/schema';
-import { createMemoryStore } from '../../../storage';
-import { buildApp } from '../../app';
-import { loadConfig } from '../../config';
+import { first } from '../../db';
+import { assessment, sspProfile } from '../../db/tables';
 import {
   CSRF_HEADER,
   DEFAULT_CATEGORIZATION,
@@ -20,25 +14,14 @@ import {
   type AuditPage,
   type SspProfile,
 } from '../../contract';
-import {
-  ADMIN,
-  HARNESS_SECRET_KEY,
-  START,
-  createHarness,
-  signInThroughApi,
-  type Client,
-  type Harness,
-  type MfaSecrets,
-} from '../../testing/harness';
+import { ADMIN, START, createHarness, type Client, type Harness } from '../../testing/harness';
 import { loadSspProfile } from './repository';
 
 const URL = '/api/ssp/profile';
 
 const harnesses: Harness[] = [];
-const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   for (const h of harnesses.splice(0)) await h.close();
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
 const CONTRIBUTOR = {
@@ -58,7 +41,7 @@ const EMPTY: SspProfile = {
 } as SspProfile;
 
 async function world(): Promise<{ h: Harness; admin: Client }> {
-  const h = createHarness();
+  const h = await createHarness();
   harnesses.push(h);
   const admin = await h.setupAdmin();
   return { h, admin };
@@ -79,17 +62,10 @@ async function profileEvents(client: Client): Promise<AuditPage['events']> {
   return auditPageSchema.parse(response.json()).events;
 }
 
-function activeAssessmentId(h: Harness): string {
-  const row = h.handle.sqlite.prepare('select id from assessment').pluck().get();
-  if (typeof row !== 'string') throw new Error('no assessment');
-  return row;
-}
-
-function dropAssessment(h: Harness): void {
-  // Setup always creates the assessment; remove it to reach the state the routes guard against.
-  h.handle.sqlite.pragma('foreign_keys = OFF');
-  h.handle.sqlite.exec('DELETE FROM assessment');
-  h.handle.sqlite.pragma('foreign_keys = ON');
+async function activeAssessmentId(h: Harness): Promise<string> {
+  const row = first(await h.db.select({ id: assessment.id }).from(assessment).limit(1));
+  if (!row) throw new Error('no assessment');
+  return row.id;
 }
 
 describe('ssp profile routes', () => {
@@ -98,15 +74,15 @@ describe('ssp profile routes', () => {
 
     expect(profileOf(await admin.get(URL))).toEqual(EMPTY);
     // Reading creates nothing, through the route or the exported read path.
-    expect(h.db.select().from(sspProfile).all()).toEqual([]);
-    expect(loadSspProfile(h.db, activeAssessmentId(h))).toEqual(EMPTY);
-    expect(loadSspProfile(h.db, 'no-such-assessment')).toEqual(EMPTY);
-    expect(h.db.select().from(sspProfile).all()).toEqual([]);
+    expect(await h.db.select().from(sspProfile)).toEqual([]);
+    expect(await loadSspProfile(h.db, await activeAssessmentId(h))).toEqual(EMPTY);
+    expect(await loadSspProfile(h.db, 'no-such-assessment')).toEqual(EMPTY);
+    expect(await h.db.select().from(sspProfile)).toEqual([]);
   });
 
   it('audit edges', async () => {
     const { h, admin } = await world();
-    const assessmentId = activeAssessmentId(h);
+    const assessmentId = await activeAssessmentId(h);
     const adminRef = { id: admin.user?.id, displayName: ADMIN.displayName };
 
     // Effective no-ops on an empty profile: the default text, the default cadence and blanks.
@@ -120,7 +96,7 @@ describe('ssp profile routes', () => {
     ]) {
       expect(profileOf(await admin.patch(URL, body)), JSON.stringify(body)).toEqual(EMPTY);
     }
-    expect(h.db.select().from(sspProfile).all()).toEqual([]);
+    expect(await h.db.select().from(sspProfile)).toEqual([]);
     expect(await profileEvents(admin)).toEqual([]);
 
     // The first change creates the row (cadence stored as 12) and audits with before null.
@@ -143,7 +119,7 @@ describe('ssp profile routes', () => {
       updatedAt: firstAt,
       updatedBy: adminRef,
     });
-    const rows = h.db.select().from(sspProfile).all();
+    const rows = await h.db.select().from(sspProfile);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
       assessmentId,
@@ -219,13 +195,13 @@ describe('ssp profile routes', () => {
     );
     expect(again).toEqual(second);
     expect(await profileEvents(admin)).toHaveLength(2);
-    expect(h.db.select().from(sspProfile).all()[0]?.updatedAt).toBe(secondAt);
+    expect((await h.db.select().from(sspProfile))[0]?.updatedAt).toBe(secondAt);
 
     // Null categorization resets to the default, stored as null.
     h.clock.advance(60_000);
     const reset = profileOf(await admin.patch(URL, { categorization: null }));
     expect(reset.categorization).toBe(DEFAULT_CATEGORIZATION);
-    expect(h.db.select().from(sspProfile).all()[0]?.categorization).toBeNull();
+    expect((await h.db.select().from(sspProfile))[0]?.categorization).toBeNull();
     events = await profileEvents(admin);
     expect(events).toHaveLength(3);
     expect(events[0]).toMatchObject({
@@ -236,7 +212,7 @@ describe('ssp profile routes', () => {
     // Sending the default text over a custom value is a reset too: stored null.
     await admin.patch(URL, { categorization: 'Low' });
     profileOf(await admin.patch(URL, { categorization: DEFAULT_CATEGORIZATION }));
-    expect(h.db.select().from(sspProfile).all()[0]?.categorization).toBeNull();
+    expect((await h.db.select().from(sspProfile))[0]?.categorization).toBeNull();
     expect(await profileEvents(admin)).toHaveLength(5);
 
     // The cadence edges: 1 and 60 pass.
@@ -300,7 +276,8 @@ describe('ssp profile routes', () => {
     expect(await profileEvents(admin)).toHaveLength(1);
 
     // No assessment: 404 for both, but a bad body is still a 400 first.
-    dropAssessment(h);
+    // Setup always creates the assessment; remove it to reach the state the routes guard against.
+    await h.removeAssessments();
     const missingGet = await admin.get(URL);
     expect(missingGet.statusCode).toBe(404);
     expect(code(missingGet)).toBe('not_found');
@@ -311,59 +288,21 @@ describe('ssp profile routes', () => {
   });
 
   it('persists across restart', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'rampart-ssp-profile-'));
-    cleanups.push(() => {
-      rmSync(dir, { recursive: true, force: true });
-    });
-    const path = join(dir, 'rampart.sqlite');
-    const now = () => START;
-
-    function start(): { app: FastifyInstance; handle: DbHandle } {
-      const handle = openDb(path);
-      runMigrations(handle.db);
-      const config = loadConfig({
-        DATABASE_PATH: path,
-        LOG_LEVEL: 'silent',
-        RAMPART_SECRET_KEY: HARNESS_SECRET_KEY,
-      });
-      const app = buildApp({ config, db: handle.db, now, store: createMemoryStore() });
-      cleanups.push(async () => {
-        await app.close();
-        if (handle.sqlite.open) handle.sqlite.close();
-      });
-      return { app, handle };
-    }
-
-    // Setup or sign-in, then the MFA step as a user would, the secret kept across the restart.
-    const secrets: MfaSecrets = new Map();
-    async function session(app: FastifyInstance, url: string, payload: unknown) {
-      return signInThroughApi(app, url, payload, { at: now(), secrets });
-    }
-
-    const first = start();
-    const headers = await session(first.app, '/api/setup', ADMIN);
+    const { h, admin } = await world();
     const saved = profileOf(
-      await first.app.inject({
-        method: 'PATCH',
-        url: URL,
-        headers: { ...headers, 'content-type': 'application/json' },
-        payload: JSON.stringify({
-          categorization: 'Moderate',
-          cuiLocations: 'File server FS-01',
-          reviewCadenceMonths: 24,
-          nextReviewDate: '2027-06-30',
-        }),
+      await admin.patch(URL, {
+        categorization: 'Moderate',
+        cuiLocations: 'File server FS-01',
+        reviewCadenceMonths: 24,
+        nextReviewDate: '2027-06-30',
       }),
     );
-    await first.app.close();
-    first.handle.sqlite.close();
 
-    const second = start();
-    const again = await session(second.app, '/api/session', {
-      email: ADMIN.email,
-      password: ADMIN.password,
-    });
-    const read = profileOf(await second.app.inject({ method: 'GET', url: URL, headers: again }));
+    // A restart: a new app on the same database; sign in again.
+    const again = await h.reopen();
+    harnesses.push(again);
+    const client = await again.signIn(ADMIN.email, ADMIN.password);
+    const read = profileOf(await client.get(URL));
     expect(read).toEqual(saved);
     expect(read).toMatchObject({
       categorization: 'Moderate',

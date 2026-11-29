@@ -1,3 +1,4 @@
+import { asc, count, eq } from 'drizzle-orm';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SSP_OUTLINE, exportSsp } from '../../ssp';
@@ -17,6 +18,17 @@ import {
   type EvidenceItem,
   type SspRevision,
 } from '../contract';
+import {
+  assessment,
+  auditEvent,
+  diagramLink,
+  objectiveResult,
+  poamItem,
+  requirementState,
+  sspApproval,
+  sspRevision,
+  systemProfile,
+} from '../db/tables';
 import { ADMIN, createHarness, type Client, type Harness } from '../testing/harness';
 import { attachmentDisposition } from '../uploads/upload';
 
@@ -69,7 +81,7 @@ async function world(
   store?: MemoryFileStore,
   start = START,
 ): Promise<{ h: Harness; admin: Client }> {
-  const h = createHarness({ start, ...(store ? { store } : {}) });
+  const h = await createHarness({ start, ...(store ? { store } : {}) });
   harnesses.push(h);
   const admin = await h.setupAdmin();
   return { h, admin };
@@ -84,23 +96,18 @@ function code(response: LightMyRequestResponse): string {
   return errorEnvelopeSchema.parse(response.json()).error.code;
 }
 
-function count(h: Harness, table: string): number {
-  return h.handle.sqlite.prepare(`select count(*) from ${table}`).pluck().get() as number;
-}
-
 /** Every stored row the app's own writes touch, to show an export changes none of them. */
-function snapshot(h: Harness): unknown {
-  const all = (sql: string) => h.handle.sqlite.prepare(sql).all();
+async function snapshot(h: Harness): Promise<unknown> {
   return {
-    audit: count(h, 'audit_event'),
-    assessment: all('select * from assessment'),
-    profile: all('select * from system_profile'),
-    states: all('select * from requirement_state'),
-    results: all('select * from objective_result'),
-    poam: all('select * from poam_item'),
-    revisions: all('select * from ssp_revision'),
-    approvals: all('select * from ssp_approval'),
-    diagrams: all('select * from diagram_link'),
+    audit: (await h.db.select({ n: count() }).from(auditEvent))[0]?.n,
+    assessment: await h.db.select().from(assessment),
+    profile: await h.db.select().from(systemProfile),
+    states: await h.db.select().from(requirementState),
+    results: await h.db.select().from(objectiveResult),
+    poam: await h.db.select().from(poamItem),
+    revisions: await h.db.select().from(sspRevision),
+    approvals: await h.db.select().from(sspApproval),
+    diagrams: await h.db.select().from(diagramLink),
   };
 }
 
@@ -175,14 +182,16 @@ interface RevisionEvent {
   after: unknown;
 }
 
-function revisionEvents(h: Harness): RevisionEvent[] {
-  const rows = h.handle.sqlite
-    .prepare(
-      `select action, entity_id as entityId, after from audit_event
-       where entity_type = 'ssp_revision' order by id`,
-    )
-    .all() as { action: string; entityId: string; after: string }[];
-  return rows.map((row) => ({ ...row, after: JSON.parse(row.after) as unknown }));
+async function revisionEvents(h: Harness): Promise<RevisionEvent[]> {
+  const rows = await h.db
+    .select({ action: auditEvent.action, entityId: auditEvent.entityId, after: auditEvent.after })
+    .from(auditEvent)
+    .where(eq(auditEvent.entityType, 'ssp_revision'))
+    .orderBy(asc(auditEvent.id));
+  return rows.map((row) => ({
+    ...row,
+    after: typeof row.after === 'string' ? (JSON.parse(row.after) as unknown) : row.after,
+  }));
 }
 
 /** The rows of the record-of-changes table, as [date, description, made by]. */
@@ -408,7 +417,7 @@ describe('GET /api/ssp/export', () => {
     ok(await admin.patch('/api/system-profile', { systemIdentifier: 'ENCLAVE-01' }));
     h.clock.set(new Date(`${TODAY}T23:59:59.999Z`));
     const fileName = sspFileName('ENCLAVE-01', TODAY);
-    const eventsBefore = revisionEvents(h).length;
+    const eventsBefore = (await revisionEvents(h)).length;
 
     const response = ok(await admin.get(URL));
     expect(response.headers['content-disposition']).toBe(attachmentDisposition(fileName));
@@ -423,7 +432,7 @@ describe('GET /api/ssp/export', () => {
       madeBy: ADMIN.displayName,
       createdAt: `${TODAY}T23:59:59.999Z`,
     });
-    expect(revisionEvents(h).slice(eventsBefore)).toEqual([
+    expect((await revisionEvents(h)).slice(eventsBefore)).toEqual([
       {
         action: 'ssp_revision.created',
         entityId: revision?.id,
@@ -482,7 +491,7 @@ describe('GET /api/ssp/export', () => {
       ['export', ...entry(CONTRIBUTOR.displayName)],
     ]);
     // Each write added exactly one event, for its own entry.
-    expect(revisionEvents(h).map((e) => e.entityId)).toEqual(revisions.map((r) => r.id));
+    expect((await revisionEvents(h)).map((e) => e.entityId)).toEqual(revisions.map((r) => r.id));
     // The printed table is what the api stores, row for row.
     expect(changeRows(third.lines)).toEqual(
       revisions.map((r) => [r.date, r.description, r.madeBy]),
@@ -494,13 +503,13 @@ describe('GET /api/ssp/export', () => {
     ok(await admin.patch('/api/system-profile', { systemName: 'Enclave One' }));
     const png = await fileItem(admin, 'Network map', pngOf(10, 10), 'network.png');
     await link(admin, png, 'network', 'Boundary');
-    const before = snapshot(h);
+    const before = await snapshot(h);
 
     // Signed out.
     const signedOut = await h.client().get(URL);
     expect(signedOut.statusCode).toBe(401);
     expect(code(signedOut)).toBe('unauthenticated');
-    expect(snapshot(h)).toEqual(before);
+    expect(await snapshot(h)).toEqual(before);
 
     // The render throws: 500, and no revision or event.
     vi.mocked(exportSsp).mockRejectedValueOnce(new Error('render failed'));
@@ -508,17 +517,15 @@ describe('GET /api/ssp/export', () => {
     expect(failed.statusCode).toBe(500);
     expect(code(failed)).toBe('internal_error');
     expect(vi.mocked(exportSsp)).toHaveBeenCalledTimes(1);
-    expect(snapshot(h)).toEqual(before);
+    expect(await snapshot(h)).toEqual(before);
     expect(await revisionsOf(admin)).toEqual([]);
 
     // No assessment: 404, and nothing written.
-    h.handle.sqlite.pragma('foreign_keys = OFF');
-    h.handle.sqlite.exec('DELETE FROM assessment');
-    h.handle.sqlite.pragma('foreign_keys = ON');
-    const emptied = snapshot(h);
+    await h.removeAssessments();
+    const emptied = await snapshot(h);
     const missing = await admin.get(URL);
     expect(missing.statusCode).toBe(404);
     expect(code(missing)).toBe('not_found');
-    expect(snapshot(h)).toEqual(emptied);
+    expect(await snapshot(h)).toEqual(emptied);
   });
 });

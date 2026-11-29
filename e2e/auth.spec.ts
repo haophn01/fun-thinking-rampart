@@ -31,6 +31,8 @@ import {
   signIn,
   type SignInOptions,
 } from './helpers/api';
+import { e2eDatabaseUrl } from './helpers/databases';
+import { e2eBucket, serverS3Env } from './helpers/object-store';
 
 const API_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../apps/api');
 const HOST = '127.0.0.1';
@@ -69,10 +71,16 @@ async function startServer() {
     cwd: API_DIR,
     env: {
       ...process.env,
+      // The run's bucket, or the five S3_ keys blank: an S3_* in the shell never reaches it.
+      ...serverS3Env(e2eBucket()),
       API_PORT: AUTH_PORT,
       SERVE_WEB: 'true',
-      DATABASE_PATH: join(runDir, 'auth.sqlite'),
+      DATABASE_URL: e2eDatabaseUrl('auth'),
       STORAGE_PATH: join(runDir, 'files'),
+      // This run's own master key, never the checkout's apps/api/data key; a RAMPART_SECRET_KEY
+      // inherited from the shell is blanked so it can't win.
+      SECRET_KEY_PATH: join(runDir, 'rampart-secret.key'),
+      RAMPART_SECRET_KEY: '',
       LOG_LEVEL: 'warn',
       // The real limits stay on, raised so this file's traffic never trips them.
       RATE_LIMIT_MULTIPLIER: '100',

@@ -1,8 +1,8 @@
 import { loadCatalog } from '@rampart/catalog';
 import { REGULATION } from '@rampart/rules/poam';
-import { like } from 'drizzle-orm';
+import { asc, like } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
-import { auditEvent, poamItem } from '../../db/schema';
+import { auditEvent, poamItem } from '../db/tables';
 import {
   errorEnvelopeSchema,
   poamItemResponseSchema,
@@ -25,7 +25,7 @@ const ENCRYPTION = 'SC.L2-3.13.11';
 const NOT_MET_CITATION = '32 CFR 170.24(c)(2)(i)(B)(6)';
 
 async function world(): Promise<{ h: Harness; admin: Client }> {
-  const h = createHarness();
+  const h = await createHarness();
   harnesses.push(h);
   return { h, admin: await h.setupAdmin() };
 }
@@ -54,7 +54,11 @@ async function create(client: Client, body: Record<string, unknown>): Promise<Po
 }
 
 function poamEvents(h: Harness) {
-  return h.db.select().from(auditEvent).where(like(auditEvent.action, 'poam_item.%')).all();
+  return h.db
+    .select()
+    .from(auditEvent)
+    .where(like(auditEvent.action, 'poam_item.%'))
+    .orderBy(asc(auditEvent.id));
 }
 
 async function refused(
@@ -104,7 +108,7 @@ describe('POST /api/poam', () => {
       dueAfterDeadline: false,
       readyToClose: false,
     });
-    const events = poamEvents(h);
+    const events = await poamEvents(h);
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({
       action: 'poam_item.created',
@@ -160,8 +164,8 @@ describe('POST /api/poam', () => {
       error: { code: 'not_found' },
     });
 
-    expect(h.db.select().from(poamItem).all()).toHaveLength(1);
-    expect(poamEvents(h)).toHaveLength(1);
+    expect(await h.db.select().from(poamItem).orderBy(asc(poamItem.id))).toHaveLength(1);
+    expect(await poamEvents(h)).toHaveLength(1);
   });
 
   it('3.13.11 exception', async () => {
@@ -186,7 +190,7 @@ describe('POST /api/poam', () => {
     expect(await refused(admin, ENCRYPTION)).toMatchObject(pointLimit);
     await level('none');
     expect(await refused(admin, ENCRYPTION)).toMatchObject(pointLimit);
-    expect(h.db.select().from(poamItem).all()).toEqual([]);
+    expect(await h.db.select().from(poamItem).orderBy(asc(poamItem.id))).toEqual([]);
 
     await level('partial');
     const item = await create(admin, { requirementId: ENCRYPTION });
@@ -202,7 +206,7 @@ describe('POST /api/poam', () => {
       status: 409,
       error: { code: 'poam_item_exists', details: { itemId: first.id } },
     });
-    expect(h.db.select().from(poamItem).all()).toHaveLength(1);
+    expect(await h.db.select().from(poamItem).orderBy(asc(poamItem.id))).toHaveLength(1);
 
     await mark(admin, ONE_POINT, 'met');
     const closed = await admin.post(`/api/poam/${first.id}/closeout`, {
@@ -246,11 +250,11 @@ describe('POST /api/poam', () => {
     const noCsrf = await admin.post('/api/poam', body, { headers: { 'x-csrf-token': null } });
     expect(noCsrf.statusCode).toBe(403);
     expect(envelope(noCsrf.body).code).toBe('csrf_failed');
-    expect(h.db.select().from(poamItem).all()).toEqual([]);
+    expect(await h.db.select().from(poamItem).orderBy(asc(poamItem.id))).toEqual([]);
 
     const item = await create(admin, { requirementId: ONE_POINT });
-    const before = h.db.select().from(poamItem).all();
-    const eventCount = poamEvents(h).length;
+    const before = await h.db.select().from(poamItem).orderBy(asc(poamItem.id));
+    const eventCount = (await poamEvents(h)).length;
     for (const [url, payload] of [
       [`/api/poam/${item.id}`, { plan: 'Changed' }],
       [`/api/poam/${item.id}/closeout`, { closedOn: '2026-11-23', note: null }],
@@ -262,7 +266,7 @@ describe('POST /api/poam', () => {
       expect(forged.statusCode, url).toBe(403);
       expect(envelope(forged.body).code).toBe('csrf_failed');
     }
-    expect(h.db.select().from(poamItem).all()).toEqual(before);
-    expect(poamEvents(h)).toHaveLength(eventCount);
+    expect(await h.db.select().from(poamItem).orderBy(asc(poamItem.id))).toEqual(before);
+    expect(await poamEvents(h)).toHaveLength(eventCount);
   });
 });

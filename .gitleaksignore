@@ -1,0 +1,9 @@
+# gitleaks fingerprints (commit:file:rule:line) that are known false positives.
+# `u1.mfaSecretEnc ?? ''` reads an encrypted column in a harness test; the line was later
+# rewritten with a gitleaks:allow marker, but the action scans every commit in a PR.
+48d868ef20f6c3bf13b99fb9d6cfdc1b48f090a2:apps/api/src/testing/pg/harness-db.pg.test.ts:generic-api-key:100
+# A fixed hex test key for the hosted e2e env (the line now also carries gitleaks:allow).
+f1cf325f37fe25b7ba056ea0e9d43d24594e03f7:tests/repo/e2e-databases.test.ts:generic-api-key:21
+# The harness's fixed test key and RFC 6238 fixture secret, moved into fixtures.ts by pg-port X1 (the lines now also carry gitleaks:allow).
+f7a5c05735f9be9b836b1362cf3395c450832e8f:apps/api/src/testing/fixtures.ts:generic-api-key:12
+f7a5c05735f9be9b836b1362cf3395c450832e8f:apps/api/src/testing/fixtures.ts:generic-api-key:19

@@ -13,6 +13,7 @@ interface Step {
 }
 interface Job {
   'runs-on'?: string;
+  env?: Record<string, unknown>;
   permissions?: unknown;
   container?: string | { image?: string };
   services?: Record<string, { image?: string }>;
@@ -34,6 +35,46 @@ function workflowText(): string {
 
 function loadWorkflow(): Workflow {
   return parse(workflowText()) as Workflow;
+}
+
+interface Compose {
+  services?: Record<string, { image?: string }>;
+}
+
+const composePath = join(import.meta.dirname, '..', '..', 'docker-compose.yml');
+
+/** Every image the dev compose file runs; CI starts its Postgres from it on ubuntu. */
+function composeImages(): (string | undefined)[] {
+  const compose = parse(readFileSync(composePath, 'utf8')) as Compose;
+  return Object.values(compose.services ?? {}).map((service) => service.image);
+}
+
+/** What CI's Postgres steps and the compose file both use. */
+const CI_DATABASE_URL = 'postgres://rampart:rampart@127.0.0.1:5432/rampart'; // gitleaks:allow
+
+/** What the S3 tests get on ubuntu: the compose RustFS and its init's bucket. */
+const CI_S3_UBUNTU = {
+  TEST_S3_ENDPOINT: 'http://127.0.0.1:5446',
+  TEST_S3_BUCKET: 'rampart',
+  TEST_S3_ACCESS_KEY: 'rampart',
+  TEST_S3_SECRET: 'rampart-dev-secret', // gitleaks:allow
+  TEST_S3_REGION: 'us-east-1',
+};
+
+/**
+ * A job env value as one matrix OS sees it. Only a plain value or the
+ * `${{ matrix.os == '<os>' && '<a>' || '<b>' }}` form is understood; anything else fails, so an
+ * expression that might evaluate differently can't slip past. With that form, `<a>` must not be
+ * empty: `'' || '<b>'` would give `<b>` on the matching OS too.
+ */
+function envFor(os: string, value: unknown): string {
+  const text = String(value);
+  if (!text.includes('${{')) return text;
+  const match =
+    /^\$\{\{\s*matrix\.os\s*==\s*'([\w-]+)'\s*&&\s*'([^']+)'\s*\|\|\s*'([^']*)'\s*\}\}$/.exec(text);
+  expect(match, text).not.toBeNull();
+  const [, when, then, otherwise] = match ?? [];
+  return os === when ? String(then) : String(otherwise);
 }
 
 /**
@@ -141,6 +182,13 @@ describe('pod-ci workflow', () => {
     for (const image of found) {
       expect(PINNED_IMAGE.test(image), image).toBe(true);
     }
+
+    // The dev compose file too: CI runs it on ubuntu.
+    const fromCompose = composeImages();
+    expect(fromCompose.length).toBeGreaterThan(0);
+    for (const image of fromCompose) {
+      expect(image !== undefined && PINNED_IMAGE.test(image), String(image)).toBe(true);
+    }
   });
 
   it('jobs and permissions', () => {
@@ -223,12 +271,72 @@ describe('pod-ci workflow', () => {
     expect(actions(verify.steps)).toEqual([
       'actions/checkout',
       'actions/setup-node',
+      'docker compose up -d --wait postgres rustfs',
+      'docker compose run --rm rustfs-init',
+      'ikalnytskyi/action-setup-postgres',
       'corepack enable',
       'pnpm install --frozen-lockfile',
       'pnpm verify',
     ]);
-    const setupNode = verify.steps?.find((step) => step.uses?.startsWith('actions/setup-node@'));
+    const steps = verify.steps ?? [];
+    const setupNode = steps.find((step) => step.uses?.startsWith('actions/setup-node@'));
     expect(String(setupNode?.with?.['node-version'])).toBe('24');
+
+    // Postgres and RustFS come from compose on ubuntu; Postgres is native on windows, where a
+    // runner can't run Linux containers. Every other step runs on both.
+    expect(steps.map((step) => step.if)).toEqual([
+      undefined,
+      undefined,
+      "matrix.os == 'ubuntu-latest'",
+      "matrix.os == 'ubuntu-latest'",
+      "matrix.os == 'windows-latest'",
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    const setupPostgres = steps[4];
+    const inputs = Object.fromEntries(
+      Object.entries(setupPostgres?.with ?? {}).map(([key, value]) => [key, String(value)]),
+    );
+    expect(inputs).toEqual({
+      'postgres-version': '17',
+      username: 'rampart',
+      password: 'rampart',
+      database: 'rampart',
+      port: '5432',
+    });
+  });
+
+  it('verify gets Postgres on both OSes and RustFS on ubuntu', () => {
+    // The check itself: only the one matrix form resolves, and a non-empty first branch.
+    expect(envFor('windows-latest', "${{ matrix.os == 'ubuntu-latest' && 'a' || '' }}")).toBe('');
+    expect(envFor('ubuntu-latest', "${{ matrix.os == 'ubuntu-latest' && 'a' || '' }}")).toBe('a');
+    expect(() =>
+      envFor('ubuntu-latest', "${{ github.event_name == 'push' && 'a' || '' }}"),
+    ).toThrow();
+    expect(() =>
+      envFor('ubuntu-latest', "${{ matrix.os == 'ubuntu-latest' && '' || 'b' }}"),
+    ).toThrow();
+
+    const verify = job('verify');
+    const resolved = (os: string) =>
+      Object.fromEntries(
+        Object.entries(verify.env ?? {}).map(([name, value]) => [name, envFor(os, value)]),
+      );
+    // TEST_DATABASE_URL makes the Postgres tests run rather than skip (and CI fails without it).
+    // The S3 tests must run on ubuntu (TEST_S3_REQUIRED fails them if a variable is missing) and
+    // skip on windows, which has no RustFS.
+    expect(resolved('ubuntu-latest')).toEqual({
+      TEST_DATABASE_URL: CI_DATABASE_URL,
+      ...CI_S3_UBUNTU,
+      TEST_S3_REQUIRED: 'true',
+    });
+    expect(resolved('windows-latest')).toEqual({
+      TEST_DATABASE_URL: CI_DATABASE_URL,
+      ...Object.fromEntries(Object.keys(CI_S3_UBUNTU).map((name) => [name, ''])),
+      TEST_S3_REQUIRED: 'false',
+    });
+    expect(verify.services).toBeUndefined();
   });
 
   it('pnpm is available before setup-node caches', () => {
@@ -259,6 +367,9 @@ describe('pod-ci workflow', () => {
     expect(actions(e2e.steps)).toEqual([
       'actions/checkout',
       'actions/setup-node',
+      'docker compose up -d --wait rustfs',
+      'docker compose run --rm rustfs-init',
+      'ikalnytskyi/action-setup-postgres',
       'corepack enable',
       'pnpm install --frozen-lockfile',
       'pnpm exec playwright install --with-deps chromium',
@@ -266,6 +377,22 @@ describe('pod-ci workflow', () => {
       'actions/upload-artifact',
     ]);
     const steps = e2e.steps ?? [];
+    // RustFS and its bucket come from compose on ubuntu only, since windows runners can't run
+    // Linux containers. Every other step runs on both, and the upload only after a failure.
+    expect(steps.map((step) => step.if)).toEqual([
+      undefined,
+      undefined,
+      "matrix.os == 'ubuntu-latest'",
+      "matrix.os == 'ubuntu-latest'",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      'failure()',
+    ]);
+    // Postgres with TLS, for the hosted server's sslmode=require.
+    expect(String(steps[4]?.with?.ssl)).toBe('true');
     const setupNode = steps.find((step) => step.uses?.startsWith('actions/setup-node@'));
     expect(String(setupNode?.with?.['node-version'])).toBe('24');
     // Same trap as verify: setup-node v5 would call pnpm before corepack enable.
@@ -274,6 +401,106 @@ describe('pod-ci workflow', () => {
     const upload = steps.at(-1);
     expect(upload?.if).toBe('failure()');
     expect(upload?.with?.path).toEqual(expect.stringContaining('playwright-report'));
+  });
+
+  it('e2e job gets a TLS Postgres on both OSes', () => {
+    const e2e = job('e2e');
+    const steps = e2e.steps ?? [];
+    // One native Postgres 17 with TLS on both OSes: the action's own `ssl` input makes a
+    // self-signed certificate and turns ssl on. The e2e global setup's probe needs it, since the
+    // hosted server connects with sslmode=require.
+    const setupPostgres = steps.filter((step) =>
+      step.uses?.startsWith('ikalnytskyi/action-setup-postgres@'),
+    );
+    expect(setupPostgres).toHaveLength(1);
+    const [step] = setupPostgres;
+    expect(step?.if, 'runs on both OSes').toBeUndefined();
+    const inputs = Object.fromEntries(
+      Object.entries(step?.with ?? {}).map(([key, value]) => [key, String(value)]),
+    );
+    expect(inputs).toEqual({
+      'postgres-version': '17',
+      username: 'rampart',
+      password: 'rampart',
+      database: 'rampart',
+      port: '5432',
+      ssl: 'true',
+    });
+    // The same pinned commit verify uses.
+    const verifyPin = job('verify').steps?.find((each) =>
+      each.uses?.startsWith('ikalnytskyi/action-setup-postgres@'),
+    )?.uses;
+    expect(step?.uses).toBe(verifyPin);
+    // Postgres is up before the run that needs it.
+    const order = actions(steps);
+    expect(order.indexOf('ikalnytskyi/action-setup-postgres')).toBeLessThan(
+      order.indexOf('pnpm e2e'),
+    );
+
+    // Both OSes get the same URL, and say the server speaks TLS (the bucket settings beside them
+    // are the next test's).
+    for (const os of ['ubuntu-latest', 'windows-latest']) {
+      const resolved = Object.fromEntries(
+        Object.entries(e2e.env ?? {}).map(([name, value]) => [name, envFor(os, value)]),
+      );
+      expect(
+        {
+          TEST_DATABASE_URL: resolved.TEST_DATABASE_URL,
+          TEST_DATABASE_TLS: resolved.TEST_DATABASE_TLS,
+        },
+        os,
+      ).toEqual({
+        TEST_DATABASE_URL: CI_DATABASE_URL,
+        TEST_DATABASE_TLS: 'true',
+      });
+    }
+    expect(e2e.services).toBeUndefined();
+    // No step of its own carries a database or TLS setting the job env doesn't.
+    for (const each of steps) expect(each.env, actions([each])[0]).toBeUndefined();
+  });
+
+  it('e2e job gets RustFS on ubuntu only', () => {
+    const e2e = job('e2e');
+    const verify = job('verify');
+    const resolved = (os: string) =>
+      Object.fromEntries(
+        Object.entries(e2e.env ?? {}).map(([name, value]) => [name, envFor(os, value)]),
+      );
+    // ubuntu: the compose RustFS's bucket, with TEST_S3_REQUIRED=true, so a run without it fails
+    // rather than skipping the hosted checks. windows, which can't run it: blanks, and they skip.
+    expect(resolved('ubuntu-latest')).toEqual({
+      TEST_DATABASE_URL: CI_DATABASE_URL,
+      TEST_DATABASE_TLS: 'true',
+      ...CI_S3_UBUNTU,
+      TEST_S3_REQUIRED: 'true',
+    });
+    expect(resolved('windows-latest')).toEqual({
+      TEST_DATABASE_URL: CI_DATABASE_URL,
+      TEST_DATABASE_TLS: 'true',
+      ...Object.fromEntries(Object.keys(CI_S3_UBUNTU).map((name) => [name, ''])),
+      TEST_S3_REQUIRED: 'false',
+    });
+    // Entry for entry the ones verify gets, in the same matrix form.
+    for (const name of [...Object.keys(CI_S3_UBUNTU), 'TEST_S3_REQUIRED']) {
+      expect(e2e.env?.[name], name).toBe(verify.env?.[name]);
+    }
+
+    // RustFS and its private bucket from compose, on ubuntu only, before Postgres and the run;
+    // the bucket is made by the same init step verify runs.
+    const steps = e2e.steps ?? [];
+    const compose = steps.filter((step) => step.run?.trim().startsWith('docker compose'));
+    expect(compose.map((step) => [step.run?.trim(), step.if])).toEqual([
+      ['docker compose up -d --wait rustfs', "matrix.os == 'ubuntu-latest'"],
+      ['docker compose run --rm rustfs-init', "matrix.os == 'ubuntu-latest'"],
+    ]);
+    const order = actions(steps);
+    expect(order.indexOf('docker compose run --rm rustfs-init')).toBeLessThan(
+      order.indexOf('ikalnytskyi/action-setup-postgres'),
+    );
+    expect(actions(verify.steps)).toContain('docker compose run --rm rustfs-init');
+    // No step carries env of its own: the job env is the whole story.
+    for (const each of steps) expect(each.env, actions([each])[0]).toBeUndefined();
+    expect(e2e.services).toBeUndefined();
   });
 
   it('secrets job runs gitleaks with fetch-depth 0', () => {

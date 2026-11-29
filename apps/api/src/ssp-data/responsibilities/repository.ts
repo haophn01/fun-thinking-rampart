@@ -1,7 +1,7 @@
 import { loadCatalog } from '@rampart/catalog';
 import { and, eq } from 'drizzle-orm';
-import type { AppDb } from '../../../db/client';
-import { responsibility, serviceProvider } from '../../../db/schema';
+import { writeTx, type AppDb } from '../../db';
+import { responsibility, serviceProvider } from '../../db/tables';
 import type { Actor } from '../../assessment/repository';
 import { recordAudit } from '../../audit/record';
 import type {
@@ -27,18 +27,17 @@ function isRequirement(id: string): boolean {
 }
 
 /** The assessment's stored rows, keyed by requirement, with each named provider's current name. */
-function storedRows(db: Reader, assessmentId: string, requirementId?: string) {
+async function storedRows(db: Reader, assessmentId: string, requirementId?: string) {
   const where = [eq(responsibility.assessmentId, assessmentId)];
   if (requirementId !== undefined) where.push(eq(responsibility.requirementId, requirementId));
-  return db
+  return await db
     .select({ row: responsibility, providerName: serviceProvider.name })
     .from(responsibility)
     .leftJoin(serviceProvider, eq(serviceProvider.id, responsibility.providerId))
-    .where(and(...where))
-    .all();
+    .where(and(...where));
 }
 
-type Joined = ReturnType<typeof storedRows>[number];
+type Joined = Awaited<ReturnType<typeof storedRows>>[number];
 
 function toRow(requirementId: string, stored: Joined | undefined): ResponsibilityRow {
   if (!stored) return { requirementId, party: null, provider: null, note: null, updatedAt: null };
@@ -56,9 +55,12 @@ function toRow(requirementId: string, stored: Joined | undefined): Responsibilit
  * One row per catalog requirement, in catalog order; a requirement with no stored row reads all
  * null. Exported for the SSP export.
  */
-export function loadResponsibilityMatrix(db: Reader, assessmentId: string): ResponsibilityMatrix {
+export async function loadResponsibilityMatrix(
+  db: Reader,
+  assessmentId: string,
+): Promise<ResponsibilityMatrix> {
   const byRequirement = new Map(
-    storedRows(db, assessmentId).map((stored) => [stored.row.requirementId, stored]),
+    (await storedRows(db, assessmentId)).map((stored) => [stored.row.requirementId, stored]),
   );
   return {
     rows: loadCatalog().requirements.map((r) => toRow(r.id, byRequirement.get(r.id))),
@@ -66,8 +68,8 @@ export function loadResponsibilityMatrix(db: Reader, assessmentId: string): Resp
 }
 
 /** `GET /api/ssp/responsibilities`. */
-export function readMatrix(db: Reader): ResponsibilityMatrix {
-  return loadResponsibilityMatrix(db, requireAssessmentId(db));
+export async function readMatrix(db: Reader): Promise<ResponsibilityMatrix> {
+  return await loadResponsibilityMatrix(db, await requireAssessmentId(db));
 }
 
 /**
@@ -81,10 +83,10 @@ export function putResponsibility(
   requirementId: string,
   body: PutResponsibilityRequest,
   actor: Actor,
-): ResponsibilityRow {
-  return db.transaction((tx) => {
-    const assessmentId = requireAssessmentId(tx);
-    if (body.providerId !== null && !findLiveProvider(tx, assessmentId, body.providerId)) {
+): Promise<ResponsibilityRow> {
+  return writeTx(db, async (tx) => {
+    const assessmentId = await requireAssessmentId(tx);
+    if (body.providerId !== null && !(await findLiveProvider(tx, assessmentId, body.providerId))) {
       throw new AppError('validation_failed', 'No such service provider.', {
         details: [{ path: ['providerId'], message: 'Not a service provider of this assessment' }],
       });
@@ -93,7 +95,7 @@ export function putResponsibility(
       throw new AppError('not_found', `No requirement ${requirementId} in the catalog.`);
     }
 
-    const [existing] = storedRows(tx, assessmentId, requirementId);
+    const [existing] = await storedRows(tx, assessmentId, requirementId);
     const next: Stored = { party: body.party, providerId: body.providerId, note: body.note };
     const stamp = actor.now.toISOString();
     const audit = {
@@ -109,10 +111,14 @@ export function putResponsibility(
     if (!existing) {
       const { after } = changedFields(EMPTY, next, FIELDS);
       if (Object.keys(after).length === 0) return toRow(requirementId, undefined);
-      tx.insert(responsibility)
-        .values({ assessmentId, requirementId, ...next, updatedBy: actor.userId, updatedAt: stamp })
-        .run();
-      recordAudit(tx, { ...audit, before: null, after: next });
+      await tx.insert(responsibility).values({
+        assessmentId,
+        requirementId,
+        ...next,
+        updatedBy: actor.userId,
+        updatedAt: stamp,
+      });
+      await recordAudit(tx, { ...audit, before: null, after: next });
     } else {
       const current: Stored = {
         party: existing.row.party,
@@ -121,17 +127,17 @@ export function putResponsibility(
       };
       const { before, after } = changedFields(current, next, FIELDS);
       if (Object.keys(after).length === 0) return toRow(requirementId, existing);
-      tx.update(responsibility)
+      await tx
+        .update(responsibility)
         .set({ ...after, updatedBy: actor.userId, updatedAt: stamp })
         .where(
           and(
             eq(responsibility.assessmentId, assessmentId),
             eq(responsibility.requirementId, requirementId),
           ),
-        )
-        .run();
-      recordAudit(tx, { ...audit, before, after });
+        );
+      await recordAudit(tx, { ...audit, before, after });
     }
-    return toRow(requirementId, storedRows(tx, assessmentId, requirementId)[0]);
+    return toRow(requirementId, (await storedRows(tx, assessmentId, requirementId))[0]);
   });
 }

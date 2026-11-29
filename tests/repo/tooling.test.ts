@@ -47,6 +47,32 @@ describe('repo tooling', () => {
     ]);
   });
 
+  it('typecheck covers the root project too: the e2e suite, the repo tests and the scripts', () => {
+    const typecheck = (readJson('package.json') as PackageJson).scripts?.typecheck ?? '';
+    // pnpm -r skips the root package, so the root tsconfig needs its own step, or CI never
+    // type-checks e2e/, tests/ and scripts/.
+    expect(typecheck).not.toMatch(/;|\|\|/);
+    expect(typecheck.split('&&').map((step) => step.trim())).toEqual([
+      'pnpm -r typecheck',
+      'tsc --noEmit -p tsconfig.json',
+    ]);
+    const { include } = readJson('tsconfig.json') as { include?: string[] };
+    expect(include).toEqual(
+      expect.arrayContaining(['tests/**/*.ts', 'e2e/**/*.ts', 'scripts/**/*.ts']),
+    );
+  });
+
+  it('the scripts an IT person runs work without pnpm on PATH', () => {
+    // USER-GUIDE.md and the runbook give these as `corepack pnpm <script>`. Where `corepack
+    // enable` can't put a pnpm shim on PATH, a script that calls `pnpm` by name fails with
+    // "'pnpm' is not recognized", so each calls corepack itself. (`pnpm start` writes its own
+    // launchers: scripts/start.ts.)
+    const scripts = (readJson('package.json') as PackageJson).scripts ?? {};
+    for (const name of ['db:migrate', 'admin:reset-mfa', 'migrate:sqlite-to-postgres']) {
+      expect(scripts[name], name).toBe(`corepack pnpm --filter @rampart/api ${name}`);
+    }
+  });
+
   it('tsconfig.base enables every strict flag', () => {
     const { compilerOptions } = readJson('tsconfig.base.json') as {
       compilerOptions?: Record<string, unknown>;

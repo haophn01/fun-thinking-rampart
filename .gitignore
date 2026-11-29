@@ -13,6 +13,16 @@ test-results/
 
 # local state
 apps/api/data/
+
+# customer data and secrets, wherever they sit: a database and its journals, the two-step key,
+# and an install's env file (it holds the install's passwords). tests/repo/gitignore.test.ts
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+*.db
+rampart-secret.key
+*.env
 packages/catalog/sources/*.pdf
 
 # agent worktrees

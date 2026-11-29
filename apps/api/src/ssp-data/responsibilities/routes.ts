@@ -16,15 +16,15 @@ const requirementParams = z.object({ requirementId: z.string() });
  * sets a requirement's row.
  */
 export const registerResponsibilityRoutes: SspDataRoutes = (api, deps) => {
-  api.get('/api/ssp/responsibilities', () =>
-    respond(responsibilityMatrixSchema, readMatrix(deps.db)),
+  api.get('/api/ssp/responsibilities', async () =>
+    respond(responsibilityMatrixSchema, await readMatrix(deps.db)),
   );
 
-  api.put('/api/ssp/responsibilities/:requirementId', (request) => {
+  api.put('/api/ssp/responsibilities/:requirementId', async (request) => {
     const { requirementId } = requirementParams.parse(request.params);
     const body = putResponsibilityRequestSchema.parse(request.body);
     return respond(responsibilityRowResponseSchema, {
-      row: putResponsibility(deps.db, requirementId, body, actorOf(request, deps)),
+      row: await putResponsibility(deps.db, requirementId, body, actorOf(request, deps)),
     });
   });
 };

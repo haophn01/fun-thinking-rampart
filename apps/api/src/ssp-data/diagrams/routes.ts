@@ -25,13 +25,17 @@ const itemParams = z.object({ id: z.string() });
  */
 export const registerDiagramLinkRoutes: SspDataRoutes = (api, deps) => {
   api.get(URL, async () => {
-    const { diagrams } = await checkDiagramImages(deps.db, deps.store, listDiagramLinks(deps.db));
+    const { diagrams } = await checkDiagramImages(
+      deps.db,
+      deps.store,
+      await listDiagramLinks(deps.db),
+    );
     return respond(diagramsResponseSchema, { diagrams });
   });
 
   api.post(URL, async (request, reply) => {
     const body = createDiagramLinkRequestSchema.parse(request.body);
-    const created = createDiagramLink(deps.db, body, actorOf(request, deps));
+    const created = await createDiagramLink(deps.db, body, actorOf(request, deps));
     const diagram = await checkDiagramImage(deps.db, deps.store, created);
     return reply.code(201).send(respond(diagramResponseSchema, { diagram }));
   });
@@ -39,14 +43,14 @@ export const registerDiagramLinkRoutes: SspDataRoutes = (api, deps) => {
   api.patch(`${URL}/:id`, async (request) => {
     const { id } = itemParams.parse(request.params);
     const body = patchDiagramLinkRequestSchema.parse(request.body);
-    const patched = patchDiagramLink(deps.db, id, body, actorOf(request, deps));
+    const patched = await patchDiagramLink(deps.db, id, body, actorOf(request, deps));
     const diagram = await checkDiagramImage(deps.db, deps.store, patched);
     return respond(diagramResponseSchema, { diagram });
   });
 
-  api.delete(`${URL}/:id`, (request, reply) => {
+  api.delete(`${URL}/:id`, async (request, reply) => {
     const { id } = itemParams.parse(request.params);
-    removeDiagramLink(deps.db, id, actorOf(request, deps));
+    await removeDiagramLink(deps.db, id, actorOf(request, deps));
     return reply.code(204).send();
   });
 };

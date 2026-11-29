@@ -1,7 +1,8 @@
 import { asc, eq } from 'drizzle-orm';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
-import { auditEvent, mfaRecoveryCode, session, user } from '../../../db/schema';
+import { auditEvent, mfaRecoveryCode, session, user } from '../../db/tables';
+import { first } from '../../db';
 import {
   errorEnvelopeSchema,
   mfaEnrolledResponseSchema,
@@ -13,6 +14,7 @@ import { ADMIN, createHarness, type Client, type Harness } from '../../testing/h
 import { base32Decode } from './base32';
 import { resetMfa } from './reset';
 import { totpAt } from './totp';
+import { writeTx } from '../../db';
 
 const CARL = {
   email: 'carl@example.com',
@@ -28,8 +30,8 @@ afterEach(async () => {
   for (const h of harnesses.splice(0)) await h.close();
 });
 
-function harness(): Harness {
-  const h = createHarness();
+async function harness(): Promise<Harness> {
+  const h = await createHarness();
   harnesses.push(h);
   return h;
 }
@@ -38,26 +40,22 @@ function codeOf(response: LightMyRequestResponse): string {
   return errorEnvelopeSchema.parse(response.json()).error.code;
 }
 
-function userRow(h: Harness, id: string) {
-  const row = h.db.select().from(user).where(eq(user.id, id)).get();
+async function userRow(h: Harness, id: string) {
+  const row = first(await h.db.select().from(user).where(eq(user.id, id)).limit(1));
   if (!row) throw new Error(`no user ${id}`);
   return row;
 }
 
-function sessionsOf(h: Harness, userId: string) {
-  return h.db.select().from(session).where(eq(session.userId, userId)).all();
+async function sessionsOf(h: Harness, userId: string) {
+  return await h.db.select().from(session).where(eq(session.userId, userId));
 }
 
-function codesOf(h: Harness, userId: string) {
-  return h.db.select().from(mfaRecoveryCode).where(eq(mfaRecoveryCode.userId, userId)).all();
+async function codesOf(h: Harness, userId: string) {
+  return await h.db.select().from(mfaRecoveryCode).where(eq(mfaRecoveryCode.userId, userId));
 }
 
-function resets(h: Harness) {
-  return h.db
-    .select()
-    .from(auditEvent)
-    .orderBy(asc(auditEvent.id))
-    .all()
+async function resets(h: Harness) {
+  return (await h.db.select().from(auditEvent).orderBy(asc(auditEvent.id)))
     .filter((event) => event.action === 'user.mfa_reset')
     .map((event) => ({
       actorUserId: event.actorUserId,
@@ -82,7 +80,7 @@ const resetUrl = (id: string) => `/api/users/${id}/mfa/reset`;
 
 describe('admin reset is audited and signs out everywhere', () => {
   it("clears a user's MFA and codes, ends their sessions and writes user.mfa_reset", async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     const adminId = admin.user?.id ?? '';
     expect((await admin.post('/api/users', CARL)).statusCode).toBe(201);
@@ -91,15 +89,15 @@ describe('admin reset is audited and signs out everywhere', () => {
     const carlId = carl.user?.id ?? '';
     await enrollThroughApi(h, carl);
     await h.signIn(CARL.email, CARL.password);
-    expect(sessionsOf(h, carlId)).toHaveLength(2);
-    expect(codesOf(h, carlId)).toHaveLength(10);
+    expect(await sessionsOf(h, carlId)).toHaveLength(2);
+    expect(await codesOf(h, carlId)).toHaveLength(10);
 
     // A contributor can't reset anyone, and the refusal changes nothing.
     const dana = await h.signIn(DANA.email, DANA.password);
     const refused = await dana.post(resetUrl(carlId));
     expect(refused.statusCode).toBe(403);
     expect(codeOf(refused)).toBe('forbidden');
-    expect(userRow(h, carlId).mfaEnrolledAt).not.toBeNull();
+    expect((await userRow(h, carlId)).mfaEnrolledAt).not.toBeNull();
 
     const response = await admin.post(resetUrl(carlId));
     expect(response.statusCode, response.body).toBe(200);
@@ -107,19 +105,19 @@ describe('admin reset is audited and signs out everywhere', () => {
       id: carlId,
       mfaEnrolled: false,
     });
-    expect(userRow(h, carlId)).toMatchObject({
+    expect(await userRow(h, carlId)).toMatchObject({
       mfaSecretEnc: null,
       mfaLastStep: null,
       mfaEnrolledAt: null,
     });
-    expect(codesOf(h, carlId)).toEqual([]);
-    expect(sessionsOf(h, carlId)).toEqual([]);
+    expect(await codesOf(h, carlId)).toEqual([]);
+    expect(await sessionsOf(h, carlId)).toEqual([]);
     expect((await carl.get('/api/users')).statusCode).toBe(401);
     // The caller is someone else: their session and cookie stay.
     expect(response.headers['set-cookie']).toBeUndefined();
     expect((await admin.get('/api/users')).statusCode).toBe(200);
-    expect(sessionsOf(h, adminId)).toHaveLength(1);
-    expect(resets(h)).toEqual([
+    expect(await sessionsOf(h, adminId)).toHaveLength(1);
+    expect(await resets(h)).toEqual([
       {
         actorUserId: adminId,
         entityType: 'user',
@@ -135,7 +133,7 @@ describe('admin reset is audited and signs out everywhere', () => {
     const second = await admin.post(resetUrl(carlId));
     expect(second.statusCode).toBe(200);
     expect(userResponseSchema.parse(second.json()).user.mfaEnrolled).toBe(false);
-    expect(resets(h)).toHaveLength(1);
+    expect(await resets(h)).toHaveLength(1);
     // That session wasn't ended: it waits for enrollment, and still has its user.
     const gated = await carlAgain.get('/api/users');
     expect(gated.statusCode).toBe(403);
@@ -149,7 +147,7 @@ describe('admin reset is audited and signs out everywhere', () => {
   });
 
   it('a reset of your own also clears the cookie and ends your other sessions', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     const adminId = admin.user?.id ?? '';
     const otherTab = await h.signIn(ADMIN.email, ADMIN.password);
@@ -158,13 +156,13 @@ describe('admin reset is audited and signs out everywhere', () => {
     expect(userResponseSchema.parse(response.json()).user.mfaEnrolled).toBe(false);
     expect(String(response.headers['set-cookie'])).toMatch(/rampart_session=;/);
     expect(admin.cookie).toBeNull();
-    expect(sessionsOf(h, adminId)).toEqual([]);
+    expect(await sessionsOf(h, adminId)).toEqual([]);
     expect((await otherTab.get('/api/users')).statusCode).toBe(401);
-    expect(resets(h)).toHaveLength(1);
+    expect(await resets(h)).toHaveLength(1);
   });
 
   it('a pending secret alone is cleared, signs the user out and is audited', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     const adminId = admin.user?.id ?? '';
     expect((await admin.post('/api/users', CARL)).statusCode).toBe(201);
@@ -174,9 +172,9 @@ describe('admin reset is audited and signs out everywhere', () => {
 
     const response = await admin.post(resetUrl(carlId));
     expect(response.statusCode).toBe(200);
-    expect(userRow(h, carlId).mfaSecretEnc).toBeNull();
-    expect(sessionsOf(h, carlId)).toEqual([]);
-    expect(resets(h)).toEqual([
+    expect((await userRow(h, carlId)).mfaSecretEnc).toBeNull();
+    expect(await sessionsOf(h, carlId)).toEqual([]);
+    expect(await resets(h)).toEqual([
       expect.objectContaining({
         actorUserId: adminId,
         entityId: carlId,
@@ -187,18 +185,20 @@ describe('admin reset is audited and signs out everywhere', () => {
   });
 
   it('resetMfa, as the CLI calls it: a null actor and request id, and whether anything changed', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     const adminId = admin.user?.id ?? '';
     const now = h.clock.now();
     const reset = () =>
-      h.db.transaction((tx) => resetMfa(tx, adminId, { actorUserId: null, requestId: null, now }));
-    expect(reset()).toBe(true);
-    expect(reset()).toBe(false);
+      writeTx(h.db, (tx) => resetMfa(tx, adminId, { actorUserId: null, requestId: null, now }));
+    expect(await reset()).toBe(true);
+    expect(await reset()).toBe(false);
     expect(
-      h.db.transaction((tx) => resetMfa(tx, NO_ROW, { actorUserId: null, requestId: null, now })),
+      await writeTx(h.db, (tx) =>
+        resetMfa(tx, NO_ROW, { actorUserId: null, requestId: null, now }),
+      ),
     ).toBe(false);
-    expect(resets(h)).toEqual([
+    expect(await resets(h)).toEqual([
       {
         actorUserId: null,
         entityType: 'user',
@@ -208,6 +208,6 @@ describe('admin reset is audited and signs out everywhere', () => {
         requestId: null,
       },
     ]);
-    expect(sessionsOf(h, adminId)).toEqual([]);
+    expect(await sessionsOf(h, adminId)).toEqual([]);
   });
 });

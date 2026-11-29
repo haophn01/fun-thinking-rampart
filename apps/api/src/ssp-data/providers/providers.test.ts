@@ -1,12 +1,8 @@
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { loadCatalog } from '@rampart/catalog';
-import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
+import { count, eq } from 'drizzle-orm';
+import type { LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
-import { openDb, runMigrations, type DbHandle } from '../../../db/client';
-import { buildApp } from '../../app';
-import { loadConfig } from '../../config';
+import { assessment, auditEvent, serviceProvider } from '../../db/tables';
 import {
   CSRF_HEADER,
   auditPageSchema,
@@ -16,31 +12,19 @@ import {
   type AuditPage,
   type ServiceProvider,
 } from '../../contract';
-import { createMemoryStore } from '../../../storage';
-import {
-  ADMIN,
-  HARNESS_SECRET_KEY,
-  START,
-  createHarness,
-  signInThroughApi,
-  type Client,
-  type Harness,
-  type MfaSecrets,
-} from '../../testing/harness';
+import { ADMIN, START, createHarness, type Client, type Harness } from '../../testing/harness';
 import { loadProviders } from './repository';
 
 const URL = '/api/ssp/providers';
 const SECOND = 1000;
 
 const harnesses: Harness[] = [];
-const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   for (const h of harnesses.splice(0)) await h.close();
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
 async function world(): Promise<{ h: Harness; admin: Client }> {
-  const h = createHarness();
+  const h = await createHarness();
   harnesses.push(h);
   const admin = await h.setupAdmin();
   return { h, admin };
@@ -66,10 +50,19 @@ async function events(client: Client): Promise<AuditPage['events']> {
   return auditPageSchema.parse(response.json()).events;
 }
 
-function activeAssessmentId(h: Harness): string {
-  const row = h.handle.sqlite.prepare('select id from assessment').pluck().get();
-  if (typeof row !== 'string') throw new Error('no assessment');
-  return row;
+async function activeAssessmentId(h: Harness): Promise<string> {
+  const [row] = await h.db.select({ id: assessment.id }).from(assessment).limit(1);
+  if (!row) throw new Error('no assessment');
+  return row.id;
+}
+
+/** A provider's removed_at: null while live, undefined when there is no such row. */
+async function removedAt(h: Harness, id: string): Promise<string | null | undefined> {
+  const [row] = await h.db
+    .select({ removedAt: serviceProvider.removedAt })
+    .from(serviceProvider)
+    .where(eq(serviceProvider.id, id));
+  return row?.removedAt;
 }
 
 const REQUIREMENTS = loadCatalog().requirements.map((r) => r.id);
@@ -121,7 +114,7 @@ describe('service provider routes', () => {
       beta.id,
       created.id,
     ]);
-    expect(loadProviders(h.db, activeAssessmentId(h))).toEqual(await listOf(admin));
+    expect(await loadProviders(h.db, await activeAssessmentId(h))).toEqual(await listOf(admin));
 
     // Created event: before null, after = every stored field.
     const createdEvent = (await events(admin)).find((e) => e.entityId === created.id);
@@ -204,10 +197,7 @@ describe('service provider routes', () => {
     });
     expect((await listOf(admin)).map((p) => p.id)).not.toContain(beta.id);
     // The row is kept, softly removed.
-    const row = h.handle.sqlite
-      .prepare('select removed_at from service_provider where id = ?')
-      .pluck()
-      .get(beta.id);
+    const row = await removedAt(h, beta.id);
     expect(row).toBe(new Date(START.getTime() + 5 * SECOND).toISOString());
     // A second delete, a patch, and an unknown id are 404 and write nothing.
     const count = (await events(admin)).length;
@@ -229,9 +219,7 @@ describe('service provider routes', () => {
     ).toBe('csrf_failed');
 
     // No assessment: 404 on reads and writes.
-    h.handle.sqlite.pragma('foreign_keys = OFF');
-    h.handle.sqlite.exec('DELETE FROM assessment');
-    h.handle.sqlite.pragma('foreign_keys = ON');
+    await h.removeAssessments();
     expect(code(await admin.get(URL))).toBe('not_found');
     expect(code(await admin.post(URL, { name: 'X', providerType: 'cloud' }))).toBe('not_found');
   });
@@ -252,72 +240,21 @@ describe('service provider routes', () => {
   });
 
   it('survives a restart', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'rampart-providers-'));
-    cleanups.push(() => {
-      rmSync(dir, { recursive: true, force: true });
-    });
-    const path = join(dir, 'rampart.sqlite');
-    const now = () => START;
-
-    function start(): { app: FastifyInstance; handle: DbHandle } {
-      const handle = openDb(path);
-      runMigrations(handle.db);
-      const config = loadConfig({
-        DATABASE_PATH: path,
-        LOG_LEVEL: 'silent',
-        RAMPART_SECRET_KEY: HARNESS_SECRET_KEY,
-      });
-      const app = buildApp({ config, db: handle.db, now, store: createMemoryStore() });
-      cleanups.push(async () => {
-        await app.close();
-        if (handle.sqlite.open) handle.sqlite.close();
-      });
-      return { app, handle };
-    }
-
-    // Setup or sign-in, then the MFA step as a user would, the secret kept across the restart.
-    const secrets: MfaSecrets = new Map();
-    async function session(app: FastifyInstance, url: string, payload: object) {
-      return signInThroughApi(app, url, payload, { at: now(), secrets });
-    }
-
-    const first = start();
-    const headers = await session(first.app, '/api/setup', ADMIN);
-    const json = { ...headers, 'content-type': 'application/json' };
+    const { h, admin } = await world();
     const kept = providerOf(
-      await first.app.inject({
-        method: 'POST',
-        url: URL,
-        headers: json,
-        payload: JSON.stringify({ name: 'Durable', providerType: 'cloud', services: 'Email' }),
-      }),
+      await admin.post(URL, { name: 'Durable', providerType: 'cloud', services: 'Email' }),
       201,
     );
-    const gone = providerOf(
-      await first.app.inject({
-        method: 'POST',
-        url: URL,
-        headers: json,
-        payload: JSON.stringify({ name: 'Gone', providerType: 'msp' }),
-      }),
-      201,
-    );
-    const removed = await first.app.inject({
-      method: 'DELETE',
-      url: `${URL}/${gone.id}`,
-      headers,
-    });
-    expect(removed.statusCode).toBe(204);
-    await first.app.close();
-    first.handle.sqlite.close();
+    const gone = providerOf(await admin.post(URL, { name: 'Gone', providerType: 'msp' }), 201);
+    expect((await admin.delete(`${URL}/${gone.id}`)).statusCode).toBe(204);
 
-    const second = start();
-    const again = await session(second.app, '/api/session', {
-      email: ADMIN.email,
-      password: ADMIN.password,
-    });
-    const read = await second.app.inject({ method: 'GET', url: URL, headers: again });
-    expect(providersResponseSchema.parse(read.json()).providers).toEqual([kept]);
+    // A restart: a new app on the same database; sign in again.
+    const again = await h.reopen();
+    harnesses.push(again);
+    const client = await again.signIn(ADMIN.email, ADMIN.password);
+    expect(await listOf(client)).toEqual([kept]);
+    // The removal is soft: the row is still stored.
+    expect(await removedAt(again, gone.id)).toBe(START.toISOString());
   });
 });
 
@@ -342,9 +279,8 @@ describe('provider in use', () => {
       });
       expect(put.statusCode, put.body).toBe(200);
     }
-    const auditCount = () =>
-      h.handle.sqlite.prepare('select count(*) from audit_event').pluck().get() as number;
-    const eventsBefore = auditCount();
+    const auditCount = async () => (await h.db.select({ n: count() }).from(auditEvent))[0]?.n ?? 0;
+    const eventsBefore = await auditCount();
 
     const refused = await admin.delete(`${URL}/${used.id}`);
     expect(refused.statusCode, refused.body).toBe(409);
@@ -352,14 +288,9 @@ describe('provider in use', () => {
     expect(envelope.error.code).toBe('provider_in_use');
     expect(envelope.error.details).toEqual({ requirementIds: [first, middle, last] });
     // Nothing changed.
-    expect(auditCount()).toBe(eventsBefore);
+    expect(await auditCount()).toBe(eventsBefore);
     expect((await listOf(admin)).map((p) => p.id)).toContain(used.id);
-    expect(
-      h.handle.sqlite
-        .prepare('select removed_at from service_provider where id = ?')
-        .pluck()
-        .get(used.id),
-    ).toBeNull();
+    expect(await removedAt(h, used.id)).toBeNull();
 
     // Re-point two rows to the spare, clear the third: removal now works.
     for (const requirementId of [first, middle]) {

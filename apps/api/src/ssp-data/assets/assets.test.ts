@@ -1,13 +1,7 @@
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
+import type { LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
-import { openDb, runMigrations, type DbHandle } from '../../../db/client';
-import { asset, auditEvent } from '../../../db/schema';
-import { createMemoryStore } from '../../../storage';
-import { buildApp } from '../../app';
-import { loadConfig } from '../../config';
+import { first } from '../../db';
+import { asset, assessment, auditEvent } from '../../db/tables';
 import {
   CSRF_HEADER,
   assetResponseSchema,
@@ -18,26 +12,15 @@ import {
   type Asset,
   type AuditPage,
 } from '../../contract';
-import {
-  ADMIN,
-  HARNESS_SECRET_KEY,
-  START,
-  createHarness,
-  signInThroughApi,
-  type Client,
-  type Harness,
-  type MfaSecrets,
-} from '../../testing/harness';
+import { ADMIN, START, createHarness, type Client, type Harness } from '../../testing/harness';
 import { loadAssets } from './repository';
 
 const URL = '/api/ssp/assets';
 const MISSING_ID = '00000000-0000-4000-8000-000000000000';
 
 const harnesses: Harness[] = [];
-const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   for (const h of harnesses.splice(0)) await h.close();
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
 const CONTRIBUTOR = {
@@ -48,7 +31,7 @@ const CONTRIBUTOR = {
 };
 
 async function world(): Promise<{ h: Harness; admin: Client }> {
-  const h = createHarness();
+  const h = await createHarness();
   harnesses.push(h);
   return { h, admin: await h.setupAdmin() };
 }
@@ -78,15 +61,10 @@ async function create(client: Client, body: Record<string, unknown>): Promise<As
   return assetOf(await client.post(URL, body), 201);
 }
 
-function activeAssessmentId(h: Harness): string {
-  const row = h.handle.sqlite.prepare('SELECT id FROM assessment').get() as { id: string };
+async function activeAssessmentId(h: Harness): Promise<string> {
+  const row = first(await h.db.select({ id: assessment.id }).from(assessment).limit(1));
+  if (!row) throw new Error('no assessment');
   return row.id;
-}
-
-function dropAssessment(h: Harness): void {
-  h.handle.sqlite.pragma('foreign_keys = OFF');
-  h.handle.sqlite.exec('DELETE FROM assessment');
-  h.handle.sqlite.pragma('foreign_keys = ON');
 }
 
 describe('assets', () => {
@@ -101,7 +79,7 @@ describe('assets', () => {
       expect(errorOf(refused).code).toBe('validation_failed');
       expect(JSON.stringify(errorOf(refused).details)).toContain('outOfScopeJustification');
     }
-    expect(h.db.select().from(asset).all()).toEqual([]);
+    expect(await h.db.select().from(asset)).toEqual([]);
 
     // With one, it saves.
     const wifi = await create(admin, {
@@ -167,7 +145,7 @@ describe('assets', () => {
 
   it('asset lifecycle', async () => {
     const { h, admin } = await world();
-    const assessmentId = activeAssessmentId(h);
+    const assessmentId = await activeAssessmentId(h);
     const createdAt = START.toISOString();
 
     const server = await create(admin, {
@@ -235,7 +213,7 @@ describe('assets', () => {
     );
     expect(same).toEqual(changed);
     expect(await events(admin, server.id)).toHaveLength(2);
-    expect(h.db.select().from(asset).all()[0]?.updatedAt).toBe(changedAt);
+    expect((await h.db.select().from(asset))[0]?.updatedAt).toBe(changedAt);
 
     // Bad bodies: 400 before anything else.
     for (const body of [{}, { nope: 1 }, { name: '' }, { category: 'cloud' }, { id: 'x' }]) {
@@ -270,9 +248,9 @@ describe('assets', () => {
       after: null,
     });
     expect(await list(admin)).toEqual([]);
-    expect(loadAssets(h.db, assessmentId)).toEqual([]);
+    expect(await loadAssets(h.db, assessmentId)).toEqual([]);
     // The row is kept, soft-removed.
-    const rows = h.db.select().from(asset).all();
+    const rows = await h.db.select().from(asset);
     expect(rows).toHaveLength(1);
     expect(rows[0]?.removedAt).toBe(h.clock.now().toISOString());
 
@@ -284,7 +262,7 @@ describe('assets', () => {
     expect(await events(admin, server.id)).toHaveLength(3);
 
     // Every event ties back to the assessment.
-    const stored = h.db.select().from(auditEvent).all();
+    const stored = await h.db.select().from(auditEvent);
     for (const row of stored.filter((e) => e.entityType === 'asset')) {
       expect(row.assessmentId).toBe(assessmentId);
     }
@@ -321,7 +299,7 @@ describe('assets', () => {
     expect((await carl.delete(`${URL}/${made.id}`)).statusCode).toBe(204);
 
     // No assessment: 404, but a bad body is still a 400 first.
-    dropAssessment(h);
+    await h.removeAssessments();
     expect((await admin.get(URL)).statusCode).toBe(404);
     expect((await admin.post(URL, { name: 'X', category: 'cui' })).statusCode).toBe(404);
     expect((await admin.post(URL, { name: '', category: 'cui' })).statusCode).toBe(400);
@@ -363,71 +341,25 @@ describe('assets', () => {
   });
 
   it('persists across restart', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'rampart-assets-'));
-    cleanups.push(() => {
-      rmSync(dir, { recursive: true, force: true });
+    const { h, admin } = await world();
+    await create(admin, { name: 'Laptop', category: 'cui', owner: 'IT' });
+    const gone = await create(admin, { name: 'Old', category: 'spa' });
+    await create(admin, {
+      name: 'Kiosk',
+      category: 'out_of_scope',
+      outOfScopeJustification: 'Public',
     });
-    const path = join(dir, 'rampart.sqlite');
-    const now = () => START;
-
-    function start(): { app: FastifyInstance; handle: DbHandle } {
-      const handle = openDb(path);
-      runMigrations(handle.db);
-      const config = loadConfig({
-        DATABASE_PATH: path,
-        LOG_LEVEL: 'silent',
-        RAMPART_SECRET_KEY: HARNESS_SECRET_KEY,
-      });
-      const app = buildApp({ config, db: handle.db, now, store: createMemoryStore() });
-      cleanups.push(async () => {
-        await app.close();
-        if (handle.sqlite.open) handle.sqlite.close();
-      });
-      return { app, handle };
-    }
-
-    // Setup or sign-in, then the MFA step as a user would, the secret kept across the restart.
-    const secrets: MfaSecrets = new Map();
-    async function session(app: FastifyInstance, url: string, payload: unknown) {
-      return signInThroughApi(app, url, payload, { at: now(), secrets });
-    }
-
-    const first = start();
-    const headers = { ...(await session(first.app, '/api/setup', ADMIN)) };
-    const json = { ...headers, 'content-type': 'application/json' };
-    const post = (payload: unknown) =>
-      first.app.inject({
-        method: 'POST',
-        url: URL,
-        headers: json,
-        payload: JSON.stringify(payload),
-      });
-    assetOf(await post({ name: 'Laptop', category: 'cui', owner: 'IT' }), 201);
-    const gone = assetOf(await post({ name: 'Old', category: 'spa' }), 201);
-    assetOf(
-      await post({ name: 'Kiosk', category: 'out_of_scope', outOfScopeJustification: 'Public' }),
-      201,
-    );
-    const removed = await first.app.inject({
-      method: 'DELETE',
-      url: `${URL}/${gone.id}`,
-      headers,
-    });
-    expect(removed.statusCode).toBe(204);
-    const before = assetsResponseSchema.parse(
-      (await first.app.inject({ method: 'GET', url: URL, headers })).json(),
-    ).assets;
+    expect((await admin.delete(`${URL}/${gone.id}`)).statusCode).toBe(204);
+    const before = await list(admin);
     expect(before.map((a) => a.name)).toEqual(['Laptop', 'Kiosk']);
-    await first.app.close();
-    first.handle.sqlite.close();
 
-    const second = start();
-    const again = await session(second.app, '/api/session', {
-      email: ADMIN.email,
-      password: ADMIN.password,
-    });
-    const read = await second.app.inject({ method: 'GET', url: URL, headers: again });
-    expect(read.statusCode, read.body).toBe(200);
-    expect(assetsResponseSchema.parse(read.json()).assets).toEqual(before);
+    // A restart: a new app on the same database; sign in again.
+    const again = await h.reopen();
+    harnesses.push(again);
+    const client = await again.signIn(ADMIN.email, ADMIN.password);
+    expect(await list(client)).toEqual(before);
+    // The removal is soft: the row is still stored.
+    const stored = await again.db.select().from(asset);
+    expect(stored.find((row) => row.id === gone.id)?.removedAt).not.toBeNull();
   });
 });

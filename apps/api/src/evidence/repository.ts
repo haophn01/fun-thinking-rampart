@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { loadCatalog, type ObjectiveId } from '@rampart/catalog';
 import { and, desc, eq, inArray, max } from 'drizzle-orm';
-import { alias } from 'drizzle-orm/sqlite-core';
-import type { AppDb } from '../../db/client';
-import { evidenceItem, evidenceLink, evidenceVersion, user } from '../../db/schema';
+import { alias, first, writeTx, type AppDb } from '../db';
+import { evidenceItem, evidenceLink, evidenceVersion, user } from '../db/tables';
 import { StorageError, sha256Hex, type FileStore } from '../../storage';
 import { findActiveAssessment, type Actor } from '../assessment/repository';
 import { recordAudit } from '../audit/record';
@@ -67,28 +66,31 @@ export function normalizeObjectiveIds(ids: readonly string[]): ObjectiveId[] {
   return [...new Set(ids)].sort((a, b) => (known.get(a) ?? 0) - (known.get(b) ?? 0));
 }
 
-function activeAssessmentId(db: Reader): string {
-  const row = findActiveAssessment(db);
+async function activeAssessmentId(db: Reader): Promise<string> {
+  const row = await findActiveAssessment(db);
   if (!row) throw new AppError('not_found', 'There is no assessment yet. Run setup first.');
   return row.id;
 }
 
-function requireItem(db: Reader, id: string): ItemRow {
-  const row = db
-    .select()
-    .from(evidenceItem)
-    .where(and(eq(evidenceItem.id, id), eq(evidenceItem.assessmentId, activeAssessmentId(db))))
-    .get();
+async function requireItem(db: Reader, id: string): Promise<ItemRow> {
+  const row = first(
+    await db
+      .select()
+      .from(evidenceItem)
+      .where(
+        and(eq(evidenceItem.id, id), eq(evidenceItem.assessmentId, await activeAssessmentId(db))),
+      )
+      .limit(1),
+  );
   if (!row) throw new AppError('not_found', 'No such evidence item.');
   return row;
 }
 
-function linkedObjectives(db: Reader, id: string): ObjectiveId[] {
-  const rows = db
+async function linkedObjectives(db: Reader, id: string): Promise<ObjectiveId[]> {
+  const rows = await db
     .select({ objectiveId: evidenceLink.objectiveId })
     .from(evidenceLink)
-    .where(eq(evidenceLink.evidenceId, id))
-    .all();
+    .where(eq(evidenceLink.evidenceId, id));
   const known = positions();
   return rows
     .map((r) => r.objectiveId)
@@ -97,16 +99,18 @@ function linkedObjectives(db: Reader, id: string): ObjectiveId[] {
 
 const versionAuthor = alias(user, 'version_author');
 
-function versionsOf(db: Reader, ids: readonly string[]): Map<string, EvidenceVersion[]> {
+async function versionsOf(
+  db: Reader,
+  ids: readonly string[],
+): Promise<Map<string, EvidenceVersion[]>> {
   const byItem = new Map<string, EvidenceVersion[]>();
   if (ids.length === 0) return byItem;
-  const rows = db
+  const rows = await db
     .select({ row: evidenceVersion, authorName: versionAuthor.displayName })
     .from(evidenceVersion)
     .innerJoin(versionAuthor, eq(versionAuthor.id, evidenceVersion.createdBy))
     .where(inArray(evidenceVersion.evidenceId, [...ids]))
-    .orderBy(desc(evidenceVersion.version))
-    .all();
+    .orderBy(desc(evidenceVersion.version));
   for (const { row, authorName } of rows) {
     const common = {
       version: row.version,
@@ -134,18 +138,16 @@ function versionsOf(db: Reader, ids: readonly string[]): Map<string, EvidenceVer
   return byItem;
 }
 
-function linksOf(db: Reader, ids: readonly string[]): Map<string, ObjectiveId[]> {
+async function linksOf(db: Reader, ids: readonly string[]): Promise<Map<string, ObjectiveId[]>> {
   const byItem = new Map<string, ObjectiveId[]>();
   if (ids.length === 0) return byItem;
   const known = positions();
-  const rows = db
-    .select()
-    .from(evidenceLink)
-    .where(inArray(evidenceLink.evidenceId, [...ids]))
-    .all()
-    .sort(
-      (a, b) => (known.get(a.objectiveId) ?? Infinity) - (known.get(b.objectiveId) ?? Infinity),
-    );
+  const rows = (
+    await db
+      .select()
+      .from(evidenceLink)
+      .where(inArray(evidenceLink.evidenceId, [...ids]))
+  ).sort((a, b) => (known.get(a.objectiveId) ?? Infinity) - (known.get(b.objectiveId) ?? Infinity));
   for (const { evidenceId, objectiveId } of rows) {
     const list = byItem.get(evidenceId) ?? [];
     list.push(objectiveId);
@@ -164,8 +166,11 @@ function compareItems(a: EvidenceItem, b: EvidenceItem): number {
   return 0;
 }
 
-function loadItems(db: Reader, filter: { id?: string; objectiveId?: string }): EvidenceItem[] {
-  const assessmentId = activeAssessmentId(db);
+async function loadItems(
+  db: Reader,
+  filter: { id?: string; objectiveId?: string },
+): Promise<EvidenceItem[]> {
+  const assessmentId = await activeAssessmentId(db);
   const conditions = [eq(evidenceItem.assessmentId, assessmentId)];
   if (filter.id !== undefined) conditions.push(eq(evidenceItem.id, filter.id));
   if (filter.objectiveId !== undefined) {
@@ -175,15 +180,14 @@ function loadItems(db: Reader, filter: { id?: string; objectiveId?: string }): E
       .where(eq(evidenceLink.objectiveId, filter.objectiveId));
     conditions.push(inArray(evidenceItem.id, linked));
   }
-  const rows = db
+  const rows = await db
     .select({ row: evidenceItem, creatorName: user.displayName })
     .from(evidenceItem)
     .innerJoin(user, eq(user.id, evidenceItem.createdBy))
-    .where(and(...conditions))
-    .all();
+    .where(and(...conditions));
   const ids = rows.map(({ row }) => row.id);
-  const versions = versionsOf(db, ids);
-  const links = linksOf(db, ids);
+  const versions = await versionsOf(db, ids);
+  const links = await linksOf(db, ids);
   return rows
     .map(({ row, creatorName }) => ({
       id: row.id,
@@ -199,20 +203,20 @@ function loadItems(db: Reader, filter: { id?: string; objectiveId?: string }): E
     .sort(compareItems);
 }
 
-function readItem(db: Reader, id: string): EvidenceItem {
-  const [item] = loadItems(db, { id });
+async function readItem(db: Reader, id: string): Promise<EvidenceItem> {
+  const [item] = await loadItems(db, { id });
   if (!item) throw new AppError('not_found', 'No such evidence item.');
   return item;
 }
 
 /** `GET /api/evidence`. An `objectiveId` not in the catalog is a 400. */
-export function listEvidence(db: Reader, objectiveId?: string): EvidenceItem[] {
+export async function listEvidence(db: Reader, objectiveId?: string): Promise<EvidenceItem[]> {
   if (objectiveId !== undefined && !isCatalogObjective(objectiveId)) {
     throw new AppError('validation_failed', `${objectiveId} is not in the catalog.`, {
       details: [{ path: ['objectiveId'], message: 'Not in the catalog' }],
     });
   }
-  return loadItems(db, objectiveId === undefined ? {} : { objectiveId });
+  return await loadItems(db, objectiveId === undefined ? {} : { objectiveId });
 }
 
 function audit(actor: Actor, assessmentId: string, id: string) {
@@ -227,31 +231,33 @@ function audit(actor: Actor, assessmentId: string, id: string) {
 }
 
 /** `POST /api/evidence`. The CUI flag is fixed from here on. */
-export function createEvidence(db: AppDb, body: CreateEvidenceRequest, actor: Actor): EvidenceItem {
+export function createEvidence(
+  db: AppDb,
+  body: CreateEvidenceRequest,
+  actor: Actor,
+): Promise<EvidenceItem> {
   const objectiveIds = normalizeObjectiveIds(body.objectiveIds);
-  return db.transaction((tx) => {
-    const assessmentId = activeAssessmentId(tx);
+  return writeTx(db, async (tx) => {
+    const assessmentId = await activeAssessmentId(tx);
     const id = randomUUID();
     const stamp = actor.now.toISOString();
-    tx.insert(evidenceItem)
-      .values({
-        id,
-        assessmentId,
-        title: body.title,
-        description: body.description,
-        containsCui: body.containsCui,
-        createdBy: actor.userId,
-        createdAt: stamp,
-        updatedBy: actor.userId,
-        updatedAt: stamp,
-      })
-      .run();
+    await tx.insert(evidenceItem).values({
+      id,
+      assessmentId,
+      title: body.title,
+      description: body.description,
+      containsCui: body.containsCui,
+      createdBy: actor.userId,
+      createdAt: stamp,
+      updatedBy: actor.userId,
+      updatedAt: stamp,
+    });
     if (objectiveIds.length > 0) {
-      tx.insert(evidenceLink)
-        .values(objectiveIds.map((objectiveId) => ({ evidenceId: id, objectiveId })))
-        .run();
+      await tx
+        .insert(evidenceLink)
+        .values(objectiveIds.map((objectiveId) => ({ evidenceId: id, objectiveId })));
     }
-    recordAudit(tx, {
+    await recordAudit(tx, {
       ...audit(actor, assessmentId, id),
       action: 'evidence.created',
       before: null,
@@ -262,15 +268,15 @@ export function createEvidence(db: AppDb, body: CreateEvidenceRequest, actor: Ac
         objectiveIds,
       },
     });
-    return readItem(tx, id);
+    return await readItem(tx, id);
   });
 }
 
-function touch(tx: Pick<AppDb, 'update'>, id: string, actor: Actor): void {
-  tx.update(evidenceItem)
+async function touch(tx: Pick<AppDb, 'update'>, id: string, actor: Actor): Promise<void> {
+  await tx
+    .update(evidenceItem)
     .set({ updatedBy: actor.userId, updatedAt: actor.now.toISOString() })
-    .where(eq(evidenceItem.id, id))
-    .run();
+    .where(eq(evidenceItem.id, id));
 }
 
 /** `PATCH /api/evidence/:id`: title and description. Only changed fields are written and audited. */
@@ -279,9 +285,9 @@ export function patchEvidence(
   id: string,
   body: PatchEvidenceRequest,
   actor: Actor,
-): EvidenceItem {
-  return db.transaction((tx) => {
-    const current = requireItem(tx, id);
+): Promise<EvidenceItem> {
+  return writeTx(db, async (tx) => {
+    const current = await requireItem(tx, id);
     const before: Record<string, string | null> = {};
     const after: Record<string, string | null> = {};
     if (body.title !== undefined && body.title !== current.title) {
@@ -293,16 +299,16 @@ export function patchEvidence(
       after.description = body.description;
     }
     if (Object.keys(after).length > 0) {
-      tx.update(evidenceItem).set(after).where(eq(evidenceItem.id, id)).run();
-      touch(tx, id, actor);
-      recordAudit(tx, {
+      await tx.update(evidenceItem).set(after).where(eq(evidenceItem.id, id));
+      await touch(tx, id, actor);
+      await recordAudit(tx, {
         ...audit(actor, current.assessmentId, id),
         action: 'evidence.updated',
         before,
         after,
       });
     }
-    return readItem(tx, id);
+    return await readItem(tx, id);
   });
 }
 
@@ -312,55 +318,58 @@ export function putEvidenceObjectives(
   id: string,
   ids: readonly string[],
   actor: Actor,
-): EvidenceItem {
+): Promise<EvidenceItem> {
   const next = normalizeObjectiveIds(ids);
-  return db.transaction((tx) => {
-    const current = requireItem(tx, id);
-    const previous = linkedObjectives(tx, id);
+  return writeTx(db, async (tx) => {
+    const current = await requireItem(tx, id);
+    const previous = await linkedObjectives(tx, id);
     const same = previous.length === next.length && previous.every((o, i) => o === next[i]);
     if (!same) {
-      tx.delete(evidenceLink).where(eq(evidenceLink.evidenceId, id)).run();
+      await tx.delete(evidenceLink).where(eq(evidenceLink.evidenceId, id));
       if (next.length > 0) {
-        tx.insert(evidenceLink)
-          .values(next.map((objectiveId) => ({ evidenceId: id, objectiveId })))
-          .run();
+        await tx
+          .insert(evidenceLink)
+          .values(next.map((objectiveId) => ({ evidenceId: id, objectiveId })));
       }
-      touch(tx, id, actor);
-      recordAudit(tx, {
+      await touch(tx, id, actor);
+      await recordAudit(tx, {
         ...audit(actor, current.assessmentId, id),
         action: 'evidence.links_updated',
         before: { objectiveIds: previous },
         after: { objectiveIds: next },
       });
     }
-    return readItem(tx, id);
+    return await readItem(tx, id);
   });
 }
 
 type VersionRow = typeof evidenceVersion.$inferSelect;
 
-function newestVersion(db: Reader, id: string): VersionRow | undefined {
-  return db
-    .select()
-    .from(evidenceVersion)
-    .where(eq(evidenceVersion.evidenceId, id))
-    .orderBy(desc(evidenceVersion.version))
-    .limit(1)
-    .get();
+async function newestVersion(db: Reader, id: string): Promise<VersionRow | undefined> {
+  return first(
+    await db
+      .select()
+      .from(evidenceVersion)
+      .where(eq(evidenceVersion.evidenceId, id))
+      .orderBy(desc(evidenceVersion.version))
+      .limit(1),
+  );
 }
 
-function nextVersion(db: Reader, id: string): number {
-  const row = db
-    .select({ top: max(evidenceVersion.version) })
-    .from(evidenceVersion)
-    .where(eq(evidenceVersion.evidenceId, id))
-    .get();
+async function nextVersion(db: Reader, id: string): Promise<number> {
+  const row = first(
+    await db
+      .select({ top: max(evidenceVersion.version) })
+      .from(evidenceVersion)
+      .where(eq(evidenceVersion.evidenceId, id))
+      .limit(1),
+  );
   return (row?.top ?? 0) + 1;
 }
 
 /** The item for a file upload: 404 when unknown, 409 `cui_file_refused` when flagged CUI. */
-function fileTarget(db: Reader, id: string): ItemRow {
-  const item = requireItem(db, id);
+async function fileTarget(db: Reader, id: string): Promise<ItemRow> {
+  const item = await requireItem(db, id);
   if (item.containsCui) {
     throw new AppError(
       'cui_file_refused',
@@ -387,35 +396,33 @@ export async function addFileVersion(
   upload: Upload,
   actor: Actor,
 ): Promise<VersionResult> {
-  fileTarget(db, id);
+  await fileTarget(db, id);
   const sha256 = sha256Hex(upload.bytes);
-  if (isRepeatFile(newestVersion(db, id), upload.fileName, sha256)) {
-    return { item: readItem(db, id), created: false };
+  if (isRepeatFile(await newestVersion(db, id), upload.fileName, sha256)) {
+    return { item: await readItem(db, id), created: false };
   }
   const stored = await store.put(upload.bytes);
 
   // Checked again in the transaction: the item and its newest version may have moved on.
-  return db.transaction((tx) => {
-    const item = fileTarget(tx, id);
-    if (isRepeatFile(newestVersion(tx, id), upload.fileName, stored.sha256)) {
-      return { item: readItem(tx, id), created: false };
+  return writeTx(db, async (tx) => {
+    const item = await fileTarget(tx, id);
+    if (isRepeatFile(await newestVersion(tx, id), upload.fileName, stored.sha256)) {
+      return { item: await readItem(tx, id), created: false };
     }
-    const version = nextVersion(tx, id);
-    tx.insert(evidenceVersion)
-      .values({
-        evidenceId: id,
-        version,
-        containsCui: false,
-        fileName: upload.fileName,
-        size: stored.size,
-        sha256: stored.sha256,
-        storageKey: stored.key,
-        createdBy: actor.userId,
-        createdAt: actor.now.toISOString(),
-      })
-      .run();
-    touch(tx, id, actor);
-    recordAudit(tx, {
+    const version = await nextVersion(tx, id);
+    await tx.insert(evidenceVersion).values({
+      evidenceId: id,
+      version,
+      containsCui: false,
+      fileName: upload.fileName,
+      size: stored.size,
+      sha256: stored.sha256,
+      storageKey: stored.key,
+      createdBy: actor.userId,
+      createdAt: actor.now.toISOString(),
+    });
+    await touch(tx, id, actor);
+    await recordAudit(tx, {
       ...audit(actor, item.assessmentId, id),
       action: 'evidence.version_added',
       before: null,
@@ -427,7 +434,7 @@ export async function addFileVersion(
         sha256: stored.sha256,
       },
     });
-    return { item: readItem(tx, id), created: true };
+    return { item: await readItem(tx, id), created: true };
   });
 }
 
@@ -441,39 +448,37 @@ export function addReference(
   id: string,
   body: AddReferenceRequest,
   actor: Actor,
-): VersionResult {
-  return db.transaction((tx) => {
-    const item = requireItem(tx, id);
+): Promise<VersionResult> {
+  return writeTx(db, async (tx) => {
+    const item = await requireItem(tx, id);
     if (!item.containsCui) {
       throw new AppError(
         'evidence_not_cui',
         "This item isn't flagged as containing CUI, so it holds files, not references.",
       );
     }
-    const newest = newestVersion(tx, id);
+    const newest = await newestVersion(tx, id);
     if (newest?.referenceLocation === body.location && newest.referenceNote === body.note) {
-      return { item: readItem(tx, id), created: false };
+      return { item: await readItem(tx, id), created: false };
     }
-    const version = nextVersion(tx, id);
-    tx.insert(evidenceVersion)
-      .values({
-        evidenceId: id,
-        version,
-        containsCui: true,
-        referenceLocation: body.location,
-        referenceNote: body.note,
-        createdBy: actor.userId,
-        createdAt: actor.now.toISOString(),
-      })
-      .run();
-    touch(tx, id, actor);
-    recordAudit(tx, {
+    const version = await nextVersion(tx, id);
+    await tx.insert(evidenceVersion).values({
+      evidenceId: id,
+      version,
+      containsCui: true,
+      referenceLocation: body.location,
+      referenceNote: body.note,
+      createdBy: actor.userId,
+      createdAt: actor.now.toISOString(),
+    });
+    await touch(tx, id, actor);
+    await recordAudit(tx, {
       ...audit(actor, item.assessmentId, id),
       action: 'evidence.version_added',
       before: null,
       after: { version, kind: 'reference', location: body.location, note: body.note },
     });
-    return { item: readItem(tx, id), created: true };
+    return { item: await readItem(tx, id), created: true };
   });
 }
 
@@ -488,12 +493,14 @@ export async function readFileVersion(
   id: string,
   version: number,
 ): Promise<{ bytes: Uint8Array; fileName: string }> {
-  requireItem(db, id);
-  const row = db
-    .select()
-    .from(evidenceVersion)
-    .where(and(eq(evidenceVersion.evidenceId, id), eq(evidenceVersion.version, version)))
-    .get();
+  await requireItem(db, id);
+  const row = first(
+    await db
+      .select()
+      .from(evidenceVersion)
+      .where(and(eq(evidenceVersion.evidenceId, id), eq(evidenceVersion.version, version)))
+      .limit(1),
+  );
   if (
     !row ||
     row.containsCui ||

@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { AppDb } from '../../db/client';
-import { auditEvent } from '../../db/schema';
+import { first, inWriteTx, type AppTx } from '../db';
+import { auditEvent } from '../db/tables';
 import { auditHash, latestAuditHash } from './chain';
 
 /** One change to record. `before` and `after` hold only the fields that changed. */
@@ -22,8 +22,8 @@ export interface AuditEventInput {
   requestId?: string | null;
 }
 
-/** The app's database or a transaction from `db.transaction(...)`. It reads the chain's newest hash. */
-export type AuditWriter = Pick<AppDb, 'insert' | 'select'>;
+/** The caller's write transaction: the event reads the chain's newest hash and inserts in it. */
+export type AuditWriter = Pick<AppTx, 'insert' | 'select'>;
 
 /** Keys removed from `before` and `after` at any depth, so secrets never reach the audit log. */
 export const SECRET_KEYS: ReadonlySet<string> = new Set([
@@ -37,8 +37,9 @@ export const SECRET_KEYS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Appends one audit event and returns its id. Pass the caller's transaction so the event and
- * the change commit or roll back together; an insert failure throws, which rolls both back.
+ * Appends one audit event and returns its id. Pass the caller's `writeTx` transaction so the
+ * event and the change commit or roll back together; an insert failure throws, which rolls both
+ * back. Outside a `writeTx` it throws `recordAudit must run inside writeTx` and writes nothing.
  * The event joins the hash chain: `prev_hash` is the newest hashed event's hash (null for the
  * first), read in the same transaction, and `hash` is `auditHash` of the stored values.
  *
@@ -47,14 +48,15 @@ export const SECRET_KEYS: ReadonlySet<string> = new Set([
  * are null (a sign-in, a password reset) has nothing to compare and is always written. The
  * comparison runs before secrets are stripped, so a change only to a secret is still recorded.
  */
-export function recordAudit(db: AuditWriter, event: AuditEventInput): number | null {
+export async function recordAudit(db: AuditWriter, event: AuditEventInput): Promise<number | null> {
+  if (!inWriteTx()) throw new Error('recordAudit must run inside writeTx');
   const at = event.at.toISOString();
   const before = toJson(event.before);
   const after = toJson(event.after);
   if (before !== null && after !== null && isDeepStrictEqual(before, after)) return null;
 
   const fields = {
-    prevHash: latestAuditHash(db),
+    prevHash: await latestAuditHash(db),
     at,
     actorUserId: event.actorUserId,
     assessmentId: event.assessmentId ?? null,
@@ -65,11 +67,14 @@ export function recordAudit(db: AuditWriter, event: AuditEventInput): number | n
     after: after === null ? null : JSON.stringify(stripSecrets(after)),
     requestId: event.requestId ?? null,
   };
-  const result = db
-    .insert(auditEvent)
-    .values({ ...fields, hash: auditHash(fields) })
-    .run();
-  return Number(result.lastInsertRowid);
+  const inserted = first(
+    await db
+      .insert(auditEvent)
+      .values({ ...fields, hash: auditHash(fields) })
+      .returning({ id: auditEvent.id }),
+  );
+  if (inserted === undefined) throw new Error('the audit insert returned no row');
+  return inserted.id;
 }
 
 /** Returns a copy of `value` with every `SECRET_KEYS` key removed, at any depth. */

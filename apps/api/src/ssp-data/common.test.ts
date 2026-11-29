@@ -1,25 +1,44 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { FastifyRequest } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
-import { openDb, runMigrations, type DbHandle } from '../../db/client';
+import { assessment } from '../db/tables';
 import { AppError } from '../errors';
 import type { ApiDeps } from '../routes';
+import { createHarness, type Harness } from '../testing/harness';
 import { actorOf, changedFields, newId, requireAssessmentId, utcDate } from './common';
 
-const open: DbHandle[] = [];
+const open: Harness[] = [];
 
-afterEach(() => {
-  for (const handle of open.splice(0)) if (handle.sqlite.open) handle.sqlite.close();
+afterEach(async () => {
+  for (const h of open.splice(0)) await h.close();
 });
 
-function migrated(): DbHandle {
-  const handle = openDb(':memory:');
-  open.push(handle);
-  runMigrations(handle.db);
-  return handle;
+async function harness(): Promise<Harness> {
+  const h = await createHarness();
+  open.push(h);
+  return h;
+}
+
+const SRC = fileURLToPath(new URL('..', import.meta.url));
+
+/** Every .ts file under a folder of src/, as paths relative to src/. */
+function sourceFiles(folder: string): string[] {
+  const out: string[] = [];
+  const walk = (dir: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) walk(path);
+      else if (entry.name.endsWith('.ts')) out.push(relative(SRC, path).split(sep).join('/'));
+    }
+  };
+  walk(join(SRC, folder));
+  return out;
 }
 
 describe('ssp-data common', () => {
-  it('shared helpers', () => {
+  it('shared helpers', async () => {
     // utcDate: the UTC day, whatever the offset the instant was written with.
     expect(utcDate(new Date('2026-11-25T23:59:59.999Z'))).toBe('2026-11-25');
     expect(utcDate(new Date('2026-11-26T00:00:00.000Z'))).toBe('2026-11-26');
@@ -28,22 +47,21 @@ describe('ssp-data common', () => {
     expect(utcDate(new Date('2028-02-29T12:00:00.000Z'))).toBe('2028-02-29');
 
     // requireAssessmentId: not_found with no assessment, else the earliest-created one.
-    const handle = migrated();
+    const h = await harness();
     let thrown: unknown;
     try {
-      requireAssessmentId(handle.db);
+      await requireAssessmentId(h.db);
     } catch (error) {
       thrown = error;
     }
     expect(thrown).toBeInstanceOf(AppError);
     expect((thrown as AppError).code).toBe('not_found');
     expect((thrown as AppError).statusCode).toBe(404);
-    const add = handle.sqlite.prepare(
-      `insert into assessment (id, catalog_version, created_at, updated_at) values (?, 'v', ?, ?)`,
-    );
-    add.run('later', '2026-11-25T00:00:00.001Z', '2026-11-25T00:00:00.001Z');
-    add.run('first', '2026-11-25T00:00:00.000Z', '2026-11-25T00:00:00.000Z');
-    expect(requireAssessmentId(handle.db)).toBe('first');
+    const add = (id: string, at: string) =>
+      h.db.insert(assessment).values({ id, catalogVersion: 'v', createdAt: at, updatedAt: at });
+    await add('later', '2026-11-25T00:00:00.001Z');
+    await add('first', '2026-11-25T00:00:00.000Z');
+    expect(await requireAssessmentId(h.db)).toBe('first');
 
     // changedFields: undefined means "not sent", equal values are no change, null is a value.
     const current = { name: 'Server', owner: null as string | null, count: 2, kept: 'x' };
@@ -111,5 +129,72 @@ describe('ssp-data common', () => {
     expect((thrown as AppError).code).toBe('unauthenticated');
     expect((thrown as AppError).statusCode).toBe(401);
     expect(ticks).toBe(1);
+  });
+});
+
+describe('ssp-data routes', () => {
+  it('actorOf is shared', () => {
+    const routes = sourceFiles('ssp-data').filter(
+      (file) => file.endsWith('/routes.ts') && file.split('/').length === 3,
+    );
+    // Every folder's routes.ts, and the SSP export's.
+    expect(routes.length).toBeGreaterThanOrEqual(7);
+    for (const file of [...routes, 'ssp/routes.ts']) {
+      const text = readFileSync(join(SRC, file), 'utf8');
+      expect(text, `${file} gets actorOf from common`).toMatch(
+        /import \{[^}]*\bactorOf\b[^}]*\} from '(\.\.\/)+(ssp-data\/)?common'/,
+      );
+      expect(text, `${file} has no copy of actorOf`).not.toMatch(/function actorOf/);
+    }
+  });
+});
+
+describe('the pg-port marker', () => {
+  it('no ssp-data, ssp or route matrix file carries it', () => {
+    const files = [
+      ...sourceFiles('ssp-data'),
+      ...sourceFiles('ssp'),
+      'security/route-matrix.ts',
+      'security/route-matrix.test.ts',
+    ];
+    expect(files.length).toBeGreaterThan(20);
+    const marked = files.filter((file) =>
+      readFileSync(join(SRC, file), 'utf8').startsWith('// pg-port: sqlite-sync'),
+    );
+    expect(marked).toEqual([]);
+  });
+});
+
+describe('SSP collections have a total order', () => {
+  it('lists rows created at the same instant in id order', async () => {
+    const h = await harness();
+    const admin = await h.setupAdmin();
+    const item = await admin.post('/api/evidence', {
+      title: 'Diagram source',
+      description: null,
+      containsCui: false,
+    });
+    expect(item.statusCode, item.body).toBe(201);
+    const evidenceId = item.json<{ item: { id: string } }>().item.id;
+    // Same name, same instant (the clock does not move): only the id is left to order them.
+    // Random v4 ids make an unordered read all but certain to differ from id order with eight rows.
+    const bodies: Record<string, unknown> = {
+      roles: { title: 'Operator', userCount: 1, privileged: false },
+      assets: { name: 'Laptop', category: 'cui' },
+      diagrams: { evidenceId, kind: 'network', caption: 'Network', version: null },
+      providers: { name: 'Cloud', providerType: 'cloud' },
+    };
+    for (const [collection, body] of Object.entries(bodies)) {
+      for (let i = 0; i < 8; i += 1) {
+        const created = await admin.post(`/api/ssp/${collection}`, body);
+        expect(created.statusCode, `${collection}: ${created.body}`).toBe(201);
+      }
+      const listed = await admin.get(`/api/ssp/${collection}`);
+      expect(listed.statusCode, listed.body).toBe(200);
+      const rows = listed.json<Record<string, { id: string }[]>>()[collection] ?? [];
+      const ids = rows.map((row) => row.id);
+      expect(ids, collection).toHaveLength(8);
+      expect(ids, `${collection} in id order`).toEqual([...ids].sort());
+    }
   });
 });

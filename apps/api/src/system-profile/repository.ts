@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
-import type { AppDb } from '../../db/client';
-import { systemProfile, user } from '../../db/schema';
+import { first, writeTx, type AppDb } from '../db';
+import { systemProfile, user } from '../db/tables';
 import { findActiveAssessment, type Actor } from '../assessment/repository';
 import { recordAudit } from '../audit/record';
 import {
@@ -19,8 +19,8 @@ const FIELD_KEYS: readonly SystemProfileFieldKey[] = SYSTEM_PROFILE_FIELDS.map((
 
 const EMPTY_FIELDS = Object.fromEntries(FIELD_KEYS.map((key) => [key, null])) as Fields;
 
-function requireAssessmentId(db: Reader): string {
-  const row = findActiveAssessment(db);
+async function requireAssessmentId(db: Reader): Promise<string> {
+  const row = await findActiveAssessment(db);
   if (!row) throw new AppError('not_found', 'There is no assessment yet. Run setup first.');
   return row.id;
 }
@@ -29,13 +29,15 @@ function requireAssessmentId(db: Reader): string {
  * The system profile of an assessment: the one read path (the routes and the SSP export use it).
  * With no saved row, every field, `updatedAt` and `updatedBy` is null.
  */
-export function loadSystemProfile(db: Reader, assessmentId: string): SystemProfile {
-  const row = db
-    .select({ profile: systemProfile, updatedByName: user.displayName })
-    .from(systemProfile)
-    .innerJoin(user, eq(user.id, systemProfile.updatedBy))
-    .where(eq(systemProfile.assessmentId, assessmentId))
-    .get();
+export async function loadSystemProfile(db: Reader, assessmentId: string): Promise<SystemProfile> {
+  const row = first(
+    await db
+      .select({ profile: systemProfile, updatedByName: user.displayName })
+      .from(systemProfile)
+      .innerJoin(user, eq(user.id, systemProfile.updatedBy))
+      .where(eq(systemProfile.assessmentId, assessmentId))
+      .limit(1),
+  );
   if (!row) return { ...EMPTY_FIELDS, updatedAt: null, updatedBy: null };
   const fields = Object.fromEntries(FIELD_KEYS.map((key) => [key, row.profile[key]])) as Fields;
   return {
@@ -46,8 +48,8 @@ export function loadSystemProfile(db: Reader, assessmentId: string): SystemProfi
 }
 
 /** `GET /api/system-profile`. Throws `not_found` when there is no assessment. */
-export function readSystemProfile(db: Reader): SystemProfile {
-  return loadSystemProfile(db, requireAssessmentId(db));
+export async function readSystemProfile(db: Reader): Promise<SystemProfile> {
+  return await loadSystemProfile(db, await requireAssessmentId(db));
 }
 
 /**
@@ -59,10 +61,10 @@ export function patchSystemProfile(
   db: AppDb,
   body: PatchSystemProfileRequest,
   actor: Actor,
-): SystemProfile {
-  return db.transaction((tx) => {
-    const assessmentId = requireAssessmentId(tx);
-    const current = loadSystemProfile(tx, assessmentId);
+): Promise<SystemProfile> {
+  return writeTx(db, async (tx) => {
+    const assessmentId = await requireAssessmentId(tx);
+    const current = await loadSystemProfile(tx, assessmentId);
     const before: Partial<Fields> = {};
     const after: Partial<Fields> = {};
     for (const key of FIELD_KEYS) {
@@ -77,16 +79,14 @@ export function patchSystemProfile(
     const stamp = { updatedBy: actor.userId, updatedAt: actor.now.toISOString() };
     const isFirstSave = current.updatedAt === null;
     if (isFirstSave) {
-      tx.insert(systemProfile)
-        .values({ ...EMPTY_FIELDS, ...after, ...stamp, assessmentId })
-        .run();
+      await tx.insert(systemProfile).values({ ...EMPTY_FIELDS, ...after, ...stamp, assessmentId });
     } else {
-      tx.update(systemProfile)
+      await tx
+        .update(systemProfile)
         .set({ ...after, ...stamp })
-        .where(eq(systemProfile.assessmentId, assessmentId))
-        .run();
+        .where(eq(systemProfile.assessmentId, assessmentId));
     }
-    recordAudit(tx, {
+    await recordAudit(tx, {
       at: actor.now,
       actorUserId: actor.userId,
       assessmentId,
@@ -97,6 +97,6 @@ export function patchSystemProfile(
       after,
       requestId: actor.requestId,
     });
-    return loadSystemProfile(tx, assessmentId);
+    return await loadSystemProfile(tx, assessmentId);
   });
 }

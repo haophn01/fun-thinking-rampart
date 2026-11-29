@@ -1,5 +1,5 @@
 import { getFips } from 'node:crypto';
-import type { Config } from '../config';
+import { type Config, databaseUsesTls } from '../config';
 
 /** What `assertSafeStartup` asks about the running process; tests inject their own answer. */
 export interface StartupProbe {
@@ -42,6 +42,31 @@ const STARTUP_RULES: readonly StartupRule[] = [
       'HOSTED=true needs RAMPART_SECRET_KEY (64 hex characters); hosted mode never uses a key file',
   },
   {
+    // Every mode: the app keeps its data only in Postgres.
+    id: 'database-url-required',
+    broken: (config) => config.databaseUrl === null,
+    explain: 'DATABASE_URL is not set: Rampart keeps its data in Postgres (see the Smoke recipe)',
+  },
+  {
+    id: 'hosted-database-tls',
+    broken: (config) =>
+      config.hosted && config.databaseUrl !== null && !databaseUsesTls(config.databaseUrl),
+    explain:
+      'HOSTED=true needs DATABASE_URL with sslmode=require, verify-ca or verify-full (TLS to the database)',
+  },
+  {
+    // Whatever DATABASE_URL is: a hosted config without either breaks database-url-required too.
+    id: 'hosted-needs-object-store',
+    broken: (config) => config.hosted && config.s3 === null,
+    explain: 'HOSTED=true needs the S3_ settings; a hosted app never keeps files in STORAGE_PATH',
+  },
+  {
+    id: 'hosted-s3-https',
+    broken: (config) =>
+      config.hosted && config.s3 !== null && new URL(config.s3.endpoint).protocol !== 'https:',
+    explain: 'HOSTED=true needs an https S3_ENDPOINT',
+  },
+  {
     // Local and hosted alike. The probe is asked only when FIPS is required.
     id: 'fips-required-not-enabled',
     broken: (config, probe) => config.fipsMode === 'required' && !probe.fipsEnabled(),
@@ -62,9 +87,10 @@ export class StartupCheckError extends Error {
 }
 
 /**
- * Refuses unsafe hosted combinations, and FIPS_MODE=required without FIPS crypto. `server.ts`
- * calls it before opening the database; `buildApp` never does, so tests can build any
- * combination. Local mode passes unless FIPS is required and missing.
+ * Refuses a config without DATABASE_URL, unsafe hosted combinations, and FIPS_MODE=required
+ * without FIPS crypto. `server.ts` calls it before opening the database; `buildApp` never does,
+ * so tests can build any combination. Local mode with a DATABASE_URL passes unless FIPS is
+ * required and missing.
  */
 export function assertSafeStartup(config: Config, probe: StartupProbe = PROCESS_PROBE): void {
   const broken = STARTUP_RULES.filter((rule) => rule.broken(config, probe));

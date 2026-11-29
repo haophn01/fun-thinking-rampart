@@ -1,13 +1,7 @@
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
+import type { LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
-import { openDb, runMigrations, type DbHandle } from '../../../db/client';
-import { systemRole } from '../../../db/schema';
-import { createMemoryStore } from '../../../storage';
-import { buildApp } from '../../app';
-import { loadConfig } from '../../config';
+import { first } from '../../db';
+import { assessment, systemRole } from '../../db/tables';
 import {
   CSRF_HEADER,
   auditPageSchema,
@@ -19,25 +13,14 @@ import {
   type RolesResponse,
   type SystemRole,
 } from '../../contract';
-import {
-  ADMIN,
-  HARNESS_SECRET_KEY,
-  START,
-  createHarness,
-  signInThroughApi,
-  type Client,
-  type Harness,
-  type MfaSecrets,
-} from '../../testing/harness';
+import { ADMIN, createHarness, type Client, type Harness } from '../../testing/harness';
 
 const URL = '/api/ssp/roles';
 const MISSING_ID = '00000000-0000-4000-8000-000000000000';
 
 const harnesses: Harness[] = [];
-const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   for (const h of harnesses.splice(0)) await h.close();
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
 const CONTRIBUTOR = {
@@ -48,7 +31,7 @@ const CONTRIBUTOR = {
 };
 
 async function world(): Promise<{ h: Harness; admin: Client }> {
-  const h = createHarness();
+  const h = await createHarness();
   harnesses.push(h);
   const admin = await h.setupAdmin();
   return { h, admin };
@@ -79,16 +62,10 @@ function role(overrides: Record<string, unknown> = {}) {
   return { title: 'Administrator', userCount: 2, privileged: true, ...overrides };
 }
 
-function dropAssessment(h: Harness): void {
-  h.handle.sqlite.pragma('foreign_keys = OFF');
-  h.handle.sqlite.exec('DELETE FROM assessment');
-  h.handle.sqlite.pragma('foreign_keys = ON');
-}
-
 describe('ssp role routes', () => {
   it('role lifecycle', async () => {
     const { h, admin } = await world();
-    const assessmentId = h.handle.sqlite.prepare('select id from assessment').pluck().get();
+    const assessmentId = first(await h.db.select({ id: assessment.id }).from(assessment))?.id;
     const created = userResponseSchema.parse((await admin.post('/api/users', CONTRIBUTOR)).json());
     const carl = await h.signIn(CONTRIBUTOR.email, CONTRIBUTOR.password);
     const carlRef = { id: created.user.id, displayName: CONTRIBUTOR.displayName };
@@ -126,7 +103,7 @@ describe('ssp role routes', () => {
         privileged: true,
       },
     });
-    expect(h.db.select().from(systemRole).all()[0]).toMatchObject({
+    expect((await h.db.select().from(systemRole))[0]).toMatchObject({
       assessmentId,
       createdBy: created.user.id,
       updatedBy: created.user.id,
@@ -215,7 +192,7 @@ describe('ssp role routes', () => {
       after: null,
     });
     expect((await list(admin)).roles).toEqual([]);
-    const rows = h.db.select().from(systemRole).all();
+    const rows = await h.db.select().from(systemRole);
     expect(rows).toHaveLength(1);
     expect(rows[0]?.removedAt).toBe(removedAt);
 
@@ -229,7 +206,7 @@ describe('ssp role routes', () => {
     // A bad body on a removed role is still a 400 first.
     expect((await carl.patch(`${URL}/${admins.id}`, {})).statusCode).toBe(400);
     expect(await roleEvents(admin)).toHaveLength(3);
-    expect(h.db.select().from(systemRole).all()[0]?.removedAt).toBe(removedAt);
+    expect((await h.db.select().from(systemRole))[0]?.removedAt).toBe(removedAt);
   });
 
   it('access', async () => {
@@ -256,7 +233,7 @@ describe('ssp role routes', () => {
     expect((await list(admin)).roles).toEqual([made]);
 
     // No assessment: 404, but a bad body is still a 400 first.
-    dropAssessment(h);
+    await h.removeAssessments();
     expect((await admin.get(URL)).statusCode).toBe(404);
     expect(code(await admin.post(URL, role()))).toBe('not_found');
     expect((await admin.post(URL, {})).statusCode).toBe(400);
@@ -303,64 +280,19 @@ describe('ssp role routes', () => {
   });
 
   it('persists across restart', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'rampart-ssp-roles-'));
-    cleanups.push(() => {
-      rmSync(dir, { recursive: true, force: true });
-    });
-    const path = join(dir, 'rampart.sqlite');
-    let at = START.getTime();
-    const now = () => new Date(at);
-
-    function start(): { app: FastifyInstance; handle: DbHandle } {
-      const handle = openDb(path);
-      runMigrations(handle.db);
-      const config = loadConfig({
-        DATABASE_PATH: path,
-        LOG_LEVEL: 'silent',
-        RAMPART_SECRET_KEY: HARNESS_SECRET_KEY,
-      });
-      const app = buildApp({ config, db: handle.db, now, store: createMemoryStore() });
-      cleanups.push(async () => {
-        await app.close();
-        if (handle.sqlite.open) handle.sqlite.close();
-      });
-      return { app, handle };
-    }
-
-    // Setup or sign-in, then the MFA step as a user would, the secret kept across the restart.
-    const secrets: MfaSecrets = new Map();
-    async function session(app: FastifyInstance, url: string, payload: unknown) {
-      return signInThroughApi(app, url, payload, { at: now(), secrets });
-    }
-
-    const first = start();
-    const headers = await session(first.app, '/api/setup', ADMIN);
-    const write = { ...headers, 'content-type': 'application/json' };
+    const { h, admin } = await world();
     // Titles out of alphabetical order, so creation order is what the list must keep.
     for (const title of ['Zeta users', 'Alpha admins', 'Middle managers']) {
-      at += 60_000;
-      const response = await first.app.inject({
-        method: 'POST',
-        url: URL,
-        headers: write,
-        payload: JSON.stringify(role({ title, userCount: 1 })),
-      });
-      roleOf(response, 201);
+      h.clock.advance(60_000);
+      roleOf(await admin.post(URL, role({ title, userCount: 1 })), 201);
     }
-    const before = rolesResponseSchema.parse(
-      (await first.app.inject({ method: 'GET', url: URL, headers })).json(),
-    );
-    await first.app.close();
-    first.handle.sqlite.close();
+    const before = await list(admin);
 
-    const second = start();
-    const again = await session(second.app, '/api/session', {
-      email: ADMIN.email,
-      password: ADMIN.password,
-    });
-    const read = await second.app.inject({ method: 'GET', url: URL, headers: again });
-    expect(read.statusCode, read.body).toBe(200);
-    const after = rolesResponseSchema.parse(read.json());
+    // A restart: a new app on the same database and clock; sign in again.
+    const again = await h.reopen();
+    harnesses.push(again);
+    const client = await again.signIn(ADMIN.email, ADMIN.password);
+    const after = await list(client);
     expect(after).toEqual(before);
     expect(after.roles.map(({ title }) => title)).toEqual([
       'Zeta users',

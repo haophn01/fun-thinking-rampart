@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { catalogKey, loadCatalog } from '@rampart/catalog';
-import { eq, sql } from 'drizzle-orm';
+import { count, eq } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { assessment, user } from '../../db/schema';
+import { assessment, user } from '../db/tables';
 import { recordAudit } from '../audit/record';
 import {
   ERROR_MESSAGES,
@@ -26,14 +26,12 @@ import {
   mfaStateOf,
   type SessionStore,
 } from './sessions';
+import { first, writeTx } from '../db';
 
 const INVALID_CREDENTIALS = 'Email or password is incorrect.';
 
-function setupRequired(db: SessionStore): boolean {
-  const row = db
-    .select({ n: sql<number>`count(*)` })
-    .from(user)
-    .get();
+async function setupRequired(db: SessionStore): Promise<boolean> {
+  const row = first(await db.select({ n: count() }).from(user).limit(1));
   return (row?.n ?? 0) === 0;
 }
 
@@ -41,8 +39,11 @@ function setupRequired(db: SessionStore): boolean {
  * The digest the sign-in must carry while a notice is set, or null when there is none. A missing
  * or stale digest is refused before anything else is looked at, so it counts no failure.
  */
-function acknowledgedDigest(db: SessionStore, sent: string | undefined): string | null {
-  const text = getSignInNoticeText(db);
+async function acknowledgedDigest(
+  db: SessionStore,
+  sent: string | undefined,
+): Promise<string | null> {
+  const text = await getSignInNoticeText(db);
   if (text === null) return null;
   const digest = noticeDigest(text);
   if (sent !== digest) {
@@ -57,9 +58,9 @@ async function signIn(
   reply: FastifyReply,
 ): Promise<SessionResponse> {
   const body = signInRequestSchema.parse(request.body);
-  acknowledgedDigest(deps.db, body.noticeDigest);
+  await acknowledgedDigest(deps.db, body.noticeDigest);
   const now = deps.now();
-  const found = deps.db.select().from(user).where(eq(user.email, body.email)).get();
+  const found = first(await deps.db.select().from(user).where(eq(user.email, body.email)).limit(1));
   const account = found?.active === true ? found : undefined;
 
   assertAccountUnlocked(reply, account?.lockedUntil ?? null, now);
@@ -72,18 +73,18 @@ async function signIn(
   );
   if (!account) throw new AppError('invalid_credentials', INVALID_CREDENTIALS);
   if (!matched) {
-    recordFailure(deps, account.id, now, request.id);
+    await recordFailure(deps, account.id, now, request.id);
     throw new AppError('invalid_credentials', INVALID_CREDENTIALS);
   }
 
-  const created = deps.db.transaction((tx) => {
+  const created = await writeTx(deps.db, async (tx) => {
     // Checked again: the notice may have changed while the password was being verified.
-    const digest = acknowledgedDigest(tx, body.noticeDigest);
-    clearFailures(tx, account.id);
+    const digest = await acknowledgedDigest(tx, body.noticeDigest);
+    await clearFailures(tx, account.id);
     // No fixation: the cookie's old session, whoever it belonged to, is gone.
-    deleteSessionByToken(tx, readSessionToken(request, deps));
+    await deleteSessionByToken(tx, readSessionToken(request, deps));
     if (digest !== null) {
-      recordAudit(tx, {
+      await recordAudit(tx, {
         at: now,
         actorUserId: account.id,
         action: 'auth.notice_acknowledged',
@@ -94,7 +95,7 @@ async function signIn(
         requestId: request.id,
       });
     }
-    recordAudit(tx, {
+    await recordAudit(tx, {
       at: now,
       actorUserId: account.id,
       action: 'auth.signed_in',
@@ -106,8 +107,8 @@ async function signIn(
     });
     // The password is only the first step: the session waits for the code, or for enrollment.
     return {
-      session: createSession(tx, account.id, now, { mfaPending: true }),
-      signInNotice: getSignInNotice(tx),
+      session: await createSession(tx, account.id, now, { mfaPending: true }),
+      signInNotice: await getSignInNotice(tx),
     };
   });
   setSessionCookie(reply, deps, created.session.token);
@@ -134,16 +135,16 @@ async function setup(
 ): Promise<SessionResponse> {
   const body = setupRequestSchema.parse(request.body);
   const complete = () => new AppError('setup_complete', 'Setup is already complete.');
-  if (!setupRequired(deps.db)) throw complete();
+  if (!(await setupRequired(deps.db))) throw complete();
   checkNewPassword(body.password);
   const passwordHash = await hashPassword(body.password, passwordSchemeFor(deps.config));
   const now = deps.now();
   const at = now.toISOString();
 
-  const result = deps.db.transaction((tx) => {
+  const result = await writeTx(deps.db, async (tx) => {
     // Checked again inside the transaction, so two racing setups can't both win.
-    if (!setupRequired(tx)) throw complete();
-    deleteSessionByToken(tx, readSessionToken(request, deps));
+    if (!(await setupRequired(tx))) throw complete();
+    await deleteSessionByToken(tx, readSessionToken(request, deps));
     const userId = randomUUID();
     const admin = {
       email: body.email,
@@ -151,17 +152,15 @@ async function setup(
       role: 'admin' as const,
       active: true,
     };
-    tx.insert(user)
-      .values({
-        id: userId,
-        ...admin,
-        passwordHash,
-        passwordChangedAt: at,
-        createdAt: at,
-        updatedAt: at,
-      })
-      .run();
-    recordAudit(tx, {
+    await tx.insert(user).values({
+      id: userId,
+      ...admin,
+      passwordHash,
+      passwordChangedAt: at,
+      createdAt: at,
+      updatedAt: at,
+    });
+    await recordAudit(tx, {
       at: now,
       actorUserId: userId,
       action: 'user.created',
@@ -172,7 +171,7 @@ async function setup(
       requestId: request.id,
     });
 
-    const existing = tx.select({ id: assessment.id }).from(assessment).limit(1).get();
+    const existing = first(await tx.select({ id: assessment.id }).from(assessment).limit(1));
     if (!existing) {
       const assessmentId = randomUUID();
       const created = {
@@ -180,10 +179,10 @@ async function setup(
         conditionalStatusDate: null,
         catalogVersion: catalogKey(loadCatalog()),
       };
-      tx.insert(assessment)
-        .values({ id: assessmentId, ...created, createdAt: at, updatedAt: at })
-        .run();
-      recordAudit(tx, {
+      await tx
+        .insert(assessment)
+        .values({ id: assessmentId, ...created, createdAt: at, updatedAt: at });
+      await recordAudit(tx, {
         at: now,
         actorUserId: userId,
         assessmentId,
@@ -196,7 +195,7 @@ async function setup(
       });
     }
     // The new admin enrolls before anything else.
-    return { userId, session: createSession(tx, userId, now, { mfaPending: true }) };
+    return { userId, session: await createSession(tx, userId, now, { mfaPending: true }) };
   });
 
   setSessionCookie(reply, deps, result.session.token);
@@ -207,17 +206,17 @@ async function setup(
     locked: false,
     mustChangePassword: false,
     // No user existed before setup, so no notice can be set: the settings row needs an author.
-    signInNotice: getSignInNotice(deps.db),
+    signInNotice: await getSignInNotice(deps.db),
     mfa: 'enroll',
   };
 }
 
-function signOut(deps: ApiDeps, request: FastifyRequest, reply: FastifyReply): void {
+async function signOut(deps: ApiDeps, request: FastifyRequest, reply: FastifyReply): Promise<void> {
   const auth = request.auth;
   if (auth !== null) {
-    deps.db.transaction((tx) => {
-      deleteSession(tx, auth.id);
-      recordAudit(tx, {
+    await writeTx(deps.db, async (tx) => {
+      await deleteSession(tx, auth.id);
+      await recordAudit(tx, {
         at: deps.now(),
         actorUserId: auth.user.id,
         action: 'auth.signed_out',
@@ -234,14 +233,14 @@ function signOut(deps: ApiDeps, request: FastifyRequest, reply: FastifyReply): v
 
 /** Session status, setup, sign-in and sign-out. All public; the guard still reads the cookie. */
 export function registerAuthRoutes(app: FastifyInstance, deps: ApiDeps): void {
-  app.get('/api/session', { config: { public: true } }, (request) =>
+  app.get('/api/session', { config: { public: true } }, async (request) =>
     respond(sessionResponseSchema, {
-      setupRequired: setupRequired(deps.db),
+      setupRequired: await setupRequired(deps.db),
       user: request.auth?.user ?? null,
       csrfToken: request.auth?.csrfToken ?? null,
       locked: request.auth?.locked ?? false,
       mustChangePassword: request.auth?.mustChangePassword ?? false,
-      signInNotice: getSignInNotice(deps.db),
+      signInNotice: await getSignInNotice(deps.db),
       mfa: request.auth?.mfa ?? 'none',
     }),
   );
@@ -255,8 +254,8 @@ export function registerAuthRoutes(app: FastifyInstance, deps: ApiDeps): void {
     respond(sessionResponseSchema, await signIn(deps, request, reply)),
   );
 
-  app.delete('/api/session', { config: { public: true } }, (request, reply) => {
-    signOut(deps, request, reply);
+  app.delete('/api/session', { config: { public: true } }, async (request, reply) => {
+    await signOut(deps, request, reply);
     return reply.code(204).send();
   });
 }

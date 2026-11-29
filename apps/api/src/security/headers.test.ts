@@ -15,8 +15,8 @@ const HSTS = 'max-age=31536000; includeSubDomains';
 const harnesses: Harness[] = [];
 
 /** A harness with stand-in web routes (P1 serves the real ones) and a route that throws. */
-function harness(options: HarnessOptions = {}): Harness {
-  const made = createHarness({ logLevel: 'silent', ...options });
+async function harness(options: HarnessOptions = {}): Promise<Harness> {
+  const made = await createHarness({ logLevel: 'silent', ...options });
   harnesses.push(made);
   for (const url of ['/', '/assessment', '/apix', '/apix/page']) {
     made.app.get(url, (_request, reply) =>
@@ -42,7 +42,7 @@ function csp(response: LightMyRequestResponse): unknown {
 
 describe('security headers', () => {
   it('web paths get the strict web CSP', async () => {
-    const { app } = harness();
+    const { app } = await harness();
     for (const url of ['/', '/assessment', '/assessment?family=AC&req=AC.L2-3.1.20', '/nope']) {
       const response = await app.inject({ url });
       expect(csp(response), url).toBe(WEB_CSP);
@@ -59,7 +59,7 @@ describe('security headers', () => {
   });
 
   it('the CSP is chosen by path at its edges', async () => {
-    const { app } = harness();
+    const { app } = await harness();
     const apiPaths = [
       '/api',
       '/api/',
@@ -83,7 +83,7 @@ describe('security headers', () => {
   });
 
   it('common headers on every response', async () => {
-    const { app } = harness();
+    const { app } = await harness();
     const cases: { name: string; status: number; request: InjectOptions }[] = [
       { name: 'api 200', status: 200, request: { url: '/api/health' } },
       { name: 'web 200', status: 200, request: { url: '/assessment' } },
@@ -117,7 +117,7 @@ describe('security headers', () => {
   });
 
   it('HSTS and upgrade only when hosted', async () => {
-    const local = harness();
+    const local = await harness();
     for (const url of ['/', '/api/health', '/api/nope']) {
       const response = await local.app.inject({ url });
       expect(response.headers['strict-transport-security'], url).toBeUndefined();
@@ -126,7 +126,7 @@ describe('security headers', () => {
       'upgrade-insecure-requests',
     );
 
-    const hosted = harness({ env: { HOSTED: 'true' } });
+    const hosted = await harness({ env: { HOSTED: 'true' } });
     for (const url of ['/', '/assessment', '/api/health', '/api/nope', '/api/test/boom']) {
       const response = await hosted.app.inject({ url });
       expect(response.headers['strict-transport-security'], url).toBe(HSTS);

@@ -2,13 +2,14 @@ import { createHash } from 'node:crypto';
 import { catalogKey, loadCatalog } from '@rampart/catalog';
 import { asc } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
-import { assessment, auditEvent, session, user } from '../../db/schema';
+import { assessment, auditEvent, session, user } from '../db/tables';
+import { first } from '../db';
 import { errorEnvelopeSchema, sessionResponseSchema } from '../contract';
 import { ADMIN, START, createHarness, type Harness } from '../testing/harness';
 
 const harnesses: Harness[] = [];
-function harness(...args: Parameters<typeof createHarness>): Harness {
-  const h = createHarness(...args);
+async function harness(...args: Parameters<typeof createHarness>): Promise<Harness> {
+  const h = await createHarness(...args);
   harnesses.push(h);
   return h;
 }
@@ -18,7 +19,7 @@ afterEach(async () => {
 
 describe('first run setup', () => {
   it('creates the admin and the self assessment, audits both and signs the admin in', async () => {
-    const h = harness();
+    const h = await harness();
     const anon = h.client();
     const before = await anon.get('/api/session');
     expect(before.statusCode).toBe(200);
@@ -53,12 +54,12 @@ describe('first run setup', () => {
     expect(cookie).toMatchObject({ httpOnly: true, sameSite: 'Strict', path: '/', maxAge: 28800 });
     expect(String(response.headers['set-cookie'])).not.toMatch(/secure/i);
 
-    const users = h.db.select().from(user).all();
+    const users = await h.db.select().from(user);
     expect(users).toHaveLength(1);
     expect(users[0]).toMatchObject({ email: 'ada@example.com', role: 'admin', active: true });
     expect(users[0]?.createdAt).toBe(START.toISOString());
 
-    const assessments = h.db.select().from(assessment).all();
+    const assessments = await h.db.select().from(assessment);
     expect(assessments).toHaveLength(1);
     expect(assessments[0]).toMatchObject({
       type: 'self',
@@ -66,7 +67,7 @@ describe('first run setup', () => {
       conditionalStatusDate: null,
     });
 
-    const events = h.db.select().from(auditEvent).orderBy(asc(auditEvent.id)).all();
+    const events = await h.db.select().from(auditEvent).orderBy(asc(auditEvent.id));
     expect(events.map((event) => [event.action, event.entityType, event.entityId])).toEqual([
       ['user.created', 'user', users[0]?.id],
       ['assessment.created', 'assessment', assessments[0]?.id],
@@ -106,26 +107,24 @@ describe('first run setup', () => {
     });
     expect(again.statusCode).toBe(409);
     expect(errorEnvelopeSchema.parse(again.json()).error.code).toBe('setup_complete');
-    expect(h.db.select().from(user).all()).toHaveLength(1);
-    expect(h.db.select().from(auditEvent).all()).toHaveLength(2);
+    expect(await h.db.select().from(user)).toHaveLength(1);
+    expect(await h.db.select().from(auditEvent)).toHaveLength(2);
   });
 
   it('keeps an existing assessment instead of adding one', async () => {
-    const h = harness();
-    h.db.insert(assessment).values({ id: 'existing', catalogVersion: 'old@0.0.1' }).run();
+    const h = await harness();
+    await h.db.insert(assessment).values({ id: 'existing', catalogVersion: 'old@0.0.1' });
     await h.setupAdmin();
-    const rows = h.db.select().from(assessment).all();
+    const rows = await h.db.select().from(assessment);
     expect(rows.map((row) => row.id)).toEqual(['existing']);
-    const actions = h.db
-      .select()
-      .from(auditEvent)
-      .all()
-      .map((event) => event.action);
+    const actions = (await h.db.select().from(auditEvent).orderBy(asc(auditEvent.id))).map(
+      (event) => event.action,
+    );
     expect(actions).toEqual(['user.created']);
   });
 
   it('rejects a short password and a bad email with 400 and creates nothing', async () => {
-    const h = harness();
+    const h = await harness();
     for (const body of [
       { ...ADMIN, password: 'x'.repeat(11) },
       { ...ADMIN, email: 'not-an-email' },
@@ -136,14 +135,14 @@ describe('first run setup', () => {
       expect(response.statusCode, JSON.stringify(body)).toBe(400);
       expect(errorEnvelopeSchema.parse(response.json()).error.code).toBe('validation_failed');
     }
-    expect(h.db.select().from(user).all()).toHaveLength(0);
-    expect(h.db.select().from(assessment).all()).toHaveLength(0);
+    expect(await h.db.select().from(user)).toHaveLength(0);
+    expect(await h.db.select().from(assessment)).toHaveLength(0);
   });
 });
 
 describe('setup refuses a common password', () => {
   it('gives 400 password_too_common and creates nothing', async () => {
-    const h = harness();
+    const h = await harness();
     for (const password of ['password1234', 'PassWord1234']) {
       const response = await h.client().post('/api/setup', { ...ADMIN, password });
       expect(response.statusCode, password).toBe(400);
@@ -152,16 +151,16 @@ describe('setup refuses a common password', () => {
       expect(envelope.error.message).toBe('This password is too common. Choose another.');
       expect(response.headers['set-cookie']).toBeUndefined();
     }
-    expect(h.db.select().from(user).all()).toHaveLength(0);
-    expect(h.db.select().from(assessment).all()).toHaveLength(0);
-    expect(h.db.select().from(session).all()).toHaveLength(0);
-    expect(h.db.select().from(auditEvent).all()).toHaveLength(0);
+    expect(await h.db.select().from(user)).toHaveLength(0);
+    expect(await h.db.select().from(assessment)).toHaveLength(0);
+    expect(await h.db.select().from(session)).toHaveLength(0);
+    expect(await h.db.select().from(auditEvent)).toHaveLength(0);
   });
 
   it('records when the first password was set', async () => {
-    const h = harness();
+    const h = await harness();
     await h.setupAdmin();
-    expect(h.db.select().from(user).get()).toMatchObject({
+    expect(first(await h.db.select().from(user).limit(1))).toMatchObject({
       passwordChangedAt: START.toISOString(),
       mustChangePassword: false,
     });
@@ -170,7 +169,7 @@ describe('setup refuses a common password', () => {
 
 describe('secrets never leave', () => {
   it('stores an argon2id hash and the token hash, and leaks neither password nor token', async () => {
-    const h = harness({ logLevel: 'trace' });
+    const h = await harness({ logLevel: 'trace' });
     const c = await h.setupAdmin();
     await c.get('/api/session');
     await c.get('/api/users');
@@ -189,10 +188,10 @@ describe('secrets never leave', () => {
     const token = c.cookie ?? '';
     expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
 
-    const stored = h.db.select().from(user).all();
+    const stored = await h.db.select().from(user);
     for (const row of stored) expect(row.passwordHash).toMatch(/^\$argon2id\$/);
 
-    const sessions = h.db.select().from(session).all();
+    const sessions = await h.db.select().from(session);
     const digest = createHash('sha256').update(token).digest('hex');
     expect(sessions.map((row) => row.id)).toContain(digest);
     expect(JSON.stringify(sessions)).not.toContain(token);
@@ -207,7 +206,7 @@ describe('secrets never leave', () => {
       ...stored.map((row) => row.passwordHash),
     ];
     const logText = JSON.stringify(h.logs);
-    const auditText = JSON.stringify(h.db.select().from(auditEvent).all());
+    const auditText = JSON.stringify(await h.db.select().from(auditEvent));
     expect(h.logs.length).toBeGreaterThan(5);
     for (const secret of secrets) {
       expect(logText).not.toContain(secret);

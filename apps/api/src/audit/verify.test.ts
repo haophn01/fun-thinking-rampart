@@ -1,62 +1,42 @@
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import Database from 'better-sqlite3';
-import { asc, eq } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/better-sqlite3';
-import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
-import type { FastifyInstance } from 'fastify';
+import { asc } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
-import { openDb, type DbHandle } from '../../db/client';
-import { auditEvent } from '../../db/schema';
-import { buildApp } from '../app';
-import { loadConfig } from '../config';
 import { auditVerifyResponseSchema, type AuditVerifyResponse } from '../contract';
-import { createMemoryStore } from '../../storage';
-import {
-  ADMIN,
-  HARNESS_SECRET_KEY,
-  START,
-  createHarness,
-  signInThroughApi,
-  type Client,
-  type Harness,
-  type MfaSecrets,
-} from '../testing/harness';
+import { writeTx } from '../db';
+import { auditEvent } from '../db/tables';
+import { START, createHarness, type Client, type Harness } from '../testing/harness';
 import { auditHash, type AuditRow } from './chain';
 import { prepareDatabase } from './prepare';
 import { recordAudit } from './record';
 
-const apiRoot = resolve(import.meta.dirname, '..', '..');
 const VERIFY = '/api/audit/verify';
 
 const harnesses: Harness[] = [];
-const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   for (const h of harnesses.splice(0)) await h.close();
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-function rows(h: { db: Harness['db'] }): AuditRow[] {
-  return h.db.select().from(auditEvent).orderBy(asc(auditEvent.id)).all();
+function rows(h: { db: Harness['db'] }): Promise<AuditRow[]> {
+  return h.db.select().from(auditEvent).orderBy(asc(auditEvent.id));
 }
 
 /** A signed-in admin, setup's events, and `extra` more written through recordAudit. */
 async function world(extra = 3): Promise<{ h: Harness; admin: Client }> {
-  const h = createHarness();
+  const h = await createHarness();
   harnesses.push(h);
   const admin = await h.setupAdmin();
   for (let i = 0; i < extra; i += 1) {
-    recordAudit(h.db, {
-      at: new Date(START.getTime() + i * 1000),
-      actorUserId: admin.user?.id ?? null,
-      action: 'objective_result.updated',
-      entityType: 'objective_result',
-      entityId: '3.1.1[a]',
-      before: i === 0 ? null : { status: 'met', n: i - 1 },
-      after: { status: 'met', n: i },
-      requestId: `req-${String(i)}`,
-    });
+    await writeTx(h.db, (tx) =>
+      recordAudit(tx, {
+        at: new Date(START.getTime() + i * 1000),
+        actorUserId: admin.user?.id ?? null,
+        action: 'objective_result.updated',
+        entityType: 'objective_result',
+        entityId: '3.1.1[a]',
+        before: i === 0 ? null : { status: 'met', n: i - 1 },
+        after: { status: 'met', n: i },
+        requestId: `req-${String(i)}`,
+      }),
+    );
   }
   return { h, admin };
 }
@@ -67,11 +47,6 @@ async function verify(c: Client): Promise<AuditVerifyResponse> {
   return auditVerifyResponseSchema.parse(response.json());
 }
 
-/** Lets this connection change audit_event, as someone with the DB file could. */
-function dropTrigger(h: { handle: DbHandle }, which: 'update' | 'delete'): void {
-  h.handle.sqlite.exec(`DROP TRIGGER audit_event_no_${which}`);
-}
-
 describe('verifies the audit log', () => {
   it('GET /api/audit/verify passes on a fresh log and an empty one', async () => {
     const { h, admin } = await world();
@@ -80,7 +55,7 @@ describe('verifies the audit log', () => {
       text: 'Authorized use only.',
     });
     expect(notice.statusCode, notice.body).toBe(200);
-    const stored = rows(h);
+    const stored = await rows(h);
     expect(stored.length).toBeGreaterThanOrEqual(5);
 
     const result = await verify(admin);
@@ -93,11 +68,10 @@ describe('verifies the audit log', () => {
       verifiedAt: h.clock.now().toISOString(),
     });
     // Verify writes nothing, not even an event of its own.
-    expect(rows(h)).toEqual(stored);
+    expect(await rows(h)).toEqual(stored);
 
     // An empty log is intact, with nothing to check and no head.
-    dropTrigger(h, 'delete');
-    h.handle.sqlite.exec('DELETE FROM audit_event');
+    for (const row of stored) await h.deleteAuditEvent(row.id);
     expect(await verify(admin)).toMatchObject({
       ok: true,
       checked: 0,
@@ -111,69 +85,33 @@ describe('verifies the audit log', () => {
   });
 
   it('passes on a migrated DB', { timeout: 60_000 }, async () => {
-    // A DB built by the code before sec-auth (migration 0005), holding audit events.
-    const dir = mkdtempSync(join(tmpdir(), 'rampart-verify-'));
-    cleanups.push(() => {
-      rmSync(dir, { recursive: true, force: true });
-    });
-    const folder = join(dir, 'migrations');
-    cpSync(join(apiRoot, 'db', 'migrations'), folder, { recursive: true });
-    const journalPath = join(folder, 'meta', '_journal.json');
-    const journal = JSON.parse(readFileSync(journalPath, 'utf8')) as { entries: { tag: string }[] };
-    journal.entries = journal.entries.filter((entry) => entry.tag <= '0005_ssp_data');
-    writeFileSync(journalPath, JSON.stringify(journal));
-    const path = join(dir, 'legacy.sqlite');
-    const old = new Database(path);
-    migrate(drizzle(old), { migrationsFolder: folder });
-    const insert = old.prepare(
-      'insert into audit_event (at, action, entity_type, entity_id, before, after, request_id) values (?, ?, ?, ?, ?, ?, ?)',
-    );
+    // A log the code before the chain wrote: events with no hash, as the old recordAudit stored
+    // them. (The legacy-migration path itself is prepare.test.ts's.)
+    const h = await createHarness({ logLevel: 'silent' });
+    harnesses.push(h);
     for (let i = 0; i < 7; i += 1) {
-      insert.run(
-        new Date(START.getTime() - (7 - i) * 60_000).toISOString(),
-        'objective_result.updated',
-        'objective_result',
-        `3.1.${String(i)}[a]`,
-        i % 2 === 0 ? null : '{"status":"met"}',
-        '{"status":"not_met"}',
-        i % 3 === 0 ? null : `old-${String(i)}`,
-      );
+      await h.db.insert(auditEvent).values({
+        at: new Date(START.getTime() - (7 - i) * 60_000).toISOString(),
+        action: 'objective_result.updated',
+        entityType: 'objective_result',
+        entityId: `3.1.${String(i)}[a]`,
+        before: i % 2 === 0 ? null : '{"status":"met"}',
+        after: '{"status":"not_met"}',
+        requestId: i % 3 === 0 ? null : `old-${String(i)}`,
+      });
     }
-    old.close();
 
-    const handle = openDb(path);
-    cleanups.push(() => {
-      handle.sqlite.close();
-    });
     const log: { level: string; obj: unknown; msg: string }[] = [];
-    prepareDatabase(handle.db, {
+    await prepareDatabase({ url: h.url, db: h.db }, {
       info: (obj: unknown, msg: string) => log.push({ level: 'info', obj, msg }),
       warn: (obj: unknown, msg: string) => log.push({ level: 'warn', obj, msg }),
     } as never);
     expect(log).toEqual([{ level: 'info', obj: { chained: 7 }, msg: 'audit events chained' }]);
 
     // More writes through the running app, after the backfill.
-    const app: FastifyInstance = buildApp({
-      config: loadConfig({
-        DATABASE_PATH: path,
-        LOG_LEVEL: 'silent',
-        RATE_LIMIT_MULTIPLIER: '1000',
-        RAMPART_SECRET_KEY: HARNESS_SECRET_KEY,
-      }),
-      db: handle.db,
-      now: () => START,
-      secretKey: Buffer.from(HARNESS_SECRET_KEY, 'hex'),
-      store: createMemoryStore(),
-    });
-    cleanups.push(async () => {
-      await app.close();
-    });
-    const secrets: MfaSecrets = new Map();
-    const headers = await signInThroughApi(app, '/api/setup', ADMIN, { at: START, secrets });
-    const response = await app.inject({ method: 'GET', url: VERIFY, headers });
-    expect(response.statusCode, response.body).toBe(200);
-    const result = auditVerifyResponseSchema.parse(response.json());
-    const stored = rows(handle);
+    const admin = await h.setupAdmin();
+    const result = await verify(admin);
+    const stored = await rows(h);
     expect(stored.length).toBeGreaterThan(7);
     expect(stored[7]?.prevHash).toBe(stored[6]?.hash);
     expect(result).toMatchObject({
@@ -187,19 +125,14 @@ describe('verifies the audit log', () => {
 
   it('names the edited event', async () => {
     const { h, admin } = await world(4);
-    const target = rows(h)[2] as AuditRow;
-    dropTrigger(h, 'update');
-    h.db
-      .update(auditEvent)
-      .set({ after: '{"status":"met","n":"forged"}' })
-      .where(eq(auditEvent.id, target.id))
-      .run();
+    const target = (await rows(h))[2] as AuditRow;
+    await h.tamperAudit(target.id, { after: '{"status":"met","n":"forged"}' });
 
     const result = await verify(admin);
     expect(result).toMatchObject({
       ok: false,
       checked: target.id - 1,
-      total: rows(h).length,
+      total: (await rows(h)).length,
       firstBroken: {
         id: target.id,
         at: target.at,
@@ -212,15 +145,10 @@ describe('verifies the audit log', () => {
   it('names the event after a re-hashed or deleted one', async () => {
     // Re-hashed: the edited row's own hash is made to match, so the next row's link breaks.
     const edited = await world(4);
-    const [, , third, fourth] = rows(edited.h);
+    const [, , third, fourth] = await rows(edited.h);
     if (third === undefined || fourth === undefined) throw new Error('too few events');
-    dropTrigger(edited.h, 'update');
     const forged = { ...third, after: '{"status":"met","n":"forged"}' };
-    edited.h.db
-      .update(auditEvent)
-      .set({ after: forged.after, hash: auditHash(forged) })
-      .where(eq(auditEvent.id, third.id))
-      .run();
+    await edited.h.tamperAudit(third.id, { after: forged.after, hash: auditHash(forged) });
     expect(await verify(edited.admin)).toMatchObject({
       ok: false,
       checked: fourth.id - 1,
@@ -229,36 +157,37 @@ describe('verifies the audit log', () => {
 
     // Deleted: the row after the gap links to a hash that is gone.
     const removed = await world(4);
-    const [, , gone, next] = rows(removed.h);
+    const [, , gone, next] = await rows(removed.h);
     if (gone === undefined || next === undefined) throw new Error('too few events');
-    dropTrigger(removed.h, 'delete');
-    removed.h.db.delete(auditEvent).where(eq(auditEvent.id, gone.id)).run();
+    await removed.h.deleteAuditEvent(gone.id);
     expect(await verify(removed.admin)).toMatchObject({
       ok: false,
       checked: gone.id - 1,
-      total: rows(removed.h).length,
+      total: (await rows(removed.h)).length,
       firstBroken: { id: next.id, at: next.at, action: next.action, problem: 'prev_mismatch' },
     });
   });
 
   it('names an event added outside Rampart', async () => {
     const { h, admin } = await world(2);
-    const hashed = rows(h);
+    const hashed = await rows(h);
     const lastHashed = hashed.at(-1) as AuditRow;
-    // Raw SQL leaves prev_hash and hash empty; nothing fills them later.
-    h.handle.sqlite
-      .prepare(
-        "insert into audit_event (at, action, entity_type, entity_id, after) values (?, 'user.updated', 'user', 'x', '{}')",
-      )
-      .run('2026-01-01T00:00:00.000Z');
-    const slipped = rows(h).at(-1) as AuditRow;
+    // A plain insert leaves prev_hash and hash empty; nothing fills them later.
+    await h.db.insert(auditEvent).values({
+      at: '2026-01-01T00:00:00.000Z',
+      action: 'user.updated',
+      entityType: 'user',
+      entityId: 'x',
+      after: '{}',
+    });
+    const slipped = (await rows(h)).at(-1) as AuditRow;
 
     // Events written after it link past it, to the last hashed one.
     const notice = await admin.put('/api/settings/sign-in-notice', {
       text: 'Authorized use only.',
     });
     expect(notice.statusCode, notice.body).toBe(200);
-    const newest = rows(h).at(-1) as AuditRow;
+    const newest = (await rows(h)).at(-1) as AuditRow;
     expect(newest.prevHash).toBe(lastHashed.hash);
 
     expect(await verify(admin)).toEqual({
@@ -276,11 +205,13 @@ describe('verifies the audit log', () => {
     });
 
     // A raw row as the newest shows no head hash, and a head that isn't a hash at all shows none.
-    h.handle.sqlite
-      .prepare(
-        "insert into audit_event (at, action, entity_type, entity_id, hash) values ('x', 'y', 'z', 'w', 'not a hash')",
-      )
-      .run();
+    await h.db.insert(auditEvent).values({
+      at: 'x',
+      action: 'y',
+      entityType: 'z',
+      entityId: 'w',
+      hash: 'not a hash',
+    });
     expect((await verify(admin)).headHash).toBeNull();
   });
 
@@ -288,12 +219,8 @@ describe('verifies the audit log', () => {
     const { h, admin } = await world(3);
     const before = await verify(admin);
     expect(before.ok).toBe(true);
-    const stored = rows(h);
-    dropTrigger(h, 'delete');
-    h.db
-      .delete(auditEvent)
-      .where(eq(auditEvent.id, (stored.at(-1) as AuditRow).id))
-      .run();
+    const stored = await rows(h);
+    await h.deleteAuditEvent((stored.at(-1) as AuditRow).id);
 
     const after = await verify(admin);
     expect(after).toMatchObject({

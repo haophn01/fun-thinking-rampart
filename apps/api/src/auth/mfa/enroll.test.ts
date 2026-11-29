@@ -1,7 +1,8 @@
 import { asc, eq } from 'drizzle-orm';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
-import { auditEvent, mfaRecoveryCode, session, user } from '../../../db/schema';
+import { auditEvent, mfaRecoveryCode, session, user } from '../../db/tables';
+import { first } from '../../db';
 import {
   ERROR_MESSAGES,
   errorEnvelopeSchema,
@@ -26,8 +27,8 @@ afterEach(async () => {
   for (const h of harnesses.splice(0)) await h.close();
 });
 
-function harness(): Harness {
-  const h = createHarness();
+async function harness(): Promise<Harness> {
+  const h = await createHarness();
   harnesses.push(h);
   return h;
 }
@@ -36,19 +37,16 @@ function codeOf(response: LightMyRequestResponse): string {
   return errorEnvelopeSchema.parse(response.json()).error.code;
 }
 
-function userRow(h: Harness, email: string) {
-  const row = h.db.select().from(user).where(eq(user.email, email)).get();
+async function userRow(h: Harness, email: string) {
+  const row = first(await h.db.select().from(user).where(eq(user.email, email)).limit(1));
   if (!row) throw new Error(`no user ${email}`);
   return row;
 }
 
-function mfaEvents(h: Harness) {
-  return h.db
-    .select()
-    .from(auditEvent)
-    .orderBy(asc(auditEvent.id))
-    .all()
-    .filter((event) => event.action.startsWith('auth.mfa_') || event.action === 'user.mfa_reset');
+async function mfaEvents(h: Harness) {
+  return (await h.db.select().from(auditEvent).orderBy(asc(auditEvent.id))).filter(
+    (event) => event.action.startsWith('auth.mfa_') || event.action === 'user.mfa_reset',
+  );
 }
 
 async function enroll(c: Client): Promise<MfaEnrollmentResponse> {
@@ -78,10 +76,10 @@ async function unenrolledAdmin(h: Harness): Promise<Client> {
 
 describe('enroll stores an encrypted secret', () => {
   it('answers a secret, a URI naming the email and a QR path, and stores only ciphertext', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await unenrolledAdmin(h);
     // A step left over from an earlier enrollment is cleared by a new secret.
-    h.db.update(user).set({ mfaLastStep: 123 }).where(eq(user.email, ADMIN.email)).run();
+    await h.db.update(user).set({ mfaLastStep: 123 }).where(eq(user.email, ADMIN.email));
 
     const first = await enroll(admin);
     expect(first.secret).toMatch(/^[A-Z2-7]{32}$/);
@@ -90,7 +88,7 @@ describe('enroll stores an encrypted secret', () => {
     expect(first.qr.size).toBeGreaterThanOrEqual(21);
     expect(first.qr.path.length).toBeGreaterThan(0);
 
-    const row = userRow(h, ADMIN.email);
+    const row = await userRow(h, ADMIN.email);
     const enc = row.mfaSecretEnc ?? '';
     expect(enc.startsWith('v1.')).toBe(true);
     expect(enc).not.toContain(first.secret);
@@ -101,14 +99,14 @@ describe('enroll stores an encrypted secret', () => {
     expect(row.mfaLastStep).toBeNull();
     expect(row.mfaEnrolledAt).toBeNull();
     // Starting enrollment is not an event: only finishing it is.
-    expect(mfaEvents(h)).toEqual([]);
+    expect(await mfaEvents(h)).toEqual([]);
 
     // Showing enrollment again (a reload) keeps the pending secret, so a QR already scanned
     // into an authenticator app keeps working.
     const second = await enroll(admin);
     expect(second.secret).toBe(first.secret);
     expect(second.otpauthUri).toBe(first.otpauthUri);
-    expect(userRow(h, ADMIN.email).mfaSecretEnc).toBe(enc);
+    expect((await userRow(h, ADMIN.email)).mfaSecretEnc).toBe(enc);
     const now = h.clock.now();
     const scanned = await admin.post(CONFIRM, { code: codeFor(first.secret, now) });
     expect(scanned.statusCode, scanned.body).toBe(200);
@@ -117,14 +115,13 @@ describe('enroll stores an encrypted secret', () => {
 
 describe('confirm enrolls and rotates', () => {
   it('answers 10 codes and a new session, and stores the enrollment, hashes and one event', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await unenrolledAdmin(h);
     const adminId = admin.user?.id ?? '';
     // Codes from an earlier enrollment are replaced, never kept.
-    h.db
+    await h.db
       .insert(mfaRecoveryCode)
-      .values({ userId: adminId, codeHash: 'stale', createdAt: h.clock.now().toISOString() })
-      .run();
+      .values({ userId: adminId, codeHash: 'stale', createdAt: h.clock.now().toISOString() });
     const { secret } = await enroll(admin);
     const old = { cookie: admin.cookie, csrfToken: admin.csrfToken };
     h.clock.advance(5_000);
@@ -145,11 +142,13 @@ describe('confirm enrolls and rotates', () => {
     expect(admin.cookie).not.toBe(old.cookie);
     expect(admin.csrfToken).toBe(body.csrfToken);
     expect(body.csrfToken).not.toBe(old.csrfToken);
-    const rotated = h.db
-      .select()
-      .from(session)
-      .where(eq(session.id, tokenDigest(admin.cookie ?? '')))
-      .get();
+    const rotated = first(
+      await h.db
+        .select()
+        .from(session)
+        .where(eq(session.id, tokenDigest(admin.cookie ?? '')))
+        .limit(1),
+    );
     expect(rotated?.mfaPending).toBe(false);
     const stale = h.client();
     stale.cookie = old.cookie;
@@ -159,15 +158,14 @@ describe('confirm enrolls and rotates', () => {
     expect(codeOf(refused)).toBe('unauthenticated');
     expect((await admin.get('/api/users')).statusCode).toBe(200);
 
-    const row = userRow(h, ADMIN.email);
+    const row = await userRow(h, ADMIN.email);
     expect(row.mfaEnrolledAt).toBe(now.toISOString());
     expect(row.mfaLastStep).toBe(totpStep(now));
 
-    const stored = h.db
+    const stored = await h.db
       .select()
       .from(mfaRecoveryCode)
-      .where(eq(mfaRecoveryCode.userId, adminId))
-      .all();
+      .where(eq(mfaRecoveryCode.userId, adminId));
     expect(stored).toHaveLength(10);
     const hashes = stored.map((r) => r.codeHash);
     for (const code of body.recoveryCodes) {
@@ -179,7 +177,7 @@ describe('confirm enrolls and rotates', () => {
     }
     expect(stored.every((r) => r.usedAt === null && r.createdAt === now.toISOString())).toBe(true);
 
-    const events = mfaEvents(h);
+    const events = await mfaEvents(h);
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({
       action: 'auth.mfa_enrolled',
@@ -193,7 +191,7 @@ describe('confirm enrolls and rotates', () => {
 
 describe('confirm edges', () => {
   it('a wrong code is 401 and counts nothing; the wrong step is 409; a bad body is 400', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await unenrolledAdmin(h);
 
     const early = await admin.post(CONFIRM, { code: '123456' });
@@ -210,7 +208,7 @@ describe('confirm edges', () => {
         message: ERROR_MESSAGES.invalid_mfa_code,
       });
     }
-    expect(userRow(h, ADMIN.email)).toMatchObject({
+    expect(await userRow(h, ADMIN.email)).toMatchObject({
       failedSignIns: 0,
       lockedUntil: null,
       mfaEnrolledAt: null,
@@ -241,23 +239,23 @@ describe('confirm edges', () => {
       expect(codeOf(again), url).toBe('mfa_wrong_step');
     }
     // A refused enroll leaves the enrolled secret as it was.
-    const row = userRow(h, ADMIN.email);
+    const row = await userRow(h, ADMIN.email);
     expect(decryptSecret(h.keys.mfaSecret, row.mfaSecretEnc ?? '', `user:${row.id}`)).toBe(secret);
-    expect(mfaEvents(h).map((e) => e.action)).toEqual(['auth.mfa_enrolled']);
+    expect((await mfaEvents(h)).map((e) => e.action)).toEqual(['auth.mfa_enrolled']);
   });
 
   it('confirm accepts the next step for clock drift and stores it', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await unenrolledAdmin(h);
     const { secret } = await enroll(admin);
     const next = new Date(h.clock.now().getTime() + STEP_MS);
     const ok = await admin.post(CONFIRM, { code: codeFor(secret, next) });
     expect(ok.statusCode, ok.body).toBe(200);
-    expect(userRow(h, ADMIN.email).mfaLastStep).toBe(totpStep(next));
+    expect((await userRow(h, ADMIN.email)).mfaLastStep).toBe(totpStep(next));
   });
 
   it('needs a session and the CSRF token', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await unenrolledAdmin(h);
     for (const url of [ENROLL, CONFIRM]) {
       const signedOut = await h.client().post(url, { code: '123456' });
@@ -269,6 +267,6 @@ describe('confirm edges', () => {
       );
       expect(codeOf(noCsrf), url).toBe('csrf_failed');
     }
-    expect(userRow(h, ADMIN.email).mfaSecretEnc).toBeNull();
+    expect((await userRow(h, ADMIN.email)).mfaSecretEnc).toBeNull();
   });
 });

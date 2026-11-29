@@ -1,6 +1,7 @@
 import { asc, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
-import { auditEvent, passwordHistory, session, user } from '../../db/schema';
+import { auditEvent, passwordHistory, session, user } from '../db/tables';
+import { first } from '../db';
 import { errorEnvelopeSchema, sessionResponseSchema } from '../contract';
 import { ADMIN, START, createHarness, type Client, type Harness } from '../testing/harness';
 import { verifyPassword } from './password';
@@ -22,7 +23,7 @@ afterEach(async () => {
 });
 
 async function world(): Promise<{ h: Harness; admin: Client; carl: Client }> {
-  const h = createHarness();
+  const h = await createHarness();
   harnesses.push(h);
   const admin = await h.setupAdmin();
   expect((await admin.post('/api/users', CARL)).statusCode).toBe(201);
@@ -34,28 +35,25 @@ function code(response: { json: () => unknown }): string {
   return errorEnvelopeSchema.parse(response.json()).error.code;
 }
 
-function userRow(h: Harness, email: string) {
-  const row = h.db.select().from(user).where(eq(user.email, email)).get();
+async function userRow(h: Harness, email: string) {
+  const row = first(await h.db.select().from(user).where(eq(user.email, email)).limit(1));
   if (!row) throw new Error(`no ${email}`);
   return row;
 }
 
-function actions(h: Harness): string[] {
-  return h.db
-    .select()
-    .from(auditEvent)
-    .orderBy(asc(auditEvent.id))
-    .all()
-    .map((event) => event.action);
+async function actions(h: Harness): Promise<string[]> {
+  return (await h.db.select().from(auditEvent).orderBy(asc(auditEvent.id))).map(
+    (event) => event.action,
+  );
 }
 
 /** Everything a refused change must leave as it was. */
-function state(h: Harness) {
+async function state(h: Harness) {
   return {
-    users: h.db.select().from(user).orderBy(asc(user.email)).all(),
-    sessions: h.db.select().from(session).orderBy(asc(session.id)).all(),
-    history: h.db.select().from(passwordHistory).all(),
-    events: actions(h),
+    users: await h.db.select().from(user).orderBy(asc(user.email)),
+    sessions: await h.db.select().from(session).orderBy(asc(session.id)),
+    history: await h.db.select().from(passwordHistory).orderBy(asc(passwordHistory.id)),
+    events: await actions(h),
   };
 }
 
@@ -72,12 +70,10 @@ describe('change password rotates and signs out everywhere', () => {
     const other = await h.signIn(ADMIN.email, ADMIN.password);
     const oldToken = admin.cookie;
     const oldCsrf = admin.csrfToken;
-    const oldHash = userRow(h, ADMIN.email).passwordHash;
-    const signedInAt = h.db
-      .select()
-      .from(session)
-      .all()
-      .find((row) => row.userId === admin.user?.id)?.createdAt;
+    const oldHash = (await userRow(h, ADMIN.email)).passwordHash;
+    const signedInAt = (await h.db.select().from(session)).find(
+      (row) => row.userId === admin.user?.id,
+    )?.createdAt;
     h.clock.advance(MINUTE);
 
     const changed = await admin.post(CHANGE, {
@@ -108,15 +104,13 @@ describe('change password rotates and signs out everywhere', () => {
     expect((await admin.get('/api/users')).statusCode).toBe(200);
 
     // Rotation keeps created_at, so the 8 h still count from sign-in.
-    const adminSessions = h.db
-      .select()
-      .from(session)
-      .all()
-      .filter((row) => row.userId === admin.user?.id);
+    const adminSessions = (await h.db.select().from(session)).filter(
+      (row) => row.userId === admin.user?.id,
+    );
     expect(adminSessions).toHaveLength(1);
     expect(adminSessions[0]?.createdAt).toBe(signedInAt);
 
-    const row = userRow(h, ADMIN.email);
+    const row = await userRow(h, ADMIN.email);
     expect(row).toMatchObject({
       mustChangePassword: false,
       passwordChangedAt: h.clock.now().toISOString(),
@@ -124,15 +118,14 @@ describe('change password rotates and signs out everywhere', () => {
       lockedUntil: null,
     });
     expect(await verifyPassword(row.passwordHash, NEW_PASSWORD)).toBe(true);
-    expect(h.db.select().from(passwordHistory).all()).toMatchObject([
+    expect(await h.db.select().from(passwordHistory)).toMatchObject([
       { userId: row.id, passwordHash: oldHash, createdAt: h.clock.now().toISOString() },
     ]);
 
-    const events = h.db
+    const events = await h.db
       .select()
       .from(auditEvent)
-      .where(eq(auditEvent.action, 'auth.password_changed'))
-      .all();
+      .where(eq(auditEvent.action, 'auth.password_changed'));
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({
       actorUserId: row.id,
@@ -170,7 +163,7 @@ describe('change password refusals', () => {
     const { h, admin } = await world();
     const cookie = admin.cookie;
 
-    const before = state(h);
+    const before = await state(h);
     const wrong = await admin.post(CHANGE, {
       currentPassword: 'not my password',
       newPassword: NEW_PASSWORD,
@@ -178,9 +171,9 @@ describe('change password refusals', () => {
     expect(wrong.statusCode).toBe(401);
     expect(code(wrong)).toBe('invalid_credentials');
     expect(wrong.headers['set-cookie']).toBeUndefined();
-    expect(userRow(h, ADMIN.email).failedSignIns).toBe(1);
-    expect(state(h).history).toEqual(before.history);
-    expect(state(h).events).toEqual(before.events);
+    expect((await userRow(h, ADMIN.email)).failedSignIns).toBe(1);
+    expect((await state(h)).history).toEqual(before.history);
+    expect((await state(h)).events).toEqual(before.events);
 
     const refusals: [string, Record<string, unknown>, number, string][] = [
       [
@@ -216,12 +209,12 @@ describe('change password refusals', () => {
       ],
     ];
     for (const [label, body, status, expected] of refusals) {
-      const snapshot = state(h);
+      const snapshot = await state(h);
       const response = await admin.post(CHANGE, body);
       expect(response.statusCode, label).toBe(status);
       expect(code(response), label).toBe(expected);
       expect(response.headers['set-cookie'], label).toBeUndefined();
-      if (expected !== 'invalid_credentials') expect(state(h), label).toEqual(snapshot);
+      if (expected !== 'invalid_credentials') expect(await state(h), label).toEqual(snapshot);
     }
     expect(admin.cookie).toBe(cookie);
     expect((await admin.get('/api/users')).statusCode).toBe(200);
@@ -244,13 +237,13 @@ describe('change password refusals', () => {
       });
       expect(response.statusCode, `to P${String(i + 1)}: ${response.body}`).toBe(200);
     }
-    expect(h.db.select().from(passwordHistory).all()).toHaveLength(4);
+    expect(await h.db.select().from(passwordHistory)).toHaveLength(4);
     const current = passwords[5] ?? '';
     for (const reused of passwords.slice(1)) {
-      const before = state(h);
+      const before = await state(h);
       const response = await admin.post(CHANGE, { currentPassword: current, newPassword: reused });
       expect(code(response), reused).toBe('password_reused');
-      expect(state(h), reused).toEqual(before);
+      expect(await state(h), reused).toEqual(before);
     }
     const back = await admin.post(CHANGE, { currentPassword: current, newPassword: passwords[0] });
     expect(back.statusCode, back.body).toBe(200);
@@ -261,8 +254,8 @@ describe('change password refusals', () => {
     for (let i = 0; i < 5; i += 1) {
       await h.client().post('/api/session', { email: ADMIN.email, password: 'wrong password!' });
     }
-    expect(userRow(h, ADMIN.email).lockedUntil).not.toBeNull();
-    const before = state(h);
+    expect((await userRow(h, ADMIN.email)).lockedUntil).not.toBeNull();
+    const before = await state(h);
     const response = await admin.post(CHANGE, {
       currentPassword: ADMIN.password,
       newPassword: NEW_PASSWORD,
@@ -270,7 +263,7 @@ describe('change password refusals', () => {
     expect(response.statusCode).toBe(429);
     expect(code(response)).toBe('too_many_attempts');
     expect(response.headers['retry-after']).toBe(String(15 * 60));
-    expect(state(h)).toEqual(before);
+    expect(await state(h)).toEqual(before);
   });
 
   it('the 5th failure from a change ends every session of the user and locks the account', async () => {
@@ -289,21 +282,21 @@ describe('change password refusals', () => {
     expect(fifth.statusCode).toBe(401);
     expect(code(fifth)).toBe('unauthenticated');
     expect(admin.cookie).toBeNull();
-    const adminId = userRow(h, ADMIN.email).id;
-    expect(h.db.select().from(session).where(eq(session.userId, adminId)).all()).toHaveLength(0);
+    const adminId = (await userRow(h, ADMIN.email)).id;
+    expect(await h.db.select().from(session).where(eq(session.userId, adminId))).toHaveLength(0);
     expect((await other.get('/api/users')).statusCode).toBe(401);
     expect((await carl.get('/api/users')).statusCode).toBe(200);
-    expect(userRow(h, ADMIN.email).lockedUntil).toBe(
+    expect((await userRow(h, ADMIN.email)).lockedUntil).toBe(
       new Date(h.clock.now().getTime() + 15 * MINUTE).toISOString(),
     );
-    expect(actions(h).filter((action) => action === 'auth.locked_out')).toHaveLength(1);
+    expect((await actions(h)).filter((action) => action === 'auth.locked_out')).toHaveLength(1);
   });
 });
 
 describe('password change gate', () => {
   it('a must-change user gets only the session routes until the change, which clears the flag', async () => {
     const { h, carl } = await world();
-    h.db.update(user).set({ mustChangePassword: true }).where(eq(user.email, CARL.email)).run();
+    await h.db.update(user).set({ mustChangePassword: true }).where(eq(user.email, CARL.email));
 
     // Sign-in reports the flag.
     const fresh = h.client();
@@ -313,7 +306,9 @@ describe('password change gate', () => {
     });
     expect(sessionResponseSchema.parse(signedIn.json()).mustChangePassword).toBe(true);
     // The code comes first (MFA is gated before the password change), then the flag gates.
-    const verified = await fresh.post('/api/session/mfa/verify', { code: h.totp(CARL.email) });
+    const verified = await fresh.post('/api/session/mfa/verify', {
+      code: await h.totp(CARL.email),
+    });
     expect(verified.statusCode, verified.body).toBe(200);
     expect(sessionResponseSchema.parse(verified.json()).mustChangePassword).toBe(true);
 
@@ -350,7 +345,7 @@ describe('password change gate', () => {
     });
     expect(changed.statusCode, changed.body).toBe(200);
     expect(sessionResponseSchema.parse(changed.json()).mustChangePassword).toBe(false);
-    expect(userRow(h, CARL.email).mustChangePassword).toBe(false);
+    expect((await userRow(h, CARL.email)).mustChangePassword).toBe(false);
     expect((await carl.get('/api/assessment')).statusCode).toBe(200);
     expect(sessionResponseSchema.parse((await carl.get('/api/session')).json())).toMatchObject({
       mustChangePassword: false,
@@ -363,7 +358,7 @@ describe('password change gate', () => {
 
   it('an existing account is never asked to change its password', async () => {
     const { h, admin } = await world();
-    expect(userRow(h, ADMIN.email).mustChangePassword).toBe(false);
+    expect((await userRow(h, ADMIN.email)).mustChangePassword).toBe(false);
     expect(sessionResponseSchema.parse((await admin.get('/api/session')).json())).toMatchObject({
       mustChangePassword: false,
     });

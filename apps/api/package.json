@@ -15,8 +15,10 @@
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",
+    "db:generate:pg": "drizzle-kit generate --config drizzle.pg.config.ts",
     "db:migrate": "tsx db/migrate.ts",
-    "admin:reset-mfa": "tsx src/auth/mfa/cli.ts"
+    "admin:reset-mfa": "tsx src/auth/mfa/cli.ts",
+    "migrate:sqlite-to-postgres": "tsx db/sqlite-to-postgres/cli.ts"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0",
@@ -40,6 +42,7 @@
     "drizzle-orm": "^0.45.4",
     "fastify": "^5.12.8",
     "pino": "^10.4.0",
+    "postgres": "4.1.1",
     "uqr": "0.1.3",
     "zod": "^4.6.7"
   }

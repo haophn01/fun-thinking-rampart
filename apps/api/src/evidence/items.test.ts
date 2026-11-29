@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { evidenceLink } from '../../db/schema';
+import { evidenceLink } from '../db/tables';
 import {
   auditPageSchema,
   errorEnvelopeSchema,
@@ -24,7 +24,7 @@ const CONTRIBUTOR = {
 };
 
 async function world(): Promise<{ h: Harness; admin: Client }> {
-  const h = createHarness();
+  const h = await createHarness();
   harnesses.push(h);
   return { h, admin: await h.setupAdmin() };
 }
@@ -171,7 +171,7 @@ describe('objective links', () => {
     });
     expect(put.statusCode).toBe(400);
     expect(JSON.stringify(errorOf(put.body).details)).toContain('9.9.9[a]');
-    expect(h.db.select().from(evidenceLink).all()).toEqual([]);
+    expect(await h.db.select().from(evidenceLink)).toEqual([]);
   });
 
   it('collapses duplicates and returns catalog order', async () => {
@@ -181,7 +181,7 @@ describe('objective links', () => {
       objectiveIds: ['3.1.2[a]', '3.1.1[b]', '3.1.1[a]', '3.1.2[a]', '3.1.1[b]'],
     });
     expect(item.objectiveIds).toEqual(['3.1.1[a]', '3.1.1[b]', '3.1.2[a]']);
-    expect(h.db.select().from(evidenceLink).all()).toHaveLength(3);
+    expect(await h.db.select().from(evidenceLink)).toHaveLength(3);
 
     const response = await admin.put(`/api/evidence/${item.id}/objectives`, {
       objectiveIds: ['3.13.11[a]', '3.1.1[a]', '3.13.11[a]'],
@@ -218,7 +218,7 @@ describe('objective links', () => {
 
     const cleared = await admin.put(url, { objectiveIds: [] });
     expect(evidenceItemResponseSchema.parse(cleared.json()).item.objectiveIds).toEqual([]);
-    expect(h.db.select().from(evidenceLink).all()).toEqual([]);
+    expect(await h.db.select().from(evidenceLink)).toEqual([]);
   });
 });
 

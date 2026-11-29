@@ -1,6 +1,8 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { getFips } from 'node:crypto';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -20,9 +22,29 @@ function startupError(env: Record<string, string>): StartupCheckError {
 }
 
 const SECRET_KEY = 'fedcba9876543210'.repeat(4);
+// nosemgrep: generic.secrets.security.detected-generic-secret.detected-generic-secret — a made-up test value, not a secret
+const DB_PASSWORD = 'pgStartupOnlyPw4419'; // gitleaks:allow
+/** A Postgres URL with a password and no sslmode: never TLS. */
+const NO_TLS_DB = `postgres://rampart:${DB_PASSWORD}@127.0.0.1:5999/rampart`;
+const TLS_DB = `${NO_TLS_DB}?sslmode=require`;
+const S3_HTTPS = {
+  S3_ENDPOINT: 'https://objects.example.test',
+  S3_BUCKET: 'rampart-files',
+  S3_ACCESS_KEY_ID: 'AKEXAMPLEKEY',
+  // nosemgrep: generic.secrets.security.detected-generic-secret.detected-generic-secret — a made-up test value, not a secret
+  S3_SECRET_ACCESS_KEY: 'startup-only-s3-secret', // gitleaks:allow
+};
+const S3_HTTP = { ...S3_HTTPS, S3_ENDPOINT: 'http://127.0.0.1:9000' };
+/** What every config needs since the switch to Postgres: a database, here over TLS, and its store. */
+const POSTGRES = { DATABASE_URL: TLS_DB, ...S3_HTTPS };
 
 describe('unsafe hosted combinations are refused', () => {
-  const safeHosted = { HOSTED: 'true', SERVE_WEB: 'true', RAMPART_SECRET_KEY: SECRET_KEY };
+  const safeHosted = {
+    HOSTED: 'true',
+    SERVE_WEB: 'true',
+    RAMPART_SECRET_KEY: SECRET_KEY,
+    ...POSTGRES,
+  };
 
   it('a hosted app that serves the web with real limits and a quiet log passes', () => {
     expect(() => {
@@ -37,7 +59,12 @@ describe('unsafe hosted combinations are refused', () => {
 
   it('hosted-needs-serve-web fires alone', () => {
     for (const serveWeb of [{}, { SERVE_WEB: 'false' }]) {
-      const error = startupError({ HOSTED: 'true', RAMPART_SECRET_KEY: SECRET_KEY, ...serveWeb });
+      const error = startupError({
+        HOSTED: 'true',
+        RAMPART_SECRET_KEY: SECRET_KEY,
+        ...POSTGRES,
+        ...serveWeb,
+      });
       expect(error.rules).toEqual(['hosted-needs-serve-web']);
       expect(error.name).toBe('StartupCheckError');
       expect(error.message).toContain('hosted-needs-serve-web');
@@ -61,7 +88,7 @@ describe('unsafe hosted combinations are refused', () => {
   });
 
   it('hosted-needs-secret-key fires alone, for a missing or empty key', () => {
-    const withoutKey = { HOSTED: 'true', SERVE_WEB: 'true' };
+    const withoutKey = { HOSTED: 'true', SERVE_WEB: 'true', ...POSTGRES };
     for (const env of [withoutKey, { ...withoutKey, RAMPART_SECRET_KEY: '' }]) {
       const error = startupError(env);
       expect(error.rules).toEqual(['hosted-needs-secret-key']);
@@ -71,7 +98,12 @@ describe('unsafe hosted combinations are refused', () => {
   });
 
   it('several broken rules are all listed, in order, the secret key last', () => {
-    const error = startupError({ HOSTED: 'true', RATE_LIMIT_MULTIPLIER: '5', LOG_LEVEL: 'trace' });
+    const error = startupError({
+      HOSTED: 'true',
+      RATE_LIMIT_MULTIPLIER: '5',
+      LOG_LEVEL: 'trace',
+      ...POSTGRES,
+    });
     expect(error.rules).toEqual([
       'hosted-needs-serve-web',
       'hosted-real-rate-limits',
@@ -83,22 +115,75 @@ describe('unsafe hosted combinations are refused', () => {
     expect([...at].sort((a, b) => a - b)).toEqual(at);
 
     expect(
-      startupError({ HOSTED: 'true', LOG_LEVEL: 'debug', RAMPART_SECRET_KEY: SECRET_KEY }).rules,
+      startupError({
+        HOSTED: 'true',
+        LOG_LEVEL: 'debug',
+        RAMPART_SECRET_KEY: SECRET_KEY,
+        ...POSTGRES,
+      }).rules,
     ).toEqual(['hosted-needs-serve-web', 'hosted-log-level']);
-    expect(startupError({ HOSTED: 'true', SERVE_WEB: 'true', LOG_LEVEL: 'debug' }).rules).toEqual([
+    expect(
+      startupError({ HOSTED: 'true', SERVE_WEB: 'true', LOG_LEVEL: 'debug', ...POSTGRES }).rules,
+    ).toEqual(['hosted-log-level', 'hosted-needs-secret-key']);
+
+    // The Postgres and object-store rules come after the secret key and before FIPS, which is
+    // last. hosted-needs-object-store needs no S3 and hosted-s3-https needs S3, so no single
+    // config breaks both: each order is checked on its own config.
+    const fipsOff = { fipsEnabled: () => false };
+    const everyOldRule = {
+      HOSTED: 'true',
+      RATE_LIMIT_MULTIPLIER: '5',
+      LOG_LEVEL: 'trace',
+      FIPS_MODE: 'required',
+      DATABASE_URL: NO_TLS_DB,
+    };
+    const ordered = (env: Record<string, string>) => {
+      try {
+        assertSafeStartup(loadConfig(env), fipsOff);
+      } catch (caught) {
+        if (caught instanceof StartupCheckError) {
+          const where = caught.rules.map((rule) => caught.message.indexOf(rule));
+          expect(where.every((index) => index >= 0)).toBe(true);
+          expect([...where].sort((a, b) => a - b)).toEqual(where);
+          return caught.rules;
+        }
+        throw caught;
+      }
+      throw new Error('expected a refusal');
+    };
+    expect(ordered(everyOldRule)).toEqual([
+      'hosted-needs-serve-web',
+      'hosted-real-rate-limits',
       'hosted-log-level',
       'hosted-needs-secret-key',
+      'hosted-database-tls',
+      'hosted-needs-object-store',
+      'fips-required-not-enabled',
+    ]);
+    expect(ordered({ ...everyOldRule, ...S3_HTTP })).toEqual([
+      'hosted-needs-serve-web',
+      'hosted-real-rate-limits',
+      'hosted-log-level',
+      'hosted-needs-secret-key',
+      'hosted-database-tls',
+      'hosted-s3-https',
+      'fips-required-not-enabled',
     ]);
   });
 
   it('local mode passes any combination, with or without a secret key', () => {
     expect(() => {
-      assertSafeStartup(loadConfig({ RAMPART_SECRET_KEY: SECRET_KEY }));
+      assertSafeStartup(loadConfig({ RAMPART_SECRET_KEY: SECRET_KEY, DATABASE_URL: NO_TLS_DB }));
     }).not.toThrow();
     for (const serveWeb of ['true', 'false']) {
       for (const multiplier of ['1', '1000']) {
         for (const level of ['info', 'debug', 'trace']) {
-          const env = { SERVE_WEB: serveWeb, RATE_LIMIT_MULTIPLIER: multiplier, LOG_LEVEL: level };
+          const env = {
+            SERVE_WEB: serveWeb,
+            RATE_LIMIT_MULTIPLIER: multiplier,
+            LOG_LEVEL: level,
+            DATABASE_URL: NO_TLS_DB,
+          };
           expect(() => {
             assertSafeStartup(loadConfig(env));
           }, JSON.stringify(env)).not.toThrow();
@@ -107,6 +192,146 @@ describe('unsafe hosted combinations are refused', () => {
           }).not.toThrow();
         }
       }
+    }
+  });
+});
+
+describe('hosted Postgres and object-store rules', () => {
+  const safeHosted = { HOSTED: 'true', SERVE_WEB: 'true', RAMPART_SECRET_KEY: SECRET_KEY };
+
+  it('hosted Postgres and object-store rules', () => {
+    // A hosted env with no DATABASE_URL no longer passes: database-url-required, alone.
+    expect(startupError({ ...safeHosted, ...S3_HTTPS }).rules).toEqual(['database-url-required']);
+    // Postgres over TLS with an https object store passes, for each TLS mode.
+    for (const mode of ['require', 'verify-ca', 'verify-full']) {
+      const env = { ...safeHosted, ...S3_HTTPS, DATABASE_URL: `${NO_TLS_DB}?sslmode=${mode}` };
+      expect(() => {
+        assertSafeStartup(loadConfig(env));
+      }, mode).not.toThrow();
+    }
+
+    // hosted-database-tls fires alone: no sslmode, or one that isn't TLS.
+    for (const query of ['', '?sslmode=disable', '?sslmode=allow', '?sslmode=prefer']) {
+      const error = startupError({ ...safeHosted, ...S3_HTTPS, DATABASE_URL: NO_TLS_DB + query });
+      expect(error.rules, query).toEqual(['hosted-database-tls']);
+      expect(error.message).toContain(
+        'HOSTED=true needs DATABASE_URL with sslmode=require, verify-ca or verify-full (TLS to the database)',
+      );
+    }
+
+    // hosted-needs-object-store: no S3_ settings, whatever DATABASE_URL is. Alone with Postgres
+    // over TLS, and after the database's own rule when it has no TLS or isn't set at all.
+    const OBJECT_STORE =
+      'hosted-needs-object-store: HOSTED=true needs the S3_ settings; a hosted app never keeps files in STORAGE_PATH';
+    const withoutStore: [Record<string, string>, string[]][] = [
+      [{ DATABASE_URL: TLS_DB }, ['hosted-needs-object-store']],
+      [{ DATABASE_URL: NO_TLS_DB }, ['hosted-database-tls', 'hosted-needs-object-store']],
+      [{}, ['database-url-required', 'hosted-needs-object-store']],
+    ];
+    for (const [db, rules] of withoutStore) {
+      const error = startupError({ ...safeHosted, ...db });
+      expect(error.rules, JSON.stringify(db)).toEqual(rules);
+      expect(error.message, JSON.stringify(db)).toContain(OBJECT_STORE);
+    }
+
+    // hosted-s3-https fires alone, with Postgres over TLS.
+    for (const db of [{ DATABASE_URL: TLS_DB }]) {
+      const error = startupError({ ...safeHosted, ...S3_HTTP, ...db });
+      expect(error.rules, JSON.stringify(db)).toEqual(['hosted-s3-https']);
+      expect(error.message).toContain('HOSTED=true needs an https S3_ENDPOINT');
+    }
+    // The scheme is read from the parsed URL, so an upper-case HTTPS counts as https.
+    expect(() => {
+      assertSafeStartup(
+        loadConfig({
+          ...safeHosted,
+          ...S3_HTTPS,
+          S3_ENDPOINT: 'HTTPS://objects.example.test',
+          DATABASE_URL: TLS_DB,
+        }),
+      );
+    }).not.toThrow();
+    // Local mode never trips them, whatever the database and store.
+    for (const db of [{ DATABASE_URL: NO_TLS_DB }, { DATABASE_URL: TLS_DB }]) {
+      for (const store of [{}, S3_HTTP, S3_HTTPS]) {
+        for (const hosted of [{}, { HOSTED: 'false' }]) {
+          const env = { ...db, ...store, ...hosted };
+          expect(() => {
+            assertSafeStartup(loadConfig(env));
+          }, JSON.stringify(env)).not.toThrow();
+        }
+      }
+    }
+  });
+});
+
+describe('DATABASE_URL is required', () => {
+  const RULE = 'database-url-required';
+  const EXPLAIN =
+    'DATABASE_URL is not set: Rampart keeps its data in Postgres (see the Smoke recipe)';
+  const safeHosted = {
+    HOSTED: 'true',
+    SERVE_WEB: 'true',
+    RAMPART_SECRET_KEY: SECRET_KEY,
+    ...S3_HTTPS,
+  };
+
+  it('DATABASE_URL is required', { timeout: 120_000 }, () => {
+    // Alone, in local mode and in a hosted config that is otherwise safe.
+    for (const env of [{}, { HOSTED: 'false' }, { RAMPART_SECRET_KEY: SECRET_KEY }, safeHosted]) {
+      const error = startupError(env);
+      expect(error.rules, JSON.stringify(env)).toEqual([RULE]);
+      expect(error.message).toBe(`Unsafe startup configuration: ${RULE}: ${EXPLAIN}`);
+    }
+    // With a URL it passes, locally and hosted over TLS.
+    expect(() => {
+      assertSafeStartup(loadConfig({ DATABASE_URL: NO_TLS_DB }));
+    }).not.toThrow();
+    expect(() => {
+      assertSafeStartup(loadConfig({ ...safeHosted, DATABASE_URL: TLS_DB }));
+    }).not.toThrow();
+
+    // With every hosted rule broken: after the secret key, and before hosted-needs-object-store,
+    // which a hosted config without the S3_ settings breaks too, with or without DATABASE_URL.
+    const everything = startupError({
+      HOSTED: 'true',
+      RATE_LIMIT_MULTIPLIER: '5',
+      LOG_LEVEL: 'trace',
+    });
+    expect(everything.rules).toEqual([
+      'hosted-needs-serve-web',
+      'hosted-real-rate-limits',
+      'hosted-log-level',
+      'hosted-needs-secret-key',
+      RULE,
+      'hosted-needs-object-store',
+    ]);
+
+    // The real server: it exits 1 naming the rule, before it opens or creates anything.
+    const dir = mkdtempSync(join(tmpdir(), 'rampart-startup-url-'));
+    try {
+      const databasePath = join(dir, 'never.sqlite');
+      const result = spawnSync(process.execPath, ['--import', 'tsx', 'src/server.ts'], {
+        cwd: apiRoot,
+        env: {
+          PATH: process.env.PATH ?? '',
+          SYSTEMROOT: process.env.SYSTEMROOT ?? '',
+          API_PORT: '3221',
+          DATABASE_PATH: databasePath,
+          STORAGE_PATH: join(dir, 'files'),
+          SECRET_KEY_PATH: join(dir, 'rampart-secret.key'),
+        },
+        encoding: 'utf8',
+        timeout: 60_000,
+      });
+      const output = `${result.stdout}${result.stderr}`;
+      expect(result.status, output).toBe(1);
+      expect(output).toContain(RULE);
+      expect(output).toContain('"level":60');
+      expect(existsSync(databasePath)).toBe(false);
+      expect(readdirSync(dir)).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });
@@ -127,20 +352,31 @@ describe('fips-required-not-enabled', () => {
   }
 
   it('required with the probe off breaks only this rule, in local and hosted mode', () => {
-    const local = refusal({ FIPS_MODE: 'required' }, fipsOff);
+    const local = refusal({ FIPS_MODE: 'required', DATABASE_URL: NO_TLS_DB }, fipsOff);
     expect(local.rules).toEqual([RULE]);
     expect(local.message).toContain(RULE);
     expect(local.message).toContain('crypto.getFips() is 0');
     expect(local.message).toContain('--enable-fips');
     expect(local.message).toContain('FIPS_MODE=off');
 
-    const safeHosted = { HOSTED: 'true', SERVE_WEB: 'true', RAMPART_SECRET_KEY: SECRET_KEY };
+    const safeHosted = {
+      HOSTED: 'true',
+      SERVE_WEB: 'true',
+      RAMPART_SECRET_KEY: SECRET_KEY,
+      ...POSTGRES,
+    };
     expect(refusal({ ...safeHosted, FIPS_MODE: 'required' }, fipsOff).rules).toEqual([RULE]);
   });
 
   it('is listed last, after every hosted rule', () => {
     const error = refusal(
-      { HOSTED: 'true', RATE_LIMIT_MULTIPLIER: '5', LOG_LEVEL: 'trace', FIPS_MODE: 'required' },
+      {
+        HOSTED: 'true',
+        RATE_LIMIT_MULTIPLIER: '5',
+        LOG_LEVEL: 'trace',
+        FIPS_MODE: 'required',
+        ...POSTGRES,
+      },
       fipsOff,
     );
     expect(error.rules).toEqual([
@@ -155,8 +391,13 @@ describe('fips-required-not-enabled', () => {
   });
 
   it('the probe on, or FIPS_MODE off, passes', () => {
-    const safeHosted = { HOSTED: 'true', SERVE_WEB: 'true', RAMPART_SECRET_KEY: SECRET_KEY };
-    for (const env of [{}, safeHosted]) {
+    const safeHosted = {
+      HOSTED: 'true',
+      SERVE_WEB: 'true',
+      RAMPART_SECRET_KEY: SECRET_KEY,
+      ...POSTGRES,
+    };
+    for (const env of [{ DATABASE_URL: NO_TLS_DB }, safeHosted]) {
       expect(() => {
         assertSafeStartup(loadConfig({ ...env, FIPS_MODE: 'required' }), fipsOn);
       }).not.toThrow();
@@ -176,11 +417,11 @@ describe('fips-required-not-enabled', () => {
         return false;
       },
     };
-    assertSafeStartup(loadConfig({}), counting);
+    assertSafeStartup(loadConfig({ DATABASE_URL: NO_TLS_DB }), counting);
     expect(asked).toBe(0);
 
     // No probe passed: the real one. On a Node without FIPS it refuses; with FIPS it passes.
-    const required = loadConfig({ FIPS_MODE: 'required' });
+    const required = loadConfig({ FIPS_MODE: 'required', DATABASE_URL: NO_TLS_DB });
     if (getFips() === 1) {
       expect(() => {
         assertSafeStartup(required);
@@ -215,6 +456,8 @@ describe('server refuses an unsafe hosted config before opening the database', (
         SYSTEMROOT: process.env.SYSTEMROOT ?? '',
         API_PORT: '3221',
         DATABASE_PATH: databasePath,
+        // Unreachable on purpose: each of these must stop before connecting.
+        DATABASE_URL: NO_TLS_DB,
         STORAGE_PATH: join(dir, 'files'),
         SECRET_KEY_PATH: join(dir, 'rampart-secret.key'),
         ...env,
@@ -237,6 +480,61 @@ describe('server refuses an unsafe hosted config before opening the database', (
     expect(output).toContain('"level":60');
     expect(existsSync(databasePath)).toBe(false);
     expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it('server refuses a hosted database without TLS', { timeout: 120_000 }, () => {
+    const { result, dir, databasePath, output } = runServer({
+      HOSTED: 'true',
+      SERVE_WEB: 'true',
+      RAMPART_SECRET_KEY: SECRET_KEY,
+      DATABASE_URL: NO_TLS_DB,
+      ...S3_HTTPS,
+      API_PORT: '3811',
+    });
+    expect(result.status, output).toBe(1);
+    expect(output).toContain('hosted-database-tls');
+    expect(output).toContain('"level":60');
+    expect(output).not.toContain(DB_PASSWORD);
+    expect(output).not.toContain(S3_HTTPS.S3_SECRET_ACCESS_KEY);
+    expect(existsSync(databasePath)).toBe(false);
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it('server refuses a hosted config without the S3 settings', { timeout: 120_000 }, () => {
+    const hosted = { HOSTED: 'true', SERVE_WEB: 'true', RAMPART_SECRET_KEY: SECRET_KEY };
+    // None of the S3_ settings, with Postgres over TLS or with no DATABASE_URL at all: the rule.
+    for (const db of [{ DATABASE_URL: TLS_DB }, { DATABASE_URL: '' }]) {
+      const label = JSON.stringify(db);
+      const { result, dir, databasePath, output } = runServer({ ...hosted, ...db });
+      expect(result.status, output).toBe(1);
+      expect(output, label).toContain(
+        'hosted-needs-object-store: HOSTED=true needs the S3_ settings; a hosted app never keeps files in STORAGE_PATH',
+      );
+      expect(output, label).toContain('"level":60');
+      expect(output, label).not.toContain(DB_PASSWORD);
+      expect(existsSync(databasePath), label).toBe(false);
+      expect(readdirSync(dir), label).toEqual([]);
+    }
+    // Three of the four: the missing one, by name, and never the secret.
+    for (const missing of [
+      'S3_ENDPOINT',
+      'S3_BUCKET',
+      'S3_ACCESS_KEY_ID',
+      'S3_SECRET_ACCESS_KEY',
+    ]) {
+      const { result, dir, output } = runServer({
+        ...hosted,
+        DATABASE_URL: TLS_DB,
+        ...S3_HTTPS,
+        [missing]: '',
+      });
+      expect(result.status, output).toBe(1);
+      expect(output, missing).toContain('ConfigError');
+      expect(output, missing).toContain(`${missing} must be set with the other S3_ settings`);
+      expect(output, missing).not.toContain(S3_HTTPS.S3_SECRET_ACCESS_KEY);
+      expect(output, missing).not.toContain(DB_PASSWORD);
+      expect(readdirSync(dir), missing).toEqual([]);
+    }
   });
 
   it('HOSTED=true without SERVE_WEB exits 1, names the rule and creates no database', () => {
@@ -270,6 +568,8 @@ describe('server refuses a bad key before opening the database', () => {
         SYSTEMROOT: process.env.SYSTEMROOT ?? '',
         API_PORT: '3221',
         DATABASE_PATH: databasePath,
+        // Unreachable on purpose: a bad key must stop the server before it connects.
+        DATABASE_URL: NO_TLS_DB,
         STORAGE_PATH: join(dir, 'files'),
         SECRET_KEY_PATH: keyPath,
       },
@@ -287,4 +587,154 @@ describe('server refuses a bad key before opening the database', () => {
     expect(readdirSync(dir)).toEqual(['rampart-secret.key']);
     expect(readFileSync(keyPath, 'utf8')).toBe(corrupt);
   }, 40_000);
+});
+
+describe('server checks its bucket at startup', () => {
+  const BUCKET = 'rampart-startup';
+  const KEY_ID = 'AKSTARTUPKEY';
+  const dirs: string[] = [];
+  const servers: Server[] = [];
+  afterEach(async () => {
+    for (const server of servers.splice(0)) {
+      server.closeAllConnections();
+      await new Promise<void>((done) => {
+        server.close(() => {
+          done();
+        });
+      });
+    }
+    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+
+  /** A stand-in bucket that answers `status` to everything and records each request. */
+  async function startBucket(status: number) {
+    const seen: string[] = [];
+    const server = createServer((request, response) => {
+      const signed = (request.headers.authorization ?? '').startsWith(
+        `AWS4-HMAC-SHA256 Credential=${KEY_ID}/`,
+      );
+      seen.push(`${request.method ?? ''} ${request.url ?? ''}${signed ? ' signed' : ''}`);
+      request.resume();
+      response.writeHead(status, { 'content-length': '0' });
+      response.end();
+    });
+    servers.push(server);
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    const { port } = server.address() as AddressInfo;
+    const env = {
+      S3_ENDPOINT: `http://127.0.0.1:${String(port)}`,
+      S3_BUCKET: BUCKET,
+      S3_ACCESS_KEY_ID: KEY_ID,
+      S3_SECRET_ACCESS_KEY: S3_HTTPS.S3_SECRET_ACCESS_KEY,
+      S3_REGION: 'us-east-1',
+    };
+    return { seen, env };
+  }
+
+  /**
+   * The real entry file, in local mode on a scratch folder, without blocking this process, so the
+   * stand-in bucket can answer it. Its database is unreachable on purpose; a server that wrongly
+   * starts is killed after a minute.
+   */
+  async function runServer(env: Record<string, string>, prepare?: (dir: string) => void) {
+    const dir = mkdtempSync(join(tmpdir(), 'rampart-startup-s3-'));
+    dirs.push(dir);
+    prepare?.(dir);
+    const child = spawn(process.execPath, ['--import', 'tsx', 'src/server.ts'], {
+      cwd: apiRoot,
+      env: {
+        PATH: process.env.PATH ?? '',
+        SYSTEMROOT: process.env.SYSTEMROOT ?? '',
+        API_PORT: '3221',
+        DATABASE_PATH: join(dir, 'never.sqlite'),
+        DATABASE_URL: NO_TLS_DB,
+        RAMPART_SECRET_KEY: SECRET_KEY,
+        STORAGE_PATH: join(dir, 'files'),
+        SECRET_KEY_PATH: join(dir, 'rampart-secret.key'),
+        ...env,
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const chunks: string[] = [];
+    child.stdout.on('data', (chunk: Buffer) => chunks.push(chunk.toString()));
+    child.stderr.on('data', (chunk: Buffer) => chunks.push(chunk.toString()));
+    const timer = setTimeout(() => child.kill(), 60_000);
+    try {
+      const status = await new Promise<number | null>((done, fail) => {
+        child.once('error', fail);
+        child.once('close', done);
+      });
+      return { status, dir, output: chunks.join('') };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** What no startup output may hold: the credentials and a signature. */
+  const SECRETS = [DB_PASSWORD, S3_HTTPS.S3_SECRET_ACCESS_KEY, 'Signature='];
+
+  it('server checks its bucket before it opens the database', { timeout: 120_000 }, async () => {
+    // A bucket that answers 503: the check is tried 3 times, each signed, then the server exits 1
+    // naming the ObjectStoreError and the bucket, and never reaches the database.
+    const down = await startBucket(503);
+    const failed = await runServer(down.env);
+    expect(failed.status, failed.output).toBe(1);
+    expect(down.seen).toEqual(Array<string>(3).fill(`HEAD /${BUCKET} signed`));
+    expect(failed.output).toContain('"level":60');
+    expect(failed.output).toContain('"type":"ObjectStoreError"');
+    expect(failed.output).toContain(
+      `S3 check of bucket ${BUCKET} failed: HTTP 503 after 3 attempts`,
+    );
+    for (const absent of [...SECRETS, 'ECONNREFUSED', '5999']) {
+      expect(failed.output, absent).not.toContain(absent);
+    }
+    // Nothing made: no STORAGE_PATH, no database file, no key file.
+    expect(readdirSync(failed.dir)).toEqual([]);
+
+    // A refusal, such as 403 for a wrong key, is final: one HEAD.
+    const refusing = await startBucket(403);
+    const refused = await runServer(refusing.env);
+    expect(refused.status, refused.output).toBe(1);
+    expect(refusing.seen).toEqual([`HEAD /${BUCKET} signed`]);
+    expect(refused.output).toContain(
+      `S3 check of bucket ${BUCKET} failed: HTTP 403 after 1 attempt`,
+    );
+    for (const absent of [...SECRETS, 'ECONNREFUSED', '5999']) {
+      expect(refused.output, absent).not.toContain(absent);
+    }
+    expect(readdirSync(refused.dir)).toEqual([]);
+
+    // A bucket that answers 200: one HEAD, and only then the database, which isn't there.
+    const up = await startBucket(200);
+    const opened = await runServer(up.env);
+    expect(opened.status, opened.output).toBe(1);
+    expect(up.seen).toEqual([`HEAD /${BUCKET} signed`]);
+    expect(opened.output).toContain('ECONNREFUSED');
+    expect(opened.output).not.toContain('ObjectStoreError');
+    for (const absent of SECRETS) expect(opened.output, absent).not.toContain(absent);
+    expect(readdirSync(opened.dir)).toEqual([]);
+  });
+
+  it(
+    'server checks its bucket after the startup rules and the key',
+    { timeout: 120_000 },
+    async () => {
+      const bucket = await startBucket(200);
+      // A broken startup rule (no DATABASE_URL) stops it first, and so does a corrupt key file
+      // (no RAMPART_SECRET_KEY): neither sends anything to the bucket.
+      const unsafe = await runServer({ ...bucket.env, DATABASE_URL: '' });
+      expect(unsafe.status, unsafe.output).toBe(1);
+      expect(unsafe.output).toContain('database-url-required');
+      const keyless = await runServer({ ...bucket.env, RAMPART_SECRET_KEY: '' }, (dir) => {
+        writeFileSync(join(dir, 'rampart-secret.key'), 'not a key at all');
+      });
+      expect(keyless.status, keyless.output).toBe(1);
+      expect(keyless.output).toContain('SecretKeyFileError');
+      expect(bucket.seen).toEqual([]);
+      // With the rules met and the key read, the check runs.
+      const safe = await runServer(bucket.env);
+      expect(safe.status, safe.output).toBe(1);
+      expect(bucket.seen).toEqual([`HEAD /${BUCKET} signed`]);
+    },
+  );
 });

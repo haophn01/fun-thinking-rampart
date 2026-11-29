@@ -1,6 +1,7 @@
 import { asc, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
-import { passwordHistory } from '../../db/schema';
+import { passwordHistory } from '../db/tables';
+import { first } from '../db';
 import { ERROR_MESSAGES, PASSWORD_HISTORY_DEPTH } from '../contract';
 import { AppError } from '../errors';
 import { createHarness, type Harness } from '../testing/harness';
@@ -13,7 +14,7 @@ afterEach(async () => {
 });
 
 async function world() {
-  const h = createHarness();
+  const h = await createHarness();
   harnesses.push(h);
   const admin = await h.setupAdmin();
   const created = await admin.post('/api/users', {
@@ -28,14 +29,14 @@ async function world() {
   return { h, adminId, carlId };
 }
 
-function historyOf(h: Harness, userId: string): string[] {
-  return h.db
-    .select()
-    .from(passwordHistory)
-    .where(eq(passwordHistory.userId, userId))
-    .orderBy(asc(passwordHistory.id))
-    .all()
-    .map((row) => row.passwordHash);
+async function historyOf(h: Harness, userId: string): Promise<string[]> {
+  return (
+    await h.db
+      .select()
+      .from(passwordHistory)
+      .where(eq(passwordHistory.userId, userId))
+      .orderBy(asc(passwordHistory.id))
+  ).map((row) => row.passwordHash);
 }
 
 /** The error code a call throws, or null. */
@@ -52,15 +53,17 @@ async function codeOf(run: () => unknown): Promise<string | null> {
 describe('history is pruned to the depth', () => {
   it('keeps the newest 4 rows per user, ordered by id, and leaves other users alone', async () => {
     const { h, adminId, carlId } = await world();
-    pushPasswordHistory(h.db, carlId, 'carl-old', h.clock.now());
+    await pushPasswordHistory(h.db, carlId, 'carl-old', h.clock.now());
     // Same-moment rows: id decides which are newest.
     for (let i = 1; i <= 6; i += 1) {
-      pushPasswordHistory(h.db, adminId, `hash-${String(i)}`, h.clock.now());
+      await pushPasswordHistory(h.db, adminId, `hash-${String(i)}`, h.clock.now());
     }
     expect(PASSWORD_HISTORY_DEPTH - 1).toBe(4);
-    expect(historyOf(h, adminId)).toEqual(['hash-3', 'hash-4', 'hash-5', 'hash-6']);
-    expect(historyOf(h, carlId)).toEqual(['carl-old']);
-    const row = h.db.select().from(passwordHistory).where(eq(passwordHistory.userId, carlId)).get();
+    expect(await historyOf(h, adminId)).toEqual(['hash-3', 'hash-4', 'hash-5', 'hash-6']);
+    expect(await historyOf(h, carlId)).toEqual(['carl-old']);
+    const row = first(
+      await h.db.select().from(passwordHistory).where(eq(passwordHistory.userId, carlId)).limit(1),
+    );
     expect(row?.createdAt).toBe(h.clock.now().toISOString());
   });
 });
@@ -90,10 +93,9 @@ describe('new password rules', () => {
     // Written straight to the table so a fifth, older row exists beyond the depth.
     const rows = ['too old password', ...passwords];
     for (const pw of rows) {
-      h.db
+      await h.db
         .insert(passwordHistory)
-        .values({ userId: adminId, passwordHash: await hashPassword(pw), createdAt: 'x' })
-        .run();
+        .values({ userId: adminId, passwordHash: await hashPassword(pw), createdAt: 'x' });
     }
     const check = (pw: string) => assertNotReused(h.db, adminId, current, pw);
     expect(await codeOf(() => check('current password 0'))).toBe('password_reused');

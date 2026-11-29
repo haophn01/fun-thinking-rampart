@@ -1,7 +1,7 @@
 import { loadCatalog, type RequirementId } from '@rampart/catalog';
 import { REGULATION } from '@rampart/rules/poam';
 import { afterEach, describe, expect, it } from 'vitest';
-import { objectiveResult } from '../../db/schema';
+import { objectiveResult } from '../db/tables';
 import {
   assessmentViewSchema,
   auditPageSchema,
@@ -25,7 +25,7 @@ const CONTRIBUTOR = {
 };
 
 async function world(): Promise<{ h: Harness; admin: Client }> {
-  const h = createHarness();
+  const h = await createHarness();
   harnesses.push(h);
   const admin = await h.setupAdmin();
   return { h, admin };
@@ -73,7 +73,7 @@ describe('validates objective writes', () => {
       expect(response.statusCode, label).toBe(400);
       expect(code(response.body), label).toBe('validation_failed');
     }
-    expect(h.db.select().from(objectiveResult).all()).toEqual([]);
+    expect(await h.db.select().from(objectiveResult)).toEqual([]);
   });
 
   it('gives 404 for an unknown objective, after the body check', async () => {
@@ -183,7 +183,7 @@ describe('audit and repeats', () => {
       (await admin.put(url('3.1.1[a]'), { status: 'met', note: '   \n ' })).json(),
     );
     expect(blank.objectiveResult.note).toBeNull();
-    const stored = h.db.select().from(objectiveResult).all();
+    const stored = await h.db.select().from(objectiveResult);
     expect(stored.map((r) => r.note)).toEqual([null]);
     expect((await objectiveEvents(admin, '3.1.1[a]'))[0]).toMatchObject({
       before: { note: 'Reviewed' },
@@ -258,20 +258,18 @@ describe('change and audit are atomic', () => {
   it('gives 500 and keeps the stored result when the audit insert fails', async () => {
     const { h, admin } = await world();
     await admin.put(url('3.1.1[a]'), { status: 'met', note: 'Before' });
-    const before = h.db.select().from(objectiveResult).all();
+    const before = await h.db.select().from(objectiveResult);
 
-    h.handle.sqlite.exec(
-      `CREATE TRIGGER test_audit_fails BEFORE INSERT ON audit_event
-       BEGIN SELECT RAISE(ABORT, 'audit insert failed (test)'); END;`,
-    );
+    // A database-level fault: every audit insert fails, as a constraint or I/O error would.
+    const undo = await h.failAuditInsert('audit insert failed (test)');
     const change = await admin.put(url('3.1.1[a]'), { status: 'not_met', note: 'After' });
     expect(change.statusCode).toBe(500);
     expect(code(change.body)).toBe('internal_error');
     const created = await admin.put(url('3.1.1[b]'), { status: 'met', note: null });
     expect(created.statusCode).toBe(500);
 
-    expect(h.db.select().from(objectiveResult).all()).toEqual(before);
-    h.handle.sqlite.exec('DROP TRIGGER test_audit_fails');
+    await undo();
+    expect(await h.db.select().from(objectiveResult)).toEqual(before);
     const view = assessmentViewSchema.parse((await admin.get('/api/assessment')).json());
     expect(view.objectiveResults).toMatchObject([
       { objectiveId: '3.1.1[a]', status: 'met', note: 'Before' },

@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { asc, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
-import { auditEvent, user } from '../../db/schema';
+import { auditEvent, user } from '../db/tables';
+import { first } from '../db';
 import { errorEnvelopeSchema } from '../contract';
 import { ADMIN, createHarness, type Client, type Harness } from '../testing/harness';
 
@@ -20,7 +21,7 @@ const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').diges
 async function world(
   notice: string | null = NOTICE,
 ): Promise<{ h: Harness; admin: Client; carlId: string }> {
-  const h = createHarness();
+  const h = await createHarness();
   harnesses.push(h);
   const admin = await h.setupAdmin();
   const created = await admin.post('/api/users', {
@@ -31,7 +32,7 @@ async function world(
   expect(created.statusCode).toBe(201);
   // U1 makes an admin-set password temporary; these sign-ins post directly, so clear it here.
   const carlId = created.json<{ user: { id: string } }>().user.id;
-  h.db.update(user).set({ mustChangePassword: false }).where(eq(user.id, carlId)).run();
+  await h.db.update(user).set({ mustChangePassword: false }).where(eq(user.id, carlId));
   if (notice !== null) {
     const set = await admin.put(NOTICE_URL, { text: notice });
     expect(set.statusCode).toBe(200);
@@ -43,12 +44,14 @@ function signIn(h: Harness, body: Record<string, unknown>) {
   return h.client().post('/api/session', body);
 }
 
-function events(h: Harness) {
-  return h.db.select().from(auditEvent).orderBy(asc(auditEvent.id)).all();
+async function events(h: Harness) {
+  return await h.db.select().from(auditEvent).orderBy(asc(auditEvent.id));
 }
 
-function failures(h: Harness, carlId: string): number {
-  return h.db.select().from(user).where(eq(user.id, carlId)).get()?.failedSignIns ?? -1;
+async function failures(h: Harness, carlId: string): Promise<number> {
+  return (
+    first(await h.db.select().from(user).where(eq(user.id, carlId)).limit(1))?.failedSignIns ?? -1
+  );
 }
 
 function codeOf(body: string): string {
@@ -108,7 +111,7 @@ describe('session reports the notice', () => {
 describe('sign-in needs the current acknowledgement', () => {
   it('refuses a missing digest with 400, counting no failure and writing no event', async () => {
     const { h, carlId } = await world();
-    const before = events(h).length;
+    const before = (await events(h)).length;
 
     const right = await signIn(h, CARL);
     expect(right.statusCode).toBe(400);
@@ -119,23 +122,23 @@ describe('sign-in needs the current acknowledgement', () => {
     expect(wrong.statusCode).toBe(400);
     expect(codeOf(wrong.body)).toBe('notice_not_acknowledged');
 
-    expect(failures(h, carlId)).toBe(0);
-    expect(events(h)).toHaveLength(before);
+    expect(await failures(h, carlId)).toBe(0);
+    expect(await events(h)).toHaveLength(before);
   });
 
   it('refuses the digest of a notice that has since changed', async () => {
     const { h, admin, carlId } = await world();
     const stale = sha256(NOTICE);
     expect((await admin.put(NOTICE_URL, { text: `${NOTICE} Updated.` })).statusCode).toBe(200);
-    const before = events(h).length;
+    const before = (await events(h)).length;
 
     for (const password of [CARL.password, 'not the password']) {
       const response = await signIn(h, { ...CARL, password, noticeDigest: stale });
       expect(response.statusCode).toBe(400);
       expect(codeOf(response.body)).toBe('notice_not_acknowledged');
     }
-    expect(failures(h, carlId)).toBe(0);
-    expect(events(h)).toHaveLength(before);
+    expect(await failures(h, carlId)).toBe(0);
+    expect(await events(h)).toHaveLength(before);
   });
 
   it('asks for the notice before reporting a locked account', async () => {
@@ -144,7 +147,7 @@ describe('sign-in needs the current acknowledgement', () => {
     for (let i = 0; i < 5; i += 1) {
       await signIn(h, { ...CARL, password: 'not the password', noticeDigest: digest });
     }
-    expect(failures(h, carlId)).toBe(5);
+    expect(await failures(h, carlId)).toBe(5);
     const locked = await signIn(h, CARL);
     expect(locked.statusCode).toBe(400);
     expect(codeOf(locked.body)).toBe('notice_not_acknowledged');
@@ -160,7 +163,7 @@ describe('sign-in needs the current acknowledgement', () => {
       noticeDigest: sha256(NOTICE),
     });
     expect(response.statusCode).toBe(401);
-    expect(failures(h, carlId)).toBe(1);
+    expect(await failures(h, carlId)).toBe(1);
   });
 });
 
@@ -168,14 +171,14 @@ describe('each acknowledgement is audited', () => {
   it('writes auth.notice_acknowledged then auth.signed_in, every sign-in', async () => {
     const { h, carlId } = await world();
     const digest = sha256(NOTICE);
-    const before = events(h).length;
+    const before = (await events(h)).length;
 
     for (let i = 0; i < 2; i += 1) {
       const response = await signIn(h, { ...CARL, noticeDigest: digest });
       expect(response.statusCode).toBe(200);
     }
 
-    const added = events(h).slice(before);
+    const added = (await events(h)).slice(before);
     expect(added.map((event) => event.action)).toEqual([
       'auth.notice_acknowledged',
       'auth.signed_in',
@@ -199,14 +202,12 @@ describe('each acknowledgement is audited', () => {
 describe('no notice, no gate', () => {
   it('ignores a sent digest when no notice is set', async () => {
     const { h } = await world(null);
-    const before = events(h).length;
+    const before = (await events(h)).length;
     const response = await signIn(h, { ...CARL, noticeDigest: sha256('anything at all') });
     expect(response.statusCode).toBe(200);
-    expect(
-      events(h)
-        .slice(before)
-        .map((event) => event.action),
-    ).toEqual(['auth.signed_in']);
+    expect((await events(h)).slice(before).map((event) => event.action)).toEqual([
+      'auth.signed_in',
+    ]);
     expect((await signIn(h, CARL)).statusCode).toBe(200);
   });
 
@@ -217,7 +218,7 @@ describe('no notice, no gate', () => {
   });
 
   it('never gates setup, and setup reports no notice', async () => {
-    const h = createHarness();
+    const h = await createHarness();
     harnesses.push(h);
     const response = await h.client().post('/api/setup', ADMIN);
     expect(response.statusCode).toBe(201);

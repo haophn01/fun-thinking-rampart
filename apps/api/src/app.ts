@@ -1,11 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { sql } from 'drizzle-orm';
 import Fastify, { LogController, type FastifyInstance } from 'fastify';
 import type { DestinationStream } from 'pino';
-import type { AppDb } from '../db/client';
-import { createLocalStore, type FileStore } from '../storage';
+import { createFileStore, type FileStore } from '../storage';
 import type { Config } from './config';
 import { healthResponseSchema } from './contract';
+import { ping, type AppDb } from './db';
 import { AppError, registerEarlyNotFound, registerErrorHandling } from './errors';
 import { createLogger } from './logger';
 import { respond } from './respond';
@@ -35,7 +34,11 @@ export interface BuildAppOptions {
    * random in-memory key (tests only: nothing sealed with it outlives the app).
    */
   secretKey?: Buffer;
-  /** Where uploaded files live; a local store at `config.storagePath` when omitted. */
+  /**
+   * Where uploaded files live. Omitted, the store `config` names (`createFileStore`): the bucket
+   * when the S3_ settings are set, otherwise the folder at `config.storagePath`. Tests pass a
+   * memory store.
+   */
   store?: FileStore;
 }
 
@@ -55,7 +58,7 @@ export function buildApp({
   logStream,
   now = () => new Date(),
   secretKey,
-  store = createLocalStore(config.storagePath),
+  store = createFileStore(config),
 }: BuildAppOptions): FastifyInstance {
   const keys = deriveKeys(resolveMasterKey(secretKey, config));
   const app = Fastify({
@@ -89,9 +92,9 @@ export function buildApp({
   app.removeContentTypeParser('text/plain');
   registerErrorHandling(app);
 
-  app.get('/api/health', () => {
+  app.get('/api/health', async () => {
     try {
-      db.get(sql`select 1`);
+      await ping(db);
     } catch (error) {
       throw new AppError('db_unavailable', 'The database is not available', { cause: error });
     }

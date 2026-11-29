@@ -1,14 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
-import { openDb, runMigrations } from '../../db/client';
-import { requirementState } from '../../db/schema';
-import { createMemoryStore } from '../../storage';
-import { buildApp } from '../app';
-import { loadConfig } from '../config';
+import { requirementState } from '../db/tables';
 import {
   assessmentViewSchema,
   auditPageSchema,
@@ -18,16 +10,7 @@ import {
   type AuditPage,
   type RequirementWriteResponse,
 } from '../contract';
-import {
-  ADMIN,
-  HARNESS_SECRET_KEY,
-  START,
-  createHarness,
-  signInThroughApi,
-  type Client,
-  type Harness,
-  type MfaSecrets,
-} from '../testing/harness';
+import { ADMIN, createHarness, type Client, type Harness } from '../testing/harness';
 
 const harnesses: Harness[] = [];
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -47,7 +30,7 @@ const ENCRYPTION = 'SC.L2-3.13.11';
 const PASSWORD = 'IA.L2-3.5.3';
 
 async function world(): Promise<{ h: Harness; admin: Client; carlId: string }> {
-  const h = createHarness();
+  const h = await createHarness();
   harnesses.push(h);
   const admin = await h.setupAdmin();
   const created = userResponseSchema.parse((await admin.post('/api/users', CONTRIBUTOR)).json());
@@ -92,7 +75,7 @@ describe('requirement state', () => {
     ).toBe(400);
     const bad = await admin.patch(url(ENCRYPTION), { implementationLevel: 'Partial' });
     expect(bad.statusCode).toBe(400);
-    expect(h.db.select().from(requirementState).all()).toEqual([]);
+    expect(await h.db.select().from(requirementState)).toEqual([]);
   });
 
   it('moves 3.13.11 not_met from −5 to −3 at partial, and null unsets it', async () => {
@@ -348,61 +331,18 @@ describe('planned and N/A fields', () => {
   });
 
   it('persists across restart', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'rampart-reqfields-'));
-    cleanups.push(() => {
-      rmSync(dir, { recursive: true, force: true });
-    });
-    const path = join(dir, 'rampart.sqlite');
-    const now = () => START;
-
-    function start(): { app: FastifyInstance; close: () => Promise<void> } {
-      const handle = openDb(path);
-      runMigrations(handle.db);
-      const config = loadConfig({
-        DATABASE_PATH: path,
-        LOG_LEVEL: 'silent',
-        RAMPART_SECRET_KEY: HARNESS_SECRET_KEY,
-      });
-      const app = buildApp({ config, db: handle.db, now, store: createMemoryStore() });
-      let closed = false;
-      const close = async () => {
-        if (closed) return;
-        closed = true;
-        await app.close();
-        if (handle.sqlite.open) handle.sqlite.close();
-      };
-      cleanups.push(close);
-      return { app, close };
-    }
-
-    // Setup or sign-in, then the MFA step as a user would, the secret kept across the restart.
-    const secrets: MfaSecrets = new Map();
-    async function session(app: FastifyInstance, target: string, payload: unknown) {
-      return signInThroughApi(app, target, payload, { at: now(), secrets });
-    }
-
-    const first = start();
-    const headers = await session(first.app, '/api/setup', ADMIN);
-    const written = await first.app.inject({
-      method: 'PATCH',
-      url: url('AC.L2-3.1.1'),
-      headers: { ...headers, 'content-type': 'application/json' },
-      payload: JSON.stringify({
-        plannedImplementation: 'Durable plan',
-        naRationale: 'Durable why',
-      }),
+    const { h, admin } = await world();
+    const written = await admin.patch(url('AC.L2-3.1.1'), {
+      plannedImplementation: 'Durable plan',
+      naRationale: 'Durable why',
     });
     expect(written.statusCode, written.body).toBe(200);
-    await first.close();
 
-    const second = start();
-    const again = await session(second.app, '/api/session', {
-      email: ADMIN.email,
-      password: ADMIN.password,
-    });
-    const read = assessmentViewSchema.parse(
-      (await second.app.inject({ method: 'GET', url: '/api/assessment', headers: again })).json(),
-    );
+    // A new app on the same database, signed in again as a user would after a restart.
+    const restarted = await h.reopen();
+    harnesses.push(restarted);
+    const again = await restarted.signIn(ADMIN.email, ADMIN.password);
+    const read = assessmentViewSchema.parse((await again.get('/api/assessment')).json());
     expect(read.requirementStates).toHaveLength(1);
     expect(read.requirementStates[0]).toMatchObject({
       requirementId: 'AC.L2-3.1.1',

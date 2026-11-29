@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
-import { auditEvent, evidenceVersion } from '../../db/schema';
+import { auditEvent, evidenceVersion } from '../db/tables';
 import {
   UPLOAD_EXTENSIONS,
   UPLOAD_MAX_BYTES,
@@ -10,8 +10,29 @@ import {
   type AuditPage,
   type EvidenceItem,
 } from '../contract';
+import { createMemoryStore, type MemoryFileStore } from '../../storage';
 import { createHarness, type Client, type Harness } from '../testing/harness';
 import { samplePdf } from '../uploads/testing/samples';
+
+/** A store whose `put` holds every caller until `count` of them have arrived, so uploads overlap. */
+function gatedStore(count: number): MemoryFileStore {
+  const memory = createMemoryStore();
+  let arrived = 0;
+  let open!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return {
+    ...memory,
+    put: async (bytes) => {
+      const stored = await memory.put(bytes);
+      arrived += 1;
+      if (arrived >= count) open();
+      await gate;
+      return stored;
+    },
+  };
+}
 
 const harnesses: Harness[] = [];
 afterEach(async () => {
@@ -19,7 +40,7 @@ afterEach(async () => {
 });
 
 async function world(): Promise<{ h: Harness; admin: Client }> {
-  const h = createHarness();
+  const h = await createHarness();
   harnesses.push(h);
   return { h, admin: await h.setupAdmin() };
 }
@@ -113,6 +134,27 @@ describe('file versions', () => {
     expect(evidenceItemResponseSchema.parse(back.json()).item.versions).toHaveLength(3);
   });
 
+  it('concurrent uploads number versions once each', async () => {
+    const h = await createHarness({ store: gatedStore(2) });
+    harnesses.push(h);
+    const admin = await h.setupAdmin();
+    const item = await create(admin, false);
+    const responses = await Promise.all([
+      upload(admin, item.id, bytesOf('sent together, one'), 'one.txt'),
+      upload(admin, item.id, bytesOf('sent together, two'), 'two.txt'),
+    ]);
+    for (const response of responses) expect(response.statusCode, response.body).toBe(201);
+    const numbers = responses
+      .map((r) => evidenceItemResponseSchema.parse(r.json()).item.versions.map((v) => v.version))
+      .map((versions) => Math.max(...versions))
+      .sort();
+    expect(numbers).toEqual([1, 2]);
+    const added = (await events(admin, item.id)).filter(
+      (e) => e.action === 'evidence.version_added',
+    );
+    expect(added.map((e) => (e.after as { version: number }).version).sort()).toEqual([1, 2]);
+  });
+
   it('numbers each item on its own', async () => {
     const { admin } = await world();
     const a = await create(admin, false);
@@ -132,7 +174,7 @@ describe('CUI refuses a file', () => {
     expect(response.statusCode).toBe(409);
     expect(errorOf(response.body).code).toBe('cui_file_refused');
     expect(h.store.keys()).toEqual([]);
-    expect(h.db.select().from(evidenceVersion).all()).toEqual([]);
+    expect(await h.db.select().from(evidenceVersion)).toEqual([]);
     expect(await events(admin, item.id)).toHaveLength(1);
   });
 
@@ -209,7 +251,7 @@ describe('references', () => {
     });
     expect(response.statusCode).toBe(409);
     expect(errorOf(response.body).code).toBe('evidence_not_cui');
-    expect(h.db.select().from(evidenceVersion).all()).toEqual([]);
+    expect(await h.db.select().from(evidenceVersion)).toEqual([]);
   });
 
   it('a bad reference body is a 400', async () => {
@@ -263,7 +305,7 @@ describe('upload limits', () => {
     expect(errorOf(noName.body).code).toBe('validation_failed');
 
     expect(h.store.keys()).toEqual([]);
-    expect(h.db.select().from(evidenceVersion).all()).toEqual([]);
+    expect(await h.db.select().from(evidenceVersion)).toEqual([]);
   });
 
   it('an upload without CSRF gives 403 with nothing stored', async () => {
@@ -277,7 +319,7 @@ describe('upload limits', () => {
     const signedOut = await h.client().upload(versionsUrl(item.id), bytesOf('x'), 'a.txt');
     expect(signedOut.statusCode).toBe(401);
     expect(h.store.keys()).toEqual([]);
-    expect(h.db.select().from(evidenceVersion).all()).toEqual([]);
+    expect(await h.db.select().from(evidenceVersion)).toEqual([]);
   });
 
   it('JSON routes still refuse an octet-stream body', async () => {
@@ -310,7 +352,7 @@ describe('audit', () => {
       sha256: sha256(bytes),
     });
 
-    const rows = h.db.select().from(auditEvent).all();
+    const rows = await h.db.select().from(auditEvent);
     expect(JSON.stringify(rows)).not.toContain(secret);
     expect(JSON.stringify(rows)).not.toContain(Buffer.from(secret).toString('base64'));
     expect(JSON.stringify(h.logs)).not.toContain(secret);

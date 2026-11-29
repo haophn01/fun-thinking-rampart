@@ -27,11 +27,15 @@ Use [Conventional Commits](https://www.conventionalcommits.org/), scoped by the 
   is the app's own, so use a real one.
 - Never weaken a test to make it pass.
 - Keep logic out of glue (entry files, wiring, route handlers) so tests can reach it.
+- The migration tool's tests (`apps/api/db/sqlite-to-postgres/`) build their SQLite fixtures in temp folders. No database, key or customer file is ever committed.
 
 ## Database changes: migrations only
 
-Never change the database by hand or edit an applied migration. Change `apps/api/db/schema.ts`,
-generate a new migration with drizzle-kit, and commit both.
+Never change the database by hand or edit an applied migration. Change `apps/api/db/pg/schema.ts`,
+run `pnpm --filter @rampart/api db:generate:pg`, and commit both; never edit one after commit. The
+SQLite schema under `apps/api/db/` is legacy, kept for the data-migration tool: no change goes there.
+
+App code writes to the database only inside `writeTx` (`apps/api/src/db/`).
 
 ## Regulatory changes: data, tests, citation
 

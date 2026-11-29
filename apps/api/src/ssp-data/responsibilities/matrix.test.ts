@@ -1,13 +1,8 @@
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { loadCatalog } from '@rampart/catalog';
-import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
+import { count } from 'drizzle-orm';
+import type { LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
-import { openDb, runMigrations, type DbHandle } from '../../../db/client';
-import { createMemoryStore } from '../../../storage';
-import { buildApp } from '../../app';
-import { loadConfig } from '../../config';
+import { assessment, responsibility } from '../../db/tables';
 import {
   CSRF_HEADER,
   auditPageSchema,
@@ -19,16 +14,7 @@ import {
   type ResponsibilityRow,
   type ServiceProvider,
 } from '../../contract';
-import {
-  ADMIN,
-  HARNESS_SECRET_KEY,
-  START,
-  createHarness,
-  signInThroughApi,
-  type Client,
-  type Harness,
-  type MfaSecrets,
-} from '../../testing/harness';
+import { ADMIN, START, createHarness, type Client, type Harness } from '../../testing/harness';
 import { loadResponsibilityMatrix } from './repository';
 
 const URL = '/api/ssp/responsibilities';
@@ -39,14 +25,12 @@ const FIRST = REQUIREMENTS[0] ?? '';
 const SECOND_REQ = REQUIREMENTS[1] ?? '';
 
 const harnesses: Harness[] = [];
-const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   for (const h of harnesses.splice(0)) await h.close();
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
 async function world(): Promise<{ h: Harness; admin: Client }> {
-  const h = createHarness();
+  const h = await createHarness();
   harnesses.push(h);
   const admin = await h.setupAdmin();
   return { h, admin };
@@ -78,14 +62,14 @@ async function events(client: Client): Promise<AuditPage['events']> {
   return auditPageSchema.parse(response.json()).events;
 }
 
-function storedRows(h: Harness): number {
-  return h.handle.sqlite.prepare('select count(*) from responsibility').pluck().get() as number;
+async function storedRows(h: Harness): Promise<number> {
+  return (await h.db.select({ n: count() }).from(responsibility))[0]?.n ?? 0;
 }
 
-function activeAssessmentId(h: Harness): string {
-  const row = h.handle.sqlite.prepare('select id from assessment').pluck().get();
-  if (typeof row !== 'string') throw new Error('no assessment');
-  return row;
+async function activeAssessmentId(h: Harness): Promise<string> {
+  const [row] = await h.db.select({ id: assessment.id }).from(assessment).limit(1);
+  if (!row) throw new Error('no assessment');
+  return row.id;
 }
 
 const empty = (requirementId: string): ResponsibilityRow => ({
@@ -103,8 +87,8 @@ describe('responsibility matrix', () => {
     expect(REQUIREMENTS).toHaveLength(110);
     expect(rows).toEqual(REQUIREMENTS.map(empty));
     // Reading stores nothing.
-    expect(storedRows(h)).toBe(0);
-    expect(loadResponsibilityMatrix(h.db, activeAssessmentId(h))).toEqual({ rows });
+    expect(await storedRows(h)).toBe(0);
+    expect(await loadResponsibilityMatrix(h.db, await activeAssessmentId(h))).toEqual({ rows });
 
     // A stored row sits at its catalog position; the rest still read null.
     const provider = await addProvider(admin, 'Cloudy');
@@ -125,9 +109,7 @@ describe('responsibility matrix', () => {
 
     // Signed out → 401; no assessment → 404.
     expect((await h.client().get(URL)).statusCode).toBe(401);
-    h.handle.sqlite.pragma('foreign_keys = OFF');
-    h.handle.sqlite.exec('DELETE FROM assessment');
-    h.handle.sqlite.pragma('foreign_keys = ON');
+    await h.removeAssessments();
     expect(code(await admin.get(URL))).toBe('not_found');
     expect(
       code(await admin.put(`${URL}/${FIRST}`, { party: null, providerId: null, note: null })),
@@ -164,7 +146,7 @@ describe('responsibility matrix', () => {
       before: null,
       after: { party: 'esp', providerId: provider.id, note: 'Hosted' },
     });
-    expect(storedRows(h)).toBe(1);
+    expect(await storedRows(h)).toBe(1);
 
     // A repeat writes nothing: no event, updatedAt stays.
     h.clock.advance(SECOND);
@@ -193,7 +175,7 @@ describe('responsibility matrix', () => {
       await admin.put(`${URL}/${SECOND_REQ}`, { party: null, providerId: null, note: '  ' }),
     );
     expect(nothing).toEqual(empty(SECOND_REQ));
-    expect(storedRows(h)).toBe(1);
+    expect(await storedRows(h)).toBe(1);
     expect(await events(admin)).toHaveLength(2);
 
     // An all-null PUT on a stored row clears it (kept as a row, audited).
@@ -292,88 +274,31 @@ describe('responsibility matrix', () => {
     expect((await h.client().put(`${URL}/${FIRST}`, { party: 'vendor' })).statusCode).toBe(401);
 
     // Nothing was stored or audited.
-    expect(storedRows(h)).toBe(0);
+    expect(await storedRows(h)).toBe(0);
     expect(await events(admin)).toHaveLength(0);
   });
 
   it('reads follow providers', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'rampart-matrix-'));
-    cleanups.push(() => {
-      rmSync(dir, { recursive: true, force: true });
-    });
-    const path = join(dir, 'rampart.sqlite');
-    const now = () => START;
-
-    function start(): { app: FastifyInstance; handle: DbHandle } {
-      const handle = openDb(path);
-      runMigrations(handle.db);
-      const config = loadConfig({
-        DATABASE_PATH: path,
-        LOG_LEVEL: 'silent',
-        RAMPART_SECRET_KEY: HARNESS_SECRET_KEY,
-      });
-      const app = buildApp({ config, db: handle.db, now, store: createMemoryStore() });
-      cleanups.push(async () => {
-        await app.close();
-        if (handle.sqlite.open) handle.sqlite.close();
-      });
-      return { app, handle };
-    }
-
-    // Setup or sign-in, then the MFA step as a user would, the secret kept across the restart.
-    const secrets: MfaSecrets = new Map();
-    async function session(app: FastifyInstance, url: string, payload: object) {
-      return signInThroughApi(app, url, payload, { at: now(), secrets });
-    }
-
-    async function send(
-      app: FastifyInstance,
-      headers: object,
-      method: 'POST' | 'PUT' | 'PATCH',
-      url: string,
-      body: unknown,
-    ) {
-      return app.inject({
-        method,
-        url,
-        headers: { ...headers, 'content-type': 'application/json' },
-        payload: JSON.stringify(body),
-      });
-    }
-
-    const first = start();
-    const headers = await session(first.app, '/api/setup', ADMIN);
-    const created = await send(first.app, headers, 'POST', PROVIDERS, {
-      name: 'Old Name',
-      providerType: 'msp',
-    });
-    const provider = providerResponseSchema.parse(created.json()).provider;
+    const { h, admin } = await world();
+    const provider = await addProvider(admin, 'Old Name');
     rowOf(
-      await send(first.app, headers, 'PUT', `${URL}/${SECOND_REQ}`, {
+      await admin.put(`${URL}/${SECOND_REQ}`, {
         party: 'esp',
         providerId: provider.id,
         note: 'Managed',
       }),
     );
     // A rename shows in the matrix at once.
-    const renamed = await send(first.app, headers, 'PATCH', `${PROVIDERS}/${provider.id}`, {
-      name: 'New Name',
-    });
+    const renamed = await admin.patch(`${PROVIDERS}/${provider.id}`, { name: 'New Name' });
     expect(renamed.statusCode, renamed.body).toBe(200);
-    const read1 = await first.app.inject({ method: 'GET', url: URL, headers });
-    const rows1 = responsibilityMatrixSchema.parse(read1.json()).rows;
+    const rows1 = await matrixOf(admin);
     expect(rows1[1]?.provider).toEqual({ id: provider.id, name: 'New Name' });
-    await first.app.close();
-    first.handle.sqlite.close();
 
-    // After a restart the rows are still there.
-    const second = start();
-    const again = await session(second.app, '/api/session', {
-      email: ADMIN.email,
-      password: ADMIN.password,
-    });
-    const read2 = await second.app.inject({ method: 'GET', url: URL, headers: again });
-    const rows2 = responsibilityMatrixSchema.parse(read2.json()).rows;
+    // After a restart (a new app on the same database) the rows are still there.
+    const again = await h.reopen();
+    harnesses.push(again);
+    const client = await again.signIn(ADMIN.email, ADMIN.password);
+    const rows2 = await matrixOf(client);
     expect(rows2).toEqual(rows1);
     expect(rows2[1]).toEqual({
       requirementId: SECOND_REQ,
