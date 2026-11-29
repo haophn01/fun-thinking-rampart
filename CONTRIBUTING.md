@@ -33,6 +33,9 @@ Use [Conventional Commits](https://www.conventionalcommits.org/), scoped by the 
 Never change the database by hand or edit an applied migration. Change `apps/api/db/schema.ts`,
 generate a new migration with drizzle-kit, and commit both.
 
+Postgres migrations work the same way: change `apps/api/db/pg/schema.ts`, run
+`pnpm --filter @rampart/api db:generate:pg`, and commit both; never edit one after commit.
+
 ## Regulatory changes: data, tests, citation
 
 The SPRS points, POA&M limits, barred requirements and closeout window are data, not code
