@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { asc } from 'drizzle-orm';
 import postgres from 'postgres';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { buildApp } from '../../src/app';
 import { chainAuditLog, verifyAuditChain } from '../../src/audit/chain';
 import { base32Decode } from '../../src/auth/mfa/base32';
@@ -34,6 +34,33 @@ import {
 
 // The tool against a real Postgres (TEST_DATABASE_URL), each run into a scratch database of its
 // own, with a memory bucket (the store is a seam from code; cli.pg.test.ts runs it on RustFS).
+
+/** While `recording`, the time limits of every pool `openPgDb` opens, read as it closes. */
+const poolLimits = vi.hoisted(() => ({
+  recording: false,
+  seen: [] as { statement: string; idle: string }[],
+}));
+
+// The real openPgDb, every pool a real one; while recording, each pool's close first asks the
+// server for its connection's time limits, so a test sees what the tool's own sessions run under.
+vi.mock('../../src/db', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/db')>();
+  const openPgDb: typeof actual.openPgDb = (...args) => {
+    const handle = actual.openPgDb(...args);
+    if (!poolLimits.recording) return handle;
+    return {
+      ...handle,
+      close: async () => {
+        const [row] = await handle.sql<{ statement: string; idle: string }[]>`
+          select current_setting('statement_timeout') as statement,
+            current_setting('idle_in_transaction_session_timeout') as idle`;
+        if (row !== undefined) poolLimits.seen.push({ ...row });
+        await handle.close();
+      },
+    };
+  };
+  return { ...actual, openPgDb };
+});
 
 /** The app's clock in these tests: after every timestamp the fixture holds. */
 const NOW = new Date('2026-11-30T12:00:00.000Z');
@@ -789,5 +816,24 @@ describePg('the SQLite-to-Postgres copy', () => {
     expect(relations[0]?.n).toBe(0);
     expect(bucket.held.keys()).toEqual([]);
     noWorkFolder(result);
+  });
+
+  it("the tool's pools run without the app's time limits", async () => {
+    const install = await fixture();
+    const db = await target('m1limits');
+    poolLimits.seen.length = 0;
+    poolLimits.recording = true;
+    let result: Run;
+    try {
+      result = await run(install, db);
+    } finally {
+      poolLimits.recording = false;
+    }
+    expect(result.lines.at(-1)).toBe('RESULT: OK');
+    // The copy's pool and the verify's, each read on its own connection just before it closed.
+    expect(poolLimits.seen).toEqual([
+      { statement: '0', idle: '0' },
+      { statement: '0', idle: '0' },
+    ]);
   });
 });
