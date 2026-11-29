@@ -1,6 +1,7 @@
 // pg-port: sqlite-sync
 import { asc, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
+import { first } from '../db';
 import { auditEvent, session, user } from '../db/tables';
 import { errorEnvelopeSchema, sessionResponseSchema } from '../contract';
 import { ADMIN, createHarness, type Client, type Harness } from '../testing/harness';
@@ -182,6 +183,35 @@ describe('lockout edges', () => {
     expect(ok.statusCode).toBe(200);
     expect(carlRow(h, carlId).failedSignIns).toBe(0);
     expect(actions(h).filter((action) => action === 'auth.locked_out')).toHaveLength(1);
+  });
+
+  it('a refused sign-in keeps its failure count', async () => {
+    const { h, carlId } = await world();
+    const stored = async () => {
+      const row = first(await h.db.select().from(user).where(eq(user.id, carlId)).limit(1));
+      if (!row) throw new Error('carl is missing');
+      return row;
+    };
+    const lockouts = async () =>
+      (await h.db.select().from(auditEvent).where(eq(auditEvent.action, 'auth.locked_out'))).length;
+
+    // Each refusal commits its count before the 401, even four sent at once.
+    const refused = await Promise.all(
+      [1, 2, 3, 4].map((i) => attempt(h, `wrong ${String(i)} password`)),
+    );
+    expect(refused.map((response) => response.statusCode)).toEqual([401, 401, 401, 401]);
+    expect(await stored()).toMatchObject({ failedSignIns: 4, lockedUntil: null });
+
+    // The 5th still answers 401, and its lock and audit event are kept.
+    const fifth = await attempt(h, 'wrong 5 password');
+    expect(fifth.statusCode).toBe(401);
+    expect(errorEnvelopeSchema.parse(fifth.json()).error.code).toBe('invalid_credentials');
+    expect(await stored()).toMatchObject({
+      failedSignIns: 5,
+      lockedUntil: new Date(h.clock.now().getTime() + 15 * MINUTE).toISOString(),
+    });
+    expect(await lockouts()).toBe(1);
+    expect((await attempt(h, CARL.password)).statusCode).toBe(429);
   });
 
   it('lets a right password in exactly at locked_until', async () => {
