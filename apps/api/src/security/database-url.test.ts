@@ -49,6 +49,14 @@ describe('readDatabaseUrl', () => {
       channelBinding: 'require',
       applicationName: 'rampart worker',
     });
+    // A parameter's name is read decoded, as postgres.js reads it; a #fragment means nothing to
+    // either and is left out, as before.
+    expect(
+      readDatabaseUrl('postgres://rampart@db.internal/rampart?ssl%6Dode=require#u1').target,
+    ).toMatchObject({ host: 'db.internal', database: 'rampart', sslmode: 'require' });
+    expect(readDatabaseUrl('postgres://rampart@db.internal/rampart?ho%73t=elsewhere').problem).toBe(
+      'must not carry the parameter host (only sslmode, channel_binding and application_name)',
+    );
     // A malformed escape is kept as written, as postgres.js keeps it.
     // nosemgrep: generic.secrets.security.detected-generic-secret.detected-generic-secret — a made-up password with a bad escape
     const malformed = 'postgres://rampart:50%zz@db.internal/rampart'; // gitleaks:allow

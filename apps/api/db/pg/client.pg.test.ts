@@ -19,8 +19,9 @@ const ISO_MS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 /**
  * PG* variables naming somewhere other than every URL here does, as a shell profile or a host's
- * environment might hold them: postgres.js 4.1.1 reads each for a part a URL leaves out, and
- * PGSSLMODE, PGSSLNEGOTIATION and PGCHANNELBINDING for the TLS a URL doesn't spell out.
+ * environment might hold them: postgres.js 4.1.1 reads each for a part a URL leaves out,
+ * PGSSLMODE, PGSSLNEGOTIATION and PGCHANNELBINDING for the TLS a URL doesn't spell out, and
+ * PGDEBUG, which would put a failed query's statement and parameters on its error.
  */
 const ELSEWHERE = {
   PGHOST: '192.0.2.1',
@@ -32,6 +33,7 @@ const ELSEWHERE = {
   PGAPPNAME: 'u1-not-the-app',
   PGSSLNEGOTIATION: 'direct',
   PGCHANNELBINDING: 'require',
+  PGDEBUG: 'true',
 } as const;
 
 /** Runs `fn` with these variables set, then puts each back as it was, unset included. */
@@ -361,6 +363,7 @@ describePg('openPgDb', () => {
               sslnegotiation: options.sslnegotiation,
               channel_binding: options.channel_binding,
               application_name: options.connection.application_name,
+              debug: options.debug,
             },
             url,
           ).toEqual({
@@ -372,6 +375,7 @@ describePg('openPgDb', () => {
             sslnegotiation: null,
             channel_binding: 'prefer',
             application_name: 'rampart',
+            debug: false,
           });
         } finally {
           await handle.close();
