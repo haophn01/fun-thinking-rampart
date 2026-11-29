@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { STALE_AFTER_MS, runTestDatabases, staleTestDatabases } from './global-setup';
+import {
+  STALE_AFTER_MS,
+  runTestDatabases,
+  staleTestDatabases,
+  staleTestRoles,
+  sweepStaleTestObjects,
+} from './global-setup';
 
 const NOW = new Date('2026-11-28T12:00:00.000Z');
 const nowSeconds = NOW.getTime() / 1000;
@@ -50,5 +56,62 @@ describe('test database cleanup', () => {
       'rampart',
     ];
     expect(runTestDatabases([...others, ...own], runId)).toEqual(own);
+  });
+
+  it('stale rampart_t_ roles are dropped after their databases', async () => {
+    const sixHours = STALE_AFTER_MS / 1000;
+    const oldRoles = [aged(sixHours + 1, '_owner'), aged(sixHours * 3, '_app', '0123abcd')];
+    const youngRoles = [aged(sixHours, '_owner'), aged(10, '_app'), aged(-5, '_grp')];
+    const foreignRoles = [
+      'rampart',
+      'postgres',
+      'rampart_owner',
+      'rampart_app',
+      'pg_monitor',
+      aged(sixHours + 1, ''),
+      'rampart_t_12_abcdef01',
+      'rampart_t_12_abcdef0_app',
+      'RAMPART_T_12_abcdef01_app',
+      'xrampart_t_12_abcdef01_app',
+    ];
+    expect(staleTestRoles([...foreignRoles, ...youngRoles, ...oldRoles], NOW)).toEqual(oldRoles);
+
+    const oldDatabases = [aged(sixHours + 1, '_prov'), aged(sixHours + 1, '_tpl')];
+    const calls: string[] = [];
+    await sweepStaleTestObjects(
+      {
+        databases: () => Promise.resolve([...oldDatabases, aged(1, '_w1_0'), 'rampart']),
+        roles: () => Promise.resolve([...foreignRoles, ...youngRoles, ...oldRoles]),
+        dropDatabase: (name) => {
+          calls.push(`database ${name}`);
+          return Promise.resolve();
+        },
+        dropRole: (name) => {
+          calls.push(`role ${name}`);
+          // A role something still depends on stays, and the sweep goes on.
+          return name === oldRoles[0]
+            ? Promise.reject(Object.assign(new Error('role is still used'), { code: '2BP01' }))
+            : Promise.resolve();
+        },
+      },
+      NOW,
+    );
+    expect(calls).toEqual([
+      ...oldDatabases.map((name) => `database ${name}`),
+      ...oldRoles.map((name) => `role ${name}`),
+    ]);
+
+    // Any other failure still fails the setup.
+    await expect(
+      sweepStaleTestObjects(
+        {
+          databases: () => Promise.resolve([]),
+          roles: () => Promise.resolve(oldRoles),
+          dropDatabase: () => Promise.resolve(),
+          dropRole: () => Promise.reject(Object.assign(new Error('denied'), { code: '42501' })),
+        },
+        NOW,
+      ),
+    ).rejects.toThrow('denied');
   });
 });
