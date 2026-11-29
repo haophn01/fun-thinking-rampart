@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, expect, it } from 'vitest';
-import { session, user } from '../../../db/pg/schema';
+import { session, user } from '../../db/tables';
 import { describePg } from '../../testing/pg/env';
 import { createHarnessDb, type HarnessDb } from '../../testing/pg/harness-db';
 import { lockSession, unlockSession, type SessionStore } from '../sessions';
@@ -17,12 +17,9 @@ afterEach(async () => {
   for (const h of open.splice(0)) await h.close();
 });
 
-/**
- * The repository on a Postgres database. The app's types still name SQLite until the switch, and
- * these functions use only the query builder both engines share.
- */
+/** The repository on a Postgres database: the harness's own pool. */
 function store(h: HarnessDb): SessionStore {
-  return h.db as unknown as SessionStore;
+  return h.db;
 }
 
 describePg('write-once updates on Postgres', () => {

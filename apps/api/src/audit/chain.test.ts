@@ -1,4 +1,4 @@
-import { asc, eq } from 'drizzle-orm';
+import { asc, eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { first, writeTx } from '../db';
 import { assessment, auditEvent, user } from '../db/tables';
@@ -66,9 +66,16 @@ function legacy(id: number, i: number) {
   };
 }
 
-/** Inserts legacy rows one at a time, in the order given. */
+/**
+ * Inserts legacy rows one at a time, in the order given, with their ids. A Postgres identity
+ * doesn't move past an id given explicitly, so it is set to the highest id after, as the
+ * data-migration tool must do, and the app's next event gets the next id.
+ */
 async function insertLegacy(rowsToInsert: ReturnType<typeof legacy>[]): Promise<void> {
   for (const row of rowsToInsert) await h.db.insert(auditEvent).values(row);
+  await h.db.execute(
+    sql`select setval(pg_get_serial_sequence('audit_event', 'id'), (select max(id) from audit_event))`,
+  );
 }
 
 describe('auditHash', () => {
@@ -167,9 +174,10 @@ describe('hash on write', () => {
     expect(await rows()).toEqual([kept]);
 
     // A failing insert (a foreign key) also leaves nothing.
-    await expect(record(event({ actorUserId: 'ghost' }))).rejects.toThrow(
-      /FOREIGN KEY constraint failed|foreign key constraint/i,
-    );
+    // drizzle wraps the Postgres error; 23503 is a foreign key violation.
+    await expect(record(event({ actorUserId: 'ghost' }))).rejects.toMatchObject({
+      cause: { code: '23503' },
+    });
     expect(await rows()).toEqual([kept]);
 
     await record(event({ requestId: 'next' }));
@@ -234,7 +242,10 @@ describe('legacy backfill', () => {
     const undo = await h.failAuditUpdate(3, 'stopped at row 3');
     const updates = await h.watchAuditUpdates();
 
-    await expect(chainAuditLog(h.db)).rejects.toThrow('stopped at row 3');
+    // drizzle wraps the error the trigger raised.
+    await expect(chainAuditLog(h.db)).rejects.toMatchObject({
+      cause: { message: 'stopped at row 3' },
+    });
     // Rows 1 and 2 were filled inside the transaction, then rolled back with it.
     expect(await updates()).toEqual([]);
     const after = await rows();

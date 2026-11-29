@@ -6,10 +6,7 @@ import { is } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { SQLiteTable, getTableConfig } from 'drizzle-orm/sqlite-core';
 import { afterEach, describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app';
-import { hashPassword } from '../src/auth/password';
-import { loadConfig } from '../src/config';
-import { createMemoryStore } from '../storage';
+import { hashPassword, verifyPassword } from '../src/auth/password';
 import { openDb, runMigrations, type DbHandle } from './client';
 import * as schema from './schema';
 
@@ -565,47 +562,26 @@ describe('sec-auth migration', () => {
     const path = join(tempDir(), 'sign-in.sqlite');
     database0005(path, await hashPassword(password));
 
-    // The app migrates on start, as the server does.
+    // The migration keeps the account as it was. Since pg-port X1 the app runs only on
+    // Postgres, so this checks what sign-in reads from the migrated file, not a SQLite app.
     const handle = track(openDb(path));
     runMigrations(handle.db);
     expect(columnInfo(handle, 'user').map((column) => column.name)).toEqual(
       expect.arrayContaining(Object.keys(ADDED_COLUMNS.user ?? {})),
     );
-    const config = loadConfig({ DATABASE_PATH: path, LOG_LEVEL: 'silent' });
-    const app = buildApp({ config, db: handle.db, store: createMemoryStore() });
-    try {
-      const wrong = await app.inject({
-        method: 'POST',
-        url: '/api/session',
-        payload: { email: 'admin@example.com', password: 'not the password' },
-      });
-      expect(wrong.statusCode).toBe(401);
-      const signedIn = await app.inject({
-        method: 'POST',
-        url: '/api/session',
-        payload: { email: 'admin@example.com', password },
-      });
-      expect(signedIn.statusCode).toBe(200);
-      expect(signedIn.json<{ user: { id: string } | null }>().user?.id).toBe('u1');
-      const cookie = [signedIn.headers['set-cookie']].flat()[0]?.split(';')[0] ?? '';
-      const session = await app.inject({ method: 'GET', url: '/api/session', headers: { cookie } });
-      expect(session.statusCode).toBe(200);
-      expect(session.json<{ user: { id: string } | null }>().user?.id).toBe('u1');
-    } finally {
-      await app.close();
-    }
-    // The account is not asked to change its password, and its new session is unlocked and
-    // waits for its MFA step (the account isn't enrolled yet, so it enrolls next).
-    expect(
-      handle.sqlite
-        .prepare("select must_change_password, password_changed_at from user where id = 'u1'")
-        .get(),
-    ).toEqual({ must_change_password: 0, password_changed_at: null });
-    expect(
-      handle.sqlite
-        .prepare('select locked_at, mfa_pending from session where id <> ? order by rowid')
-        .all(SHA),
-    ).toEqual([{ locked_at: null, mfa_pending: 1 }]);
+    const row = handle.sqlite
+      .prepare(
+        "select password_hash, must_change_password, password_changed_at from user where id = 'u1'",
+      )
+      .get() as { password_hash: string; must_change_password: number; password_changed_at: null };
+    // The stored hash still verifies the old password, and refuses a wrong one.
+    expect(await verifyPassword(row.password_hash, password)).toBe(true);
+    expect(await verifyPassword(row.password_hash, 'not the password')).toBe(false);
+    // The account is not asked to change its password.
+    expect({
+      must_change_password: row.must_change_password,
+      password_changed_at: row.password_changed_at,
+    }).toEqual({ must_change_password: 0, password_changed_at: null });
   });
 
   it('audit trigger allows only a one-time hash fill', () => {

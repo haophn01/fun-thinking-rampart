@@ -3,13 +3,9 @@ import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { passwordHistory, user } from '../db/tables';
 import { first, type AppDb } from '../db';
-import { buildApp } from '../app';
-import { loadConfig } from '../config';
 import { errorEnvelopeSchema } from '../contract';
-import { createMemoryStore } from '../../storage';
 import {
   ADMIN,
-  HARNESS_SECRET_KEY,
   START,
   createHarness,
   signInThroughApi,
@@ -100,32 +96,30 @@ describe('FIPS_MODE=required stores PBKDF2 hashes for setup, change and temporar
 
 /**
  * Apps one after the other on the same database: a restart with a new FIPS_MODE. Each `start`
- * closes the app before it (never the database) and builds the next one on the harness's database.
+ * is `h.reopen({ env })` (the first one a new harness): it closes the app before it, never the
+ * database, and the clock and keys carry over.
  */
-async function restartableApi() {
-  const h = await createHarness();
-  cleanups.push(() => h.close());
+function restartableApi() {
   const secrets: MfaSecrets = new Map();
   let at = START;
-  let running: FastifyInstance | null = null;
+  let running: Harness | null = null;
 
   async function start(fipsMode: 'off' | 'required') {
-    if (running) await running.close();
-    const config = loadConfig({
-      DATABASE_PATH: ':memory:',
-      LOG_LEVEL: 'silent',
-      RAMPART_SECRET_KEY: HARNESS_SECRET_KEY,
-      FIPS_MODE: fipsMode,
-    });
-    const app = buildApp({ config, db: h.db, now: () => at, store: createMemoryStore() });
-    running = app;
-    cleanups.push(() => app.close());
-    return { app, db: h.db };
+    const env = { FIPS_MODE: fipsMode };
+    const next: Harness =
+      running === null
+        ? await createHarness({ logLevel: 'silent', env })
+        : await running.reopen({ env });
+    running = next;
+    cleanups.push(() => next.close());
+    next.clock.set(at);
+    return { app: next.app, db: next.db };
   }
 
   async function session(app: FastifyInstance, url: string, payload: unknown) {
     // A minute on per sign-in, so each MFA step is a fresh one.
     at = new Date(at.getTime() + 60_000);
+    running?.clock.set(at);
     return signInThroughApi(app, url, payload, { at, secrets });
   }
 
@@ -148,7 +142,7 @@ async function restartableApi() {
 
 describe('accounts from before FIPS_MODE still sign in', () => {
   it('an admin set up with FIPS off still signs in after a restart with FIPS required, and their next change stores PBKDF2', async () => {
-    const api = await restartableApi();
+    const api = restartableApi();
     const off = await api.start('off');
     await api.session(off.app, '/api/setup', ADMIN);
     const before = await hashOf(off.db, ADMIN.email);
@@ -184,7 +178,7 @@ describe('accounts from before FIPS_MODE still sign in', () => {
 
 describe('reuse check spans both schemes', () => {
   it('reusing a password whose history hash is argon2 is refused while the current hash is PBKDF2', async () => {
-    const api = await restartableApi();
+    const api = restartableApi();
     const off = await api.start('off');
     await api.session(off.app, '/api/setup', ADMIN);
 

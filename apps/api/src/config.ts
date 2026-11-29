@@ -18,7 +18,10 @@ export interface Config {
   /** Fixed: the api never listens beyond this machine. */
   host: '127.0.0.1';
   port: number;
-  /** An absolute file path, or `:memory:`. */
+  /**
+   * `DATABASE_PATH`: an absolute file path, or `:memory:`. The legacy SQLite database's place,
+   * kept for the data-migration tool; the app no longer opens it.
+   */
   databasePath: string;
   /** Absolute: the evidence store's folder, created on its first write. */
   storagePath: string;
@@ -44,8 +47,9 @@ export interface Config {
    */
   fipsMode: FipsMode;
   /**
-   * `DATABASE_URL`: a Postgres URL, or null when unset (the app then runs on SQLite at
-   * `databasePath`). It carries the database password: never log it.
+   * `DATABASE_URL`: the Postgres URL the app keeps its data in, or null when unset (the server
+   * then refuses to start: `database-url-required`). It carries the database password: never
+   * log it.
    */
   databaseUrl: string | null;
   /** The `S3_` settings, all set together, or null when none are set. Never log them. */

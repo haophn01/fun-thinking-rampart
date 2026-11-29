@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import postgres from 'postgres';
-import { redactPassword } from './env';
+import { redactPassword } from '../../security/database-url';
 
 /** A scratch database: empty (not migrated), dropped by `drop()`. */
 export interface ScratchDatabase {

@@ -3,8 +3,6 @@
 // Scores are planned from the catalog and the regulation data, never from spelled-out points.
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { expect, test, type Page, type Response } from '@playwright/test';
 import { loadCatalog, type Requirement } from '@rampart/catalog';
 import { SSP_LINT_RULES, scoreMax } from '@rampart/rules';
@@ -50,7 +48,9 @@ import {
   zipBombDocx,
 } from '../apps/api/src/uploads/testing/samples.ts';
 import { ACTION_LABELS } from '../apps/web/src/pages/settings/auditLabels.ts';
+import { openPgDb } from '../apps/api/db/pg/client.ts';
 import { api, linkDiagram, manualKey, nextTotpCode, uploadEvidence, type Api } from './helpers/api';
+import { e2eDatabaseUrl } from './helpers/databases';
 import { docxMedia, docxText } from './helpers/docx';
 import {
   firstObjectiveId,
@@ -1084,7 +1084,7 @@ test.describe('verification path', () => {
     const target = events.find((e) => e.action === 'evidence.version_added');
     expect(target, 'an evidence.version_added event').toBeDefined();
     if (target === undefined) return;
-    editAuditEventAfter(target.id);
+    await editAuditEventAfter(target.id);
 
     const verified = await openVerify(page);
     const shown = auditVerifyResponseSchema.parse(await verified.json());
@@ -1129,22 +1129,25 @@ async function openVerify(page: Page): Promise<Response> {
 }
 
 /**
- * Rewrites one audit event's `after` in this run's scratch database, as someone with the file
- * could. The update trigger refuses that edit, so it is dropped first. Only the e2e run's own
- * database (the config's `E2E_RUN_DIR`) is ever opened.
+ * Rewrites one audit event's `after` in this run's own Postgres database (the config server's),
+ * as someone with database access could. The update trigger refuses that edit, so it is disabled
+ * for that one statement, inside one transaction: a failure rolls the trigger back on. Only the
+ * e2e run's own database (`E2E_DATABASE_URL_WEB`, made by the global setup) is ever opened.
  */
-function editAuditEventAfter(id: number) {
-  const runDir = process.env.E2E_RUN_DIR;
-  if (runDir === undefined || runDir === '') throw new Error('E2E_RUN_DIR is not set');
-  const db = new DatabaseSync(join(runDir, 'e2e.sqlite'));
+async function editAuditEventAfter(id: number) {
+  const handle = openPgDb(e2eDatabaseUrl('web'), { max: 1 });
   try {
-    db.exec('DROP TRIGGER IF EXISTS audit_event_no_update');
-    const changed = db
-      .prepare('UPDATE audit_event SET after = ? WHERE id = ?')
-      .run(JSON.stringify({ edited: 'outside Rampart' }), id);
-    expect(changed.changes).toBe(1);
+    const changed = await handle.sql.begin(async (tx) => {
+      await tx`alter table audit_event disable trigger audit_event_no_update`;
+      const rows = await tx`
+        update audit_event set after = ${JSON.stringify({ edited: 'outside Rampart' })}
+        where id = ${id} returning id`;
+      await tx`alter table audit_event enable trigger audit_event_no_update`;
+      return rows.length;
+    });
+    expect(changed).toBe(1);
   } finally {
-    db.close();
+    await handle.close();
   }
 }
 

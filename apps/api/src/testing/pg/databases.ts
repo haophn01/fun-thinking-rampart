@@ -1,7 +1,7 @@
 import postgres from 'postgres';
 import { inject } from 'vitest';
-import { openPgDb, type PgHandle } from '../../../db/pg/client';
-import { pgTestUrl, redactPassword } from './env';
+import { openPgDb, type PgHandle } from '../../db';
+import { redactPassword, requireTestDatabaseUrl } from './env';
 import { withDatabase } from './scratch';
 
 /** A test database cloned from the run's migrated template, for one user at a time. */
@@ -22,9 +22,7 @@ let nextLease = 0;
 let admin: postgres.Sql | undefined;
 
 function adminUrl(): string {
-  const url = pgTestUrl();
-  if (url === null) throw new Error('leaseDatabase needs TEST_DATABASE_URL');
-  return url;
+  return requireTestDatabaseUrl(process.env);
 }
 
 /** The worker's admin connection, on the server's admin database; it closes itself when idle. */
@@ -63,9 +61,11 @@ async function cloneTemplate(name: string): Promise<boolean> {
 /**
  * A migrated database with every table empty and every identity at 1, that no other open lease
  * has. It reuses one this worker released, after `resetDatabase`; otherwise it clones the run's
- * template. Only for the `api-pg` project, whose global setup provides the template.
+ * template, which the api project's global setup provides.
  */
 export async function leaseDatabase(): Promise<Lease> {
+  // Before anything else, so a run without Postgres says why at once.
+  adminUrl();
   let name = released.pop();
   let needsReset = name !== undefined;
   if (name === undefined) {
@@ -101,13 +101,18 @@ export async function leaseDatabase(): Promise<Lease> {
 
 const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
+/** The schema the harness's DB helpers make their triggers, functions and tables in. */
+export const HARNESS_SCHEMA = 'harness';
+
 /**
- * Empties every `public` table and restarts every identity, in one transaction. The audit guard's
- * TRUNCATE trigger is disabled only inside it, so a failure anywhere rolls back with the trigger
- * on. Test databases only: nothing outside `src/testing` may call it.
+ * Empties every `public` table and restarts every identity, in one transaction, after dropping
+ * the harness helpers' schema (and with it every trigger they put on audit_event). The audit
+ * guard's TRUNCATE trigger is disabled only inside it, so a failure anywhere rolls back with the
+ * trigger on. Test databases only: nothing outside `src/testing` may call it.
  */
 export async function resetDatabase(sql: postgres.Sql): Promise<void> {
   await sql.begin(async (tx) => {
+    await tx.unsafe(`drop schema if exists ${HARNESS_SCHEMA} cascade`);
     await tx`alter table audit_event disable trigger audit_event_no_truncate`;
     const tables = await tx<{ tablename: string }[]>`
       select tablename from pg_tables where schemaname = 'public' order by tablename`;
