@@ -1,3 +1,4 @@
+// pg-port: sqlite-sync
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -46,7 +47,7 @@ afterEach(async () => {
 });
 
 async function world(): Promise<{ h: Harness; admin: Client }> {
-  const h = createHarness();
+  const h = await createHarness();
   harnesses.push(h);
   const admin = await h.setupAdmin();
   return { h, admin };
@@ -104,7 +105,7 @@ describe('responsibility matrix', () => {
     expect(rows).toEqual(REQUIREMENTS.map(empty));
     // Reading stores nothing.
     expect(storedRows(h)).toBe(0);
-    expect(loadResponsibilityMatrix(h.db, activeAssessmentId(h))).toEqual({ rows });
+    expect(await loadResponsibilityMatrix(h.db, activeAssessmentId(h))).toEqual({ rows });
 
     // A stored row sits at its catalog position; the rest still read null.
     const provider = await addProvider(admin, 'Cloudy');

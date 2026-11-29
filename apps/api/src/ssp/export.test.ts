@@ -1,3 +1,4 @@
+// pg-port: sqlite-sync
 import type { LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SSP_OUTLINE, exportSsp } from '../../ssp';
@@ -69,7 +70,7 @@ async function world(
   store?: MemoryFileStore,
   start = START,
 ): Promise<{ h: Harness; admin: Client }> {
-  const h = createHarness({ start, ...(store ? { store } : {}) });
+  const h = await createHarness({ start, ...(store ? { store } : {}) });
   harnesses.push(h);
   const admin = await h.setupAdmin();
   return { h, admin };

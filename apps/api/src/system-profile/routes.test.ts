@@ -1,10 +1,11 @@
+// pg-port: sqlite-sync
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openDb, runMigrations, type DbHandle } from '../../db/client';
-import { auditEvent, systemProfile } from '../../db/schema';
+import { auditEvent, systemProfile } from '../db/tables';
 import { createMemoryStore } from '../../storage';
 import { buildApp } from '../app';
 import { loadConfig } from '../config';
@@ -50,7 +51,7 @@ const CONTRIBUTOR = {
 const EMPTY_FIELDS = Object.fromEntries(SYSTEM_PROFILE_FIELDS.map(({ key }) => [key, null]));
 
 async function world(): Promise<{ h: Harness; admin: Client }> {
-  const h = createHarness();
+  const h = await createHarness();
   harnesses.push(h);
   const admin = await h.setupAdmin();
   return { h, admin };
@@ -91,9 +92,9 @@ describe('system profile routes', () => {
     expect(profile).toEqual({ ...EMPTY_FIELDS, updatedAt: null, updatedBy: null });
     // Reading creates nothing.
     expect(h.db.select().from(systemProfile).all()).toEqual([]);
-    expect(loadSystemProfile(h.db, activeAssessmentId(h))).toEqual(profile);
+    expect(await loadSystemProfile(h.db, activeAssessmentId(h))).toEqual(profile);
     // An unknown assessment reads as empty too: the read path never throws for a missing row.
-    expect(loadSystemProfile(h.db, 'no-such-assessment')).toEqual(profile);
+    expect(await loadSystemProfile(h.db, 'no-such-assessment')).toEqual(profile);
   });
 
   it('audit edges', async () => {

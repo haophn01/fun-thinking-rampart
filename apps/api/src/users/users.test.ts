@@ -1,6 +1,7 @@
+// pg-port: sqlite-sync
 import { asc, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
-import { auditEvent, session, user } from '../../db/schema';
+import { auditEvent, session, user } from '../db/tables';
 import {
   errorEnvelopeSchema,
   userResponseSchema,
@@ -16,8 +17,8 @@ afterEach(async () => {
   for (const h of harnesses.splice(0)) await h.close();
 });
 
-function harness(): Harness {
-  const h = createHarness();
+async function harness(): Promise<Harness> {
+  const h = await createHarness();
   harnesses.push(h);
   return h;
 }
@@ -60,7 +61,7 @@ function sessionsOf(h: Harness, userId: string) {
 
 describe('admin-only user management', () => {
   it('creates users, refuses contributors and duplicate emails, and lists them sorted', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     h.clock.advance(60_000);
     const carl = await create(admin, { email: ' Carl@Example.com ', displayName: 'carl' });
@@ -125,7 +126,7 @@ describe('admin-only user management', () => {
   });
 
   it('rejects a bad create body with 400', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     for (const body of [
       { email: 'a@example.com', displayName: 'A', role: 'owner', password: PASSWORD },
@@ -141,7 +142,7 @@ describe('admin-only user management', () => {
 
 describe('last admin and revocation', () => {
   it('keeps one active admin, and allows the change when there are two', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     const adminId = admin.user?.id ?? '';
 
@@ -183,7 +184,7 @@ describe('last admin and revocation', () => {
   });
 
   it('ends every session on deactivation and on password reset', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     const carl = await create(admin, { email: 'carl@example.com', displayName: 'Carl' });
     const laptop = await h.signIn('carl@example.com', PASSWORD);
@@ -211,7 +212,7 @@ describe('last admin and revocation', () => {
   });
 
   it('clears a lockout when an admin resets the password', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     const carl = await create(admin, { email: 'carl@example.com', displayName: 'Carl' });
     for (let i = 0; i < 5; i += 1) {
@@ -226,7 +227,7 @@ describe('last admin and revocation', () => {
   });
 
   it('answers 404 for an unknown user', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     const response = await admin.patch('/api/users/00000000-0000-4000-8000-000000000000', {
       active: false,
@@ -238,7 +239,7 @@ describe('last admin and revocation', () => {
 
 describe('role change signs out everywhere', () => {
   it('ends every session of the target, and applies the new role at the next sign-in', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     const carl = await create(admin, { email: 'carl@example.com', displayName: 'Carl' });
     const dee = await create(admin, { email: 'dee@example.com', displayName: 'Dee' });
@@ -267,7 +268,7 @@ describe('role change signs out everywhere', () => {
   });
 
   it('signs you out and clears your cookie when you change your own role', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     await create(admin, { email: 'bea@example.com', displayName: 'Bea', role: 'admin' });
     const adminId = admin.user?.id ?? '';
@@ -282,7 +283,7 @@ describe('role change signs out everywhere', () => {
   });
 
   it('ends nothing for a display-name change, a reactivation, a same-value role or a refusal', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     const adminId = admin.user?.id ?? '';
     const carl = await create(admin, { email: 'carl@example.com', displayName: 'Carl' });
@@ -313,7 +314,7 @@ describe('role change signs out everywhere', () => {
 
 describe('audit of user changes', () => {
   it('writes only changed fields, nothing for a no-op, and null before/after on a reset', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     const adminId = admin.user?.id ?? '';
     const carl = await create(admin, { email: 'carl@example.com', displayName: 'Carl' });
@@ -381,14 +382,14 @@ describe('audit of user changes', () => {
   });
 
   it('rejects an empty patch with 400', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     const response = await admin.patch(`/api/users/${admin.user?.id ?? ''}`, {});
     expect(response.statusCode).toBe(400);
   });
 
   it('rolls the change back with a 500 when the audit insert fails', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     const carl = await create(admin, { email: 'carl@example.com', displayName: 'Carl' });
     await h.signIn('carl@example.com', PASSWORD);
@@ -405,7 +406,7 @@ describe('audit of user changes', () => {
 
 describe('users report two-step status', () => {
   it('the user list and a user answer report mfaEnrolled per user', async () => {
-    const h = harness();
+    const h = await harness();
     // The harness enrolls the admin it sets up, and anyone it signs in by default.
     const admin = await h.setupAdmin();
     const carl = await create(admin, { email: 'carl@example.com', displayName: 'Carl' });

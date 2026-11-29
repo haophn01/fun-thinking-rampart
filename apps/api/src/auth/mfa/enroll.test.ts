@@ -1,7 +1,8 @@
+// pg-port: sqlite-sync
 import { asc, eq } from 'drizzle-orm';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
-import { auditEvent, mfaRecoveryCode, session, user } from '../../../db/schema';
+import { auditEvent, mfaRecoveryCode, session, user } from '../../db/tables';
 import {
   ERROR_MESSAGES,
   errorEnvelopeSchema,
@@ -26,8 +27,8 @@ afterEach(async () => {
   for (const h of harnesses.splice(0)) await h.close();
 });
 
-function harness(): Harness {
-  const h = createHarness();
+async function harness(): Promise<Harness> {
+  const h = await createHarness();
   harnesses.push(h);
   return h;
 }
@@ -78,7 +79,7 @@ async function unenrolledAdmin(h: Harness): Promise<Client> {
 
 describe('enroll stores an encrypted secret', () => {
   it('answers a secret, a URI naming the email and a QR path, and stores only ciphertext', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await unenrolledAdmin(h);
     // A step left over from an earlier enrollment is cleared by a new secret.
     h.db.update(user).set({ mfaLastStep: 123 }).where(eq(user.email, ADMIN.email)).run();
@@ -117,7 +118,7 @@ describe('enroll stores an encrypted secret', () => {
 
 describe('confirm enrolls and rotates', () => {
   it('answers 10 codes and a new session, and stores the enrollment, hashes and one event', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await unenrolledAdmin(h);
     const adminId = admin.user?.id ?? '';
     // Codes from an earlier enrollment are replaced, never kept.
@@ -193,7 +194,7 @@ describe('confirm enrolls and rotates', () => {
 
 describe('confirm edges', () => {
   it('a wrong code is 401 and counts nothing; the wrong step is 409; a bad body is 400', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await unenrolledAdmin(h);
 
     const early = await admin.post(CONFIRM, { code: '123456' });
@@ -247,7 +248,7 @@ describe('confirm edges', () => {
   });
 
   it('confirm accepts the next step for clock drift and stores it', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await unenrolledAdmin(h);
     const { secret } = await enroll(admin);
     const next = new Date(h.clock.now().getTime() + STEP_MS);
@@ -257,7 +258,7 @@ describe('confirm edges', () => {
   });
 
   it('needs a session and the CSRF token', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await unenrolledAdmin(h);
     for (const url of [ENROLL, CONFIRM]) {
       const signedOut = await h.client().post(url, { code: '123456' });

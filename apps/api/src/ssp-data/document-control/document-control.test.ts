@@ -1,10 +1,11 @@
+// pg-port: sqlite-sync
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openDb, runMigrations } from '../../../db/client';
-import { auditEvent, sspProfile, sspRevision } from '../../../db/schema';
+import { auditEvent, sspProfile, sspRevision } from '../../db/tables';
 import { createMemoryStore } from '../../../storage';
 import { buildApp } from '../../app';
 import { loadConfig } from '../../config';
@@ -32,6 +33,7 @@ import {
 } from '../../testing/harness';
 import { requireAssessmentId } from '../common';
 import { appendExportRevision } from './repository';
+import { writeTx } from '../../db';
 
 const DC = '/api/ssp/document-control';
 const REVISIONS = '/api/ssp/revisions';
@@ -58,7 +60,7 @@ const CONTRIBUTOR = {
 };
 
 async function world(start = START): Promise<{ h: Harness; admin: Client; carl: Client }> {
-  const h = createHarness({ start });
+  const h = await createHarness({ start });
   harnesses.push(h);
   const admin = await h.setupAdmin();
   userResponseSchema.parse((await admin.post('/api/users', CONTRIBUTOR)).json());
@@ -105,15 +107,15 @@ function eventCount(h: Harness): number {
 }
 
 /** Stores the profile row as A7's `PATCH /api/ssp/profile` would. */
-function storeProfile(
+async function storeProfile(
   h: Harness,
   admin: Client,
   review: { reviewCadenceMonths: number; nextReviewDate: string | null },
-): void {
+): Promise<void> {
   h.db
     .insert(sspProfile)
     .values({
-      assessmentId: requireAssessmentId(h.db),
+      assessmentId: await requireAssessmentId(h.db),
       ...review,
       updatedBy: userIdOf(admin),
       updatedAt: START.toISOString(),
@@ -136,14 +138,14 @@ describe('document control', () => {
   });
 
   it('is 401 signed out', async () => {
-    const h = createHarness();
+    const h = await createHarness();
     harnesses.push(h);
     expect((await h.client().get(DC)).statusCode).toBe(401);
   });
 
   it('derives the due date from the latest live approval plus the stored cadence', async () => {
     const { h, admin } = await world();
-    storeProfile(h, admin, { reviewCadenceMonths: 3, nextReviewDate: null });
+    await storeProfile(h, admin, { reviewCadenceMonths: 3, nextReviewDate: null });
     await addApproval(admin, { name: 'Ada', title: 'CEO', approvedOn: '2026-08-31' });
     const later = await addApproval(admin, { name: 'Bo', title: 'CISO', approvedOn: '2026-11-20' });
     await addApproval(admin, { name: 'Cy', title: 'CTO', approvedOn: null });
@@ -255,10 +257,10 @@ describe('export revision', () => {
   it('adds an export entry dated UTC today, with its event, inside the caller transaction', async () => {
     const { h, admin } = await world(new Date(`${TODAY}T23:30:00.000Z`));
     const actor = { userId: userIdOf(admin), now: h.clock.now(), requestId: 'req-1' };
-    h.db.transaction((tx) => {
-      const assessmentId = requireAssessmentId(tx);
-      appendExportRevision(tx, { assessmentId, actor, description: 'Exported SSP' });
-      appendExportRevision(tx, { assessmentId, actor, description: 'Exported SSP' });
+    await writeTx(h.db, async (tx) => {
+      const assessmentId = await requireAssessmentId(tx);
+      await appendExportRevision(tx, { assessmentId, actor, description: 'Exported SSP' });
+      await appendExportRevision(tx, { assessmentId, actor, description: 'Exported SSP' });
     });
     const { revisions } = await control(admin);
     expect(revisions).toHaveLength(2);
@@ -288,16 +290,16 @@ describe('export revision', () => {
     const { h, admin } = await world();
     const actor = { userId: userIdOf(admin), now: h.clock.now(), requestId: 'req-2' };
     const before = eventCount(h);
-    expect(() =>
-      h.db.transaction((tx) => {
-        appendExportRevision(tx, {
-          assessmentId: requireAssessmentId(tx),
+    await expect(
+      writeTx(h.db, async (tx) => {
+        await appendExportRevision(tx, {
+          assessmentId: await requireAssessmentId(tx),
           actor,
           description: 'Exported SSP',
         });
         throw new Error('export failed');
       }),
-    ).toThrow('export failed');
+    ).rejects.toThrow('export failed');
     expect(h.db.select().from(sspRevision).all()).toEqual([]);
     expect(eventCount(h)).toBe(before);
   });
@@ -419,7 +421,7 @@ describe('overdue and persistence', () => {
       nextReviewDue: '2027-11-23',
       reviewOverdue: false,
     });
-    storeProfile(h, admin, { reviewCadenceMonths: 12, nextReviewDate: '2026-11-01' });
+    await storeProfile(h, admin, { reviewCadenceMonths: 12, nextReviewDate: '2026-11-01' });
     expect(await control(admin)).toMatchObject({
       reviewCadenceMonths: 12,
       nextReviewDate: '2026-11-01',

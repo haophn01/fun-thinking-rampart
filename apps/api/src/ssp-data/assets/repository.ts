@@ -1,6 +1,6 @@
 import { and, eq, isNull } from 'drizzle-orm';
-import type { AppDb } from '../../../db/client';
-import { asset } from '../../../db/schema';
+import { first, writeTx, type AppDb } from '../../db';
+import { asset } from '../../db/tables';
 import type { Actor } from '../../assessment/repository';
 import { recordAudit } from '../../audit/record';
 import {
@@ -60,34 +60,37 @@ function compareAssets(a: Asset, b: Asset): number {
 }
 
 /** The live assets of an assessment, in export order. An unknown assessment has none. */
-export function loadAssets(db: Reader, assessmentId: string): Asset[] {
-  return db
-    .select()
-    .from(asset)
-    .where(and(eq(asset.assessmentId, assessmentId), isNull(asset.removedAt)))
-    .all()
+export async function loadAssets(db: Reader, assessmentId: string): Promise<Asset[]> {
+  return (
+    await db
+      .select()
+      .from(asset)
+      .where(and(eq(asset.assessmentId, assessmentId), isNull(asset.removedAt)))
+  )
     .map(toAsset)
     .sort(compareAssets);
 }
 
 /** `GET /api/ssp/assets`. */
-export function listAssets(db: Reader): Asset[] {
-  return loadAssets(db, requireAssessmentId(db));
+export async function listAssets(db: Reader): Promise<Asset[]> {
+  return await loadAssets(db, await requireAssessmentId(db));
 }
 
 /** A live asset of the active assessment; 404 when unknown or removed. */
-function requireAsset(db: Reader, id: string): AssetRow {
-  const row = db
-    .select()
-    .from(asset)
-    .where(
-      and(
-        eq(asset.id, id),
-        eq(asset.assessmentId, requireAssessmentId(db)),
-        isNull(asset.removedAt),
-      ),
-    )
-    .get();
+async function requireAsset(db: Reader, id: string): Promise<AssetRow> {
+  const row = first(
+    await db
+      .select()
+      .from(asset)
+      .where(
+        and(
+          eq(asset.id, id),
+          eq(asset.assessmentId, await requireAssessmentId(db)),
+          isNull(asset.removedAt),
+        ),
+      )
+      .limit(1),
+  );
   if (!row) throw new AppError('not_found', 'No such asset.');
   return row;
 }
@@ -116,11 +119,11 @@ function audit(actor: Actor, assessmentId: string, id: string) {
 }
 
 /** `POST /api/ssp/assets`. */
-export function createAsset(db: AppDb, body: CreateAssetRequest, actor: Actor): Asset {
+export function createAsset(db: AppDb, body: CreateAssetRequest, actor: Actor): Promise<Asset> {
   const fields = storedFields(body);
   checkOutOfScope(fields);
-  return db.transaction((tx) => {
-    const assessmentId = requireAssessmentId(tx);
+  return writeTx(db, async (tx) => {
+    const assessmentId = await requireAssessmentId(tx);
     const id = newId();
     const stamp = actor.now.toISOString();
     const row: AssetRow = {
@@ -133,8 +136,8 @@ export function createAsset(db: AppDb, body: CreateAssetRequest, actor: Actor): 
       updatedAt: stamp,
       removedAt: null,
     };
-    tx.insert(asset).values(row).run();
-    recordAudit(tx, {
+    await tx.insert(asset).values(row);
+    await recordAudit(tx, {
       ...audit(actor, assessmentId, id),
       action: 'asset.created',
       before: null,
@@ -149,9 +152,14 @@ export function createAsset(db: AppDb, body: CreateAssetRequest, actor: Actor): 
  * to out of scope, or a blanked justification while out of scope, is a 400. Only changed fields
  * are written and audited; a patch that changes nothing writes nothing.
  */
-export function patchAsset(db: AppDb, id: string, body: PatchAssetRequest, actor: Actor): Asset {
-  return db.transaction((tx) => {
-    const current = requireAsset(tx, id);
+export function patchAsset(
+  db: AppDb,
+  id: string,
+  body: PatchAssetRequest,
+  actor: Actor,
+): Promise<Asset> {
+  return writeTx(db, async (tx) => {
+    const current = await requireAsset(tx, id);
     const { before, after } = changedFields(storedFields(current), body, STORED_FIELDS);
     if (Object.keys(after).length === 0) return toAsset(current);
     const merged = { ...current, ...after };
@@ -161,11 +169,11 @@ export function patchAsset(db: AppDb, id: string, body: PatchAssetRequest, actor
       updatedBy: actor.userId,
       updatedAt: actor.now.toISOString(),
     };
-    tx.update(asset)
+    await tx
+      .update(asset)
       .set({ ...after, updatedBy: next.updatedBy, updatedAt: next.updatedAt })
-      .where(eq(asset.id, id))
-      .run();
-    recordAudit(tx, {
+      .where(eq(asset.id, id));
+    await recordAudit(tx, {
       ...audit(actor, current.assessmentId, id),
       action: 'asset.updated',
       before,
@@ -176,15 +184,15 @@ export function patchAsset(db: AppDb, id: string, body: PatchAssetRequest, actor
 }
 
 /** `DELETE /api/ssp/assets/:id`: a soft removal. A removed asset is a 404 from then on. */
-export function removeAsset(db: AppDb, id: string, actor: Actor): void {
-  db.transaction((tx) => {
-    const current = requireAsset(tx, id);
+export async function removeAsset(db: AppDb, id: string, actor: Actor): Promise<void> {
+  await writeTx(db, async (tx) => {
+    const current = await requireAsset(tx, id);
     const stamp = actor.now.toISOString();
-    tx.update(asset)
+    await tx
+      .update(asset)
       .set({ removedAt: stamp, updatedBy: actor.userId, updatedAt: stamp })
-      .where(eq(asset.id, id))
-      .run();
-    recordAudit(tx, {
+      .where(eq(asset.id, id));
+    await recordAudit(tx, {
       ...audit(actor, current.assessmentId, id),
       action: 'asset.removed',
       before: storedFields(current),

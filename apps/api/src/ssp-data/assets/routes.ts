@@ -15,24 +15,24 @@ const itemParams = z.object({ id: z.string() });
 
 /** Assets, under `/api/ssp/assets`: any signed-in user reads and writes them. */
 export const registerAssetRoutes: SspDataRoutes = (api, deps) => {
-  api.get(URL, () => respond(assetsResponseSchema, { assets: listAssets(deps.db) }));
+  api.get(URL, async () => respond(assetsResponseSchema, { assets: await listAssets(deps.db) }));
 
-  api.post(URL, (request, reply) => {
+  api.post(URL, async (request, reply) => {
     const body = createAssetRequestSchema.parse(request.body);
-    const asset = createAsset(deps.db, body, actorOf(request, deps));
+    const asset = await createAsset(deps.db, body, actorOf(request, deps));
     return reply.code(201).send(respond(assetResponseSchema, { asset }));
   });
 
-  api.patch(`${URL}/:id`, (request) => {
+  api.patch(`${URL}/:id`, async (request) => {
     const { id } = itemParams.parse(request.params);
     const body = patchAssetRequestSchema.parse(request.body);
-    const asset = patchAsset(deps.db, id, body, actorOf(request, deps));
+    const asset = await patchAsset(deps.db, id, body, actorOf(request, deps));
     return respond(assetResponseSchema, { asset });
   });
 
-  api.delete(`${URL}/:id`, (request, reply) => {
+  api.delete(`${URL}/:id`, async (request, reply) => {
     const { id } = itemParams.parse(request.params);
-    removeAsset(deps.db, id, actorOf(request, deps));
+    await removeAsset(deps.db, id, actorOf(request, deps));
     return reply.code(204).send();
   });
 };

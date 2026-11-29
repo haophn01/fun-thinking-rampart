@@ -1,7 +1,8 @@
+// pg-port: sqlite-sync
 import { asc, eq } from 'drizzle-orm';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
-import { auditEvent, mfaRecoveryCode, session, user } from '../../../db/schema';
+import { auditEvent, mfaRecoveryCode, session, user } from '../../db/tables';
 import {
   errorEnvelopeSchema,
   mfaEnrolledResponseSchema,
@@ -13,6 +14,7 @@ import { ADMIN, createHarness, type Client, type Harness } from '../../testing/h
 import { base32Decode } from './base32';
 import { resetMfa } from './reset';
 import { totpAt } from './totp';
+import { writeTx } from '../../db';
 
 const CARL = {
   email: 'carl@example.com',
@@ -28,8 +30,8 @@ afterEach(async () => {
   for (const h of harnesses.splice(0)) await h.close();
 });
 
-function harness(): Harness {
-  const h = createHarness();
+async function harness(): Promise<Harness> {
+  const h = await createHarness();
   harnesses.push(h);
   return h;
 }
@@ -82,7 +84,7 @@ const resetUrl = (id: string) => `/api/users/${id}/mfa/reset`;
 
 describe('admin reset is audited and signs out everywhere', () => {
   it("clears a user's MFA and codes, ends their sessions and writes user.mfa_reset", async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     const adminId = admin.user?.id ?? '';
     expect((await admin.post('/api/users', CARL)).statusCode).toBe(201);
@@ -149,7 +151,7 @@ describe('admin reset is audited and signs out everywhere', () => {
   });
 
   it('a reset of your own also clears the cookie and ends your other sessions', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     const adminId = admin.user?.id ?? '';
     const otherTab = await h.signIn(ADMIN.email, ADMIN.password);
@@ -164,7 +166,7 @@ describe('admin reset is audited and signs out everywhere', () => {
   });
 
   it('a pending secret alone is cleared, signs the user out and is audited', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     const adminId = admin.user?.id ?? '';
     expect((await admin.post('/api/users', CARL)).statusCode).toBe(201);
@@ -187,16 +189,18 @@ describe('admin reset is audited and signs out everywhere', () => {
   });
 
   it('resetMfa, as the CLI calls it: a null actor and request id, and whether anything changed', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     const adminId = admin.user?.id ?? '';
     const now = h.clock.now();
     const reset = () =>
-      h.db.transaction((tx) => resetMfa(tx, adminId, { actorUserId: null, requestId: null, now }));
-    expect(reset()).toBe(true);
-    expect(reset()).toBe(false);
+      writeTx(h.db, (tx) => resetMfa(tx, adminId, { actorUserId: null, requestId: null, now }));
+    expect(await reset()).toBe(true);
+    expect(await reset()).toBe(false);
     expect(
-      h.db.transaction((tx) => resetMfa(tx, NO_ROW, { actorUserId: null, requestId: null, now })),
+      await writeTx(h.db, (tx) =>
+        resetMfa(tx, NO_ROW, { actorUserId: null, requestId: null, now }),
+      ),
     ).toBe(false);
     expect(resets(h)).toEqual([
       {

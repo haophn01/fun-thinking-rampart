@@ -1,31 +1,28 @@
 import { asc, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { openDb, runMigrations, type DbHandle } from '../../db/client';
-import { assessment, auditEvent, user } from '../../db/schema';
+import { first, readTx, writeTx } from '../db';
+import { assessment, auditEvent, user } from '../db/tables';
+import { createHarness, type Harness } from '../testing/harness';
 import { recordAudit, type AuditEventInput } from './record';
 
 const AT = new Date('2026-11-23T22:30:00.000Z');
 
-let handle: DbHandle;
+let h: Harness;
 
-beforeEach(() => {
-  handle = openDb(':memory:');
-  runMigrations(handle.db);
-  handle.db.insert(assessment).values({ id: 'a1', catalogVersion: 'nist-800-171-r2@1.0.0' }).run();
-  handle.db
-    .insert(user)
-    .values({
-      id: 'u1',
-      email: 'admin@example.com',
-      displayName: 'Admin',
-      role: 'admin',
-      passwordHash: '$argon2id$fake',
-    })
-    .run();
+beforeEach(async () => {
+  h = await createHarness({ logLevel: 'silent' });
+  await h.db.insert(assessment).values({ id: 'a1', catalogVersion: 'nist-800-171-r2@1.0.0' });
+  await h.db.insert(user).values({
+    id: 'u1',
+    email: 'admin@example.com',
+    displayName: 'Admin',
+    role: 'admin',
+    passwordHash: '$argon2id$fake',
+  });
 });
 
-afterEach(() => {
-  handle.sqlite.close();
+afterEach(async () => {
+  await h.close();
 });
 
 function event(overrides: Partial<AuditEventInput> = {}): AuditEventInput {
@@ -44,19 +41,27 @@ function event(overrides: Partial<AuditEventInput> = {}): AuditEventInput {
 }
 
 function rows() {
-  return handle.db.select().from(auditEvent).orderBy(asc(auditEvent.id)).all();
+  return h.db.select().from(auditEvent).orderBy(asc(auditEvent.id));
 }
 
-function count(): number {
-  return rows().length;
+async function count(): Promise<number> {
+  return (await rows()).length;
+}
+
+/** One event in its own write transaction. */
+function record(input: AuditEventInput): Promise<number | null> {
+  return writeTx(h.db, (tx) => recordAudit(tx, input));
+}
+
+async function assessmentType(): Promise<string | undefined> {
+  return first(await h.db.select().from(assessment).limit(1))?.type;
 }
 
 describe('recordAudit', () => {
   describe('records changes', () => {
-    it('stores before and after as JSON, with before null on create', () => {
+    it('stores before and after as JSON, with before null on create', async () => {
       // A create: before is null, after is stored as JSON, and every column is filled.
-      const createdId = recordAudit(
-        handle.db,
+      const createdId = await record(
         event({
           action: 'user.created',
           entityType: 'user',
@@ -67,7 +72,7 @@ describe('recordAudit', () => {
         }),
       );
       expect(createdId).toBe(1);
-      expect(rows()).toEqual([
+      expect(await rows()).toEqual([
         {
           id: 1,
           at: '2026-11-23T22:30:00.000Z',
@@ -92,9 +97,9 @@ describe('recordAudit', () => {
       ]);
 
       // An update stores both sides; ids keep growing.
-      const updatedId = recordAudit(handle.db, event());
+      const updatedId = await record(event());
       expect(updatedId).toBe(2);
-      const updated = rows()[1];
+      const updated = (await rows())[1];
       expect(JSON.parse(updated?.before ?? 'null')).toEqual({ status: 'met', note: null });
       expect(JSON.parse(updated?.after ?? 'null')).toEqual({
         status: 'not_met',
@@ -112,14 +117,17 @@ describe('recordAudit', () => {
         before: null,
         after: null,
       };
-      const bareId = recordAudit(handle.db, bare);
+      const bareId = await record(bare);
       expect(bareId).toBe(3);
-      expect(rows()[2]).toMatchObject({ actorUserId: null, assessmentId: null, requestId: null });
+      expect((await rows())[2]).toMatchObject({
+        actorUserId: null,
+        assessmentId: null,
+        requestId: null,
+      });
     });
 
-    it('writes nothing when before deep-equals after', () => {
-      const same = recordAudit(
-        handle.db,
+    it('writes nothing when before deep-equals after', async () => {
+      const same = await record(
         event({
           before: { status: 'met', note: null, nested: { a: [1, 2] } },
           // Key order differs and an undefined key is dropped, as JSON would store it.
@@ -127,21 +135,18 @@ describe('recordAudit', () => {
         }),
       );
       expect(same).toBeNull();
-      expect(count()).toBe(0);
+      expect(await count()).toBe(0);
 
       // Array order matters, and so does a value's type.
-      expect(recordAudit(handle.db, event({ before: { a: [1, 2] }, after: { a: [2, 1] } }))).toBe(
-        1,
-      );
-      expect(recordAudit(handle.db, event({ before: { a: 1 }, after: { a: '1' } }))).toBe(2);
-      expect(recordAudit(handle.db, event({ before: { a: null }, after: {} }))).toBe(3);
-      expect(count()).toBe(3);
+      expect(await record(event({ before: { a: [1, 2] }, after: { a: [2, 1] } }))).toBe(1);
+      expect(await record(event({ before: { a: 1 }, after: { a: '1' } }))).toBe(2);
+      expect(await record(event({ before: { a: null }, after: {} }))).toBe(3);
+      expect(await count()).toBe(3);
     });
 
-    it('records an event with no field data, where before and after are both null', () => {
+    it('records an event with no field data, where before and after are both null', async () => {
       // A password reset or a sign-in has nothing to diff, but still happened.
-      const id = recordAudit(
-        handle.db,
+      const id = await record(
         event({
           action: 'user.password_reset',
           entityType: 'user',
@@ -151,10 +156,14 @@ describe('recordAudit', () => {
         }),
       );
       expect(id).toBe(1);
-      expect(rows()[0]).toMatchObject({ action: 'user.password_reset', before: null, after: null });
+      expect((await rows())[0]).toMatchObject({
+        action: 'user.password_reset',
+        before: null,
+        after: null,
+      });
     });
 
-    it('strips password, passwordHash, token and csrfToken at any depth', () => {
+    it('strips password, passwordHash, token and csrfToken at any depth', async () => {
       const before = {
         role: 'contributor',
         password: 'hunter2-hunter2',
@@ -170,9 +179,9 @@ describe('recordAudit', () => {
         sessions: [{ token: 'c', keep: 2 }],
       };
       const beforeCopy = structuredClone(before);
-      const id = recordAudit(handle.db, event({ before, after }));
+      const id = await record(event({ before, after }));
       expect(id).toBe(1);
-      const row = rows()[0];
+      const row = (await rows())[0];
       expect(JSON.parse(row?.before ?? 'null')).toEqual({
         role: 'contributor',
         profile: { name: 'Old' },
@@ -190,45 +199,67 @@ describe('recordAudit', () => {
       expect(before).toEqual(beforeCopy);
     });
 
-    it('a change only to a secret field is still recorded, with the secret stripped', () => {
-      const id = recordAudit(
-        handle.db,
+    it('a change only to a secret field is still recorded, with the secret stripped', async () => {
+      const id = await record(
         event({
           before: { passwordHash: '$argon2id$old' },
           after: { passwordHash: '$argon2id$new' },
         }),
       );
       expect(id).toBe(1);
-      expect(rows()[0]).toMatchObject({ before: '{}', after: '{}' });
+      expect((await rows())[0]).toMatchObject({ before: '{}', after: '{}' });
     });
   });
 
-  it("shares the caller's transaction", () => {
+  it('recordAudit needs writeTx', async () => {
+    // Outside a write transaction it refuses, and writes nothing.
+    await expect(Promise.resolve().then(() => recordAudit(h.db, event()))).rejects.toThrow(
+      'recordAudit must run inside writeTx',
+    );
+    expect(await count()).toBe(0);
+    // A read transaction is not a write one.
+    await expect(readTx(h.db, (tx) => recordAudit(tx, event()))).rejects.toThrow(
+      'recordAudit must run inside writeTx',
+    );
+    expect(await count()).toBe(0);
+
+    // Inside one, ids grow from 1 and each event links to the one before.
+    const ids = await writeTx(h.db, async (tx) => [
+      await recordAudit(tx, event({ requestId: 'r1' })),
+      await recordAudit(tx, event({ requestId: 'r2' })),
+    ]);
+    expect(ids).toEqual([1, 2]);
+    const [one, two] = await rows();
+    expect(one?.prevHash).toBeNull();
+    expect(two?.prevHash).toBe(one?.hash);
+  });
+
+  it("shares the caller's transaction", async () => {
     // Rolled back: neither the change nor its event is stored.
-    expect(() =>
-      handle.db.transaction((tx) => {
-        tx.update(assessment).set({ type: 'c3pao' }).where(eq(assessment.id, 'a1')).run();
-        expect(recordAudit(tx, event({ action: 'assessment.updated' }))).toBe(1);
+    await expect(
+      writeTx(h.db, async (tx) => {
+        await tx.update(assessment).set({ type: 'c3pao' }).where(eq(assessment.id, 'a1'));
+        expect(await recordAudit(tx, event({ action: 'assessment.updated' }))).toBe(1);
         throw new Error('later step failed');
       }),
-    ).toThrow('later step failed');
-    expect(count()).toBe(0);
-    expect(handle.db.select().from(assessment).get()?.type).toBe('self');
+    ).rejects.toThrow('later step failed');
+    expect(await count()).toBe(0);
+    expect(await assessmentType()).toBe('self');
 
     // A failing audit insert (here a foreign key) rolls the change back too.
-    expect(() => {
-      handle.db.transaction((tx) => {
-        tx.update(assessment).set({ type: 'c3pao' }).where(eq(assessment.id, 'a1')).run();
-        recordAudit(tx, event({ actorUserId: 'ghost' }));
-      });
-    }).toThrow(/FOREIGN KEY constraint failed/);
-    expect(count()).toBe(0);
-    expect(handle.db.select().from(assessment).get()?.type).toBe('self');
+    await expect(
+      writeTx(h.db, async (tx) => {
+        await tx.update(assessment).set({ type: 'c3pao' }).where(eq(assessment.id, 'a1'));
+        await recordAudit(tx, event({ actorUserId: 'ghost' }));
+      }),
+    ).rejects.toThrow(/FOREIGN KEY constraint failed|foreign key constraint/i);
+    expect(await count()).toBe(0);
+    expect(await assessmentType()).toBe('self');
 
     // Committed: both are stored.
-    const id = handle.db.transaction((tx) => {
-      tx.update(assessment).set({ type: 'c3pao' }).where(eq(assessment.id, 'a1')).run();
-      return recordAudit(
+    const id = await writeTx(h.db, async (tx) => {
+      await tx.update(assessment).set({ type: 'c3pao' }).where(eq(assessment.id, 'a1'));
+      return await recordAudit(
         tx,
         event({
           action: 'assessment.updated',
@@ -240,15 +271,15 @@ describe('recordAudit', () => {
       );
     });
     expect(id).toBe(1);
-    expect(count()).toBe(1);
-    expect(handle.db.select().from(assessment).get()?.type).toBe('c3pao');
+    expect(await count()).toBe(1);
+    expect(await assessmentType()).toBe('c3pao');
   });
 
-  it('rejects a value it cannot store without writing', () => {
+  it('rejects a value it cannot store without writing', async () => {
     const cyclic: Record<string, unknown> = { a: 1 };
     cyclic.self = cyclic;
-    expect(() => recordAudit(handle.db, event({ after: cyclic }))).toThrow(TypeError);
-    expect(() => recordAudit(handle.db, event({ at: new Date('nope') }))).toThrow(RangeError);
-    expect(count()).toBe(0);
+    await expect(record(event({ after: cyclic }))).rejects.toThrow(TypeError);
+    await expect(record(event({ at: new Date('nope') }))).rejects.toThrow(RangeError);
+    expect(await count()).toBe(0);
   });
 });

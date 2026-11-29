@@ -1,3 +1,4 @@
+// pg-port: sqlite-sync
 // `pnpm admin:reset-mfa <email>`: local recovery for a user who lost their authenticator and
 // recovery codes. It opens the existing database (never creating or migrating one), chains any
 // audit events written before the hash chain (once, as the server's start would), runs the same
@@ -11,6 +12,7 @@ import * as schema from '../../../db/schema';
 import { chainAuditLog } from '../../audit/chain';
 import { loadConfig } from '../../config';
 import { resetMfa } from './reset';
+import { first, writeTx } from '../../db';
 
 const USAGE = 'Usage: pnpm admin:reset-mfa <email>';
 const BUSY_TIMEOUT_MS = 5000;
@@ -21,11 +23,11 @@ export interface CliResult {
 }
 
 /** Runs the reset for `args` against the database at `databasePath`; touches nothing else. */
-export function runResetMfa(
+export async function runResetMfa(
   args: readonly string[],
   databasePath: string,
   now: Date = new Date(),
-): CliResult {
+): Promise<CliResult> {
   const [rawEmail, ...extra] = args;
   if (rawEmail === undefined || extra.length > 0) return { code: 2, message: USAGE };
   const email = rawEmail.trim().toLowerCase();
@@ -48,21 +50,24 @@ export function runResetMfa(
     }
     const db = drizzle(sqlite, { schema });
     // Before the reset's event, so it links into a chain that covers every earlier event.
-    chainAuditLog(db);
-    const outcome = db.transaction(
-      (tx) => {
-        const row = tx
-          .select({ id: schema.user.id })
-          .from(schema.user)
-          .where(eq(schema.user.email, email))
-          .get();
+    await chainAuditLog(db);
+    const outcome = await writeTx(
+      db,
+      async (tx) => {
+        const row = first(
+          await tx
+            .select({ id: schema.user.id })
+            .from(schema.user)
+            .where(eq(schema.user.email, email))
+            .limit(1),
+        );
         if (!row) return 'unknown' as const;
-        return resetMfa(tx, row.id, { actorUserId: null, requestId: null, now })
+        return (await resetMfa(tx, row.id, { actorUserId: null, requestId: null, now }))
           ? ('reset' as const)
           : ('nothing' as const);
       },
-      // The write lock up front: the running app may append events on its own connection.
-      { behavior: 'immediate' },
+      // writeTx takes the write lock up front: the running app may append events on its own
+      // connection.
     );
     if (outcome === 'unknown') return { code: 1, message: `No user with the email ${email}.` };
     if (outcome === 'nothing') {
@@ -77,10 +82,10 @@ export function runResetMfa(
   }
 }
 
-function main(): void {
+async function main(): Promise<void> {
   try {
     const config = loadConfig(process.env);
-    const result = runResetMfa(process.argv.slice(2), config.databasePath);
+    const result = await runResetMfa(process.argv.slice(2), config.databasePath);
     (result.code === 0 ? console.log : console.error)(result.message);
     process.exitCode = result.code;
   } catch (error) {
@@ -89,4 +94,4 @@ function main(): void {
   }
 }
 
-main();
+await main();

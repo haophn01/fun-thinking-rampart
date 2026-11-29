@@ -1,5 +1,5 @@
 import type { FastifyBaseLogger } from 'fastify';
-import { runMigrations, type AppDb } from '../../db/client';
+import { migrateDatabase, type AppDb } from '../db';
 import { chainAuditLog } from './chain';
 
 /**
@@ -9,9 +9,12 @@ import { chainAuditLog } from './chain';
  * after the chain started (Verify names the first). Throws on any failure; callers log it as
  * fatal and exit 1.
  */
-export function prepareDatabase(db: AppDb, log: Pick<FastifyBaseLogger, 'info' | 'warn'>): void {
-  runMigrations(db);
-  const { chained, unchained } = chainAuditLog(db);
+export async function prepareDatabase(
+  db: AppDb,
+  log: Pick<FastifyBaseLogger, 'info' | 'warn'>,
+): Promise<void> {
+  await migrateDatabase(db);
+  const { chained, unchained } = await chainAuditLog(db);
   if (chained > 0) log.info({ chained }, 'audit events chained');
   if (unchained > 0) {
     log.warn({ unchained }, 'audit events without a hash; Verify names the first');

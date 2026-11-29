@@ -22,8 +22,8 @@ let harness: Harness;
  * Mounts test routes the way A5 and A6 mount theirs: each child plugin registers the parser for
  * itself. `/test/elsewhere` sits outside both, so it shows the parser doesn't leak.
  */
-beforeEach(() => {
-  harness = createHarness();
+beforeEach(async () => {
+  harness = await createHarness();
   const { app } = harness;
   void app.register(async (scope) => {
     registerUploadBodyParser(scope);

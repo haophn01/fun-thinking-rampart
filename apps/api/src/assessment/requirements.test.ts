@@ -1,3 +1,4 @@
+// pg-port: sqlite-sync
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -5,7 +6,7 @@ import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openDb, runMigrations } from '../../db/client';
-import { requirementState } from '../../db/schema';
+import { requirementState } from '../db/tables';
 import { createMemoryStore } from '../../storage';
 import { buildApp } from '../app';
 import { loadConfig } from '../config';
@@ -47,7 +48,7 @@ const ENCRYPTION = 'SC.L2-3.13.11';
 const PASSWORD = 'IA.L2-3.5.3';
 
 async function world(): Promise<{ h: Harness; admin: Client; carlId: string }> {
-  const h = createHarness();
+  const h = await createHarness();
   harnesses.push(h);
   const admin = await h.setupAdmin();
   const created = userResponseSchema.parse((await admin.post('/api/users', CONTRIBUTOR)).json());

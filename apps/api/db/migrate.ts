@@ -11,7 +11,7 @@ try {
   const config = loadConfig(process.env);
   const handle = openDb(config.databasePath);
   try {
-    prepareDatabase(handle.db, log);
+    await prepareDatabase(handle.db, log);
   } finally {
     handle.sqlite.close();
   }

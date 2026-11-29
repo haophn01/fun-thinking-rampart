@@ -1,37 +1,27 @@
 import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { openDb, type DbHandle } from '../db/client';
-import { buildApp } from './app';
-import { loadConfig } from './config';
 import { ResponseContractError, respond } from './respond';
+import { createHarness, type Harness } from './testing/harness';
 
 const itemSchema = z.object({ id: z.string(), count: z.number().int().nonnegative() });
 
-let handle: DbHandle | undefined;
-let app: FastifyInstance | undefined;
+let harness: Harness | undefined;
 
 afterEach(async () => {
-  await app?.close();
-  handle?.sqlite.close();
-  app = undefined;
-  handle = undefined;
+  await harness?.close();
+  harness = undefined;
 });
 
-function appWith(routes: (instance: FastifyInstance) => void): FastifyInstance {
-  handle = openDb(':memory:');
-  const built = buildApp({
-    config: loadConfig({ DATABASE_PATH: ':memory:', LOG_LEVEL: 'silent' }),
-    db: handle.db,
-  });
-  routes(built);
-  app = built;
-  return built;
+async function appWith(routes: (instance: FastifyInstance) => void): Promise<FastifyInstance> {
+  harness = await createHarness({ logLevel: 'silent' });
+  routes(harness.app);
+  return harness.app;
 }
 
 describe('respond', () => {
   it('rejects off-contract responses', async () => {
-    const server = appWith((instance) => {
+    const server = await appWith((instance) => {
       // Type-correct but off-contract: a negative count.
       instance.get('/api/test/bad', () => respond(itemSchema, { id: 'a', count: -1 }));
       instance.get('/api/test/good', () => respond(itemSchema, { id: 'a', count: 2 }));

@@ -1,8 +1,9 @@
+// pg-port: sqlite-sync
 import { randomBytes } from 'node:crypto';
 import { asc, eq } from 'drizzle-orm';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
-import { auditEvent, mfaRecoveryCode, session, user } from '../../../db/schema';
+import { auditEvent, mfaRecoveryCode, session, user } from '../../db/tables';
 import {
   ERROR_MESSAGES,
   errorEnvelopeSchema,
@@ -36,8 +37,8 @@ afterEach(async () => {
   for (const h of harnesses.splice(0)) await h.close();
 });
 
-function harness(): Harness {
-  const h = createHarness();
+async function harness(): Promise<Harness> {
+  const h = await createHarness();
   harnesses.push(h);
   return h;
 }
@@ -119,7 +120,7 @@ async function carlSignedIn(h: Harness, admin: Client, options: { mfa?: 'as_stor
 
 describe('replay guard accepts each step once', () => {
   it('verifies the current code once, then only a later step', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     const adminId = admin.user?.id ?? '';
     const now = h.clock.now();
@@ -173,7 +174,7 @@ describe('replay guard accepts each step once', () => {
   });
 
   it("the enrollment code can't be used to verify", async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin({}, { mfa: 'as_stored' });
     const { secret } = await enrollThroughApi(h, admin);
     pend(h, admin);
@@ -189,7 +190,7 @@ describe('replay guard accepts each step once', () => {
 
 describe('concurrent replay', () => {
   it('two verifies with the same code at once: exactly one gives 200', async () => {
-    const h = harness();
+    const h = await harness();
     const first = await h.setupAdmin();
     const second = await h.signIn(ADMIN.email, ADMIN.password);
     pend(h, first);
@@ -210,7 +211,7 @@ describe('concurrent replay', () => {
 
 describe('recovery codes are single-use', () => {
   it('each code works once in any spelling, never for another user, and TOTP still works', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin({}, { mfa: 'as_stored' });
     const adminId = admin.user?.id ?? '';
     const { secret, recoveryCodes } = await enrollThroughApi(h, admin);
@@ -280,7 +281,7 @@ describe('recovery codes are single-use', () => {
 
 describe('verify failures share the lockout', () => {
   it('counts with sign-in failures; the 5th ends every session and is audited', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     const carl = await carlSignedIn(h, admin);
     const carlId = carl.user?.id ?? '';
@@ -333,7 +334,7 @@ describe('verify failures share the lockout', () => {
     expect(locked.lockedUntil).not.toBeNull();
 
     // While locked, verify answers 429 and counts nothing, even with the right code.
-    const made = createSession(h.db, carlId, h.clock.now());
+    const made = await createSession(h.db, carlId, h.clock.now());
     h.db.update(session).set({ mfaPending: true }).where(eq(session.id, made.id)).run();
     const stuck = h.client();
     stuck.cookie = made.token;
@@ -356,7 +357,7 @@ describe('verify failures share the lockout', () => {
   });
 
   it('409 on a session that is not pending, or for a user not enrolled', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     const notPending = await admin.post(VERIFY, { code: harnessCode(h) });
     expect(notPending.statusCode).toBe(409);
@@ -380,7 +381,7 @@ describe('verify failures share the lockout', () => {
 
 describe('undecryptable secret', () => {
   it('a secret sealed under another key is a 500 that logs the user id, never the secret', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     const adminId = admin.user?.id ?? '';
     const sealed = encryptSecret(randomBytes(32), HARNESS_MFA_SECRET, `user:${adminId}`);
@@ -405,7 +406,7 @@ describe('undecryptable secret', () => {
   });
 
   it('confirm answers the same 500 for an undecryptable pending secret', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin({}, { mfa: 'as_stored' });
     const adminId = admin.user?.id ?? '';
     await admin.post('/api/session/mfa/enroll');

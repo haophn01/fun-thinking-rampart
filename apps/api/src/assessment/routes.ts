@@ -34,25 +34,27 @@ function actorOf(request: FastifyRequest, deps: ApiDeps): Actor {
  * (`3.1.1%5Ba%5D` arrives as `3.1.1[a]`).
  */
 export function registerAssessmentRoutes(app: FastifyInstance, deps: ApiDeps): void {
-  app.get('/api/assessment', () => respond(assessmentViewSchema, readView(deps.db, deps.now())));
+  app.get('/api/assessment', async () =>
+    respond(assessmentViewSchema, await readView(deps.db, deps.now())),
+  );
 
-  app.patch('/api/assessment', { config: { role: 'admin' } }, (request) => {
+  app.patch('/api/assessment', { config: { role: 'admin' } }, async (request) => {
     const body = updateAssessmentRequestSchema.parse(request.body);
-    const view = updateAssessment(deps.db, body, actorOf(request, deps));
+    const view = await updateAssessment(deps.db, body, actorOf(request, deps));
     return respond(assessmentViewSchema, view);
   });
 
-  app.put('/api/assessment/objectives/:objectiveId', (request) => {
+  app.put('/api/assessment/objectives/:objectiveId', async (request) => {
     const { objectiveId } = objectiveParams.parse(request.params);
     const body = putObjectiveResultRequestSchema.parse(request.body);
-    const result = putObjectiveResult(deps.db, objectiveId, body, actorOf(request, deps));
+    const result = await putObjectiveResult(deps.db, objectiveId, body, actorOf(request, deps));
     return respond(objectiveWriteResponseSchema, result);
   });
 
-  app.patch('/api/assessment/requirements/:requirementId', (request) => {
+  app.patch('/api/assessment/requirements/:requirementId', async (request) => {
     const { requirementId } = requirementParams.parse(request.params);
     const body = patchRequirementRequestSchema.parse(request.body);
-    const result = patchRequirement(deps.db, requirementId, body, actorOf(request, deps));
+    const result = await patchRequirement(deps.db, requirementId, body, actorOf(request, deps));
     return respond(requirementWriteResponseSchema, result);
   });
 }

@@ -1,8 +1,9 @@
+// pg-port: sqlite-sync
 import { getTableName, is } from 'drizzle-orm';
 import { SQLiteTable } from 'drizzle-orm/sqlite-core';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
-import * as schema from '../../db/schema';
+import * as schema from '../db/tables';
 import { createHarness, type Client, type Harness } from '../testing/harness';
 import { listRoutes, type RouteEntry } from './route-table';
 import {
@@ -31,8 +32,8 @@ afterEach(async () => {
   for (const made of harnesses.splice(0)) await made.close();
 });
 
-function harness(): Harness {
-  const h = createHarness();
+async function harness(): Promise<Harness> {
+  const h = await createHarness();
   harnesses.push(h);
   return h;
 }
@@ -103,7 +104,7 @@ function otherAssessment(h: Harness, admin: Client): SeedContext {
 
 describe('the matrix covers every api route', () => {
   it('every api route has exactly one matrix entry', async () => {
-    const routes = await apiRoutes(harness());
+    const routes = await apiRoutes(await harness());
     expect(Object.keys(ROUTE_MATRIX).sort()).toEqual(routes.map(routeKey).sort());
     // sec-mfa: the three session MFA routes and the admin reset.
     expect(ROUTE_MATRIX).toMatchObject({
@@ -122,7 +123,7 @@ describe('the matrix covers every api route', () => {
   });
 
   it('a route added without an entry, or an entry without its route, is named', async () => {
-    const h = harness();
+    const h = await harness();
     h.app.get('/api/zz-unlisted', () => ({}));
     const routes = await apiRoutes(h);
     const withoutHealth = routes.filter((route) => routeKey(route) !== 'GET /api/health');
@@ -133,7 +134,7 @@ describe('the matrix covers every api route', () => {
   });
 
   it('declared access matches the guard', async () => {
-    const routes = await apiRoutes(harness());
+    const routes = await apiRoutes(await harness());
     expect(routes.length).toBeGreaterThan(0);
     for (const route of routes) {
       const key = routeKey(route);
@@ -160,7 +161,7 @@ describe('the matrix covers every api route', () => {
 
 describe('every api route refuses the wrong caller', () => {
   it('401 when signed out', async () => {
-    const h = harness();
+    const h = await harness();
     const routes = await apiRoutes(h);
     await h.setupAdmin();
     const guarded = routes.filter((route) => !route.public);
@@ -174,7 +175,7 @@ describe('every api route refuses the wrong caller', () => {
   });
 
   it('403 without CSRF on writes', async () => {
-    const h = harness();
+    const h = await harness();
     const routes = await apiRoutes(h);
     const admin = await h.setupAdmin();
     const writes = routes.filter(
@@ -202,7 +203,7 @@ describe('every api route refuses the wrong caller', () => {
   });
 
   it('403 for the wrong role', async () => {
-    const h = harness();
+    const h = await harness();
     const routes = await apiRoutes(h);
     const admin = await h.setupAdmin();
     const contributor = await signedInContributor(h, admin);
@@ -224,7 +225,7 @@ describe('every api route refuses the wrong caller', () => {
 
 describe('another assessment stays out of reach', () => {
   it('the second assessment is not the active one', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     const before = await admin.get('/api/assessment');
     const other = otherAssessment(h, admin);
@@ -234,7 +235,7 @@ describe('another assessment stays out of reach', () => {
   });
 
   it("404 for another assessment's id", async () => {
-    const h = harness();
+    const h = await harness();
     const routes = await apiRoutes(h);
     const admin = await h.setupAdmin();
     const ctx = otherAssessment(h, admin);
@@ -263,7 +264,7 @@ describe('another assessment stays out of reach', () => {
   });
 
   it("lists never show another assessment's rows", async () => {
-    const h = harness();
+    const h = await harness();
     const routes = await apiRoutes(h);
     const admin = await h.setupAdmin();
     const ctx = otherAssessment(h, admin);
@@ -285,7 +286,7 @@ describe('another assessment stays out of reach', () => {
   });
 
   it("a body naming another assessment's row is refused and changes nothing", async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     const ctx = otherAssessment(h, admin);
     const evidenceId = ctx.evidence({ containsCui: false });

@@ -1,6 +1,7 @@
+// pg-port: sqlite-sync
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
-import { auditEvent, session } from '../../db/schema';
+import { auditEvent, session } from '../db/tables';
 import {
   SESSION_ABSOLUTE_LIMIT_MS,
   SESSION_IDLE_LIMIT_MS,
@@ -17,8 +18,8 @@ const harnesses: Harness[] = [];
 afterEach(async () => {
   for (const h of harnesses.splice(0)) await h.close();
 });
-function harness(): Harness {
-  const h = createHarness();
+async function harness(): Promise<Harness> {
+  const h = await createHarness();
   harnesses.push(h);
   return h;
 }
@@ -29,7 +30,7 @@ function sessionRows(h: Harness) {
 
 describe('30 min idle and 8 h absolute', () => {
   it('passes at 29:59.999 idle and fails at 30:00.000, deleting the row', async () => {
-    const h = harness();
+    const h = await harness();
     const c = await h.setupAdmin();
     h.clock.advance(30 * MINUTE - 1);
     const alive = await c.get('/api/users');
@@ -48,7 +49,7 @@ describe('30 min idle and 8 h absolute', () => {
   });
 
   it('treats a public session check the same way', async () => {
-    const h = harness();
+    const h = await harness();
     const c = await h.setupAdmin();
     h.clock.advance(30 * MINUTE);
     const status = sessionResponseSchema.parse((await c.get('/api/session')).json());
@@ -65,7 +66,7 @@ describe('30 min idle and 8 h absolute', () => {
   });
 
   it('ends a busy session at exactly 8 h after sign-in', async () => {
-    const h = harness();
+    const h = await harness();
     const c = await h.setupAdmin();
     // A request every 20 minutes keeps it from idling out.
     for (let at = 20 * MINUTE; at < 8 * HOUR; at += 20 * MINUTE) {
@@ -83,7 +84,7 @@ describe('30 min idle and 8 h absolute', () => {
     expect(IDLE_LIMIT_MS).toBe(SESSION_IDLE_LIMIT_MS);
     expect(ABSOLUTE_LIMIT_MS).toBe(SESSION_ABSOLUTE_LIMIT_MS);
     expect(SESSION_MAX_AGE_SECONDS).toBe(28800);
-    const h = harness();
+    const h = await harness();
     await h.setupAdmin();
     const signedIn = await h.client().post('/api/session', {
       email: ADMIN.email,
@@ -94,7 +95,7 @@ describe('30 min idle and 8 h absolute', () => {
   });
 
   it('answers 401 for a missing, unknown or malformed cookie', async () => {
-    const h = harness();
+    const h = await harness();
     await h.setupAdmin();
     const c = h.client();
     expect((await c.get('/api/users')).statusCode).toBe(401);
@@ -110,7 +111,7 @@ describe('30 min idle and 8 h absolute', () => {
 
 describe('rotation at sign-in', () => {
   it('issues a new token and deletes the cookie’s old session', async () => {
-    const h = harness();
+    const h = await harness();
     const c = await h.setupAdmin();
     const oldToken = c.cookie;
     const oldCsrf = c.csrfToken;
@@ -133,7 +134,7 @@ describe('rotation at sign-in', () => {
     expect((await stale.get('/api/users')).statusCode).toBe(401);
     // The new session waits for the code, then works.
     expect((await c.get('/api/users')).statusCode).toBe(403);
-    const verified = await c.post('/api/session/mfa/verify', { code: h.totp(ADMIN.email) });
+    const verified = await c.post('/api/session/mfa/verify', { code: await h.totp(ADMIN.email) });
     expect(verified.statusCode, verified.body).toBe(200);
     expect((await c.get('/api/users')).statusCode).toBe(200);
   });
@@ -149,7 +150,7 @@ describe('session status', () => {
   };
 
   it('setup-required and signed-out answers are the old pins plus mfa none', async () => {
-    const h = harness();
+    const h = await harness();
     const fresh = await h.client().get('/api/session');
     expect(fresh.statusCode).toBe(200);
     expect(fresh.json()).toEqual({ setupRequired: true, ...SIGNED_OUT, mfa: 'none' });
@@ -160,7 +161,7 @@ describe('session status', () => {
   });
 
   it('a full session reports none, a pending one challenge, with its user and token', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     const full = (await admin.get('/api/session')).json<Record<string, unknown>>();
     expect(full.mfa).toBe('none');
@@ -174,7 +175,7 @@ describe('session status', () => {
 
 describe('sign out is idempotent', () => {
   it('gives 204, deletes the row, clears the cookie and audits once', async () => {
-    const h = harness();
+    const h = await harness();
     const c = await h.setupAdmin();
     const token = c.cookie;
     expect(sessionRows(h)).toHaveLength(1);
@@ -207,7 +208,7 @@ describe('sign out is idempotent', () => {
   });
 
   it('needs the csrf token when there is a session', async () => {
-    const h = harness();
+    const h = await harness();
     const c = await h.setupAdmin();
     const refused = await c.delete('/api/session', { headers: { 'x-csrf-token': null } });
     expect(refused.statusCode).toBe(403);

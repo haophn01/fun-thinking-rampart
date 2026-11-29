@@ -18,16 +18,20 @@ export interface MfaResetContext {
  * and writes no event. The event's before and after hold `mfaEnrolled`; a reset of a secret that
  * was added but never confirmed also records `pendingSetup`, so it is still logged.
  */
-export function resetMfa(tx: SessionStore, userId: string, context: MfaResetContext): boolean {
-  const account = findMfaAccount(tx, userId);
+export async function resetMfa(
+  tx: SessionStore,
+  userId: string,
+  context: MfaResetContext,
+): Promise<boolean> {
+  const account = await findMfaAccount(tx, userId);
   if (!account) return false;
   const enrolled = account.enrolledAt !== null;
   const pendingSetup = !enrolled && account.secretEnc !== null;
-  if (!enrolled && !pendingSetup && recoveryCodeCount(tx, userId) === 0) return false;
+  if (!enrolled && !pendingSetup && (await recoveryCodeCount(tx, userId)) === 0) return false;
 
-  clearMfa(tx, userId, context.now);
-  deleteUserSessions(tx, userId);
-  recordAudit(tx, {
+  await clearMfa(tx, userId, context.now);
+  await deleteUserSessions(tx, userId);
+  await recordAudit(tx, {
     at: context.now,
     actorUserId: context.actorUserId,
     action: 'user.mfa_reset',

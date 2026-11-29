@@ -27,25 +27,27 @@ function actorOf(request: FastifyRequest, deps: ApiDeps): Actor {
  * hooks apply to every route added here.
  */
 export function registerPoamRoutes(api: FastifyInstance, deps: ApiDeps): void {
-  api.get('/api/poam', () => respond(poamViewSchema, readPoamView(deps.db, deps.now())));
+  api.get('/api/poam', async () =>
+    respond(poamViewSchema, await readPoamView(deps.db, deps.now())),
+  );
 
   api.post('/api/poam', async (request, reply) => {
     const body = createPoamItemRequestSchema.parse(request.body);
-    const item = createPoamItem(deps.db, body, actorOf(request, deps));
+    const item = await createPoamItem(deps.db, body, actorOf(request, deps));
     return reply.code(201).send(respond(poamItemResponseSchema, { item }));
   });
 
-  api.patch('/api/poam/:id', (request) => {
+  api.patch('/api/poam/:id', async (request) => {
     const { id } = itemParams.parse(request.params);
     const body = patchPoamItemRequestSchema.parse(request.body);
-    const item = patchPoamItem(deps.db, id, body, actorOf(request, deps));
+    const item = await patchPoamItem(deps.db, id, body, actorOf(request, deps));
     return respond(poamItemResponseSchema, { item });
   });
 
-  api.post('/api/poam/:id/closeout', { config: { role: 'admin' } }, (request) => {
+  api.post('/api/poam/:id/closeout', { config: { role: 'admin' } }, async (request) => {
     const { id } = itemParams.parse(request.params);
     const body = closeoutRequestSchema.parse(request.body);
-    const item = closeoutPoamItem(deps.db, id, body, actorOf(request, deps));
+    const item = await closeoutPoamItem(deps.db, id, body, actorOf(request, deps));
     return respond(poamItemResponseSchema, { item });
   });
 }

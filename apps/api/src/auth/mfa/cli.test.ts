@@ -1,3 +1,4 @@
+// pg-port: sqlite-sync
 import { spawnSync } from 'node:child_process';
 import {
   cpSync,
@@ -16,7 +17,7 @@ import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openDb, runMigrations } from '../../../db/client';
-import { auditEvent, mfaRecoveryCode, session, user } from '../../../db/schema';
+import { auditEvent, mfaRecoveryCode, session, user } from '../../db/tables';
 import { verifyAuditChain } from '../../audit/chain';
 
 const apiRoot = resolve(import.meta.dirname, '..', '..', '..');
@@ -110,23 +111,26 @@ function seededDb(path: string): Seed {
   }
 }
 
-function inspect<T>(path: string, read: (db: ReturnType<typeof openDb>['db']) => T): T {
+async function inspect<T>(
+  path: string,
+  read: (db: ReturnType<typeof openDb>['db']) => T | Promise<T>,
+): Promise<T> {
   const handle = openDb(path);
   try {
-    return read(handle.db);
+    return await read(handle.db);
   } finally {
     handle.sqlite.close();
   }
 }
 
-const resets = (path: string) =>
-  inspect(path, (db) => db.select().from(auditEvent).all()).filter(
+const resets = async (path: string) =>
+  (await inspect(path, (db) => db.select().from(auditEvent).all())).filter(
     (event) => event.action === 'user.mfa_reset',
   );
 
 describe("resets one user's MFA", () => {
   // Each test spawns the CLI (tsx) one or more times; Windows CI needs more than vitest's 5 s.
-  it("resets one user's MFA", { timeout: 120_000 }, () => {
+  it("resets one user's MFA", { timeout: 120_000 }, async () => {
     const path = join(tempDir(), 'app.sqlite');
     const ids = seededDb(path);
     const result = runCli(path, ['ada@example.com']);
@@ -134,7 +138,7 @@ describe("resets one user's MFA", () => {
     expect(result.out).toContain(
       'Two-step sign-in reset for ada@example.com. They set it up again at their next sign-in, and all their sessions have ended.',
     );
-    const { users, codes, sessions } = inspect(path, (db) => ({
+    const { users, codes, sessions } = await inspect(path, (db) => ({
       users: db.select().from(user).all(),
       codes: db.select().from(mfaRecoveryCode).all(),
       sessions: db.select().from(session).all(),
@@ -145,7 +149,7 @@ describe("resets one user's MFA", () => {
     expect(bob).toMatchObject({ mfaSecretEnc: SEALED, mfaLastStep: 9, mfaEnrolledAt: NOW });
     expect(codes.map((code) => code.userId)).toEqual([ids.bob, ids.bob]);
     expect(sessions.map((row) => row.userId)).toEqual([ids.bob]);
-    const events = resets(path);
+    const events = await resets(path);
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({
       actorUserId: null,
@@ -162,18 +166,18 @@ describe('argument and user edges', () => {
   it(
     'matches the email trimmed and case-folded; refuses unknown users and bad arguments',
     { timeout: 120_000 },
-    () => {
+    async () => {
       const path = join(tempDir(), 'app.sqlite');
       const ids = seededDb(path);
 
       const folded = runCli(path, [' Ada@Example.COM ']);
       expect(folded.status, folded.out).toBe(0);
-      expect(resets(path).map((event) => event.entityId)).toEqual([ids.ada]);
+      expect((await resets(path)).map((event) => event.entityId)).toEqual([ids.ada]);
 
       const unknown = runCli(path, ['nobody@example.com']);
       expect(unknown.status).toBe(1);
       expect(unknown.out).toContain('nobody@example.com');
-      expect(resets(path)).toHaveLength(1);
+      expect(await resets(path)).toHaveLength(1);
 
       for (const args of [[], ['a@example.com', 'b@example.com']]) {
         const bad = runCli(path, args);
@@ -186,7 +190,7 @@ describe('argument and user edges', () => {
       expect(nothing.out).toContain(
         'cy@example.com has no two-step sign-in set up. Nothing changed.',
       );
-      expect(resets(path)).toHaveLength(1);
+      expect(await resets(path)).toHaveLength(1);
     },
   );
 });
@@ -272,7 +276,7 @@ describe('works while the app runs', () => {
 
 describe('keeps the audit chain', () => {
   // Each test spawns the CLI (tsx) one or more times; Windows CI needs more than vitest's 5 s.
-  it('chains a legacy log before it writes', { timeout: 120_000 }, () => {
+  it('chains a legacy log before it writes', { timeout: 120_000 }, async () => {
     const path = join(tempDir(), 'app.sqlite');
     const ids = seededDb(path);
     // Events the code before the chain wrote: no prev_hash, no hash.
@@ -286,9 +290,9 @@ describe('keeps the audit chain', () => {
     const result = runCli(path, ['ada@example.com']);
     expect(result.status, result.out).toBe(0);
 
-    const { events, check } = inspect(path, (db) => ({
+    const { events, check } = await inspect(path, async (db) => ({
       events: db.select().from(auditEvent).orderBy(asc(auditEvent.id)).all(),
-      check: verifyAuditChain(db, new Date(NOW)),
+      check: await verifyAuditChain(db, new Date(NOW)),
     }));
     expect(events.map((event) => event.action)).toEqual([
       'user.created',

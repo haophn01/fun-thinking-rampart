@@ -14,7 +14,7 @@ afterEach(async () => {
 });
 
 async function world(store?: MemoryFileStore): Promise<{ h: Harness; admin: Client }> {
-  const h = createHarness(store ? { store } : {});
+  const h = await createHarness(store ? { store } : {});
   harnesses.push(h);
   return { h, admin: await h.setupAdmin() };
 }

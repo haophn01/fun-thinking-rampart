@@ -1,3 +1,4 @@
+// pg-port: sqlite-sync
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -40,7 +41,7 @@ afterEach(async () => {
 });
 
 async function world(): Promise<{ h: Harness; admin: Client }> {
-  const h = createHarness();
+  const h = await createHarness();
   harnesses.push(h);
   const admin = await h.setupAdmin();
   return { h, admin };
@@ -121,7 +122,7 @@ describe('service provider routes', () => {
       beta.id,
       created.id,
     ]);
-    expect(loadProviders(h.db, activeAssessmentId(h))).toEqual(await listOf(admin));
+    expect(await loadProviders(h.db, activeAssessmentId(h))).toEqual(await listOf(admin));
 
     // Created event: before null, after = every stored field.
     const createdEvent = (await events(admin)).find((e) => e.entityId === created.id);

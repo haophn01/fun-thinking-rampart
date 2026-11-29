@@ -12,7 +12,7 @@ type RequestLine = { msg?: string; req?: { headers?: Record<string, unknown> } }
 
 describe('logger', () => {
   it('redacts x-csrf-token', async () => {
-    const h = createHarness({ logLevel: 'info' });
+    const h = await createHarness({ logLevel: 'info' });
     harnesses.push(h);
     const admin = await h.setupAdmin();
     const token = admin.csrfToken;

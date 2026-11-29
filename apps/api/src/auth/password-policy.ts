@@ -1,5 +1,5 @@
 import { and, desc, eq, notInArray } from 'drizzle-orm';
-import { passwordHistory } from '../../db/schema';
+import { passwordHistory } from '../db/tables';
 import { ERROR_MESSAGES, PASSWORD_HISTORY_DEPTH } from '../contract';
 import { AppError } from '../errors';
 import { isBlocklisted } from './blocklist';
@@ -20,15 +20,15 @@ export function checkNewPassword(password: string): void {
 }
 
 /** The user's newest history hashes, newest first; same-moment rows are ordered by id. */
-function recentHashes(db: SessionStore, userId: string): string[] {
-  return db
-    .select({ hash: passwordHistory.passwordHash })
-    .from(passwordHistory)
-    .where(eq(passwordHistory.userId, userId))
-    .orderBy(desc(passwordHistory.id))
-    .limit(HISTORY_ROWS)
-    .all()
-    .map((row) => row.hash);
+async function recentHashes(db: SessionStore, userId: string): Promise<string[]> {
+  return (
+    await db
+      .select({ hash: passwordHistory.passwordHash })
+      .from(passwordHistory)
+      .where(eq(passwordHistory.userId, userId))
+      .orderBy(desc(passwordHistory.id))
+      .limit(HISTORY_ROWS)
+  ).map((row) => row.hash);
 }
 
 /**
@@ -41,7 +41,7 @@ export async function assertNotReused(
   currentHash: string,
   password: string,
 ): Promise<void> {
-  for (const stored of [currentHash, ...recentHashes(db, userId)]) {
+  for (const stored of [currentHash, ...(await recentHashes(db, userId))]) {
     if (await verifyPassword(stored, password)) {
       throw new AppError('password_reused', ERROR_MESSAGES.password_reused);
     }
@@ -49,24 +49,24 @@ export async function assertNotReused(
 }
 
 /** Moves a replaced hash into the user's history and drops rows beyond the depth. */
-export function pushPasswordHistory(
+export async function pushPasswordHistory(
   db: SessionStore,
   userId: string,
   replacedHash: string,
   now: Date,
-): void {
-  db.insert(passwordHistory)
-    .values({ userId, passwordHash: replacedHash, createdAt: now.toISOString() })
-    .run();
-  const keep = db
-    .select({ id: passwordHistory.id })
-    .from(passwordHistory)
-    .where(eq(passwordHistory.userId, userId))
-    .orderBy(desc(passwordHistory.id))
-    .limit(HISTORY_ROWS)
-    .all()
-    .map((row) => row.id);
-  db.delete(passwordHistory)
-    .where(and(eq(passwordHistory.userId, userId), notInArray(passwordHistory.id, keep)))
-    .run();
+): Promise<void> {
+  await db
+    .insert(passwordHistory)
+    .values({ userId, passwordHash: replacedHash, createdAt: now.toISOString() });
+  const keep = (
+    await db
+      .select({ id: passwordHistory.id })
+      .from(passwordHistory)
+      .where(eq(passwordHistory.userId, userId))
+      .orderBy(desc(passwordHistory.id))
+      .limit(HISTORY_ROWS)
+  ).map((row) => row.id);
+  await db
+    .delete(passwordHistory)
+    .where(and(eq(passwordHistory.userId, userId), notInArray(passwordHistory.id, keep)));
 }

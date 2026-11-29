@@ -1,3 +1,4 @@
+// pg-port: sqlite-sync
 import { openDb } from '../db/client';
 import { createLocalStore } from '../storage';
 import { buildApp } from './app';
@@ -17,7 +18,7 @@ try {
   const log = createLogger(config.logLevel);
   const secretKey = loadSecretKey(config, log);
   const handle = openDb(config.databasePath);
-  prepareDatabase(handle.db, log);
+  await prepareDatabase(handle.db, log);
 
   const app = buildApp({
     config,
