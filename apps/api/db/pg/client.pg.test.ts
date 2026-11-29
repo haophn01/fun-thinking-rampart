@@ -6,9 +6,11 @@ import {
   TLSSocket,
 } from 'node:tls';
 import { inspect } from 'node:util';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
+import type postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { selfSignedCertificate } from '../../../../e2e/helpers/tls';
+import { writeTx } from '../../src/db';
 import { pgTestUrl, describePg } from '../../src/testing/pg/env';
 import { createScratchDatabase, type ScratchDatabase } from '../../src/testing/pg/scratch';
 import { openPgDb } from './client';
@@ -423,6 +425,216 @@ describePg('openPgDb', () => {
     } finally {
       setDefaultCACertificates(defaults);
       for (const proxy of proxies) await proxy.close();
+    }
+  });
+});
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** The code on `error`, or on the first error in its cause chain that has one. */
+function deepCode(error: unknown): string | undefined {
+  const seen = new Set<unknown>();
+  let at: unknown = error;
+  while (at instanceof Error && !seen.has(at)) {
+    seen.add(at);
+    const { code } = at as { code?: unknown };
+    if (typeof code === 'string') return code;
+    at = at.cause;
+  }
+  return undefined;
+}
+
+interface Limits {
+  statement: string;
+  idle: string;
+  pid: number;
+}
+
+/** The time limits of the connection `query` runs on, as the server reports them. */
+async function limitsOf(
+  query: postgres.Sql | postgres.ReservedSql | postgres.TransactionSql,
+): Promise<Limits> {
+  const [row] = await query<Limits[]>`
+    select current_setting('statement_timeout') as statement,
+      current_setting('idle_in_transaction_session_timeout') as idle,
+      pg_backend_pid() as pid`;
+  if (row === undefined) throw new Error('no row');
+  return row;
+}
+
+const CATALOG = 'nist-800-171-r2@1';
+
+describePg('openPgDb time limits', () => {
+  let scratch: ScratchDatabase;
+
+  beforeAll(async () => {
+    scratch = await createScratchDatabase(pgTestUrl() ?? '', 'limits');
+    await runPgMigrations(scratch.url);
+  });
+
+  afterAll(async () => {
+    await scratch.drop();
+  });
+
+  /** The assessment ids stored, read on a pool of its own. */
+  async function storedIds(): Promise<string[]> {
+    const reader = openPgDb(scratch.url, { max: 1 });
+    try {
+      const rows = await reader.db.select({ id: assessment.id }).from(assessment);
+      return rows.map((row) => row.id).sort();
+    } finally {
+      await reader.close();
+    }
+  }
+
+  async function clear(): Promise<void> {
+    const cleaner = openPgDb(scratch.url, { max: 1 });
+    try {
+      await cleaner.db.delete(assessment);
+    } finally {
+      await cleaner.close();
+    }
+  }
+
+  it('the app pool sets its time limits', async () => {
+    const handle = openPgDb(scratch.url, { max: 2 });
+    try {
+      // Two connections at once, so the pool opens two: each one carries the limits.
+      const [a, b] = await Promise.all([handle.sql.reserve(), handle.sql.reserve()]);
+      try {
+        const seen = [await limitsOf(a), await limitsOf(b)];
+        expect(seen[0]?.pid).not.toBe(seen[1]?.pid);
+        for (const { statement, idle } of seen) {
+          expect({ statement, idle }).toEqual({ statement: '30s', idle: '1min' });
+        }
+      } finally {
+        a.release();
+        b.release();
+      }
+      // A transaction runs under them too.
+      const { statement, idle } = await handle.sql.begin((tx) => limitsOf(tx));
+      expect({ statement, idle }).toEqual({ statement: '30s', idle: '1min' });
+    } finally {
+      await handle.close();
+    }
+  });
+
+  it('a statement over its limit is cancelled and the pool goes on', async () => {
+    const handle = openPgDb(scratch.url, { max: 1, statementTimeoutMs: 300 });
+    try {
+      const before = await limitsOf(handle.sql);
+      expect(before.statement).toBe('300ms');
+      // A statement under the limit runs.
+      await handle.sql`select pg_sleep(0.05)`;
+
+      const started = Date.now();
+      const error: unknown = await writeTx(handle.db, async (tx) => {
+        await tx.insert(assessment).values({ id: 'slow', catalogVersion: CATALOG });
+        await tx.execute(sql`select pg_sleep(5)`);
+      }).catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(Error);
+      expect(deepCode(error)).toBe('57014');
+      expect(Date.now() - started).toBeLessThan(3_000);
+      expect(await storedIds()).toEqual([]);
+
+      // The next query on the pool succeeds, on the same connection: a cancel, not a disconnect.
+      const after = await limitsOf(handle.sql);
+      expect(after.pid).toBe(before.pid);
+      await writeTx(handle.db, async (tx) => {
+        await tx.insert(assessment).values({ id: 'next', catalogVersion: CATALOG });
+      });
+      expect(await storedIds()).toEqual(['next']);
+    } finally {
+      await handle.close();
+      await clear();
+    }
+  });
+
+  it('a transaction left idle is ended and the pool reconnects', async () => {
+    const handle = openPgDb(scratch.url, { max: 1, idleInTransactionTimeoutMs: 300 });
+    try {
+      const before = await limitsOf(handle.sql);
+      expect(before.idle).toBe('300ms');
+      // Idle outside a transaction is no limit: the same connection, after twice the limit.
+      await sleep(600);
+      expect((await limitsOf(handle.sql)).pid).toBe(before.pid);
+
+      const error: unknown = await writeTx(handle.db, async (tx) => {
+        await tx.insert(assessment).values({ id: 'idle', catalogVersion: CATALOG });
+        // Idle in the transaction past the limit, as a stuck caller would leave it.
+        await sleep(1_000);
+        await tx.insert(assessment).values({ id: 'idle-2', catalogVersion: CATALOG });
+      }).catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(Error);
+      // The server ended the session (25P03), and the transaction with it.
+      expect(deepCode(error)).toBe('25P03');
+      expect(await storedIds()).toEqual([]);
+
+      // The next query reconnects: another server process, with the same limits.
+      const after = await limitsOf(handle.sql);
+      expect(after.pid).not.toBe(before.pid);
+      expect(after.idle).toBe('300ms');
+      await writeTx(handle.db, async (tx) => {
+        await tx.insert(assessment).values({ id: 'next', catalogVersion: CATALOG });
+      });
+      expect(await storedIds()).toEqual(['next']);
+    } finally {
+      await handle.close();
+      await clear();
+    }
+  });
+
+  it('time limit options: 0 is off, others must be positive integers', async () => {
+    const listener = await countingListener();
+    try {
+      const url = `postgres://u1_user:${PASSWORD}@127.0.0.1:${String(listener.port)}/rampart`;
+      const refused: unknown[] = [-1, -0.5, 1.5, Number.NaN, Infinity, -Infinity, 2 ** 31, '100'];
+      for (const key of ['statementTimeoutMs', 'idleInTransactionTimeoutMs'] as const) {
+        for (const value of refused) {
+          let caught: unknown = null;
+          try {
+            openPgDb(url, { [key]: value as number });
+          } catch (error) {
+            caught = error;
+          }
+          const label = `${key} ${String(value)}`;
+          expect(caught, label).toBeInstanceOf(RangeError);
+          expect((caught as Error).message, label).toContain(key);
+          expect((caught as Error).message, label).not.toContain(PASSWORD);
+        }
+      }
+      // Refused before anything connects, even a moment later.
+      await sleep(200);
+      expect(listener.count()).toBe(0);
+    } finally {
+      await listener.close();
+    }
+
+    // 0 turns each limit off on the server; the largest value the server takes is taken as given.
+    const off = openPgDb(scratch.url, {
+      max: 1,
+      statementTimeoutMs: 0,
+      idleInTransactionTimeoutMs: 0,
+    });
+    const edges = openPgDb(scratch.url, {
+      max: 1,
+      statementTimeoutMs: 2_147_483_647,
+      idleInTransactionTimeoutMs: 1,
+    });
+    try {
+      const seenOff = await limitsOf(off.sql);
+      expect({ statement: seenOff.statement, idle: seenOff.idle }).toEqual({
+        statement: '0',
+        idle: '0',
+      });
+      const seenEdges = await limitsOf(edges.sql);
+      expect({ statement: seenEdges.statement, idle: seenEdges.idle }).toEqual({
+        statement: '2147483647ms',
+        idle: '1ms',
+      });
+    } finally {
+      await off.close();
+      await edges.close();
     }
   });
 });
