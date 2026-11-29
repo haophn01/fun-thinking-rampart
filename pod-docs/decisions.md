@@ -97,3 +97,8 @@ Consequences: near the end of the US day, countdowns and "due today" can be off 
 - **What:** the local and CI S3-compatible store is **RustFS** (Apache-2.0, MinIO-compatible), pinned by image digest in `docker-compose.yml` and the ubuntu CI job. Production storage is unchanged (R2 or Tigris).
 - **Why:** MinIO stopped publishing community Docker images in late 2025; by 2026-11-28 `minio/minio` returns 404 on Docker Hub and the quay.io/ghcr mirrors need a sign-in or refuse. C1 raised it, and the human chose RustFS over LocalStack, SeaweedFS, or building MinIO from source.
 - **The plan's wording** (Q13 "MinIO") is superseded by this entry. S3 suites still run on ubuntu only and skip on windows.
+
+## 2026-11-28 — postgres.js 4.1.1 with drizzle 0.45 (agent default)
+
+- **What:** the Postgres driver is `postgres` (postgres.js) **4.1.1**, exact-pinned, even though drizzle-orm 0.45 was written against the 3.x line. drizzle 0.45.4 declares the peer range `>=3`, and D1's tests of inserts, selects, booleans, citext and the migrator all pass on 4.1.1.
+- **Fallback:** if pg-port hits a drizzle/postgres.js 4 incompatibility, drop to 3.4.9 (the latest 3.x), a one-line pin change, or to `pg` as the plan already allows. Raised by D1 (plan `postgres-object-storage`); accepted by the orchestrator.
