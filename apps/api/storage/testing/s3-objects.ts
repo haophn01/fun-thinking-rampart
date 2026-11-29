@@ -35,7 +35,9 @@ function signedFetch(
     headers,
     redirect: 'manual',
     signal: AbortSignal.timeout(TIMEOUT_MS),
-    ...(body === undefined ? {} : { body }),
+    // A copy on a plain ArrayBuffer: the DOM's BodyInit, which the root tsconfig sees through
+    // e2e, doesn't take a Uint8Array over any ArrayBufferLike.
+    ...(body === undefined ? {} : { body: new Uint8Array(body) }),
   });
 }
 

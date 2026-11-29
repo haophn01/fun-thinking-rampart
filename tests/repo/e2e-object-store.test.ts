@@ -1,9 +1,11 @@
+import { readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { createServer as createNetServer, type AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig, type Config } from '../../apps/api/src/config.ts';
 import { assertSafeStartup, StartupCheckError } from '../../apps/api/src/security/startup.ts';
+import { s3TestGate } from '../../apps/api/storage/testing/s3-env.ts';
 import { setupE2eBucket } from '../../e2e/global-setup.ts';
 import { e2eDatabase } from '../../e2e/helpers/databases.ts';
 import {
@@ -160,6 +162,37 @@ describe('the e2e run and its bucket', () => {
       );
       for (const value of Object.values(RUN)) expect(message, name).not.toContain(value);
     }
+
+    // One rule for every S3 suite: these answers come from the api's gate, s3TestGate, so e2e
+    // and the S3 test suites can't drift apart, and the e2e helper keeps no list of its own.
+    const envs: NodeJS.ProcessEnv[] = [
+      RUN,
+      { ...RUN, TEST_S3_ENDPOINT: 'http://127.0.0.1:5446//' },
+      { ...RUN, TEST_S3_REQUIRED: 'true' },
+      {},
+      { TEST_S3_REQUIRED: 'true' },
+      { TEST_S3_REQUIRED: 'TRUE' },
+      ...VARS.flatMap((name) => [
+        { ...RUN, [name]: undefined },
+        { ...RUN, [name]: '' },
+        { ...RUN, [name]: '', TEST_S3_REQUIRED: 'true' },
+      ]),
+    ];
+    for (const env of envs) {
+      const gate = s3TestGate(env);
+      const label = JSON.stringify(env);
+      if (gate.state === 'fail') {
+        expect(() => e2eBucket(env), label).toThrow(gate.message);
+      } else {
+        expect(e2eBucket(env), label).toEqual(gate.state === 'run' ? gate.config : null);
+      }
+    }
+    const helper = readFileSync(
+      join(import.meta.dirname, '..', '..', 'e2e', 'helpers', 'object-store.ts'),
+      'utf8',
+    );
+    expect(helper).toContain("from '../../apps/api/storage/testing/s3-env.ts'");
+    expect(helper).not.toMatch(/'TEST_S3_(?:ENDPOINT|BUCKET|ACCESS_KEY|SECRET|REGION)'/);
   });
 
   it('servers without a bucket get the S3 keys blank', () => {

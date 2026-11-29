@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import Fastify, { LogController, type FastifyInstance } from 'fastify';
 import type { DestinationStream } from 'pino';
-import { createLocalStore, type FileStore } from '../storage';
+import { createFileStore, type FileStore } from '../storage';
 import type { Config } from './config';
 import { healthResponseSchema } from './contract';
 import { ping, type AppDb } from './db';
@@ -34,7 +34,11 @@ export interface BuildAppOptions {
    * random in-memory key (tests only: nothing sealed with it outlives the app).
    */
   secretKey?: Buffer;
-  /** Where uploaded files live; a local store at `config.storagePath` when omitted. */
+  /**
+   * Where uploaded files live. Omitted, the store `config` names (`createFileStore`): the bucket
+   * when the S3_ settings are set, otherwise the folder at `config.storagePath`. Tests pass a
+   * memory store.
+   */
   store?: FileStore;
 }
 
@@ -54,7 +58,7 @@ export function buildApp({
   logStream,
   now = () => new Date(),
   secretKey,
-  store = createLocalStore(config.storagePath),
+  store = createFileStore(config),
 }: BuildAppOptions): FastifyInstance {
   const keys = deriveKeys(resolveMasterKey(secretKey, config));
   const app = Fastify({

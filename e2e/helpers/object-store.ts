@@ -5,38 +5,19 @@
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import type { S3Config } from '../../apps/api/src/config.ts';
+import { s3TestGate } from '../../apps/api/storage/testing/s3-env.ts';
 import { withSslmodeRequire } from './databases.ts';
 
-/** The five variables that name the run's bucket, in the order a missing one is reported. */
-const TEST_S3_VARS = [
-  'TEST_S3_ENDPOINT',
-  'TEST_S3_BUCKET',
-  'TEST_S3_ACCESS_KEY',
-  'TEST_S3_SECRET',
-  'TEST_S3_REGION',
-] as const;
-
 /**
- * The run's bucket, by the S3 test gate's rule: all five TEST_S3_* set give it (the endpoint
- * without its trailing slashes), and any of them unset or empty gives null. With
- * TEST_S3_REQUIRED=true a missing one throws instead, naming it and no value.
+ * The run's bucket, by the S3 test gate that the api's S3 suites use (`s3TestGate`): all five
+ * TEST_S3_* set give it (the endpoint without its trailing slashes), and any of them unset or
+ * empty gives null. With TEST_S3_REQUIRED=true a missing one throws instead, naming it and no
+ * value.
  */
 export function e2eBucket(env: NodeJS.ProcessEnv = process.env): S3Config | null {
-  const value = (name: (typeof TEST_S3_VARS)[number]) => env[name] ?? '';
-  const missing = TEST_S3_VARS.find((name) => value(name) === '');
-  if (missing !== undefined) {
-    if (env.TEST_S3_REQUIRED === 'true') {
-      throw new Error(`${missing} is not set; TEST_S3_REQUIRED=true needs the S3 tests to run`);
-    }
-    return null;
-  }
-  return {
-    endpoint: value('TEST_S3_ENDPOINT').replace(/\/+$/, ''),
-    bucket: value('TEST_S3_BUCKET'),
-    accessKeyId: value('TEST_S3_ACCESS_KEY'),
-    secretAccessKey: value('TEST_S3_SECRET'),
-    region: value('TEST_S3_REGION'),
-  };
+  const gate = s3TestGate(env);
+  if (gate.state === 'fail') throw new Error(gate.message);
+  return gate.state === 'run' ? gate.config : null;
 }
 
 /** The five S3_ settings a server reads. A type, not an interface, so it fits any env record. */
