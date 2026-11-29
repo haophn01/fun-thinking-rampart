@@ -2,8 +2,17 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { errorEnvelopeSchema } from '../contract';
 import { AppError } from '../errors';
-import { createHarness, type Harness } from '../testing/harness';
-import { first, inWriteTx, openPgDb, ping, readTx, writeTx, WRITE_LOCK_KEY } from './index';
+import { createHarness, type Client, type Harness } from '../testing/harness';
+import {
+  first,
+  inWriteTx,
+  openPgDb,
+  ping,
+  readTx,
+  writeTx,
+  WriteQueueTimeoutError,
+  WRITE_LOCK_KEY,
+} from './index';
 import { assessment } from './tables';
 
 const CATALOG = 'nist-800-171-r2@1.0.0';
@@ -215,6 +224,11 @@ function secondPool(h: Harness) {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** The real setTimeout, kept from before any test fakes it. */
+const realSetTimeout = globalThis.setTimeout;
+/** A pause in real time, while the timers are faked. */
+const realPause = (ms: number) => new Promise((resolve) => realSetTimeout(resolve, ms));
+
 describe('writeTx on Postgres', () => {
   it('the write lock spans pools', async () => {
     const h = await harness();
@@ -326,5 +340,225 @@ describe('writeTx on Postgres', () => {
     expect(reads).toEqual({ firstRead: ['before'], secondRead: ['before'] });
     // Outside the snapshot the commit is there.
     expect(await ids(h)).toEqual(['before', 'mid-read']);
+  });
+});
+
+/** A writer on `db` that holds the queue (and the write lock) until `release` runs. */
+async function holdQueue(db: Harness['db'], id: string) {
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let started: () => void = () => undefined;
+  const isStarted = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const steps: string[] = [];
+  const done = writeTx(db, async (tx) => {
+    steps.push(`${id} starts`);
+    await tx.insert(assessment).values({ id, catalogVersion: CATALOG });
+    started();
+    await held;
+    steps.push(`${id} ends`);
+  });
+  await isStarted;
+  return { steps, release, done };
+}
+
+/** What `promise` settles to within `ms`, or `'still waiting'`. */
+function within<T>(promise: Promise<T>, ms: number): Promise<T | 'still waiting'> {
+  return Promise.race([promise, sleep(ms).then(() => 'still waiting' as const)]);
+}
+
+describe('the write queue', () => {
+  it('a writer that waits too long in the queue gives up and the queue goes on', async () => {
+    const h = await harness();
+    const one = await holdQueue(h.db, 'from-one');
+    const { steps } = one;
+    try {
+      const twoFn = vi.fn(async (tx: Parameters<Parameters<typeof writeTx>[1]>[0]) => {
+        steps.push('two runs');
+        await tx.insert(assessment).values({ id: 'from-two', catalogVersion: CATALOG });
+      });
+      const started = Date.now();
+      const two = writeTx(h.db, twoFn, { queueTimeoutMs: 150 }).catch((caught: unknown) => caught);
+      const three = writeTx(
+        h.db,
+        async (tx) => {
+          steps.push('three runs');
+          await tx.insert(assessment).values({ id: 'from-three', catalogVersion: CATALOG });
+        },
+        { queueTimeoutMs: 20_000 },
+      );
+
+      const error = await within(two, 3_000);
+      const waited = Date.now() - started;
+      expect(error).toBeInstanceOf(WriteQueueTimeoutError);
+      expect((error as Error).name).toBe('WriteQueueTimeoutError');
+      expect(waited).toBeGreaterThanOrEqual(140);
+      expect(waited).toBeLessThan(2_000);
+      expect(twoFn).not.toHaveBeenCalled();
+      // The third didn't take the place the second gave up, and the first still runs, past every
+      // queue limit: the limit is only for waiting.
+      await sleep(200);
+      expect(steps).toEqual(['from-one starts']);
+
+      one.release();
+      await one.done;
+      await three;
+      expect(steps).toEqual(['from-one starts', 'from-one ends', 'three runs']);
+      // The one that gave up never runs later, and wrote nothing.
+      await sleep(50);
+      expect(twoFn).not.toHaveBeenCalled();
+      expect(await ids(h)).toEqual(['from-one', 'from-three']);
+
+      // With nothing ahead, even a 1 ms limit is no wait at all.
+      await writeTx(
+        h.db,
+        async (tx) => {
+          await tx.insert(assessment).values({ id: 'next', catalogVersion: CATALOG });
+        },
+        { queueTimeoutMs: 1 },
+      );
+      expect(await ids(h)).toEqual(['from-one', 'from-three', 'next']);
+    } finally {
+      one.release();
+      await one.done.catch(() => undefined);
+    }
+  });
+
+  it('two writers in a row give up and the next still waits its turn', async () => {
+    const h = await harness();
+    const one = await holdQueue(h.db, 'from-one');
+    try {
+      const gaveUp = vi.fn(() => Promise.resolve());
+      const two = writeTx(h.db, gaveUp, { queueTimeoutMs: 50 }).catch((caught: unknown) => caught);
+      const three = writeTx(h.db, gaveUp, { queueTimeoutMs: 100 }).catch(
+        (caught: unknown) => caught,
+      );
+      let fourRan = false;
+      const four = writeTx(h.db, async (tx) => {
+        fourRan = true;
+        await tx.insert(assessment).values({ id: 'from-four', catalogVersion: CATALOG });
+      });
+      expect(await within(two, 3_000)).toBeInstanceOf(WriteQueueTimeoutError);
+      expect(await within(three, 3_000)).toBeInstanceOf(WriteQueueTimeoutError);
+      await sleep(100);
+      expect(fourRan).toBe(false);
+      one.release();
+      await four;
+      expect(gaveUp).not.toHaveBeenCalled();
+      expect(await ids(h)).toEqual(['from-four', 'from-one']);
+    } finally {
+      one.release();
+      await one.done.catch(() => undefined);
+    }
+  });
+
+  it('the queue limit counts only the wait in the queue, not the lock wait', async () => {
+    const h = await harness();
+    const other = secondPool(h);
+    // Another process holds the write lock for a while; this pool's queue is empty.
+    const holder = await other.sql.reserve();
+    try {
+      await holder`select pg_advisory_lock(${WRITE_LOCK_KEY})`;
+      const writing = writeTx(
+        h.db,
+        async (tx) => {
+          await tx.insert(assessment).values({ id: 'after-lock', catalogVersion: CATALOG });
+        },
+        { queueTimeoutMs: 50, lockTimeoutMs: 5_000 },
+      );
+      await sleep(300);
+      await holder`select pg_advisory_unlock(${WRITE_LOCK_KEY})`;
+      await writing;
+      expect(await ids(h)).toEqual(['after-lock']);
+    } finally {
+      await holder`select pg_advisory_unlock_all()`;
+      holder.release();
+    }
+  });
+
+  it('queueTimeoutMs must be a positive integer', async () => {
+    const h = await harness();
+    const never = vi.fn(() => Promise.resolve());
+    const refused: unknown[] = [0, -1, 1.5, Number.NaN, Infinity, -Infinity, 2 ** 31, '100'];
+    for (const value of refused) {
+      const error: unknown = await writeTx(h.db, never, {
+        queueTimeoutMs: value as number,
+      }).catch((caught: unknown) => caught);
+      expect(error, String(value)).toBeInstanceOf(RangeError);
+      expect((error as Error).message).toContain('queueTimeoutMs');
+    }
+    expect(never).not.toHaveBeenCalled();
+
+    // A refused option is refused at once, even behind a writer, and takes no place in the queue.
+    const one = await holdQueue(h.db, 'from-one');
+    try {
+      const error = await within(
+        writeTx(h.db, never, { queueTimeoutMs: -5 }).catch((caught: unknown) => caught),
+        1_000,
+      );
+      expect(error).toBeInstanceOf(RangeError);
+    } finally {
+      one.release();
+      await one.done;
+    }
+    // The largest a timer takes is fine.
+    await writeTx(
+      h.db,
+      async (tx) => {
+        await tx.insert(assessment).values({ id: 'largest', catalogVersion: CATALOG });
+      },
+      { queueTimeoutMs: 2_147_483_647 },
+    );
+    expect(await ids(h)).toEqual(['from-one', 'largest']);
+    expect(never).not.toHaveBeenCalled();
+  });
+
+  it('a write queue timeout reaches the client as a 500', { timeout: 60_000 }, async () => {
+    const h = await createHarness({ logLevel: 'info' });
+    harnesses.push(h);
+    const admin = await h.setupAdmin();
+    // Signed in, every request resolves its session in a writeTx, with the default limit.
+    const one = await holdQueue(h.db, 'stuck');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      let response: Awaited<ReturnType<Client['get']>> | undefined;
+      const pending = admin.get('/api/assessment').then((answered) => {
+        response = answered;
+      });
+      // Fake time on in steps, with real time between for the request's I/O, until it answers.
+      const deadline = Date.now() + 15_000;
+      let advanced = 0;
+      while (response === undefined && Date.now() < deadline && advanced < 120_000) {
+        await vi.advanceTimersByTimeAsync(1_000);
+        advanced += 1_000;
+        await realPause(10);
+      }
+      expect(response, `no answer after ${String(advanced)} ms of fake time`).toBeDefined();
+      await pending;
+      if (response === undefined) return;
+      // The default limit is 30 s: no answer before it.
+      expect(advanced).toBeGreaterThanOrEqual(30_000);
+      expect(response.statusCode).toBe(500);
+      const body = errorEnvelopeSchema.parse(response.json());
+      expect(body.error.code).toBe('internal_error');
+      expect(body.error.requestId).toBe(response.headers['x-request-id']);
+      expect(JSON.stringify(body)).not.toContain('WriteQueueTimeoutError');
+      const logged = h.logs.filter((line) => {
+        const err = line.err as { type?: unknown } | undefined;
+        return err?.type === 'WriteQueueTimeoutError';
+      });
+      expect(logged).toHaveLength(1);
+      expect(logged[0]).toMatchObject({ level: 50, msg: 'request failed' });
+    } finally {
+      vi.useRealTimers();
+      one.release();
+      await one.done;
+    }
+    // The queue goes on: the same session answers once the stuck writer is done.
+    const after = await admin.get('/api/assessment');
+    expect(after.statusCode).toBe(200);
   });
 });

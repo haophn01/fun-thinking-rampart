@@ -102,6 +102,13 @@ interface Verified {
   describe: Describe;
 }
 
+/**
+ * The tool's pools run without the app's time limits (0 turns each off): its one transaction can
+ * sit between statements while it checks, and a statement over a large table can take longer
+ * than a request ever should. The migrations keep none either, on their own connection.
+ */
+const NO_TIME_LIMITS = { statementTimeoutMs: 0, idleInTransactionTimeoutMs: 0 } as const;
+
 const sameIds = (a: ReadonlyMap<string, number>, b: ReadonlyMap<string, number>) =>
   a.size === b.size && [...a].every(([table, id]) => b.get(table) === id);
 
@@ -122,7 +129,7 @@ async function verifyAfterCommit({
   print,
   describe,
 }: Verified): Promise<void> {
-  const verifier = openPgDb(databaseUrl, { max: 1 });
+  const verifier = openPgDb(databaseUrl, { max: 1, ...NO_TIME_LIMITS });
   try {
     const results = await readTx(verifier.db, (tx) => compareTables(tx, source.digests));
     for (const result of results) print(tableLine(result));
@@ -229,7 +236,7 @@ export async function migrateSqliteToPostgres(options: MigrateOptions): Promise<
     await hook('key');
 
     // 3. An empty target, then one signed HEAD of the bucket.
-    const target = openPgDb(databaseUrl, { max: 2 });
+    const target = openPgDb(databaseUrl, { max: 2, ...NO_TIME_LIMITS });
     pool = target;
     try {
       await assertEmpty(target.db, databaseUrl);
