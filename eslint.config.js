@@ -83,6 +83,18 @@ export default tseslint.config(
     },
   },
   {
+    // The SQLite-to-Postgres tool (data-migration M1): a promise left floating could let it
+    // report before a check or the commit has finished, so these stay errors here, whatever the
+    // preset does.
+    files: ['apps/api/db/sqlite-to-postgres/**/*.ts'],
+    rules: {
+      '@typescript-eslint/no-floating-promises': 'error',
+      '@typescript-eslint/no-misused-promises': 'error',
+      '@typescript-eslint/await-thenable': 'error',
+      '@typescript-eslint/require-await': 'error',
+    },
+  },
+  {
     files: ['**/*.{js,mjs,cjs}'],
     ...tseslint.configs.disableTypeChecked,
   },
