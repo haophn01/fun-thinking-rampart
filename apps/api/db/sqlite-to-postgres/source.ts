@@ -603,6 +603,21 @@ export interface SourceInput {
  */
 export function inspectSource({ sqlitePath, filesPath, workDir }: SourceInput): SourceInspection {
   const { copyPath, files } = copySource(sqlitePath, workDir);
+  return inspectCopy({ sqlitePath, filesPath, copyPath, files });
+}
+
+/** `inspectSource` after its copy: everything but reading the source. */
+export function inspectCopy({
+  sqlitePath,
+  filesPath,
+  copyPath,
+  files,
+}: {
+  sqlitePath: string;
+  filesPath: string;
+  copyPath: string;
+  files: SourceFiles;
+}): SourceInspection {
   const handle = openCopy(copyPath, sqlitePath);
   const { sqlite } = handle;
   try {
