@@ -17,7 +17,8 @@
     "db:generate": "drizzle-kit generate",
     "db:generate:pg": "drizzle-kit generate --config drizzle.pg.config.ts",
     "db:migrate": "tsx db/migrate.ts",
-    "admin:reset-mfa": "tsx src/auth/mfa/cli.ts"
+    "admin:reset-mfa": "tsx src/auth/mfa/cli.ts",
+    "migrate:sqlite-to-postgres": "tsx db/sqlite-to-postgres/cli.ts"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0",
