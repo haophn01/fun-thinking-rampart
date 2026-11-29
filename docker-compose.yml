@@ -1,0 +1,73 @@
+# Dev and CI services. Local only: every port binds to 127.0.0.1, and each host port can be
+# moved with its variable (for example POSTGRES_PORT=5445 docker compose up -d --wait).
+# Images are pinned by digest; tests/repo/ci-workflow.test.ts enforces it.
+# The credentials are throwaway dev values, never used outside this machine or CI.
+#
+# To start: docker compose up -d --wait postgres rustfs
+#           docker compose run --rm rustfs-init    (makes the private bucket; rerunnable)
+# To stop and delete the data: docker compose down -v
+#
+# RustFS is the S3 stand-in for dev and CI (MinIO no longer publishes images; see
+# pod-docs/decisions.md). Its console is at http://127.0.0.1:5447/rustfs/console/.
+
+services:
+  postgres:
+    image: postgres:17.12@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+    environment:
+      POSTGRES_USER: rampart
+      POSTGRES_PASSWORD: rampart # gitleaks:allow
+      POSTGRES_DB: rampart
+    ports:
+      - '127.0.0.1:${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U rampart -d rampart']
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    security_opt:
+      - no-new-privileges:true
+
+  rustfs:
+    image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+    environment:
+      RUSTFS_ACCESS_KEY: rampart
+      RUSTFS_SECRET_KEY: rampart-dev-secret # gitleaks:allow
+      RUSTFS_REGION: us-east-1
+      RUSTFS_ADDRESS: ':9000'
+      RUSTFS_CONSOLE_ENABLE: 'true'
+      RUSTFS_CONSOLE_ADDRESS: ':9001'
+    ports:
+      - '127.0.0.1:${RUSTFS_PORT:-5446}:9000'
+      - '127.0.0.1:${RUSTFS_CONSOLE_PORT:-5447}:9001'
+    volumes:
+      - rustfsdata:/data
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://127.0.0.1:9000/health/ready']
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    security_opt:
+      - no-new-privileges:true
+
+  # One-shot: makes the private dev bucket with the rc CLI the RustFS image ships.
+  rustfs-init:
+    image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+    depends_on:
+      rustfs:
+        condition: service_healthy
+    environment:
+      RC_HOST_local: http://rampart:rampart-dev-secret@rustfs:9000 # gitleaks:allow
+    entrypoint: ['sh', '-ec']
+    command:
+      - |
+        rc bucket create local/rampart --ignore-existing
+        rc bucket anonymous set private local/rampart
+    restart: 'no'
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  pgdata:
+  rustfsdata:

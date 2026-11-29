@@ -21,6 +21,18 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    # The Postgres tests run against TEST_DATABASE_URL; without it they skip, and in CI they fail.
+    # The S3 tests run against the compose RustFS on ubuntu (TEST_S3_REQUIRED fails them if a
+    # variable is missing) and skip on windows, which can't run it. Throwaway dev credentials of
+    # CI-only services.
+    env:
+      TEST_DATABASE_URL: postgres://rampart:rampart@127.0.0.1:5432/rampart # gitleaks:allow
+      TEST_S3_ENDPOINT: ${{ matrix.os == 'ubuntu-latest' && 'http://127.0.0.1:5446' || '' }}
+      TEST_S3_BUCKET: ${{ matrix.os == 'ubuntu-latest' && 'rampart' || '' }}
+      TEST_S3_ACCESS_KEY: ${{ matrix.os == 'ubuntu-latest' && 'rampart' || '' }}
+      TEST_S3_SECRET: ${{ matrix.os == 'ubuntu-latest' && 'rampart-dev-secret' || '' }} # gitleaks:allow
+      TEST_S3_REGION: ${{ matrix.os == 'ubuntu-latest' && 'us-east-1' || '' }}
+      TEST_S3_REQUIRED: ${{ matrix.os == 'ubuntu-latest' && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
@@ -29,6 +41,21 @@ jobs:
           # v5 caches by packageManager by default and calls pnpm before
           # `corepack enable` below has put it on PATH.
           package-manager-cache: false
+      # Postgres 17: from docker-compose.yml on ubuntu; natively on windows, whose runners can't
+      # run Linux containers. Same user, password, database and port on both.
+      # RustFS and its private bucket: ubuntu only.
+      - run: docker compose up -d --wait postgres rustfs
+        if: matrix.os == 'ubuntu-latest'
+      - run: docker compose run --rm rustfs-init
+        if: matrix.os == 'ubuntu-latest'
+      - uses: ikalnytskyi/action-setup-postgres@325155bfd7807b2a21ac9c2c7bb9b9a6eacc44df # v9
+        if: matrix.os == 'windows-latest'
+        with:
+          postgres-version: '17'
+          username: rampart
+          password: rampart # gitleaks:allow
+          database: rampart
+          port: 5432
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: pnpm verify
