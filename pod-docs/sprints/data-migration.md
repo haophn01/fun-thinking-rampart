@@ -374,3 +374,27 @@ This step works only on copies, all deleted afterwards. The human's app keeps ru
 7. **Migrate,** keeping the report beside the backup. Anything but `RESULT: OK` means Rollback, then tell the human.
 8. **Start** the new app on 3800, then check the startup lines and health.
 9. **The human's check:** they sign in with their code in a private window, press Verify audit log, and look at their data. Wait for their answer, then write the queue Resolution with the report's summary. If anything is wrong, Rollback.
+
+### Results (orchestrator, 2026-11-29)
+
+**Step 1, the rehearsal: done, on a copy, every copy deleted afterwards.**
+- **Where it differed from the plan above:**
+  - The copy came from a fresh online backup of the live database and key (`D:/Projects/Rampart-backups/2026-11-29-pre-rehearsal`: `integrity_check` ok, the key byte-identical), not the 2026-11-27 set, so the rehearsal moved today's data.
+  - It ran from its own checkout (`git worktree add --detach`), with its own install and backups folders, ports 3825–3827 and prefix `rampart-rehearsal`.
+- **Steps 1 and 2:** OK, except Docker Desktop's AutoStart, which the human then turned on.
+- **`--check`:** the key opened 1 of 1 sealed secrets.
+- **The run:** all 25 tables matched row by row. Next ids: `audit_event` 28 and `mfa_recovery_code` 11. Verify ok, 27 of 27 events, head `ebf2a8da…`. The source was unchanged, and it ended `RESULT: OK`.
+- **The new app on 3825:** both startup lines named the rehearsal's bucket and database, `setupRequired: false`, and the web app was served. The log held no password, URL or signature.
+- **The database:** 1 user enrolled in MFA, 27 events all hashed, 10 unused recovery codes.
+- **The rollback:** the copy's files still matched their backup, and the f291ef9 build served the copy on 3828.
+- **Not repeated here:** the second, refused run. It is covered by M1's `refuses a target that isn't empty`, and by a PowerShell run on a synthetic fixture.
+- **Cleanup:** `down`, both volumes removed by name, 12 files deleted by exact path, and the worktree removed.
+
+**Step 2, the switch: done on 2026-11-29, after the human approved it.**
+- **The tag:** `rampart-sqlite-final` → f291ef9, pushed. It is a lightweight tag, not the annotated one above; the runbook checks only the commit it names.
+- **Setup:** runbook steps 1–2 OK. Docker now starts at sign-in.
+- **The old app:** step 3's `--check` passed. Step 4 stopped the old app (pid 34076, `node dist/server.js`, confirmed on 3800), and the port check and the file-lock check were OK.
+- **The backup:** step 5's cold backup is `D:/Projects/Rampart-backups/2026-11-29-pre-postgres`: 4 files with `SHA256SUMS.csv`, matching the data.
+- **The migration:** step 6 ended `RESULT: OK`: all 25 tables matched, Verify ok 27 of 27, head `ebf2a8da…`, the same head as the rehearsal. The source was unchanged, no temp copy was left, and the backup still matches `apps/api/data`. The report is beside the backup.
+- **The new app:** step 7 started it on 3800 in a visible window (`D:/Projects/Rampart-install/start-rampart.ps1`). `file store opened` named bucket `rampart` at `http://127.0.0.1:3802`, and `database ready` named `127.0.0.1:3801/rampart`. Health was ok, `setupRequired: false`, and the web app was served. The log held no secret.
+- **Step 8, the human's check:** asked of the human (sign in with the authenticator, Verify audit log, look at the pages). Awaiting their answer.
