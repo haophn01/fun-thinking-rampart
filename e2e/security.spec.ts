@@ -288,8 +288,8 @@ test.describe('hosted mode', () => {
     test.setTimeout(90_000);
     if (bucket === null) throw new Error('the hosted checks need TEST_S3_*');
     const tls = await startS3Endpoint(bucket);
-    // The two so far are this file's: the interception check and the probe. Any more are the
-    // server's.
+    // Every connection so far is this file's own (the interception check, which hangs up as soon
+    // as it has the certificate and so may not count, and the probe). Any more are the server's.
     connectionsAfterProbe = s3Endpoint?.connections() ?? 0;
     await startHosted(bucket, tls);
     connectionsAtHealth = s3Endpoint?.connections() ?? 0;
