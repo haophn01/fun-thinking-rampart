@@ -31,6 +31,7 @@ import {
   signIn,
   type SignInOptions,
 } from './helpers/api';
+import { e2eDatabaseUrl } from './helpers/databases';
 
 const API_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../apps/api');
 const HOST = '127.0.0.1';
@@ -72,6 +73,7 @@ async function startServer() {
       API_PORT: AUTH_PORT,
       SERVE_WEB: 'true',
       DATABASE_PATH: join(runDir, 'auth.sqlite'),
+      DATABASE_URL: e2eDatabaseUrl('auth'),
       STORAGE_PATH: join(runDir, 'files'),
       LOG_LEVEL: 'warn',
       // The real limits stay on, raised so this file's traffic never trips them.

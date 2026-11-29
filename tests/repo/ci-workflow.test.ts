@@ -337,10 +337,6 @@ describe('pod-ci workflow', () => {
       TEST_S3_REQUIRED: 'false',
     });
     expect(verify.services).toBeUndefined();
-    // Only verify gets a database: e2e still runs the SQLite app on its own.
-    const e2e = job('e2e');
-    expect(e2e.env).toBeUndefined();
-    expect(e2e.services).toBeUndefined();
   });
 
   it('pnpm is available before setup-node caches', () => {
@@ -371,6 +367,7 @@ describe('pod-ci workflow', () => {
     expect(actions(e2e.steps)).toEqual([
       'actions/checkout',
       'actions/setup-node',
+      'ikalnytskyi/action-setup-postgres',
       'corepack enable',
       'pnpm install --frozen-lockfile',
       'pnpm exec playwright install --with-deps chromium',
@@ -386,6 +383,55 @@ describe('pod-ci workflow', () => {
     const upload = steps.at(-1);
     expect(upload?.if).toBe('failure()');
     expect(upload?.with?.path).toEqual(expect.stringContaining('playwright-report'));
+  });
+
+  it('e2e job gets a TLS Postgres on both OSes', () => {
+    const e2e = job('e2e');
+    const steps = e2e.steps ?? [];
+    // One native Postgres 17 with TLS on both OSes: the action's own `ssl` input makes a
+    // self-signed certificate and turns ssl on. The e2e global setup's probe needs it, since the
+    // hosted server connects with sslmode=require.
+    const setupPostgres = steps.filter((step) =>
+      step.uses?.startsWith('ikalnytskyi/action-setup-postgres@'),
+    );
+    expect(setupPostgres).toHaveLength(1);
+    const [step] = setupPostgres;
+    expect(step?.if, 'runs on both OSes').toBeUndefined();
+    const inputs = Object.fromEntries(
+      Object.entries(step?.with ?? {}).map(([key, value]) => [key, String(value)]),
+    );
+    expect(inputs).toEqual({
+      'postgres-version': '17',
+      username: 'rampart',
+      password: 'rampart',
+      database: 'rampart',
+      port: '5432',
+      ssl: 'true',
+    });
+    // The same pinned commit verify uses.
+    const verifyPin = job('verify').steps?.find((each) =>
+      each.uses?.startsWith('ikalnytskyi/action-setup-postgres@'),
+    )?.uses;
+    expect(step?.uses).toBe(verifyPin);
+    // Postgres is up before the run that needs it.
+    const order = actions(steps);
+    expect(order.indexOf('ikalnytskyi/action-setup-postgres')).toBeLessThan(
+      order.indexOf('pnpm e2e'),
+    );
+
+    // Both OSes get the same URL, and say the server speaks TLS.
+    for (const os of ['ubuntu-latest', 'windows-latest']) {
+      const resolved = Object.fromEntries(
+        Object.entries(e2e.env ?? {}).map(([name, value]) => [name, envFor(os, value)]),
+      );
+      expect(resolved, os).toEqual({
+        TEST_DATABASE_URL: CI_DATABASE_URL,
+        TEST_DATABASE_TLS: 'true',
+      });
+    }
+    expect(e2e.services).toBeUndefined();
+    // No step of its own carries a database or TLS setting the job env doesn't.
+    for (const each of steps) expect(each.env, actions([each])[0]).toBeUndefined();
   });
 
   it('secrets job runs gitleaks with fetch-depth 0', () => {
