@@ -1,4 +1,4 @@
-import { isAbsolute } from 'node:path';
+import { isAbsolute, normalize } from 'node:path';
 
 // The command's flags. Plain, with nothing that runs, so the runbook's tests can check its
 // commands with `parseArgs` without starting the tool.
@@ -36,8 +36,10 @@ const isPathFlag = (name: string): name is PathFlag =>
 
 /**
  * `--sqlite <file> --files <folder> [--check]`, each once, either path also as `--flag=value`;
- * both paths absolute (on this OS). `--help` anywhere asks for the usage. A message names the
- * flag, never what was given with it: a value typed in the wrong place could be a secret.
+ * both paths absolute (on this OS), and normalized: on Windows each pnpm between the shell and
+ * the tool doubles every backslash, which names the same file but not the path typed. `--help`
+ * anywhere asks for the usage. A message names the flag, never what was given with it: a value
+ * typed in the wrong place could be a secret.
  */
 export function parseArgs(argv: readonly string[]): ParsedArgs {
   if (argv.includes('--help')) return { kind: 'help' };
@@ -67,7 +69,7 @@ export function parseArgs(argv: readonly string[]): ParsedArgs {
     }
     if (value === '') return error(`${name} needs a path`);
     if (!isAbsolute(value)) return error(`${name} needs an absolute path`);
-    paths.set(name, value);
+    paths.set(name, normalize(value));
   }
   const sqlite = paths.get('--sqlite');
   const files = paths.get('--files');

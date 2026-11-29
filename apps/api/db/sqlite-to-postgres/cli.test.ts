@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { expectNoSecrets } from '../../src/testing/redaction';
 import { parseArgs, USAGE } from './args';
@@ -131,6 +131,19 @@ describe('flags and target settings', () => {
     // An unknown flag's value is never repeated: it could be a secret typed in the wrong place.
     const pasted = parseArgs([...FLAGS, '--password=hunter2-hunter2']);
     expect(pasted.kind === 'error' ? pasted.message : '').toBe('unknown flag --password');
+  });
+
+  it('a path whose separators a nested pnpm doubled is read as the path typed', () => {
+    // On Windows each pnpm between the shell and the tool escapes the arguments again, and the
+    // root script runs the api's, so every backslash arrives doubled twice. The report names the
+    // path as typed.
+    const doubled = (path: string) => path.split(sep).join(sep + sep);
+    expect(parseArgs(['--sqlite', doubled(SQLITE), `--files=${doubled(FILES)}`])).toEqual({
+      kind: 'run',
+      sqlite: SQLITE,
+      files: FILES,
+      check: false,
+    });
   });
 
   it('relative, missing, repeated and unknown flags give the usage and exit 1', async () => {
