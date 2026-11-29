@@ -56,9 +56,16 @@ describePg('the db:provision command', () => {
     const adminPassword = decodeURIComponent(new URL(adminUrl()).password);
     const secrets = [ownerPassword, appPassword, adminUrl(), 'postgres://', 'postgresql://'];
     if (adminPassword !== '') secrets.push(adminPassword);
+    // The names are meant to be printed, and a short admin password (CI's is `rampart`) can be
+    // part of them; so they are taken out first, and any secret left in the output is a leak.
     const expectNoSecret = (output: string, label: string) => {
-      for (const secret of secrets)
-        expect(output.includes(secret), `${label}: ${output}`).toBe(false);
+      const withoutNames = Object.values(names).reduce(
+        (text, name) => text.replaceAll(name, '<name>'),
+        output,
+      );
+      for (const secret of secrets) {
+        expect(withoutNames.includes(secret), `${label}: ${output}`).toBe(false);
+      }
     };
 
     const first = provision(args, env);
