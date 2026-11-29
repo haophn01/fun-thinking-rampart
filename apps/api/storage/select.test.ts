@@ -3,10 +3,17 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import { createServer as createNetServer, type AddressInfo, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config';
-import { createFileStore, ObjectStoreError, openFileStore, sha256Hex } from '.';
+import {
+  createFileStore,
+  describeFileStore,
+  ObjectStoreError,
+  openFileStore,
+  sha256Hex,
+  type FileStoreConfig,
+} from '.';
 
 // Which store the app gets: the bucket whenever the S3_ settings are set, in any mode, and
 // otherwise the folder at STORAGE_PATH. The bucket here is a stand-in on a local port that answers
@@ -282,5 +289,104 @@ describe('choosing the file store', () => {
     await folder.put(BYTES);
     expect(existsSync(join(folderPath, SHA.slice(0, 2), SHA))).toBe(true);
     expect(calls).toEqual([]);
+  });
+});
+
+describe('describing the file store', () => {
+  /** `apps/api`, which a relative STORAGE_PATH resolves against. */
+  const apiRoot = resolve(import.meta.dirname, '..');
+
+  /** A config `loadConfig` would refuse, as a caller could still build one by hand. */
+  function handBuilt(endpoint: string): FileStoreConfig {
+    return {
+      s3: {
+        endpoint,
+        bucket: BUCKET,
+        accessKeyId: ACCESS_KEY,
+        secretAccessKey: SECRET,
+        region: 'us-east-1',
+      },
+      storagePath: '/unused',
+    };
+  }
+
+  it('describes the store without credentials', async () => {
+    const root = await scratch();
+
+    // The bucket: its name and the endpoint's origin. Nothing else from the S3_ settings, and
+    // neither key, even with STORAGE_PATH set beside them.
+    const s3 = loadConfig({ ...s3Env('http://127.0.0.1:5452'), STORAGE_PATH: join(root, 'x') });
+    expect(describeFileStore(s3)).toStrictEqual({
+      store: 's3',
+      bucket: BUCKET,
+      endpoint: 'http://127.0.0.1:5452',
+    });
+    const json = JSON.stringify(describeFileStore(s3));
+    expect(json).not.toContain(ACCESS_KEY);
+    expect(json).not.toContain(SECRET);
+
+    // The origin is the one the store sends to: case, a default port and a trailing slash
+    // normalized, any other port kept, IPv6 in brackets.
+    const origins = [
+      ['HTTPS://Objects.Example.TEST:443/', 'https://objects.example.test'],
+      ['http://objects.example.test:80', 'http://objects.example.test'],
+      ['https://objects.example.test:8443', 'https://objects.example.test:8443'],
+      ['http://[::1]:9000', 'http://[::1]:9000'],
+    ] as const;
+    for (const [endpoint, origin] of origins) {
+      expect(describeFileStore(loadConfig(s3Env(endpoint))), endpoint).toStrictEqual({
+        store: 's3',
+        bucket: BUCKET,
+        endpoint: origin,
+      });
+    }
+
+    // An endpoint the config would refuse is never echoed: credentials, a path, a query and a
+    // hash are dropped, and one that isn't an http or https URL is named as unparsable.
+    const dropped = handBuilt(
+      `http://${ACCESS_KEY}:${SECRET}@objects.example.test:9000/files?X-Amz-Credential=${ACCESS_KEY}#${SECRET}`,
+    );
+    expect(describeFileStore(dropped)).toStrictEqual({
+      store: 's3',
+      bucket: BUCKET,
+      endpoint: 'http://objects.example.test:9000',
+    });
+    for (const endpoint of [
+      `${ACCESS_KEY}:${SECRET}`,
+      `s3://${ACCESS_KEY}:${SECRET}@objects.example.test`,
+      `ftp://${ACCESS_KEY}:${SECRET}@objects.example.test`,
+      'http://objects.example.test:99999',
+    ]) {
+      expect(describeFileStore(handBuilt(endpoint)), endpoint).toStrictEqual({
+        store: 's3',
+        bucket: BUCKET,
+        endpoint: 'an unparsable URL',
+      });
+    }
+
+    // A key id that is also the bucket's name, as in the dev settings: the bucket is still named
+    // whole, and the description holds nothing more.
+    const sameName = loadConfig({ ...s3Env('http://127.0.0.1:5452'), S3_ACCESS_KEY_ID: BUCKET });
+    expect(describeFileStore(sameName)).toStrictEqual({
+      store: 's3',
+      bucket: BUCKET,
+      endpoint: 'http://127.0.0.1:5452',
+    });
+
+    // The folder: the absolute path the folder store writes under, normalized, and describing it
+    // makes nothing. A relative STORAGE_PATH resolves against apps/api; a relative path in a
+    // hand-built config against the working directory, as the folder store resolves it.
+    expect(
+      describeFileStore(loadConfig({ STORAGE_PATH: `${root}/nested/../files` })),
+    ).toStrictEqual({ store: 'folder', path: resolve(root, 'files') });
+    expect(existsSync(resolve(root, 'files'))).toBe(false);
+    expect(describeFileStore(loadConfig({ STORAGE_PATH: 'data/files' }))).toStrictEqual({
+      store: 'folder',
+      path: resolve(apiRoot, 'data', 'files'),
+    });
+    expect(describeFileStore({ s3: null, storagePath: 'relative/files' })).toStrictEqual({
+      store: 'folder',
+      path: resolve('relative/files'),
+    });
   });
 });

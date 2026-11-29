@@ -57,4 +57,10 @@ export {
   type S3FileStore,
   type S3StoreOptions,
 } from './s3';
-export { createFileStore, openFileStore, type FileStoreConfig } from './select';
+export {
+  createFileStore,
+  describeFileStore,
+  openFileStore,
+  type FileStoreConfig,
+  type FileStoreDescription,
+} from './select';

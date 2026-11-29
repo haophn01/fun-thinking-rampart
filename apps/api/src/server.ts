@@ -1,10 +1,11 @@
 import { fileURLToPath } from 'node:url';
-import { openFileStore } from '../storage';
+import { describeFileStore, openFileStore } from '../storage';
 import { buildApp } from './app';
 import { prepareDatabase } from './audit/prepare';
-import { loadConfig } from './config';
+import { databaseUsesTls, loadConfig } from './config';
 import { openPgDb } from './db';
 import { createLogger } from './logger';
+import { describeUrl } from './security/database-url';
 import { loadSecretKey } from './security/secret-key';
 import { assertSafeStartup } from './security/startup';
 
@@ -20,12 +21,17 @@ const MIGRATIONS_FOLDER = fileURLToPath(new URL('../db/pg/migrations', import.me
 // the bucket, checked with one signed HEAD; otherwise it is the folder at STORAGE_PATH, which it
 // creates on the first upload, so start-up never writes there. An unsafe config, a bad key or a
 // bucket that fails its check stops before the database is touched. Any failure logs and exits 1.
+// Two info lines say where the data lives, for the operator to check: `file store opened` once
+// the store is open (the bucket and its endpoint's origin, or the folder), and `database ready`
+// once the database is (host:port/database, and whether its URL requires TLS). Neither holds a
+// key, a secret, a password or a URL.
 try {
   const config = loadConfig(process.env);
   assertSafeStartup(config);
   const log = createLogger(config.logLevel);
   const secretKey = loadSecretKey(config, log);
   const store = await openFileStore(config);
+  log.info(describeFileStore(config), 'file store opened');
   // assertSafeStartup refused a config without one (database-url-required).
   const url = config.databaseUrl ?? '';
   const handle = openPgDb(url);
@@ -35,6 +41,7 @@ try {
     await handle.close();
     throw error;
   }
+  log.info({ database: describeUrl(url), tls: databaseUsesTls(url) }, 'database ready');
 
   const app = buildApp({ config, db: handle.db, secretKey, store });
   app.addHook('onClose', () => handle.close());

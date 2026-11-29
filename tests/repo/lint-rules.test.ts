@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { ESLint, type Linter } from 'eslint';
 import { describe, expect, it } from 'vitest';
 
@@ -89,5 +90,51 @@ describe('the api lint rules', () => {
       "import Database from 'better-sqlite3';\nexport const open = (path: string) => new Database(path);\n",
     );
     expect(legacy.map((message) => message.ruleId)).not.toContain('no-restricted-imports');
+  });
+
+  it("the migration tool's async rules are errors", { timeout: 120_000 }, async () => {
+    // Pinned for the tool's folder itself, so a change to the preset can't turn them off there.
+    const configs = (
+      (await import(pathToFileURL(join(root, 'eslint.config.js')).href)) as {
+        default: Linter.Config[];
+      }
+    ).default;
+    const pinned = configs.find((entry) =>
+      (entry.files ?? []).flat().includes('apps/api/db/sqlite-to-postgres/**/*.ts'),
+    );
+    for (const rule of PROMISE_RULES) expect(severity(pinned?.rules?.[rule]), rule).toBe('error');
+
+    // In force for a file there, and each one catches its mistake.
+    const eslint = new ESLint({ cwd: root });
+    const file = 'apps/api/db/sqlite-to-postgres/migrate.ts';
+    const config = (await eslint.calculateConfigForFile(join(root, file))) as {
+      rules: Record<string, Linter.RuleEntry>;
+    };
+    for (const rule of PROMISE_RULES) expect(severity(config.rules[rule]), rule).toBe('error');
+    const planted: [string, string][] = [
+      [
+        '@typescript-eslint/no-floating-promises',
+        'export function f(): void {\n  Promise.resolve(1);\n}\n',
+      ],
+      [
+        '@typescript-eslint/no-misused-promises',
+        'export function f(xs: number[]): void {\n  xs.forEach(async () => {\n    await Promise.resolve();\n  });\n}\n',
+      ],
+      [
+        '@typescript-eslint/await-thenable',
+        'export async function f(): Promise<number> {\n  return await 1;\n}\n',
+      ],
+      [
+        '@typescript-eslint/require-await',
+        'export async function f(): Promise<number> {\n  return 1;\n}\n',
+      ],
+    ];
+    for (const [rule, text] of planted) {
+      const messages = await lintAs(eslint, file, text);
+      expect(
+        messages.map((message) => message.ruleId),
+        rule,
+      ).toContain(rule);
+    }
   });
 });
