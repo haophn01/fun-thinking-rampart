@@ -10,7 +10,7 @@
     "start": "node scripts/start.ts",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
-    "typecheck": "pnpm -r typecheck",
+    "typecheck": "pnpm -r typecheck && tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "e2e": "playwright test",
     "build": "pnpm -r build",

@@ -47,6 +47,21 @@ describe('repo tooling', () => {
     ]);
   });
 
+  it('typecheck covers the root project too: the e2e suite, the repo tests and the scripts', () => {
+    const typecheck = (readJson('package.json') as PackageJson).scripts?.typecheck ?? '';
+    // pnpm -r skips the root package, so the root tsconfig needs its own step, or CI never
+    // type-checks e2e/, tests/ and scripts/.
+    expect(typecheck).not.toMatch(/;|\|\|/);
+    expect(typecheck.split('&&').map((step) => step.trim())).toEqual([
+      'pnpm -r typecheck',
+      'tsc --noEmit -p tsconfig.json',
+    ]);
+    const { include } = readJson('tsconfig.json') as { include?: string[] };
+    expect(include).toEqual(
+      expect.arrayContaining(['tests/**/*.ts', 'e2e/**/*.ts', 'scripts/**/*.ts']),
+    );
+  });
+
   it('tsconfig.base enables every strict flag', () => {
     const { compilerOptions } = readJson('tsconfig.base.json') as {
       compilerOptions?: Record<string, unknown>;
