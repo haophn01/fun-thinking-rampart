@@ -217,12 +217,20 @@ describe('hosted Postgres and object-store rules', () => {
       );
     }
 
-    // hosted-needs-object-store fires alone: Postgres without S3.
-    const noStore = startupError({ ...safeHosted, DATABASE_URL: TLS_DB });
-    expect(noStore.rules).toEqual(['hosted-needs-object-store']);
-    expect(noStore.message).toContain(
-      'HOSTED=true with DATABASE_URL needs the S3_ settings; a hosted app never keeps files in STORAGE_PATH',
-    );
+    // hosted-needs-object-store: no S3_ settings, whatever DATABASE_URL is. Alone with Postgres
+    // over TLS, and after the database's own rule when it has no TLS or isn't set at all.
+    const OBJECT_STORE =
+      'hosted-needs-object-store: HOSTED=true needs the S3_ settings; a hosted app never keeps files in STORAGE_PATH';
+    const withoutStore: [Record<string, string>, string[]][] = [
+      [{ DATABASE_URL: TLS_DB }, ['hosted-needs-object-store']],
+      [{ DATABASE_URL: NO_TLS_DB }, ['hosted-database-tls', 'hosted-needs-object-store']],
+      [{}, ['database-url-required', 'hosted-needs-object-store']],
+    ];
+    for (const [db, rules] of withoutStore) {
+      const error = startupError({ ...safeHosted, ...db });
+      expect(error.rules, JSON.stringify(db)).toEqual(rules);
+      expect(error.message, JSON.stringify(db)).toContain(OBJECT_STORE);
+    }
 
     // hosted-s3-https fires alone, with Postgres over TLS.
     for (const db of [{ DATABASE_URL: TLS_DB }]) {
@@ -281,7 +289,8 @@ describe('DATABASE_URL is required', () => {
       assertSafeStartup(loadConfig({ ...safeHosted, DATABASE_URL: TLS_DB }));
     }).not.toThrow();
 
-    // Listed right before hosted-database-tls, with every other hosted rule broken too.
+    // With every hosted rule broken: after the secret key, and before hosted-needs-object-store,
+    // which a hosted config without the S3_ settings breaks too, with or without DATABASE_URL.
     const everything = startupError({
       HOSTED: 'true',
       RATE_LIMIT_MULTIPLIER: '5',
@@ -293,6 +302,7 @@ describe('DATABASE_URL is required', () => {
       'hosted-log-level',
       'hosted-needs-secret-key',
       RULE,
+      'hosted-needs-object-store',
     ]);
 
     // The real server: it exits 1 naming the rule, before it opens or creates anything.
@@ -486,6 +496,43 @@ describe('server refuses an unsafe hosted config before opening the database', (
     expect(output).not.toContain(S3_HTTPS.S3_SECRET_ACCESS_KEY);
     expect(existsSync(databasePath)).toBe(false);
     expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it('server refuses a hosted config without the S3 settings', { timeout: 120_000 }, () => {
+    const hosted = { HOSTED: 'true', SERVE_WEB: 'true', RAMPART_SECRET_KEY: SECRET_KEY };
+    // None of the S3_ settings, with Postgres over TLS or with no DATABASE_URL at all: the rule.
+    for (const db of [{ DATABASE_URL: TLS_DB }, { DATABASE_URL: '' }]) {
+      const label = JSON.stringify(db);
+      const { result, dir, databasePath, output } = runServer({ ...hosted, ...db });
+      expect(result.status, output).toBe(1);
+      expect(output, label).toContain(
+        'hosted-needs-object-store: HOSTED=true needs the S3_ settings; a hosted app never keeps files in STORAGE_PATH',
+      );
+      expect(output, label).toContain('"level":60');
+      expect(output, label).not.toContain(DB_PASSWORD);
+      expect(existsSync(databasePath), label).toBe(false);
+      expect(readdirSync(dir), label).toEqual([]);
+    }
+    // Three of the four: the missing one, by name, and never the secret.
+    for (const missing of [
+      'S3_ENDPOINT',
+      'S3_BUCKET',
+      'S3_ACCESS_KEY_ID',
+      'S3_SECRET_ACCESS_KEY',
+    ]) {
+      const { result, dir, output } = runServer({
+        ...hosted,
+        DATABASE_URL: TLS_DB,
+        ...S3_HTTPS,
+        [missing]: '',
+      });
+      expect(result.status, output).toBe(1);
+      expect(output, missing).toContain('ConfigError');
+      expect(output, missing).toContain(`${missing} must be set with the other S3_ settings`);
+      expect(output, missing).not.toContain(S3_HTTPS.S3_SECRET_ACCESS_KEY);
+      expect(output, missing).not.toContain(DB_PASSWORD);
+      expect(readdirSync(dir), missing).toEqual([]);
+    }
   });
 
   it('HOSTED=true without SERVE_WEB exits 1, names the rule and creates no database', () => {

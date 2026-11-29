@@ -55,11 +55,10 @@ const STARTUP_RULES: readonly StartupRule[] = [
       'HOSTED=true needs DATABASE_URL with sslmode=require, verify-ca or verify-full (TLS to the database)',
   },
   {
-    // Read with database-url-required: a config without DATABASE_URL breaks that rule instead.
+    // Whatever DATABASE_URL is: a hosted config without either breaks database-url-required too.
     id: 'hosted-needs-object-store',
-    broken: (config) => config.hosted && config.databaseUrl !== null && config.s3 === null,
-    explain:
-      'HOSTED=true with DATABASE_URL needs the S3_ settings; a hosted app never keeps files in STORAGE_PATH',
+    broken: (config) => config.hosted && config.s3 === null,
+    explain: 'HOSTED=true needs the S3_ settings; a hosted app never keeps files in STORAGE_PATH',
   },
   {
     id: 'hosted-s3-https',
