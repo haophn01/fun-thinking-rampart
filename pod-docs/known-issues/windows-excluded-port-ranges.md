@@ -20,3 +20,7 @@ _Found: 2026-11-24 · by: S2 (assessment) · plan: cmmc-l2-grc_
 ## Update 2026-11-29: the ranges moved again
 
 Read with `netsh interface ipv4 show excludedportrange protocol=tcp` on 2026-11-29: 2679–3178, 3608–3707, 4442–4443, 5041–5140, 5357, 13508, 45644–45843, 50000–50059, 50131 and 65284–65383. The ranges change between reboots, so check them before picking ports. The ports this plan uses are all clear: the human's app on 3800, e2e on 3810–3813, dev apis on 3820–3830, scratch Postgres on 5441–5445 and RustFS on 5446–5459. The default e2e ports 3290–3295 happen to be free again too, but keep the 3810–3813 overrides, since the next reboot may move the ranges back.
+
+## Update 2026-11-29: the install's ports (data-migration sprint)
+
+A Rampart install holds 3800 for the app (`WEB_PORT`), 3801 for its Postgres (`RAMPART_INSTALL_PG_PORT`) and 3802 for its bucket (`RAMPART_INSTALL_S3_PORT`). Slices stay off 3800–3809, so none of them can clash with an install, and the install's ports are checked with `netsh` before a switch.
