@@ -11,7 +11,7 @@ import { chainAuditLog, verifyAuditChain } from '../../src/audit/chain';
 import { base32Decode } from '../../src/auth/mfa/base32';
 import { loadConfig } from '../../src/config';
 import { openPgDb, WRITE_LOCK_KEY } from '../../src/db';
-import { assessment, auditEvent, user } from '../../src/db/tables';
+import { assessment, auditEvent, evidenceItem, evidenceLink, user } from '../../src/db/tables';
 import { describeUrl } from '../../src/security/database-url';
 import { signInThroughApi } from '../../src/testing/harness';
 import { leaseDatabase, type Lease } from '../../src/testing/pg/databases';
@@ -20,7 +20,9 @@ import { createScratchDatabase, type ScratchDatabase } from '../../src/testing/p
 import { createMemoryStore, type MemoryFileStore } from '../../storage';
 import { runPgMigrations } from '../pg/migrate';
 import { migrateSqliteToPostgres, type HookPoint, type MigrationStore } from './migrate';
-import { TABLE_NAMES, TABLES, type TableSpec } from './tables';
+import { addRow, emptyDigest, sameRows } from './rows';
+import { TABLE_NAMES, TABLES, tableSpec, type TableSpec } from './tables';
+import { targetDigest } from './target';
 import {
   buildSqliteFixture,
   editFixture,
@@ -721,6 +723,45 @@ describePg('the SQLite-to-Postgres copy', () => {
       `Audit chain: Verify ok, 12000 of 12000 events, head ${install.audit.head ?? ''}`,
     );
     expect(result.lines.at(-1)).toBe('RESULT: OK');
+  });
+
+  it('a table past one page is read back whole, by its composite key', async () => {
+    const lease = await leaseDatabase();
+    leases.push(lease);
+    const { db, sql } = lease.handle;
+    await db.insert(assessment).values({ id: 'a1', catalogVersion: 'nist-800-171-r2@1.0.0' });
+    await db.insert(user).values({
+      id: 'u1',
+      email: 'u1@x.example',
+      displayName: 'U',
+      role: 'admin',
+      passwordHash: 'x',
+    });
+    const stamp = { assessmentId: 'a1', containsCui: false, createdBy: 'u1', updatedBy: 'u1' };
+    const at = { createdAt: NOW.toISOString(), updatedAt: NOW.toISOString() };
+    await db.insert(evidenceItem).values([
+      { id: 'E1', title: 'upper', ...stamp, ...at },
+      { id: 'e1', title: 'lower', ...stamp, ...at },
+    ]);
+    // Upper and lower case side by side: byte order (COLLATE "C") and a locale's order differ,
+    // so a key compare that didn't follow the ORDER BY would skip or repeat rows at a page's end.
+    const links = ['E1', 'e1'].flatMap((evidenceId) =>
+      Array.from({ length: 2_600 }, (_, i) => ({
+        evidenceId,
+        objectiveId: `${i % 2 === 0 ? 'A' : 'a'}.${String(i)}[${i % 3 === 0 ? 'b' : 'B'}]`,
+      })),
+    );
+    for (let from = 0; from < links.length; from += 1_000) {
+      await db.insert(evidenceLink).values(links.slice(from, from + 1_000));
+    }
+    const paged = await targetDigest(db, tableSpec('evidence_link'));
+    const whole = emptyDigest();
+    const rows = await sql<{ evidence_id: string; objective_id: string }[]>`
+      select evidence_id, objective_id from evidence_link`;
+    for (const row of rows) addRow(whole, [row.evidence_id, row.objective_id]);
+    expect(paged.rows).toBe(5_200);
+    expect(whole.rows).toBe(5_200);
+    expect(sameRows(paged, whole)).toBe(true);
   });
 
   it('--check writes nothing', async () => {
