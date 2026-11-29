@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Self-hosted foundation overview</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root { --vellum:#F2F1EC; --sheet:#FFFFFF; --ink:#111111; --graphite:#6B6B66; --red:#E10600; --blue:#1F4BFF; }
+  body { margin: 0; background: var(--vellum); color: var(--ink); font: 16px/1.5 Inter, sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font: 700 36px 'Space Grotesk', sans-serif; margin: 0 0 8px; }
+  h2 { font: 700 26px 'Space Grotesk', sans-serif; margin: 32px 0 8px; border-top: 1.5px solid var(--ink); padding-top: 16px; }
+  .goal { background: var(--blue); color: #fff; padding: 16px; font-size: 18px; }
+  .goal b { font-family: 'Space Mono', monospace; display: block; font-size: 16px; margin-bottom: 4px; }
+  table { width: 100%; border-collapse: collapse; background: var(--sheet); }
+  th, td { border-bottom: 1px solid var(--ink); padding: 8px; text-align: left; vertical-align: top; }
+  th { font: 700 14px 'Space Mono', monospace; border-bottom: 1.5px solid var(--ink); }
+  td:first-child { font-weight: 600; }
+  code { font-family: 'Space Mono', monospace; font-size: 15px; }
+  .new { display: inline-block; font: 700 14px 'Space Mono', monospace; padding: 0 6px; background: var(--blue); color: #fff; }
+  .chg { display: inline-block; font: 700 14px 'Space Mono', monospace; padding: 0 6px; border: 1.5px dashed var(--graphite); color: var(--graphite); }
+  .mermaid { background: var(--sheet); border: 1.5px solid var(--ink); padding: 16px; overflow-x: auto; }
+  .sprints td:nth-child(1) { font-family: 'Space Mono', monospace; }
+  .scroll { overflow-x: auto; }
+  .ask { margin-top: 32px; background: var(--sheet); border: 1.5px solid var(--red); padding: 16px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Self-hosted foundation</h1>
+  <p>Plan <code>pod-docs/plans/self-hosted-foundation.md</code> · 2026-11-30 · look B · Gauge panel, in C · Inspection</p>
+  <div class="goal"><b>GOAL</b>A small machine shop with no IT person installs Rampart on its own Windows PC by double-clicking <code style="color:#fff">Setup.exe</code>. Every PC in the shop uses it in a browser over HTTPS. The data stays on the shop's network, backups run daily and are proven restorable, updates can roll back, and every status is readable by a non-technical person.</div>
+
+  <h2>The parts</h2>
+  <div class="scroll"><table>
+    <tr><th>Part</th><th>New or changed</th><th>Where</th><th>Does</th></tr>
+    <tr><td>Installed mode</td><td><span class="chg">changed</span></td><td><code>apps/api/src/security/</code>, config</td><td>A third mode: trusts Caddy on loopback, local disk files, a loopback Postgres, its own limited database role, a key file locked to the service account</td></tr>
+    <tr><td>File store, encrypted</td><td><span class="chg">changed</span></td><td><code>apps/api/storage/</code></td><td>Per-file AES-256-GCM for CUI files; CUI files allowed when the shop turns the option on</td></tr>
+    <tr><td>Ops api</td><td><span class="new">new</span></td><td><code>apps/api/src/ops/</code></td><td>Status checks, backup settings, Recovery Sheet, restore, helper contact, update check, CUI option; admin-only writes, all audited</td></tr>
+    <tr><td>Backup engine</td><td><span class="new">new</span></td><td><code>apps/api/ops/backup/</code></td><td>Database, files and key in one encrypted backup with two unlock methods; retention, weekly restore test, restore, re-lock</td></tr>
+    <tr><td>Update runner</td><td><span class="new">new</span></td><td><code>apps/api/ops/update/</code></td><td>Backup first, swap the app, migrate, health check, roll back on failure</td></tr>
+    <tr><td>Status and wizard screens</td><td><span class="new">new</span></td><td><code>apps/web/src/pages/</code></td><td>First-run wizard, status page (look B), Recovery Sheet, Get help, About with the credit line</td></tr>
+    <tr><td>Windows package</td><td><span class="new">new</span></td><td><code>installer/</code></td><td>Inno Setup script, the three Windows services, Caddy config, firewall and trust scripts, the build of <code>Setup.exe</code></td></tr>
+    <tr><td>CI install test</td><td><span class="new">new</span></td><td><code>.github/workflows/</code></td><td>Builds and installs <code>Setup.exe</code> on Windows in CI; checks HTTPS, backup, restore, update with rollback, uninstall</td></tr>
+    <tr><td>Open-source files</td><td><span class="new">new</span></td><td>repo root, <code>docs/</code></td><td>AGPL-3.0 with the "Created by Hao Phan" credit, notices, trademark draft, DCO, hardening guide, SSP and helper texts, history audit</td></tr>
+  </table></div>
+
+  <h2>How they connect</h2>
+  <pre class="mermaid">
+flowchart LR
+  Browser[Shop PC browser] -->|HTTPS 443| Caddy
+  Caddy -->|HTTP on 127.0.0.1| App[Rampart app]
+  App -->|SQL over loopback, limited role| PG[(Postgres 17)]
+  App -->|encrypted CUI files, other files| Disk[(ProgramData Rampart)]
+  Scheduler[Windows task scheduler] -->|daily, weekly test| Backup[rampart-backup]
+  Backup -->|pg_dump| PG
+  Backup -->|encrypted backup| Media[(USB drive or network folder)]
+  App -->|status, re-lock, restore| Backup
+  Setup[Setup.exe] -->|services, firewall, trust root| Windows[Windows]
+  Setup -->|backup first, swap, migrate, roll back| Update[Update runner]
+  Update -->|before swap| Backup
+  App -->|only when clicked| GitHub[GitHub releases]
+  </pre>
+
+  <h2>Main flow: a shop installs Rampart and makes its first backup</h2>
+  <pre class="mermaid">
+sequenceDiagram
+  actor Owner
+  Owner->>Setup.exe: double-click, Next
+  Setup.exe->>Windows: install Postgres, Rampart, Caddy services, firewall rule, trust root
+  Setup.exe->>Owner: open https://SHOP-PC in the browser
+  Owner->>Wizard: create first admin, set up MFA
+  Owner->>Wizard: who helps you, backup place (USB drive found)
+  Wizard->>Backup engine: make the Recovery Sheet, first backup
+  Wizard->>Owner: print the Recovery Sheet
+  Owner->>Wizard: type words 3 and 5
+  Wizard->>Owner: download Trust Rampart for the other PCs
+  Owner->>Status page: All OK
+  </pre>
+
+  <h2>Data: what one backup file holds</h2>
+  <p>Each backup has its own random key, locked twice: once under the 6-word Recovery Sheet code and once under the backup password. Either one opens it. Making a new Recovery Sheet rewrites only the two locked copies at the top, so it takes seconds.</p>
+  <pre class="mermaid">
+erDiagram
+  BACKUP_FILE ||--|| HEADER : has
+  HEADER ||--|{ KEY_SLOT : "two slots"
+  KEY_SLOT }o--|| UNLOCK_METHOD : "Recovery Sheet code or backup password"
+  BACKUP_FILE ||--|| PAYLOAD : "encrypted with the backup's key"
+  PAYLOAD ||--|| PG_DUMP : contains
+  PAYLOAD ||--|{ FILE : contains
+  PAYLOAD ||--|| MASTER_KEY : contains
+  </pre>
+
+  <h2>Sprints</h2>
+  <div class="scroll"><table class="sprints">
+    <tr><th>Sprint</th><th>Goal</th><th>Depends on</th></tr>
+    <tr><td>shop-mode</td><td>Installed mode, limited database role, locked key file, and a CI-built app folder with Node, Postgres and Caddy, plus a trial <code>Setup.exe</code></td><td>—</td></tr>
+    <tr><td>installer</td><td><code>Setup.exe</code> with services, firewall, local HTTPS and trust; first-run wizard; status page (look B); Get help</td><td>shop-mode</td></tr>
+    <tr><td>backup-update</td><td>Encrypted backups with the Recovery Sheet, restore test, restore, re-lock, yearly check; updates with rollback; Check for updates; uninstall</td><td>installer</td></tr>
+    <tr><td>cui-and-open</td><td>Encrypted CUI files, hardening guide and SSP texts, licence and credit, DCO, trademark draft, notices, history audit; your own install moved over</td><td>backup-update</td></tr>
+  </table></div>
+
+  <div class="ask"><b>Does this match what you want built?</b> Reply with changes, or <code>ok</code>.</div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js"></script>
+<script>mermaid.initialize({ startOnLoad: true, theme: 'base', themeVariables: { primaryColor: '#FFFFFF', primaryBorderColor: '#111111', lineColor: '#111111', primaryTextColor: '#111111', fontFamily: 'Inter, sans-serif' } });</script>
+</body>
+</html>

@@ -27,7 +27,23 @@ h1{font-size:32px;margin-bottom:4px}
 <h1>Parked ideas</h1>
 <p class="sub">pod brings these back when a plan or task touches them.</p>
 <div class="board">
-  <section class="col"><h2>Parked <span>12</span></h2>
+  <section class="col"><h2>Parked <span>15</span></h2>
+    <a class="card" href="project-website.md"><h3>Interactive project website</h3>
+      <p>A public, interactive site with a live demo, the download, the install guide and help links.</p>
+      <dl><dt>Why it waits</dt><dd>Plan self-hosted-foundation builds the installer and the foundation first; the website describes and links to what that plan ships.</dd>
+      <dt>Worth building when</dt><dd>self-hosted-foundation is complete and there is a Setup.exe to download.</dd></dl></a>
+    <a class="card" href="publish-and-signing.md"><h3>Publish the public repo and sign releases</h3>
+      <p>The fresh public repo, the first release, and a signed Setup.exe so Windows stops warning.</p>
+      <dl><dt>Why it waits</dt><dd>The human wants a strong, polished foundation before going public (2026-11-30), and SignPath needs a prior release.</dd>
+      <dt>Worth building when</dt><dd>self-hosted-foundation is complete, its history audit is resolved, and the name has passed the trademark check.</dd></dl></a>
+    <a class="card" href="other-platforms.md"><h3>Installers for Mac, Linux and ARM</h3>
+      <p>Rampart installers beyond Windows x64: Linux, macOS and Windows on ARM.</p>
+      <dl><dt>Why it waits</dt><dd>Most machine shops run Windows, so plan self-hosted-foundation targets Windows 10, 11 and Server 2019+ on x64 only.</dd>
+      <dt>Worth building when</dt><dd>Shops ask for another platform, or a helper wants to run Rampart on a Linux server.</dd></dl></a>
+    <a class="card" href="postgres-major-upgrades.md"><h3>Postgres major-version upgrades in the updater</h3>
+      <p>Moving a shop's bundled Postgres to a newer major version safely, by dump and restore.</p>
+      <dl><dt>Why it waits</dt><dd>Plan self-hosted-foundation ships Postgres 17 and only records that a major upgrade is a dump and restore.</dd>
+      <dt>Worth building when</dt><dd>Postgres 17 nears its end of support, or a needed fix or feature exists only in a newer major version.</dd></dl></a>
     <a class="card" href="multi-tenant-saas.md"><h3>Multi-tenant SaaS</h3>
       <p>One shared Rampart for many small businesses, each org's data separated.</p>
       <dl><dt>Why it waits</dt><dd>Launch is one instance per customer.</dd>
@@ -72,12 +88,11 @@ h1{font-size:32px;margin-bottom:4px}
       <p>Auto-pull evidence from M365 GCC High / Entra, Intune, AWS GovCloud, Azure Government and endpoint tools; Entra SSO.</p>
       <dl><dt>Why it waits</dt><dd>V1 is workflow first; integrations need hosting and secrets.</dd>
       <dt>Worth building when</dt><dd>Manual evidence is the biggest time sink and hosting is decided.</dd></dl></a>
+  </section>
+  <section class="col"><h2>Planned <span>2</span></h2>
     <a class="card" href="cui-storage-hosting.md"><h3>Encrypted CUI evidence storage and hosting</h3>
       <p>Encryption at rest, GovCloud or Azure Gov storage, backups, and a host that meets DFARS 7012, so CUI evidence can live in the tool.</p>
-      <dl><dt>Why it waits</dt><dd>V1 is local and stores no real CUI.</dd>
-      <dt>Worth building when</dt><dd>Hosting is decided and CUI evidence needs to sit beside the assessment.</dd></dl></a>
-  </section>
-  <section class="col"><h2>Planned <span>1</span></h2>
+      <dl><dt>Planned in</dt><dd>self-hosted-foundation: opt-in, AES-256-GCM CUI files on the shop's own Windows server.</dd></dl></a>
     <a class="card" href="security-hardening.md"><h3>Security hardening of Rampart</h3>
       <p>Web security headers and CSP, Secure cookie, rate limits and MFA, upload sniffing, supply-chain checks in CI, a tamper-evident audit log, a threat model, and security regression tests.</p>
       <dl><dt>Why it waits</dt><dd>Planned: pod-docs/plans/security-hardening.md (2026-11-26).</dd>

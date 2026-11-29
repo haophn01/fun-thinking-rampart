@@ -1,6 +1,6 @@
 # Idea: Encrypted CUI evidence storage and hosting
 
-Status: parked
+Status: planned — pod-docs/plans/self-hosted-foundation.md
 
 ## The idea
 Let evidence that contains CUI live in the tool. This needs:
