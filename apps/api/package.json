@@ -15,6 +15,7 @@
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",
+    "db:generate:pg": "drizzle-kit generate --config drizzle.pg.config.ts",
     "db:migrate": "tsx db/migrate.ts",
     "admin:reset-mfa": "tsx src/auth/mfa/cli.ts"
   },
