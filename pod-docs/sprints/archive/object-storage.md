@@ -1,8 +1,8 @@
 # Sprint: Object storage: the S3 file store, hash-checked reads, RustFS in CI and e2e
 
-_From plan: pod-docs/plans/postgres-object-storage.md · Slug: object-storage · Status: active · Generated: 2026-11-29_
+_From plan: pod-docs/plans/postgres-object-storage.md · Slug: object-storage · Status: complete · Generated: 2026-11-29 · Completed: 2026-11-29_
 
-<!-- autopilot-run: started=2026-11-28T10:00:00-08:00 sprints=2 waves=1 -->
+<!-- autopilot-run: started=2026-11-28T10:00:00-08:00 sprints=2 waves=2 -->
 
 ## Status board
 
@@ -10,8 +10,8 @@ _From plan: pod-docs/plans/postgres-object-storage.md · Slug: object-storage ·
 |------|-------|-------|--------|----|--------|------------|------------|
 | 1 | A1 | S3 file store: SigV4 on node:crypto, hash-checked reads, bounded retries | object-storage-A1 | #70 | done | 40c35bc | — |
 | 1 | E1 | e2e and CI on RustFS: the run's bucket, a TLS endpoint for the hosted server | object-storage-E1 | #70 | done | 40c35bc | — |
-| 2 | W1 | The app keeps its files in the bucket: store choice, startup check, hosted rule, proof | object-storage-W1 | — | pending | — | A1, E1 |
-| 2 | D1 | Docs: the S3 settings, a local bucket in the Smoke recipe, feature details, decisions | object-storage-D1 | — | pending | — | A1, E1 |
+| 2 | W1 | The app keeps its files in the bucket: store choice, startup check, hosted rule, proof | object-storage-W1 | #73 | done | 254f531 | A1, E1 |
+| 2 | D1 | Docs: the S3 settings, a local bucket in the Smoke recipe, feature details, decisions | object-storage-D1 | #73 | done | 254f531 | A1, E1 |
 
 ## Shared contract
 
