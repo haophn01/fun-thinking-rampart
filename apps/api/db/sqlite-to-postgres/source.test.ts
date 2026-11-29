@@ -15,8 +15,10 @@ import Database from 'better-sqlite3';
 import { afterEach, expect, it } from 'vitest';
 import { auditHash } from '../../src/audit/chain';
 import { verifyPassword } from '../../src/auth/password';
+import { loadConfig } from '../../src/config';
 import { decryptSecret, deriveKeys } from '../../src/security/secrets';
 import { checkKey } from './key';
+import { migrateSqliteToPostgres } from './migrate';
 import { Refusal } from './refusal';
 import { inspectSource, type SourceInspection } from './source';
 import {
@@ -595,4 +597,47 @@ it('a missing source, or one that is not SQLite, refuses', async () => {
       inspectSource({ sqlitePath: notSqlite, filesPath: install.filesPath, workDir: scratch() }),
     ).reason,
   ).toBe(`${notSqlite} isn't a SQLite database, or it is damaged`);
+});
+
+it('a source refusal prints the lines so far, and that nothing was written', async () => {
+  const install = await fixture();
+  editFixture(install, (sqlite) => {
+    sqlite.exec(`update policy set description = cast(x'610062' as text)`);
+  });
+  const config = loadConfig({
+    // Never reached: the run stops in the source phase.
+    DATABASE_URL: 'postgres://tool@127.0.0.1:1/never',
+    S3_ENDPOINT: 'http://127.0.0.1:1',
+    S3_BUCKET: 'rampart',
+    S3_ACCESS_KEY_ID: 'unused',
+    S3_SECRET_ACCESS_KEY: 'unused-placeholder', // gitleaks:allow
+    SECRET_KEY_PATH: install.keyPath,
+  });
+  const lines: string[] = [];
+  const tempRoot = scratch();
+  const run = (root: string) =>
+    migrateSqliteToPostgres({
+      sqlitePath: install.sqlitePath,
+      filesPath: install.filesPath,
+      check: false,
+      config,
+      print: (line) => lines.push(line),
+      tempRoot: root,
+    });
+  expect((await run(tempRoot)).ok).toBe(false);
+  expect(lines[0]).toMatch(/^Source: .*, \d+ bytes, SHA-256 [0-9a-f]{64}; write-ahead log none$/);
+  expect(lines.slice(1)).toEqual([
+    'Schema: migration 0006',
+    `  policy (id ${FIXTURE_IDS.policy}), column description: holds U+0000, which Postgres text can't`,
+    "RESULT: FAILED: 1 stored value can't be stored in Postgres as it is: correct it in the old app, then run again",
+    'Nothing was written to Postgres; the source is unchanged.',
+  ]);
+  expect(readdirSync(tempRoot)).toEqual([]);
+
+  // No work folder at all: the failure is reported the same way.
+  lines.length = 0;
+  expect((await run(join(tempRoot, 'no-such-folder'))).ok).toBe(false);
+  expect(lines).toHaveLength(2);
+  expect(lines[0]).toMatch(/^RESULT: FAILED: Error: ENOENT: /);
+  expect(lines[1]).toBe('Nothing was written to Postgres.');
 });

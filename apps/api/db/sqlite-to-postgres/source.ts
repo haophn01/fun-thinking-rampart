@@ -606,17 +606,23 @@ export function inspectSource({ sqlitePath, filesPath, workDir }: SourceInput): 
   return inspectCopy({ sqlitePath, filesPath, copyPath, files });
 }
 
-/** `inspectSource` after its copy: everything but reading the source. */
+/**
+ * `inspectSource` after its copy: everything but reading the source. `onSchema` hears the
+ * source's level as soon as the copy's schema has passed, so the report's Schema line comes as
+ * its step ends, before the values, chain and files are checked.
+ */
 export function inspectCopy({
   sqlitePath,
   filesPath,
   copyPath,
   files,
+  onSchema,
 }: {
   sqlitePath: string;
   filesPath: string;
   copyPath: string;
   files: SourceFiles;
+  onSchema?: (level: number) => void;
 }): SourceInspection {
   const handle = openCopy(copyPath, sqlitePath);
   const { sqlite } = handle;
@@ -633,6 +639,7 @@ export function inspectCopy({
     }
     if (level < LATEST_LEVEL) runMigrations(handle.db);
     checkShape(sqlite);
+    onSchema?.(level);
     checkValues(sqlite);
     const chain = inspectChain(sqlite);
     const stored = inspectFiles(sqlite, filesPath);

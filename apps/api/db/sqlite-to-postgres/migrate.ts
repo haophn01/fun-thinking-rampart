@@ -179,8 +179,8 @@ export async function migrateSqliteToPostgres(options: MigrateOptions): Promise<
   const now = options.now ?? (() => new Date());
   const scrubber = new Scrubber(databaseUrl, [s3.secretAccessKey]);
   const describe: Describe = (error) => describeError(error, scrubber);
-  const workDir = mkdtempSync(join(options.tempRoot ?? tmpdir(), 'rampart-migrate-'));
 
+  let workDir: string | null = null;
   let files: SourceFiles | null = null;
   let source: SourceInspection | null = null;
   let pool: PgHandle | null = null;
@@ -192,6 +192,7 @@ export async function migrateSqliteToPostgres(options: MigrateOptions): Promise<
     const closing = pool;
     pool = null;
     await closing?.close();
+    if (workDir === null) return true;
     try {
       rmSync(workDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
       return true;
@@ -199,17 +200,26 @@ export async function migrateSqliteToPostgres(options: MigrateOptions): Promise<
       return false;
     }
   };
-  const workFolderStays = `The work folder ${workDir} could not be removed: delete it, since it holds a copy of the data.`;
+  const workFolderStays = () =>
+    `The work folder ${workDir ?? ''} could not be removed: delete it, since it holds a copy of the data.`;
 
   try {
-    // 1. The source.
+    // 1. The source: the Source line once it is copied, the Schema line once the copy's schema
+    // passed, then the values, the audit chain and the stored files.
+    workDir = mkdtempSync(join(options.tempRoot ?? tmpdir(), 'rampart-migrate-'));
     const copied = copySource(sqlitePath, workDir);
     files = copied.files;
-    const inspected = inspectCopy({ sqlitePath, filesPath, ...copied });
+    print(sourceLine(copied.files));
+    const inspected = inspectCopy({
+      sqlitePath,
+      filesPath,
+      ...copied,
+      onSchema: (level) => {
+        print(schemaLine(level));
+      },
+    });
     source = inspected;
     scrubber.addSource(inspected.db);
-    print(sourceLine(inspected.files));
-    print(schemaLine(inspected.level));
     await hook('source');
 
     // 2. The key.
@@ -236,7 +246,7 @@ export async function migrateSqliteToPostgres(options: MigrateOptions): Promise<
 
     // 4. With --check, stop: nothing was written.
     if (options.check) {
-      if (!(await cleanUp())) print(workFolderStays);
+      if (!(await cleanUp())) print(workFolderStays());
       print(RESULT_CHECK_OK);
       return { ok: true };
     }
@@ -280,7 +290,7 @@ export async function migrateSqliteToPostgres(options: MigrateOptions): Promise<
       );
     }
     print(SOURCE_UNCHANGED);
-    if (!(await cleanUp())) print(workFolderStays);
+    if (!(await cleanUp())) print(workFolderStays());
     print(RESULT_OK);
     return { ok: true };
   } catch (error) {
@@ -293,7 +303,7 @@ export async function migrateSqliteToPostgres(options: MigrateOptions): Promise<
       print(failed(describe(error)));
     }
     print(committed ? ROWS_STAY : nothingWritten(files, sqlitePath));
-    if (!(await cleanUp())) print(workFolderStays);
+    if (!(await cleanUp())) print(workFolderStays());
     return { ok: false };
   } finally {
     await cleanUp();
