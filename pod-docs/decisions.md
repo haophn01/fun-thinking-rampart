@@ -91,3 +91,9 @@ Consequences: near the end of the US day, countdowns and "due today" can be off 
 
 - **Pending secret:** showing enrollment again (a reload) returns the stored pending secret while it still decrypts, so a QR already scanned keeps working. A new secret is made only when none is stored or it can't be read. This came from G1's PENDING and was fixed in wave 2.
 - **Unfinished setup:** an admin reset of a user who started but never confirmed setup clears the secret, ends their sessions and writes `user.mfa_reset` with `pendingSetup: true → false` (R1's choice, accepted).
+
+## 2026-11-28 — RustFS replaces MinIO as the dev and CI S3 stand-in (human)
+
+- **What:** the local and CI S3-compatible store is **RustFS** (Apache-2.0, MinIO-compatible), pinned by image digest in `docker-compose.yml` and the ubuntu CI job. Production storage is unchanged (R2 or Tigris).
+- **Why:** MinIO stopped publishing community Docker images in late 2025; by 2026-11-28 `minio/minio` returns 404 on Docker Hub and the quay.io/ghcr mirrors need a sign-in or refuse. C1 raised it, and the human chose RustFS over LocalStack, SeaweedFS, or building MinIO from source.
+- **The plan's wording** (Q13 "MinIO") is superseded by this entry. S3 suites still run on ubuntu only and skip on windows.
