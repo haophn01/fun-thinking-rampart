@@ -195,31 +195,113 @@ Rampart protects your data the way CMMC expects you to protect yours:
 
 ## Part 6: Help
 
-| Problem                                    | What to do                                                                                                           |
-| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
-| I lost my phone                            | Sign in with one of your **recovery codes**, or ask an admin to **reset your two-step sign-in** in Settings › Users. |
-| The admin lost their phone and their codes | IT runs this in the Rampart folder: `corepack pnpm admin:reset-mfa admin@yourcompany.com`                            |
-| "Too many requests"                        | Wait the seconds shown, then press **Retry**.                                                                        |
-| My account is locked                       | Wait 15 minutes, then try again.                                                                                     |
-| My file was refused                        | Save it as PDF, PNG, JPEG, .docx, .xlsx, or a UTF-8 TXT/CSV, and upload again.                                       |
-| The screen locked                          | Enter your password to continue. Your unsaved typing is kept.                                                        |
+| Problem                                    | What to do                                                                                                                   |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| I lost my phone                            | Sign in with one of your **recovery codes**, or ask an admin to **reset your two-step sign-in** in Settings › Users.         |
+| The admin lost their phone and their codes | IT runs this in a PowerShell window started with the appendix's lines: `corepack pnpm admin:reset-mfa admin@yourcompany.com` |
+| "Too many requests"                        | Wait the seconds shown, then press **Retry**.                                                                                |
+| My account is locked                       | Wait 15 minutes, then try again.                                                                                             |
+| My file was refused                        | Save it as PDF, PNG, JPEG, .docx, .xlsx, or a UTF-8 TXT/CSV, and upload again.                                               |
+| The screen locked                          | Enter your password to continue. Your unsaved typing is kept.                                                                |
 
 ---
 
 ## Appendix: for your IT administrator
 
-**Start Rampart** (Windows PowerShell, in the Rampart folder):
+Rampart keeps its data in a Postgres database and its files in an S3 bucket (RustFS). Both run in Docker Desktop on this computer, and keep their data in two Docker volumes. Their passwords are in the install's env file, `rampart.env`, in a folder outside the Rampart folder that only your account can open. `docs/runbook-sqlite-to-postgres.md` sets all of this up.
 
+**Every PowerShell window starts with these lines,** with your folders (the same as in the runbook). Use Windows PowerShell in a normal window, not as administrator:
+
+```powershell
+$Repo = 'D:\Projects\Fun_Thinking'
+$Install = 'D:\Projects\Rampart-install'
+$Backups = 'D:\Projects\Rampart-backups'
+$OldBuild = 'D:\Projects\Rampart-sqlite-final'
+$env:Path = "$Install\bin;$env:Path"
+Set-Location $Repo
+Get-Content "$Install\rampart.env" | Where-Object { $_ -match '^[A-Z][A-Z0-9_]*=' } | ForEach-Object { $name, $value = $_ -split '=', 2; Set-Item "env:$name" $value }
 ```
-corepack pnpm install --frozen-lockfile
+
+**Start Rampart after a reboot:**
+
+1. Sign in to Windows, and wait until Docker Desktop shows that its engine is running. It starts by itself, and starts Postgres and the bucket with it.
+2. In a PowerShell window, paste the lines above, then:
+
+```powershell
+docker compose -f "$Repo\docker-compose.install.yml" -p $env:RAMPART_INSTALL_VOLUME_PREFIX up -d --wait postgres rustfs
 corepack pnpm start
 ```
 
-Then open **http://127.0.0.1:3000**. Press `Ctrl+C` to stop it.
+3. Open **http://127.0.0.1:3800**. Two lines in the window say where the data is: `file store opened` names the bucket, and `database ready` names the database. Press `Ctrl+C` to stop Rampart; Postgres and the bucket keep running.
 
-**Back up these two files together, regularly, and keep copies off the computer:**
+**Back up,** every week and before any update. Rampart is down for a minute or two.
 
-- `apps/api/data/rampart.sqlite`: all your data
-- `apps/api/data/rampart-secret.key`: the key that protects two-step sign-in. Without it, everyone must reset two-step sign-in.
+1. Stop Rampart: `Ctrl+C` in its window.
+2. In a PowerShell window with the lines above, paste this block. It stops Postgres and the bucket, copies both volumes into a new dated folder with the install's own Postgres image, copies the key and the env file beside them, records every file's SHA-256, and starts both services again:
+
+```powershell
+$Backup = "$Backups\$(Get-Date -Format yyyy-MM-dd-HHmm)-rampart"
+if (Test-Path $Backup) { "STOP: $Backup already exists" } elseif (Get-NetTCPConnection -LocalPort $env:WEB_PORT -State Listen -ErrorAction SilentlyContinue) { 'STOP: stop Rampart first' } else {
+  New-Item -ItemType Directory -Path $Backup -ErrorAction Stop | Out-Null
+  docker compose -f "$Repo\docker-compose.install.yml" -p $env:RAMPART_INSTALL_VOLUME_PREFIX stop
+  docker compose -f "$Repo\docker-compose.install.yml" -p $env:RAMPART_INSTALL_VOLUME_PREFIX run --rm --no-deps -v "$($Backup):/backup" --entrypoint tar postgres --create --numeric-owner --file /backup/pgdata.tar --directory /var/lib/postgresql/data .
+  if ($LASTEXITCODE -ne 0) { throw 'The copy of the database failed. Start the services again with up -d --wait.' }
+  docker compose -f "$Repo\docker-compose.install.yml" -p $env:RAMPART_INSTALL_VOLUME_PREFIX run --rm --no-deps -v "$($Backup):/backup" -v "$($env:RAMPART_INSTALL_VOLUME_PREFIX)-s3data:/s3data:ro" --entrypoint tar postgres --create --numeric-owner --file /backup/s3data.tar --directory /s3data .
+  if ($LASTEXITCODE -ne 0) { throw 'The copy of the bucket failed. Start the services again with up -d --wait.' }
+  Copy-Item -LiteralPath $env:SECRET_KEY_PATH, "$Install\rampart.env" -Destination $Backup -ErrorAction Stop
+  $Sums = Get-ChildItem -Path $Backup -File | Get-FileHash -Algorithm SHA256 | Select-Object @{ n = 'File'; e = { Split-Path -Leaf $_.Path } }, @{ n = 'SHA256'; e = { $_.Hash } }
+  $Sums | Export-Csv -Path "$Backup\SHA256SUMS.csv" -NoTypeInformation
+  docker compose -f "$Repo\docker-compose.install.yml" -p $env:RAMPART_INSTALL_VOLUME_PREFIX up -d --wait postgres rustfs
+  "OK: backed up $($Sums.Count) files to $Backup"
+}
+```
+
+3. Start Rampart again (`corepack pnpm start`).
+4. Keep the copies off the computer: copy the folder to an external drive or a protected share. It holds the passwords and the key, so protect it as you protect the data. To check a backup later, with `$Backup` set to its folder:
+
+```powershell
+$Changed = Import-Csv "$Backup\SHA256SUMS.csv" | Where-Object { (Get-FileHash -LiteralPath "$Backup\$($_.File)" -Algorithm SHA256).Hash -ne $_.SHA256 }; if ($Changed) { "STOP: these changed: $($Changed.File -join ', ')" } else { 'OK: the backup is intact' }
+```
+
+**Restore** into new, empty volumes under a new prefix. The old volumes stay as they are.
+
+1. Stop Rampart. In a PowerShell window with the lines above, name the backup to restore and a new prefix, and check the backup with the block just above:
+
+```powershell
+$Backup = "$Backups\2026-12-06-0900-rampart"
+$NewPrefix = "rampart-install-$(Get-Date -Format yyyyMMdd-HHmm)"
+```
+
+2. Stop the services, make the two new volumes, and unpack the backup into them:
+
+```powershell
+$Volumes = docker volume ls --quiet
+if ($Volumes -contains "$($NewPrefix)-pgdata" -or $Volumes -contains "$($NewPrefix)-s3data") { "STOP: $NewPrefix is taken: choose another prefix" } elseif (-not (Test-Path "$Backup\pgdata.tar")) { "STOP: there is no backup in $Backup" } else {
+  docker compose -f "$Repo\docker-compose.install.yml" -p $env:RAMPART_INSTALL_VOLUME_PREFIX stop
+  docker volume create "$($NewPrefix)-pgdata" | Out-Null; docker volume create "$($NewPrefix)-s3data" | Out-Null
+  docker compose -f "$Repo\docker-compose.install.yml" -p $env:RAMPART_INSTALL_VOLUME_PREFIX run --rm --no-deps -v "$($Backup):/backup:ro" -v "$($NewPrefix)-pgdata:/restore" --entrypoint tar postgres --extract --numeric-owner --file /backup/pgdata.tar --directory /restore
+  if ($LASTEXITCODE -ne 0) { throw 'Unpacking the database failed. The old volumes are untouched.' }
+  docker compose -f "$Repo\docker-compose.install.yml" -p $env:RAMPART_INSTALL_VOLUME_PREFIX run --rm --no-deps -v "$($Backup):/backup:ro" -v "$($NewPrefix)-s3data:/restore" --entrypoint tar postgres --extract --numeric-owner --file /backup/s3data.tar --directory /restore
+  if ($LASTEXITCODE -ne 0) { throw 'Unpacking the bucket failed. The old volumes are untouched.' }
+  "OK: unpacked the backup into $($NewPrefix)-pgdata and $($NewPrefix)-s3data"
+}
+```
+
+3. Switch the env file to the new prefix. A copy of it as it was stays beside it:
+
+```powershell
+$EnvFile = "$Install\rampart.env"; $Lines = Get-Content $EnvFile
+if (@($Lines | Where-Object { $_ -match '^RAMPART_INSTALL_VOLUME_PREFIX=' }).Count -ne 1) { 'STOP: the env file has no single RAMPART_INSTALL_VOLUME_PREFIX line' } else {
+  Copy-Item -LiteralPath $EnvFile -Destination "$EnvFile.before-$NewPrefix" -ErrorAction Stop
+  Set-Content -Path $EnvFile -Encoding ascii -Value ($Lines -replace '^RAMPART_INSTALL_VOLUME_PREFIX=.*$', "RAMPART_INSTALL_VOLUME_PREFIX=$NewPrefix")
+  "OK: the env file now names $NewPrefix; the old one is $EnvFile.before-$NewPrefix"
+}
+```
+
+4. Paste the env line again (the last of the lines above), then start the services and Rampart as after a reboot. In Settings › Audit log, **Verify audit log** shows the same newest hash as before the backup.
+
+On a new computer, set up Docker Desktop and the Rampart folder first (the runbook's steps 1 and 2), then copy `rampart.env` from the backup into the new install folder and the key to the path its `SECRET_KEY_PATH` names, instead of writing a new env file.
+
+**Moving from an older SQLite install** (one that keeps its data in `apps\api\data\rampart.sqlite`): follow `docs/runbook-sqlite-to-postgres.md`.
 
 **More technical detail:** `README.md` (setup and development) and `SECURITY.md` (security design, how Rampart meets NIST 800-171, and known limits).
