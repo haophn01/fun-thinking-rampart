@@ -1,4 +1,3 @@
-// pg-port: sqlite-sync
 import { randomUUID } from 'node:crypto';
 import { catalogKey, loadCatalog } from '@rampart/catalog';
 import { evaluateAssessment, type AssessmentInput, type ImplementationLevel } from '@rampart/rules';
@@ -20,9 +19,9 @@ function view(body: string): AssessmentView {
 }
 
 /** The rules input built straight from the stored rows, without the api. */
-function storedInput(h: Harness): AssessmentInput {
-  const results = h.db.select().from(objectiveResult).all();
-  const states = h.db.select().from(requirementState).all();
+async function storedInput(h: Harness): Promise<AssessmentInput> {
+  const results = await h.db.select().from(objectiveResult);
+  const states = await h.db.select().from(requirementState);
   const implementationLevels: Record<string, ImplementationLevel> = {};
   for (const state of states) {
     if (state.implementationLevel !== null) {
@@ -30,10 +29,7 @@ function storedInput(h: Harness): AssessmentInput {
     }
   }
   const order = catalog.requirements.map((r) => r.id);
-  const openPoamRequirementIds = h.db
-    .select()
-    .from(poamItem)
-    .all()
+  const openPoamRequirementIds = (await h.db.select().from(poamItem))
     .filter((item) => item.status === 'open')
     .map((item) => item.requirementId)
     .sort((a, b) => order.indexOf(a) - order.indexOf(b));
@@ -108,7 +104,7 @@ describe('view uses the shared evaluation', () => {
     }
 
     const body = view((await admin.get('/api/assessment')).body);
-    expect(body.evaluation).toEqual(evaluateAssessment(catalog, storedInput(h), REGULATION));
+    expect(body.evaluation).toEqual(evaluateAssessment(catalog, await storedInput(h), REGULATION));
     // 3.13.11 Not Met at partial is POA&M-eligible and has no open item; 3.5.3 at none is not.
     expect(body.openPoamRequirementIds).toEqual([]);
     expect(body.evaluation.conditional.blockers.filter((b) => b.code === 'poam_missing')).toEqual([
@@ -145,9 +141,7 @@ describe('view uses the shared evaluation', () => {
     const admin = await h.setupAdmin();
     expect((await admin.get('/api/assessment')).statusCode).toBe(200);
     // Setup always creates the assessment; remove it to reach the state the route guards against.
-    h.handle.sqlite.pragma('foreign_keys = OFF');
-    h.handle.sqlite.exec('DELETE FROM assessment');
-    h.handle.sqlite.pragma('foreign_keys = ON');
+    await h.removeAssessments();
 
     const response = await admin.get('/api/assessment');
     expect(response.statusCode).toBe(404);
@@ -162,22 +156,37 @@ describe('view uses the shared evaluation', () => {
     expect(settings.statusCode).toBe(404);
   });
 
-  it('uses the assessment with the earliest created_at', async () => {
+  it('the active assessment is the earliest created, then the smallest id', async () => {
     const h = await createHarness();
     harnesses.push(h);
     const admin = await h.setupAdmin();
     const first = view((await admin.get('/api/assessment')).body).assessment;
-    h.db
-      .insert(assessment)
-      .values({
-        id: randomUUID(),
-        type: 'c3pao',
-        catalogVersion: first.catalogVersion,
-        createdAt: '2999-01-01T00:00:00.000Z',
-        updatedAt: '2999-01-01T00:00:00.000Z',
-      })
-      .run();
-    expect(view((await admin.get('/api/assessment')).body).assessment.id).toBe(first.id);
+    const active = async () => view((await admin.get('/api/assessment')).body).assessment.id;
+    const [row] = await h.db.select().from(assessment);
+    if (!row) throw new Error('no assessment');
+    const extra = (id: string, createdAt: string) => ({
+      id,
+      type: 'c3pao' as const,
+      catalogVersion: first.catalogVersion,
+      createdAt,
+      updatedAt: createdAt,
+    });
+
+    // Created later: never the active one.
+    await h.db.insert(assessment).values(extra(randomUUID(), '2999-01-01T00:00:00.000Z'));
+    expect(await active()).toBe(first.id);
+
+    // Created at the same instant: the smaller id, though it was inserted after.
+    await h.db.insert(assessment).values(extra('!', row.createdAt));
+    expect(await active()).toBe('!');
+    // A larger id at the same instant does not take over.
+    await h.db.insert(assessment).values(extra('~', row.createdAt));
+    expect(await active()).toBe('!');
+
+    // One millisecond earlier wins whatever its id.
+    const earlier = new Date(Date.parse(row.createdAt) - 1).toISOString();
+    await h.db.insert(assessment).values(extra('~~', earlier));
+    expect(await active()).toBe('~~');
   });
 
   it('needs a session', async () => {
