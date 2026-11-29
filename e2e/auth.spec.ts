@@ -74,6 +74,10 @@ async function startServer() {
       SERVE_WEB: 'true',
       DATABASE_URL: e2eDatabaseUrl('auth'),
       STORAGE_PATH: join(runDir, 'files'),
+      // This run's own master key, never the checkout's apps/api/data key; a RAMPART_SECRET_KEY
+      // inherited from the shell is blanked so it can't win.
+      SECRET_KEY_PATH: join(runDir, 'rampart-secret.key'),
+      RAMPART_SECRET_KEY: '',
       LOG_LEVEL: 'warn',
       // The real limits stay on, raised so this file's traffic never trips them.
       RATE_LIMIT_MULTIPLIER: '100',

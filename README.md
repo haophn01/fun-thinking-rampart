@@ -14,6 +14,16 @@ keep a rules-checked POA&M. "Rampart" is a placeholder name; the code spells it 
 You need Node 24 or later. pnpm comes from corepack, pinned by the `packageManager` field in
 `package.json`, so everyone runs the same version.
 
+Rampart keeps its data in PostgreSQL 17, and the api needs `DATABASE_URL` in every mode: it refuses
+to start without one (the rule `database-url-required`). For a local start, point it at a Postgres
+you can use. The compose file in this repo starts a dev one with throwaway credentials, and
+`docker compose down -v` deletes its data:
+
+```sh
+docker compose up -d --wait postgres
+export DATABASE_URL=postgres://rampart:rampart@127.0.0.1:5432/rampart   # PowerShell: $env:DATABASE_URL=...
+```
+
 From a clean clone, one command installs, builds, migrates and starts the app (PowerShell or
 bash):
 
@@ -34,7 +44,7 @@ WEB_PORT=3010 corepack pnpm start                    # bash
 $env:WEB_PORT=3010; corepack pnpm start              # PowerShell
 ```
 
-For development, `pnpm dev` is unchanged: it starts the api (`tsx watch`) on
+For development, `pnpm dev` is unchanged (it needs `DATABASE_URL` too): it starts the api (`tsx watch`) on
 http://127.0.0.1:3001 and the web app (Vite, with hot reload) on http://127.0.0.1:3000, and Vite
 proxies `/api` to the api. Both bind to `127.0.0.1` only. Vite serves no CSP, so check anything
 CSP-related with `pnpm start` or `pnpm e2e`. Change the ports with `API_PORT` and `WEB_PORT`:
@@ -60,8 +70,8 @@ pnpm e2e
 
 Each run builds the app (`pnpm build`), then starts one server on the production path: the built
 api with `SERVE_WEB=true`, serving the built pages and `/api` on `127.0.0.1:E2E_WEB_PORT` (default
-3290), with a new database and file store in a fresh temporary folder (`E2E_RUN_DIR`), so it never
-touches `apps/api/data`. There is no Vite in the run. Its rate limits are the real ones raised a
+3290), with a new Postgres database on `TEST_DATABASE_URL` and a new file store and secret key in a fresh temporary folder (`E2E_RUN_DIR`), so it never
+touches `apps/api/data`. There is no Vite in the run. `TEST_DATABASE_URL` must name a Postgres 17 with TLS (`ssl=on`), or the run stops before the build; the global setup makes and drops one database per server on it. Its rate limits are the real ones raised a
 hundredfold (`RATE_LIMIT_MULTIPLIER=100`) so the suite's own traffic never trips them. The build
 makes the first start slow; the server gets 300 s to answer. A failing test keeps its
 trace and screenshot in `test-results/`, and the HTML report goes to `playwright-report/`. Vitest
@@ -70,8 +80,8 @@ never collects `e2e/`, so `pnpm verify` needs no browser.
 The specs, in the order Playwright runs them (file name order):
 
 - `auth.spec.ts` drives this sprint's sign-in rules in the browser, on a server of its own: the
-  built api with `SERVE_WEB=true` on 3295 (`E2E_AUTH_PORT` overrides it), a fresh database in the
-  run folder, `LOG_LEVEL=warn` and `RATE_LIMIT_MULTIPLIER=100`. An admin sets a sign-in notice
+  built api with `SERVE_WEB=true` on 3295 (`E2E_AUTH_PORT` overrides it), a fresh Postgres database
+  on `TEST_DATABASE_URL`, `LOG_LEVEL=warn` and `RATE_LIMIT_MULTIPLIER=100`. An admin sets a sign-in notice
   in Settings, and sign-in shows it with no form until **Acknowledge and continue** (the api
   refuses a sign-in without its digest); the audit log then shows "Sign-in notice acknowledged".
   An admin-created user must change the temporary password at first sign-in, where a too-common
@@ -83,7 +93,7 @@ The specs, in the order Playwright runs them (file name order):
   colours (or transparent) for text, backgrounds and borders, every text pair at 4.5:1 (3:1 for
   large text), and no horizontal scroll at 375 px. Because the specs after it need a fresh
   install, it starts a second api of its own on 3293 (`E2E_LOOK_API_PORT` overrides it)
-  with its own database in the run folder, fills every page through that api, and routes the
+  with its own Postgres database, fills every page through that api, and routes the
   browser's `/api` calls to it. The pages still come from the run's server, under its CSP, and
   every page records zero CSP violations (a `securitypolicyviolation` listener). Every SSP tab is
   measured with its data, Lint & export with its findings on screen, and a seeded future-tense
@@ -117,25 +127,25 @@ The specs, in the order Playwright runs them (file name order):
 
 Run these from the repo root.
 
-| Script                         | What it does                                                                      |
-| ------------------------------ | --------------------------------------------------------------------------------- |
-| `pnpm start`                   | Frozen install, build, `db:migrate`, then serve all on `WEB_PORT` (3000)          |
-| `pnpm dev`                     | Development: the api (`tsx watch`) and the web app (Vite) in parallel             |
-| `pnpm lint`                    | `eslint .`, then `prettier --check .`                                             |
-| `pnpm format`                  | `prettier --write .`                                                              |
-| `pnpm typecheck`               | `tsc --noEmit` in every workspace package                                         |
-| `pnpm test`                    | `vitest run` across every package plus the repo checks in `tests/`                |
-| `pnpm build`                   | Bundles the api with tsup and the web app with Vite                               |
-| `pnpm verify`                  | lint, typecheck, test, build, in that order, stopping at the first failure        |
-| `pnpm e2e`                     | Playwright specs in `e2e/` against a fresh production build (see above)           |
-| `pnpm db:migrate`              | Applies pending database migrations (the api also does this on start)             |
-| `pnpm admin:reset-mfa <email>` | Resets one user's two-step sign-in on this machine, for when no admin can sign in |
+| Script                         | What it does                                                                                 |
+| ------------------------------ | -------------------------------------------------------------------------------------------- |
+| `pnpm start`                   | Frozen install, build, `db:migrate`, then serve all on `WEB_PORT` (3000)                     |
+| `pnpm dev`                     | Development: the api (`tsx watch`) and the web app (Vite) in parallel                        |
+| `pnpm lint`                    | `eslint .`, then `prettier --check .`                                                        |
+| `pnpm format`                  | `prettier --write .`                                                                         |
+| `pnpm typecheck`               | `tsc --noEmit` in every workspace package                                                    |
+| `pnpm test`                    | `vitest run` across every package plus the repo checks in `tests/`                           |
+| `pnpm build`                   | Bundles the api with tsup and the web app with Vite                                          |
+| `pnpm verify`                  | lint, typecheck, test, build, in that order, stopping at the first failure                   |
+| `pnpm e2e`                     | Playwright specs in `e2e/` against a fresh production build (see above)                      |
+| `pnpm db:migrate`              | Applies pending migrations to the Postgres at `DATABASE_URL` (the api also does so on start) |
+| `pnpm admin:reset-mfa <email>` | Resets one user's two-step sign-in on this machine, for when no admin can sign in            |
 
 Run `pnpm verify` before you open a pull request; CI runs the same command, and runs `pnpm e2e`
 in a job of its own on Ubuntu and Windows.
 
-`pnpm --filter @rampart/api db:generate` writes a new SQL migration into
-`apps/api/db/migrations` from `apps/api/db/schema.ts`. The database changes only through
+`pnpm --filter @rampart/api db:generate:pg` writes a new SQL migration into
+`apps/api/db/pg/migrations` from `apps/api/db/pg/schema.ts`. The database changes only through
 migrations: change the schema, generate, commit the SQL, and never edit a migration once it is
 committed.
 
@@ -144,29 +154,30 @@ committed.
 The api reads these environment variables and refuses to start (exit code 1) if any is invalid,
 naming every bad one:
 
-| Variable                | Default                   | Rules                                                                                                                                                                                                                                                                     |
-| ----------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `API_PORT`              | `3001`                    | An integer from 1 to 65535                                                                                                                                                                                                                                                |
-| `DATABASE_PATH`         | `data/rampart.sqlite`     | Relative paths are resolved from `apps/api`; the folder is created; `:memory:` works                                                                                                                                                                                      |
-| `LOG_LEVEL`             | `info`                    | A pino level: `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`                                                                                                                                                                                              |
-| `STORAGE_PATH`          | `data/files`              | The evidence and policy file store. Relative paths are resolved from `apps/api`; the folder is created on the first upload; whitespace only is refused                                                                                                                    |
-| `HOSTED`                | `false`                   | Exactly `true` or `false`. `true` means the api sits behind one local reverse proxy on 127.0.0.1 that terminates HTTPS: HSTS, the `__Host-rampart_session` Secure cookie, `upgrade-insecure-requests` in the page CSP, and `X-Forwarded-For` honoured only from 127.0.0.1 |
-| `SERVE_WEB`             | `false`                   | Exactly `true` or `false`. `true` serves the built web app (`WEB_DIST_PATH`) from the api; a missing `index.html` stops the start (run `pnpm build` first). `pnpm start` sets it                                                                                          |
-| `WEB_DIST_PATH`         | `../web/dist`             | The built web app's folder. Relative paths are resolved from `apps/api`. Read once at start: files added later aren't served                                                                                                                                              |
-| `RATE_LIMIT_MULTIPLIER` | `1`                       | Digits only, 1 to 1000. Multiplies every rate limit's maximum (600 requests a minute per IP, and 10 a minute per IP each for setup, sign-in, change password, unlock and the three two-step routes). Tests and e2e raise it; hosted mode needs 1                          |
-| `RAMPART_SECRET_KEY`    | unset                     | The master key that seals two-step secrets and recovery-code hashes: 64 hex characters (any case), not 32 equal bytes. When set, it wins and the key file is never read or written. Hosted mode needs it                                                                  |
-| `SECRET_KEY_PATH`       | `data/rampart-secret.key` | The key file used when `RAMPART_SECRET_KEY` is unset. Relative paths are resolved from `apps/api`. Created on the first local start (64 hex characters, mode 0600) and never regenerated: a file that isn't a key stops the start                                         |
+| Variable                | Default                   | Rules                                                                                                                                                                                                                                                                              |
+| ----------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `API_PORT`              | `3001`                    | An integer from 1 to 65535                                                                                                                                                                                                                                                         |
+| `DATABASE_URL`          | unset                     | **Required.** The Postgres 17 URL the app keeps its data in: `postgres://` or `postgresql://`, exactly one database, at most one `sslmode` (`disable`, `allow`, `prefer`, `require`, `verify-ca` or `verify-full`). Unset, the api refuses to start. Its password is never logged. |
+| `DATABASE_PATH`         | `data/rampart.sqlite`     | Legacy: the old SQLite file, kept for the coming data-migration tool; the app never opens it                                                                                                                                                                                       |
+| `LOG_LEVEL`             | `info`                    | A pino level: `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`                                                                                                                                                                                                       |
+| `STORAGE_PATH`          | `data/files`              | The evidence and policy file store. Relative paths are resolved from `apps/api`; the folder is created on the first upload; whitespace only is refused                                                                                                                             |
+| `HOSTED`                | `false`                   | Exactly `true` or `false`. `true` means the api sits behind one local reverse proxy on 127.0.0.1 that terminates HTTPS: HSTS, the `__Host-rampart_session` Secure cookie, `upgrade-insecure-requests` in the page CSP, and `X-Forwarded-For` honoured only from 127.0.0.1          |
+| `SERVE_WEB`             | `false`                   | Exactly `true` or `false`. `true` serves the built web app (`WEB_DIST_PATH`) from the api; a missing `index.html` stops the start (run `pnpm build` first). `pnpm start` sets it                                                                                                   |
+| `WEB_DIST_PATH`         | `../web/dist`             | The built web app's folder. Relative paths are resolved from `apps/api`. Read once at start: files added later aren't served                                                                                                                                                       |
+| `RATE_LIMIT_MULTIPLIER` | `1`                       | Digits only, 1 to 1000. Multiplies every rate limit's maximum (600 requests a minute per IP, and 10 a minute per IP each for setup, sign-in, change password, unlock and the three two-step routes). Tests and e2e raise it; hosted mode needs 1                                   |
+| `RAMPART_SECRET_KEY`    | unset                     | The master key that seals two-step secrets and recovery-code hashes: 64 hex characters (any case), not 32 equal bytes. When set, it wins and the key file is never read or written. Hosted mode needs it                                                                           |
+| `SECRET_KEY_PATH`       | `data/rampart-secret.key` | The key file used when `RAMPART_SECRET_KEY` is unset. Relative paths are resolved from `apps/api`. Created on the first local start (64 hex characters, mode 0600) and never regenerated: a file that isn't a key stops the start                                                  |
 
 An empty value counts as unset. The host is always `127.0.0.1`. With `HOSTED=true` the api also
 refuses to start (exit code 1, before it opens the database) unless `SERVE_WEB=true`,
 `RATE_LIMIT_MULTIPLIER` is 1 and `LOG_LEVEL` isn't `debug` or `trace`, naming every rule broken.
 A request over a rate limit gets 429 `too_many_attempts` with `Retry-After`. On start the api
-loads the secret key (above), then opens the SQLite database (WAL, foreign keys on), applies
-pending migrations, and listens. There is no seed data yet.
+loads the secret key (above), then opens the Postgres pool at `DATABASE_URL`, applies pending
+migrations, chains any audit events written before the hash chain (once), and listens. There is no seed data yet.
 
 **Back up the key with the database.** Once anyone has set up two-step sign-in, back up
 `apps/api/data/rampart-secret.key` (or keep `RAMPART_SECRET_KEY`) together with
-`apps/api/data/rampart.sqlite`. The secrets in the database open only with that key: restoring
+the Postgres database at `DATABASE_URL` (take a `pg_dump` of it). The secrets in the database open only with that key: restoring
 the database without it, or losing the key, means every user's two-step sign-in must be reset
 (`pnpm admin:reset-mfa <email>`, below) before they can sign in again.
 
@@ -174,7 +185,8 @@ Uploaded files are content-addressed: each is stored once under its SHA-256 at
 `<STORAGE_PATH>/<first two hex characters>/<sha256>`, and its bytes are hashed again on every
 download, so a missing or altered file is reported instead of served. Writes go through
 `<STORAGE_PATH>/tmp/` and are renamed into place. Files are not encrypted at rest yet, and the
-api never deletes them. Back up the `STORAGE_PATH` folder together with the database.
+api never deletes them. Back up the `STORAGE_PATH` folder together with the database. This local store is what the app
+uses today; hosted files move to an S3 bucket with object-storage.
 
 The api logs JSON lines (pino) with the request's id on every line; cookies, `authorization` and
 `set-cookie` are redacted. Every error response has the same shape,
@@ -331,7 +343,7 @@ the **Export SSP (.docx)** link.
 | ------------------ | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `@rampart/catalog` | `packages/catalog` | The NIST SP 800-171 Rev 2 catalog as versioned data: families, requirements, objectives and SPRS points                                                                                                    |
 | `@rampart/rules`   | `packages/rules`   | Pure functions: requirement status, SPRS score, POA&M eligibility, Conditional check, 180-day clock, and the SSP pre-export check (`ssp-lint`)                                                             |
-| `@rampart/api`     | `apps/api`         | Fastify HTTP API on `/api`, the only writer of the SQLite database; also owns the shared contract                                                                                                          |
+| `@rampart/api`     | `apps/api`         | Fastify HTTP API on `/api`, the only writer of the Postgres database; also owns the shared contract                                                                                                        |
 | (part of the api)  | `apps/api/ssp`     | Export v2: a pure outline in the NIST SSP order from the catalog, profiles, SSP workspace data, assessment, POA&M, policies and evidence, rendered as a `.docx` with embedded diagrams and signature lines |
 | `@rampart/web`     | `apps/web`         | React app built with Vite                                                                                                                                                                                  |
 

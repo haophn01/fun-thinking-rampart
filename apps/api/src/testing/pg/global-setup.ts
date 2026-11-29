@@ -62,10 +62,11 @@ async function withAdmin<T>(url: string, work: (admin: Admin) => Promise<T>): Pr
 }
 
 /**
- * Global setup of the `api-pg` vitest project. Without TEST_DATABASE_URL the Postgres tests skip
- * (CI refuses to); with it, the server must be reachable, Postgres 17+, and allow CREATE DATABASE.
- * It then drops test databases left from runs over 6 h old, makes this run's migrated template
- * and provides `pgRunId` and `pgTemplate`. Its teardown drops every database of this run.
+ * Global setup of the `@rampart/api` vitest project. Without TEST_DATABASE_URL it does nothing: the
+ * `*.pg.test.ts` suites skip and every harness suite fails (CI refuses to run without it). With it,
+ * the server must be reachable, Postgres 17+, and allow CREATE DATABASE. It then drops test
+ * databases left from runs over 6 h old, makes this run's migrated template and provides
+ * `pgRunId` and `pgTemplate`. Its teardown drops every database of this run.
  */
 export default async function setup(
   project?: Pick<TestProject, 'provide'>,
