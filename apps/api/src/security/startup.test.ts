@@ -11,6 +11,23 @@ import { assertSafeStartup, STARTUP_RULE_IDS, StartupCheckError } from './startu
 
 const apiRoot = resolve(import.meta.dirname, '..', '..');
 
+/** How a spawned server ended, as spawnSync or a child's `close` event reports it. */
+interface ServerExit {
+  status: number | null;
+  signal: NodeJS.Signals | null;
+  error?: Error | undefined;
+}
+
+/**
+ * The message for an exit that isn't the one expected: the status, the signal and the spawn
+ * error, then the output. A server still running at the timeout shows its kill signal and
+ * spawnSync's ETIMEDOUT here, where a bare null status would hide them.
+ */
+function exitReport(exit: ServerExit, output: string): string {
+  const error = exit.error === undefined ? 'none' : `${exit.error.name}: ${exit.error.message}`;
+  return `status ${String(exit.status)}, signal ${String(exit.signal)}, error ${error}\n${output}`;
+}
+
 function startupError(env: Record<string, string>): StartupCheckError {
   try {
     assertSafeStartup(loadConfig(env));
@@ -606,7 +623,7 @@ describe('DATABASE_URL is required', () => {
         timeout: 60_000,
       });
       const output = `${result.stdout}${result.stderr}`;
-      expect(result.status, output).toBe(1);
+      expect(result.status, exitReport(result, output)).toBe(1);
       expect(output).toContain(RULE);
       expect(output).toContain('"level":60');
       expect(existsSync(databasePath)).toBe(false);
@@ -756,7 +773,7 @@ describe('server refuses an unsafe hosted config before opening the database', (
       FIPS_MODE: 'required',
       API_PORT: '3230',
     });
-    expect(result.status, output).toBe(1);
+    expect(result.status, exitReport(result, output)).toBe(1);
     expect(output).toContain('fips-required-not-enabled');
     expect(output).toContain('"level":60');
     expect(existsSync(databasePath)).toBe(false);
@@ -772,7 +789,7 @@ describe('server refuses an unsafe hosted config before opening the database', (
       ...S3_HTTPS,
       API_PORT: '3811',
     });
-    expect(result.status, output).toBe(1);
+    expect(result.status, exitReport(result, output)).toBe(1);
     expect(output).toContain('hosted-database-tls');
     expect(output).toContain('"level":60');
     expect(output).not.toContain(DB_PASSWORD);
@@ -787,7 +804,7 @@ describe('server refuses an unsafe hosted config before opening the database', (
     for (const db of [{ DATABASE_URL: TLS_DB }, { DATABASE_URL: '' }]) {
       const label = JSON.stringify(db);
       const { result, dir, databasePath, output } = runServer({ ...hosted, ...db });
-      expect(result.status, output).toBe(1);
+      expect(result.status, exitReport(result, output)).toBe(1);
       expect(output, label).toContain(
         'hosted-needs-object-store: HOSTED=true needs the S3_ settings; a hosted app never keeps files in STORAGE_PATH',
       );
@@ -809,7 +826,7 @@ describe('server refuses an unsafe hosted config before opening the database', (
         ...S3_HTTPS,
         [missing]: '',
       });
-      expect(result.status, output).toBe(1);
+      expect(result.status, exitReport(result, output)).toBe(1);
       expect(output, missing).toContain('ConfigError');
       expect(output, missing).toContain(`${missing} must be set with the other S3_ settings`);
       expect(output, missing).not.toContain(S3_HTTPS.S3_SECRET_ACCESS_KEY);
@@ -820,7 +837,7 @@ describe('server refuses an unsafe hosted config before opening the database', (
 
   it('HOSTED=true without SERVE_WEB exits 1, names the rule and creates no database', () => {
     const { result, dir, databasePath, output } = runServer({ HOSTED: 'true' });
-    expect(result.status, output).toBe(1);
+    expect(result.status, exitReport(result, output)).toBe(1);
     expect(output).toContain('hosted-needs-serve-web');
     expect(output).toContain('"level":60');
     expect(existsSync(databasePath)).toBe(false);
@@ -858,7 +875,7 @@ describe('server refuses a bad key before opening the database', () => {
       timeout: 30_000,
     });
     const output = `${result.stdout}${result.stderr}`;
-    expect(result.status, output).toBe(1);
+    expect(result.status, exitReport(result, output)).toBe(1);
     expect(output).toContain('"level":60');
     expect(output).toContain('SecretKeyFileError');
     // JSON log lines escape the path's backslashes on Windows.
@@ -941,11 +958,16 @@ describe('server checks its bucket at startup', () => {
     child.stderr.on('data', (chunk: Buffer) => chunks.push(chunk.toString()));
     const timer = setTimeout(() => child.kill(), 60_000);
     try {
-      const status = await new Promise<number | null>((done, fail) => {
-        child.once('error', fail);
-        child.once('close', done);
+      const exit = await new Promise<ServerExit>((done) => {
+        // A spawn error ends it too, reported with the exit rather than thrown past it.
+        child.once('error', (error) => {
+          done({ status: null, signal: null, error });
+        });
+        child.once('close', (status, signal) => {
+          done({ status, signal });
+        });
       });
-      return { status, dir, output: chunks.join('') };
+      return { ...exit, dir, output: chunks.join('') };
     } finally {
       clearTimeout(timer);
     }
@@ -959,7 +981,7 @@ describe('server checks its bucket at startup', () => {
     // naming the ObjectStoreError and the bucket, and never reaches the database.
     const down = await startBucket(503);
     const failed = await runServer(down.env);
-    expect(failed.status, failed.output).toBe(1);
+    expect(failed.status, exitReport(failed, failed.output)).toBe(1);
     expect(down.seen).toEqual(Array<string>(3).fill(`HEAD /${BUCKET} signed`));
     expect(failed.output).toContain('"level":60');
     expect(failed.output).toContain('"type":"ObjectStoreError"');
@@ -975,7 +997,7 @@ describe('server checks its bucket at startup', () => {
     // A refusal, such as 403 for a wrong key, is final: one HEAD.
     const refusing = await startBucket(403);
     const refused = await runServer(refusing.env);
-    expect(refused.status, refused.output).toBe(1);
+    expect(refused.status, exitReport(refused, refused.output)).toBe(1);
     expect(refusing.seen).toEqual([`HEAD /${BUCKET} signed`]);
     expect(refused.output).toContain(
       `S3 check of bucket ${BUCKET} failed: HTTP 403 after 1 attempt`,
@@ -988,7 +1010,7 @@ describe('server checks its bucket at startup', () => {
     // A bucket that answers 200: one HEAD, and only then the database, which isn't there.
     const up = await startBucket(200);
     const opened = await runServer(up.env);
-    expect(opened.status, opened.output).toBe(1);
+    expect(opened.status, exitReport(opened, opened.output)).toBe(1);
     expect(up.seen).toEqual([`HEAD /${BUCKET} signed`]);
     expect(opened.output).toContain('ECONNREFUSED');
     expect(opened.output).not.toContain('ObjectStoreError');
@@ -1004,17 +1026,17 @@ describe('server checks its bucket at startup', () => {
       // A broken startup rule (no DATABASE_URL) stops it first, and so does a corrupt key file
       // (no RAMPART_SECRET_KEY): neither sends anything to the bucket.
       const unsafe = await runServer({ ...bucket.env, DATABASE_URL: '' });
-      expect(unsafe.status, unsafe.output).toBe(1);
+      expect(unsafe.status, exitReport(unsafe, unsafe.output)).toBe(1);
       expect(unsafe.output).toContain('database-url-required');
       const keyless = await runServer({ ...bucket.env, RAMPART_SECRET_KEY: '' }, (dir) => {
         writeFileSync(join(dir, 'rampart-secret.key'), 'not a key at all');
       });
-      expect(keyless.status, keyless.output).toBe(1);
+      expect(keyless.status, exitReport(keyless, keyless.output)).toBe(1);
       expect(keyless.output).toContain('SecretKeyFileError');
       expect(bucket.seen).toEqual([]);
       // With the rules met and the key read, the check runs.
       const safe = await runServer(bucket.env);
-      expect(safe.status, safe.output).toBe(1);
+      expect(safe.status, exitReport(safe, safe.output)).toBe(1);
       expect(bucket.seen).toEqual([`HEAD /${BUCKET} signed`]);
     },
   );
