@@ -12,6 +12,7 @@ _From plan: pod-docs/plans/postgres-object-storage.md · Slug: data-migration ·
 | 1 | S1 | The api names its file store and its database at start | data-migration-s1 | — | pending | — | — |
 | 2 | R1 | The install file, the runbook, the IT appendix and SECURITY.md; plan-end parity | data-migration-r1 | — | pending | — | M1, S1 |
 | 2 | D1 | Docs: README, codebase brief, CONTRIBUTING, feature details | data-migration-d1 | — | pending | — | M1, S1 |
+| 2 | U1 | The database URL means exactly what it says, and database errors never log their values | data-migration-u1 | — | pending | — | M1, S1 |
 
 After wave 2 come the orchestrator's rehearsal, the human's approval, and then the switch, which is the sprint's one-way door and its last step. None of these is a slice, and none gets a branch (see **Orchestrator steps**).
 
@@ -279,6 +280,38 @@ Everything in the earlier contracts (pg-foundation, pg-port, object-storage) sti
   - `[manual] a dry run on M1's fixture, as rampart-r1i, works step by step: setup; --check; stopping a SQLite build of f291ef9 that serves the fixture on 3822; the backup; the migration (RESULT: OK); the start on 3821 with both startup lines; a sign-in with the fixture's TOTP; a Docker restart that brings both services back; a backup restored into new volumes that gives the same Verify head; and the rollback serving the fixture's SQLite on 3822 again. The transcript goes in the PR, then the project, its volumes and the worktree are removed — follow the runbook`
 - **Depends on:** M1, S1
 - **One-way door:** none. Nothing runs until the orchestrator's switch. Undo: revert the slice's merge commit.
+- **Model:** opus
+
+### U1: The database URL means exactly what it says, and database errors never log their values
+
+_Added by the orchestrator after wave 1 (2026-11-29), from two findings in wave 1's reports. Rampart is a real product for customers, so both are fixed before the switch and before any hosting._
+
+- **Why:**
+  - **S1 found:** postgres.js 4.1.1 honours `?host=`, `?port=`, `?database=`, `?user=` and `?ssl=` in a URL's query, and `PG*` environment variables (`PGPORT`, `PGSSLMODE`, …) for any part the URL leaves out. `loadConfig` accepts those parameters, and `openPgDb` hands postgres.js the raw URL. So a `DATABASE_URL` can connect somewhere other than the host, port and database it names. That gets past `hosted-database-tls`, past the migration tool's "another computer needs TLS" rule (`settings.ts` reads the URL's own host), and past S1's `database ready` line.
+  - **M1 found:** for every 5xx, `errors.ts` logs `{ err }` through `pino.stdSerializers.err` (`logger.ts`). For a drizzle `DrizzleQueryError` that copies `query` and `params`, and the error's `message` and `stack` embed the params, so a failed write logs a password hash, a sealed two-step secret or a recovery-code hash. Postgres's own `detail` (for example "Failing row contains (…)") can carry a row's values too.
+- **Scope:**
+  1. **`DATABASE_URL` carries no query parameter but one `sslmode`.** `loadConfig` refuses any other, with a `ConfigError` that names the parameter, never a value. Neon's default URLs add `channel_binding=require`: check in postgres.js 4.1.1 whether it is honoured. If it isn't, refuse it with a message saying to remove it, so nobody believes they have channel binding. Put the finding in your report; the orchestrator records it in decisions.md.
+  2. **`openPgDb` connects from the URL's validated parts only:** host, port (5432 when the URL has none), database, user, password, and TLS from `sslmode`, passed to postgres.js as explicit options. Neither a query parameter nor a `PG*` variable can change where it connects or whether it uses TLS. `openPgDb` refuses a URL with any other parameter too, because tests and the tool call it directly. Each of the six `sslmode` values must behave exactly as it does today; prove each.
+  3. **The migration tool** checks its target through the same rule, so its "another computer needs TLS" rule and its `Target:` line name where it really connects.
+  4. **Database errors are logged by their code, never their values.** An `err` serializer logs a `DrizzleQueryError`, and any error carrying `query`, `params` or a Postgres `detail`, as its class, the SQLSTATE `code`, and the constraint, table and column names only. It never logs the SQL text, a parameter, `detail`, `where`, `hint`, or a `message` or `stack` that embeds them. Other errors log as today. This covers every log call that passes `err`.
+- **Files owned:**
+  - `apps/api/src/config.ts`, `apps/api/src/config.test.ts`
+  - `apps/api/db/pg/client.ts`, `apps/api/db/pg/client.pg.test.ts`
+  - `apps/api/src/security/database-url.ts`, new `apps/api/src/security/database-url.test.ts`
+  - `apps/api/src/logger.ts`, `apps/api/src/logger.test.ts`, `apps/api/src/errors.ts`, new `apps/api/src/db-error-log.test.ts`
+  - `apps/api/db/sqlite-to-postgres/settings.ts`, `apps/api/db/sqlite-to-postgres/cli.test.ts`
+- **Tests first:** `config.test.ts` and `client.pg.test.ts` against today's code, then the serializer test.
+- **Success criteria:**
+  - `[test] loadConfig refuses a DATABASE_URL with host, port, database, user, ssl, options or an unknown parameter, naming the parameter and never its value; one sslmode still loads — apps/api/src/config.test.ts › DATABASE_URL carries no parameter but sslmode`
+  - `[test] with PGHOST, PGPORT, PGDATABASE, PGUSER and PGSSLMODE set to other values, openPgDb connects exactly where the URL says: current_database(), inet_server_port() and pg_stat_ssl agree with the URL — apps/api/db/pg/client.pg.test.ts › connects only where the URL says`
+  - `[test] openPgDb refuses a URL with a parameter other than sslmode, before connecting — apps/api/db/pg/client.pg.test.ts › refuses a URL that could point elsewhere`
+  - `[test] each sslmode keeps today's behaviour against a TLS server and a plain one (connect, refuse or encrypt, as now) — apps/api/db/pg/client.pg.test.ts › sslmode keeps its meaning`
+  - `[test] a failed insert's DrizzleQueryError, serialized by the app logger, holds its SQLSTATE and constraint but no parameter value, no SQL text, no detail and no stack line that embeds them — apps/api/src/logger.test.ts › database errors never log their values`
+  - `[test] a password change and an MFA enrollment that fail with a 500 at the database (for example a lock timeout) log no password hash, no sealed secret and no SQL text — apps/api/src/db-error-log.test.ts › a failed write logs no secret`
+  - `[test] the migration tool refuses a target URL with a parameter other than sslmode, naming the parameter — apps/api/db/sqlite-to-postgres/cli.test.ts › a target URL can't point elsewhere`
+  - `[test] pnpm verify green with TEST_S3_* set and unset — pnpm verify`
+- **Depends on:** M1, S1
+- **One-way door:** none, but some URLs that load today are refused; your report names them.
 - **Model:** opus
 
 ### D1: Docs: README, codebase brief, CONTRIBUTING, feature details
