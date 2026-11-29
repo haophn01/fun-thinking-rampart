@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { describeUrl, parseUrl, readDatabaseUrl, redactPassword } from './database-url';
+import {
+  describeUrl,
+  isLoopbackHost,
+  parseUrl,
+  readDatabaseUrl,
+  redactPassword,
+} from './database-url';
 
 // nosemgrep: generic.secrets.security.detected-generic-secret.detected-generic-secret — a made-up password for the parse tests
 const PASSWORD = 'p@ss/w:rd u1'; // gitleaks:allow
@@ -126,6 +132,48 @@ describe('describeUrl and redactPassword', () => {
     expect(redacted).not.toContain(PASSWORD);
     expect(redacted).not.toContain(ENCODED);
     expect(redacted).toBe(`failed for ${url.replace(ENCODED, '***')} with ***`);
+  });
+});
+
+describe('isLoopbackHost', () => {
+  it('isLoopbackHost knows exactly the loopback names', () => {
+    for (const host of ['127.0.0.1', '::1', 'localhost', 'LOCALHOST', 'LocalHost']) {
+      expect(isLoopbackHost(host), host).toBe(true);
+    }
+    for (const host of [
+      '127.0.0.2',
+      '127.1',
+      '0.0.0.0',
+      'localhost.',
+      'localhost.localdomain',
+      'my-localhost',
+      '[::1]',
+      '0:0:0:0:0:0:0:1',
+      '::ffff:127.0.0.1',
+      '::',
+      ' 127.0.0.1',
+      '',
+      'db.internal',
+      '10.0.0.5',
+    ]) {
+      expect(isLoopbackHost(host), host).toBe(false);
+    }
+  });
+
+  it('reads the host as readDatabaseUrl gives it, brackets and spelling resolved', () => {
+    const hostOf = (url: string) => readDatabaseUrl(url).target?.host ?? '';
+    // The URL parser writes an IPv6 address in its short form, so the long form is loopback too.
+    for (const url of [
+      'postgres://u@127.0.0.1/db',
+      'postgres://u@[::1]:5433/db',
+      'postgres://u@[0:0:0:0:0:0:0:1]/db',
+      'postgres://u@LocalHost/db',
+    ]) {
+      expect(isLoopbackHost(hostOf(url)), url).toBe(true);
+    }
+    for (const url of ['postgres://u@127.0.0.2/db', 'postgres://u@localhost./db']) {
+      expect(isLoopbackHost(hostOf(url)), url).toBe(false);
+    }
   });
 });
 

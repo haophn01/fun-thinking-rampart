@@ -62,6 +62,18 @@ const SHOWN_NAME = /^[A-Za-z][A-Za-z0-9_]{0,62}$/;
 
 const KEPT = 'only sslmode, channel_binding and application_name';
 
+/** The names that mean this computer, as `readDatabaseUrl` gives a host (IPv6 without brackets). */
+const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['127.0.0.1', '::1', 'localhost']);
+
+/**
+ * True for exactly `127.0.0.1`, `::1` and `localhost` (in any case): the hosts a database URL may
+ * name without TLS. Anything else, `127.0.0.2`, `0.0.0.0` and `localhost.` included, is another
+ * computer as far as these rules go. The URL parser already writes a long IPv6 loopback as `::1`.
+ */
+export function isLoopbackHost(host: string): boolean {
+  return LOOPBACK_HOSTS.has(host.toLowerCase());
+}
+
 /** Parses a URL, or null. Whitespace anywhere is refused: the parser would trim it. */
 export function parseUrl(value: string): URL | null {
   if (/\s/.test(value)) return null;
