@@ -1,7 +1,8 @@
+// pg-port: sqlite-sync
 import { createHash } from 'node:crypto';
 import { asc } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
-import { auditEvent, settings } from '../../db/schema';
+import { auditEvent, settings } from '../db/tables';
 import { errorEnvelopeSchema, signInNoticeResponseSchema } from '../contract';
 import { ROUTE_MATRIX } from '../security/route-matrix';
 import { createHarness, type Client, type Harness } from '../testing/harness';
@@ -16,7 +17,7 @@ afterEach(async () => {
 });
 
 async function world(): Promise<{ h: Harness; admin: Client }> {
-  const h = createHarness();
+  const h = await createHarness();
   harnesses.push(h);
   const admin = await h.setupAdmin();
   return { h, admin };

@@ -11,8 +11,8 @@ const SECOND = 1000;
 const harnesses: Harness[] = [];
 
 /** A harness with the real limits (multiplier 1) unless `env` says otherwise. */
-function harness(options: HarnessOptions = {}): Harness {
-  const made = createHarness({
+async function harness(options: HarnessOptions = {}): Promise<Harness> {
+  const made = await createHarness({
     ...options,
     env: { RATE_LIMIT_MULTIPLIER: '1', ...options.env },
   });
@@ -81,7 +81,7 @@ function expectLimited(response: LightMyRequestResponse): number {
 
 describe('sign-in is limited to 10 a minute', () => {
   it('passes 10 sign-ins and refuses the 11th with too_many_attempts and Retry-After', async () => {
-    const h = harness();
+    const h = await harness();
     await h.setupAdmin();
     const codes = await statuses(10, () =>
       send(h, {
@@ -101,7 +101,7 @@ describe('sign-in is limited to 10 a minute', () => {
   });
 
   it('a query string does not escape the sign-in bucket', async () => {
-    const h = harness();
+    const h = await harness();
     expect(await statuses(10, () => signIn(h))).not.toContain(429);
     expectLimited(
       await send(h, {
@@ -113,7 +113,7 @@ describe('sign-in is limited to 10 a minute', () => {
   });
 
   it('a body the handler would refuse still counts', async () => {
-    const h = harness();
+    const h = await harness();
     const bad = () => send(h, { method: 'POST', url: '/api/session', body: { email: 1 } });
     expect(await statuses(10, bad)).toEqual(Array.from({ length: 10 }, () => 400));
     expectLimited(await bad());
@@ -122,7 +122,7 @@ describe('sign-in is limited to 10 a minute', () => {
 
 describe('auth routes have their own buckets', () => {
   it('setup has its own bucket, apart from sign-in', async () => {
-    const h = harness();
+    const h = await harness();
     expect(await statuses(10, () => signIn(h))).not.toContain(429);
     expectLimited(await signIn(h));
     // Setup with a bad body: 400 when it gets through, and nothing is created.
@@ -132,7 +132,7 @@ describe('auth routes have their own buckets', () => {
   });
 
   it('sign-in requests do not use up the general bucket', async () => {
-    const h = harness();
+    const h = await harness();
     expect(await statuses(10, () => signIn(h))).not.toContain(429);
     expectLimited(await signIn(h));
     // GET /api/session is the same url with another method: it is general, not sign-in.
@@ -153,7 +153,7 @@ describe('general limit counts every request', () => {
       general: { max: 600, windowMs: 60_000 },
       auth: { max: 10, windowMs: 60_000 },
     });
-    const h = harness();
+    const h = await harness();
     const urls = ['/api/assessment', '/api/health', '/api/nope', '/nope'];
     const codes = await statuses(600, (i) => send(h, { url: urls[i % urls.length] ?? '/' }));
     expect(new Set(codes)).toEqual(new Set([401, 200, 404]));
@@ -171,7 +171,7 @@ describe('general limit counts every request', () => {
 
 describe('window resets on the app clock', () => {
   it('at 59.5 s Retry-After is 1, and at 60 s the key passes again', async () => {
-    const h = harness();
+    const h = await harness();
     expect(await statuses(10, () => signIn(h))).not.toContain(429);
     expect(expectLimited(await signIn(h))).toBe(60);
     h.clock.advance(59.5 * SECOND);
@@ -184,7 +184,7 @@ describe('window resets on the app clock', () => {
   });
 
   it('the window starts at the first counted request, not when the limit is hit', async () => {
-    const h = harness();
+    const h = await harness();
     expect((await signIn(h)).statusCode).toBe(401);
     h.clock.advance(30 * SECOND);
     expect(await statuses(9, () => signIn(h))).not.toContain(429);
@@ -197,7 +197,7 @@ describe('window resets on the app clock', () => {
   });
 
   it('the general window runs on the app clock too', async () => {
-    const h = harness();
+    const h = await harness();
     expect(
       await statuses(RATE_LIMITS.general.max, () => send(h, { url: '/api/health' })),
     ).not.toContain(429);
@@ -209,7 +209,7 @@ describe('window resets on the app clock', () => {
 
 describe('limit runs before the guard', () => {
   it('a signed-out flood gets 429, not 401, with security headers and x-request-id', async () => {
-    const h = harness();
+    const h = await harness();
     const codes = await statuses(RATE_LIMITS.general.max, () =>
       send(h, { url: '/api/assessment' }),
     );
@@ -230,7 +230,7 @@ describe('limit runs before the guard', () => {
 
 describe('keyed per client, through the proxy when hosted', () => {
   it('locally a changing X-Forwarded-For shares one bucket', async () => {
-    const h = harness();
+    const h = await harness();
     const codes = await statuses(10, (i) => signIn(h, { forwarded: `203.0.113.${String(i)}` }));
     expect(codes).not.toContain(429);
     expectLimited(await signIn(h, { forwarded: '198.51.100.1' }));
@@ -239,7 +239,7 @@ describe('keyed per client, through the proxy when hosted', () => {
   });
 
   it('hosted, two forwarded clients get separate buckets', async () => {
-    const h = harness({ env: { HOSTED: 'true' } });
+    const h = await harness({ env: { HOSTED: 'true' } });
     const a = { remoteAddress: '127.0.0.1', forwarded: '203.0.113.7' };
     const b = { remoteAddress: '127.0.0.1', forwarded: '203.0.113.8' };
     expect(await statuses(10, () => signIn(h, a))).not.toContain(429);
@@ -256,7 +256,7 @@ describe('keyed per client, through the proxy when hosted', () => {
 
 describe('multiplier scales the limits', () => {
   it('a multiplier of 3 allows 30 sign-ins', async () => {
-    const h = harness({ env: { RATE_LIMIT_MULTIPLIER: '3' } });
+    const h = await harness({ env: { RATE_LIMIT_MULTIPLIER: '3' } });
     expect(await statuses(30, () => signIn(h))).not.toContain(429);
     expectLimited(await signIn(h));
   });
@@ -273,14 +273,14 @@ describe('tight routes are pinned', () => {
       'POST /api/session/mfa/enroll/confirm',
       'POST /api/session/mfa/verify',
     ]);
-    const h = harness();
+    const h = await harness();
     await h.app.ready();
     const routes = new Set(listRoutes(h.app).map((entry) => `${entry.method} ${entry.url}`));
     for (const route of AUTH_LIMITED_ROUTES) expect(routes.has(route), route).toBe(true);
   });
 
   it('the 11th unlock in a minute gives 429; lock uses the general bucket', async () => {
-    const h = harness();
+    const h = await harness();
     const unlock = () => send(h, { method: 'POST', url: '/api/session/unlock', body: {} });
     expect(await statuses(10, unlock)).toEqual(Array<number>(10).fill(401));
     expectLimited(await unlock());
@@ -292,7 +292,7 @@ describe('tight routes are pinned', () => {
   });
 
   it('the 11th verify in a minute gives 429, each MFA route in its own bucket; reset is general', async () => {
-    const h = harness();
+    const h = await harness();
     for (const url of [
       '/api/session/mfa/verify',
       '/api/session/mfa/enroll/confirm',
@@ -310,7 +310,7 @@ describe('tight routes are pinned', () => {
 
 describe('lockout is unchanged', () => {
   it('still locks the account at 5 failures, under the limit', async () => {
-    const h = harness();
+    const h = await harness();
     await h.setupAdmin();
     const wrong = () =>
       send(h, {

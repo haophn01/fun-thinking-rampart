@@ -15,21 +15,21 @@ afterEach(async () => {
 describe('contract matches rules', () => {
   it('z.infer of evaluationSchema equals the rules Evaluation type', async () => {
     expectTypeOf<z.infer<typeof evaluationSchema>>().toEqualTypeOf<Evaluation>();
-    expectTypeOf<ReturnType<typeof evaluateStored>>().toEqualTypeOf<
+    expectTypeOf<Awaited<ReturnType<typeof evaluateStored>>>().toEqualTypeOf<
       z.infer<typeof evaluationSchema>
     >();
-    expectTypeOf<ReturnType<typeof readView>>().toEqualTypeOf<AssessmentView>();
+    expectTypeOf<Awaited<ReturnType<typeof readView>>>().toEqualTypeOf<AssessmentView>();
 
-    const h = createHarness();
+    const h = await createHarness();
     harnesses.push(h);
     const admin = await h.setupAdmin();
     await admin.put('/api/assessment/objectives/3.1.1%5Ba%5D', { status: 'not_met', note: null });
 
-    const active = findActiveAssessment(h.db);
+    const active = await findActiveAssessment(h.db);
     expect(active).toBeDefined();
-    const evaluation = evaluateStored(h.db, active?.id ?? '');
+    const evaluation = await evaluateStored(h.db, active?.id ?? '');
     expect(evaluationSchema.parse(evaluation)).toEqual(evaluation);
-    const view = readView(h.db, h.clock.now());
+    const view = await readView(h.db, h.clock.now());
     expect(assessmentViewSchema.parse(view)).toEqual(view);
     expect(view.evaluation).toEqual(evaluation);
   });

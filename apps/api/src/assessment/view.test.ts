@@ -1,9 +1,10 @@
+// pg-port: sqlite-sync
 import { randomUUID } from 'node:crypto';
 import { catalogKey, loadCatalog } from '@rampart/catalog';
 import { evaluateAssessment, type AssessmentInput, type ImplementationLevel } from '@rampart/rules';
 import { REGULATION } from '@rampart/rules/poam';
 import { afterEach, describe, expect, it } from 'vitest';
-import { assessment, objectiveResult, poamItem, requirementState } from '../../db/schema';
+import { assessment, objectiveResult, poamItem, requirementState } from '../db/tables';
 import { assessmentViewSchema, errorEnvelopeSchema, type AssessmentView } from '../contract';
 import { createHarness, type Harness } from '../testing/harness';
 
@@ -48,7 +49,7 @@ const requirement = (id: string) => `/api/assessment/requirements/${encodeURICom
 
 describe('view uses the shared evaluation', () => {
   it('shows a fresh assessment with every requirement not assessed and the score incomplete', async () => {
-    const h = createHarness();
+    const h = await createHarness();
     harnesses.push(h);
     const admin = await h.setupAdmin();
 
@@ -82,7 +83,7 @@ describe('view uses the shared evaluation', () => {
   });
 
   it('after writes, deep-equals evaluateAssessment over the stored rows, lists in catalog order', async () => {
-    const h = createHarness();
+    const h = await createHarness();
     harnesses.push(h);
     const admin = await h.setupAdmin();
 
@@ -139,7 +140,7 @@ describe('view uses the shared evaluation', () => {
   });
 
   it('gives 404 when there is no assessment row', async () => {
-    const h = createHarness();
+    const h = await createHarness();
     harnesses.push(h);
     const admin = await h.setupAdmin();
     expect((await admin.get('/api/assessment')).statusCode).toBe(200);
@@ -162,7 +163,7 @@ describe('view uses the shared evaluation', () => {
   });
 
   it('uses the assessment with the earliest created_at', async () => {
-    const h = createHarness();
+    const h = await createHarness();
     harnesses.push(h);
     const admin = await h.setupAdmin();
     const first = view((await admin.get('/api/assessment')).body).assessment;
@@ -180,7 +181,7 @@ describe('view uses the shared evaluation', () => {
   });
 
   it('needs a session', async () => {
-    const h = createHarness();
+    const h = await createHarness();
     harnesses.push(h);
     await h.setupAdmin();
     const response = await h.client().get('/api/assessment');
@@ -190,7 +191,7 @@ describe('view uses the shared evaluation', () => {
 
 describe('requirement fields', () => {
   it('requirement fields always sent: both keys on the view and the write response, null when unset', async () => {
-    const h = createHarness();
+    const h = await createHarness();
     harnesses.push(h);
     const admin = await h.setupAdmin();
 

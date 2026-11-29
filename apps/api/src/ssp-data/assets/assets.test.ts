@@ -1,10 +1,11 @@
+// pg-port: sqlite-sync
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openDb, runMigrations, type DbHandle } from '../../../db/client';
-import { asset, auditEvent } from '../../../db/schema';
+import { asset, auditEvent } from '../../db/tables';
 import { createMemoryStore } from '../../../storage';
 import { buildApp } from '../../app';
 import { loadConfig } from '../../config';
@@ -48,7 +49,7 @@ const CONTRIBUTOR = {
 };
 
 async function world(): Promise<{ h: Harness; admin: Client }> {
-  const h = createHarness();
+  const h = await createHarness();
   harnesses.push(h);
   return { h, admin: await h.setupAdmin() };
 }
@@ -270,7 +271,7 @@ describe('assets', () => {
       after: null,
     });
     expect(await list(admin)).toEqual([]);
-    expect(loadAssets(h.db, assessmentId)).toEqual([]);
+    expect(await loadAssets(h.db, assessmentId)).toEqual([]);
     // The row is kept, soft-removed.
     const rows = h.db.select().from(asset).all();
     expect(rows).toHaveLength(1);

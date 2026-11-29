@@ -1,3 +1,4 @@
+// pg-port: sqlite-sync
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -5,7 +6,7 @@ import { asc, eq } from 'drizzle-orm';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openDb, runMigrations, type AppDb, type DbHandle } from '../../db/client';
-import { passwordHistory, user } from '../../db/schema';
+import { passwordHistory, user } from '../db/tables';
 import { buildApp } from '../app';
 import { loadConfig } from '../config';
 import { errorEnvelopeSchema } from '../contract';
@@ -52,7 +53,7 @@ function code(response: { json: () => unknown }): string {
 
 describe('FIPS_MODE=required stores PBKDF2 hashes for setup, change and temporary passwords', () => {
   it('setup, an admin-created temporary password, a reset and a change all store $pbkdf2-sha256$, and sign-in works', async () => {
-    const h: Harness = createHarness({ env: { FIPS_MODE: 'required' } });
+    const h: Harness = await createHarness({ env: { FIPS_MODE: 'required' } });
     cleanups.push(() => h.close());
 
     const admin = await h.setupAdmin();

@@ -1,10 +1,11 @@
+// pg-port: sqlite-sync
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openDb, runMigrations, type DbHandle } from '../../../db/client';
-import { sspProfile } from '../../../db/schema';
+import { sspProfile } from '../../db/tables';
 import { createMemoryStore } from '../../../storage';
 import { buildApp } from '../../app';
 import { loadConfig } from '../../config';
@@ -58,7 +59,7 @@ const EMPTY: SspProfile = {
 } as SspProfile;
 
 async function world(): Promise<{ h: Harness; admin: Client }> {
-  const h = createHarness();
+  const h = await createHarness();
   harnesses.push(h);
   const admin = await h.setupAdmin();
   return { h, admin };
@@ -99,8 +100,8 @@ describe('ssp profile routes', () => {
     expect(profileOf(await admin.get(URL))).toEqual(EMPTY);
     // Reading creates nothing, through the route or the exported read path.
     expect(h.db.select().from(sspProfile).all()).toEqual([]);
-    expect(loadSspProfile(h.db, activeAssessmentId(h))).toEqual(EMPTY);
-    expect(loadSspProfile(h.db, 'no-such-assessment')).toEqual(EMPTY);
+    expect(await loadSspProfile(h.db, activeAssessmentId(h))).toEqual(EMPTY);
+    expect(await loadSspProfile(h.db, 'no-such-assessment')).toEqual(EMPTY);
     expect(h.db.select().from(sspProfile).all()).toEqual([]);
   });
 

@@ -1,6 +1,7 @@
+// pg-port: sqlite-sync
 import { asc, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
-import { auditEvent, session, user } from '../../db/schema';
+import { auditEvent, session, user } from '../db/tables';
 import { errorEnvelopeSchema, sessionResponseSchema } from '../contract';
 import { ADMIN, createHarness, type Client, type Harness } from '../testing/harness';
 
@@ -14,7 +15,7 @@ afterEach(async () => {
 
 /** An app with an admin and a contributor, Carl. */
 async function world(): Promise<{ h: Harness; admin: Client; carlId: string }> {
-  const h = createHarness();
+  const h = await createHarness();
   harnesses.push(h);
   const admin = await h.setupAdmin();
   const created = await admin.post('/api/users', {

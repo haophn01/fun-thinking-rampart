@@ -9,7 +9,7 @@ import {
   type SspExportEntry,
   type SspSource,
 } from '../../ssp';
-import type { AppDb } from '../../db/client';
+import { writeTx, type AppDb } from '../db';
 import type { FileStore } from '../../storage';
 import { readView } from '../assessment/repository';
 import {
@@ -49,11 +49,11 @@ export async function readSspLint(
   store: FileStore,
   now: Date,
 ): Promise<SspLintResponse> {
-  const view = readView(db, now);
+  const view = await readView(db, now);
   const assessmentId = view.assessment.id;
-  const assets = loadAssets(db, assessmentId);
-  const links = loadDiagramLinks(db, assessmentId);
-  const review = loadDocumentControl(db, now);
+  const assets = await loadAssets(db, assessmentId);
+  const links = await loadDiagramLinks(db, assessmentId);
+  const review = await loadDocumentControl(db, now);
   const { diagrams } = await checkDiagramImages(db, store, links);
   const findings: SspLintFinding[] = lintSspFrom(
     loadCatalog(),
@@ -78,25 +78,25 @@ type SspRecords = Omit<SspSource, 'images' | 'exportEntry'>;
  * one synchronous pass, so no write lands between them. `readView` throws `not_found` first when
  * there is no assessment.
  */
-function readSspRecords(db: AppDb, now: Date): SspRecords {
-  const view = readView(db, now);
+async function readSspRecords(db: AppDb, now: Date): Promise<SspRecords> {
+  const view = await readView(db, now);
   const assessmentId = view.assessment.id;
-  const roles = loadSystemRoles(db, assessmentId);
+  const roles = await loadSystemRoles(db, assessmentId);
   return {
     catalog: loadCatalog(),
-    profile: loadSystemProfile(db, assessmentId),
+    profile: await loadSystemProfile(db, assessmentId),
     view,
-    poam: readPoamView(db, now),
-    policies: listPolicies(db, {}).items,
-    evidence: listEvidence(db),
-    sspProfile: loadSspProfile(db, assessmentId),
+    poam: await readPoamView(db, now),
+    policies: (await listPolicies(db, {})).items,
+    evidence: await listEvidence(db),
+    sspProfile: await loadSspProfile(db, assessmentId),
     roles,
     roleTotals: roleTotals(roles),
-    assets: loadAssets(db, assessmentId),
-    providers: loadProviders(db, assessmentId),
-    responsibilities: loadResponsibilityMatrix(db, assessmentId).rows,
-    diagrams: loadDiagramLinks(db, assessmentId),
-    documentControl: loadDocumentControl(db, now),
+    assets: await loadAssets(db, assessmentId),
+    providers: await loadProviders(db, assessmentId),
+    responsibilities: (await loadResponsibilityMatrix(db, assessmentId)).rows,
+    diagrams: await loadDiagramLinks(db, assessmentId),
+    documentControl: await loadDocumentControl(db, now),
     maxEmbeddedImages: SSP_MAX_EMBEDDED_IMAGES,
   };
 }
@@ -158,7 +158,7 @@ function exportEntryOf(profile: SspRecords['profile'], now: Date, madeBy: string
 async function exportAndRecord(request: FastifyRequest, deps: ApiDeps): Promise<SspExport> {
   const actor = actorOf(request, deps);
   const madeBy = request.auth?.user.displayName ?? '';
-  const read = readSspRecords(deps.db, actor.now);
+  const read = await readSspRecords(deps.db, actor.now);
   const checked = await checkDiagramImages(deps.db, deps.store, read.diagrams);
   const records = { ...read, diagrams: checked.diagrams };
   const images = await readImages(
@@ -170,8 +170,8 @@ async function exportAndRecord(request: FastifyRequest, deps: ApiDeps): Promise<
   );
   const exportEntry = exportEntryOf(records.profile, actor.now, madeBy);
   const result = await exportSsp({ ...records, images, exportEntry }, actor.now);
-  deps.db.transaction((tx) => {
-    appendExportRevision(tx, {
+  await writeTx(deps.db, async (tx) => {
+    await appendExportRevision(tx, {
       assessmentId: records.view.assessment.id,
       actor,
       description: exportEntry.description,

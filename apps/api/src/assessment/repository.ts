@@ -1,3 +1,4 @@
+// pg-port: sqlite-sync
 import {
   loadCatalog,
   type ObjectiveId,
@@ -12,8 +13,8 @@ import {
 } from '@rampart/rules';
 import { REGULATION, closeoutClock } from '@rampart/rules/poam';
 import { and, asc, eq, sql } from 'drizzle-orm';
-import type { AppDb } from '../../db/client';
-import { assessment, objectiveResult, poamItem, requirementState, user } from '../../db/schema';
+import { first, writeTx, type AppDb } from '../db';
+import { assessment, objectiveResult, poamItem, requirementState, user } from '../db/tables';
 import { recordAudit } from '../audit/record';
 import type {
   Assessment,
@@ -90,17 +91,18 @@ function utcDate(now: Date): string {
 }
 
 /** The active assessment: the one created first. */
-export function findActiveAssessment(db: Reader): AssessmentRow | undefined {
-  return db
-    .select()
-    .from(assessment)
-    .orderBy(asc(assessment.createdAt), sql`rowid`)
-    .limit(1)
-    .get();
+export async function findActiveAssessment(db: Reader): Promise<AssessmentRow | undefined> {
+  return first(
+    await db
+      .select()
+      .from(assessment)
+      .orderBy(asc(assessment.createdAt), sql`rowid`)
+      .limit(1),
+  );
 }
 
-function requireAssessment(db: Reader): AssessmentRow {
-  const row = findActiveAssessment(db);
+async function requireAssessment(db: Reader): Promise<AssessmentRow> {
+  const row = await findActiveAssessment(db);
   if (!row) throw new AppError('not_found', 'There is no assessment yet. Run setup first.');
   return row;
 }
@@ -109,12 +111,14 @@ function requireAssessment(db: Reader): AssessmentRow {
  * The requirements with an open POA&M item, in catalog order. Closed items are history and cover
  * nothing; the partial unique index allows one open item per requirement.
  */
-function listOpenPoamRequirementIds(db: Reader, assessmentId: string): RequirementId[] {
-  const rows = db
+async function listOpenPoamRequirementIds(
+  db: Reader,
+  assessmentId: string,
+): Promise<RequirementId[]> {
+  const rows = await db
     .select({ requirementId: poamItem.requirementId })
     .from(poamItem)
-    .where(and(eq(poamItem.assessmentId, assessmentId), eq(poamItem.status, 'open')))
-    .all();
+    .where(and(eq(poamItem.assessmentId, assessmentId), eq(poamItem.status, 'open')));
   const { requirements } = catalogIndex();
   return byPosition(rows, (r) => requirements.get(r.requirementId)?.position).map(
     (r) => r.requirementId,
@@ -125,20 +129,18 @@ function listOpenPoamRequirementIds(db: Reader, assessmentId: string): Requireme
  * The rules input stored for an assessment: its objective results, implementation levels and the
  * requirements with an open POA&M item, so every evaluation applies the POA&M rule.
  */
-export function loadInput(db: Reader, assessmentId: string): AssessmentInput {
-  const results = db
+export async function loadInput(db: Reader, assessmentId: string): Promise<AssessmentInput> {
+  const results = await db
     .select({ objectiveId: objectiveResult.objectiveId, status: objectiveResult.status })
     .from(objectiveResult)
-    .where(eq(objectiveResult.assessmentId, assessmentId))
-    .all();
-  const levels = db
+    .where(eq(objectiveResult.assessmentId, assessmentId));
+  const levels = await db
     .select({
       requirementId: requirementState.requirementId,
       level: requirementState.implementationLevel,
     })
     .from(requirementState)
-    .where(eq(requirementState.assessmentId, assessmentId))
-    .all();
+    .where(eq(requirementState.assessmentId, assessmentId));
   const implementationLevels: Partial<Record<RequirementId, ImplementationLevel>> = {};
   for (const { requirementId, level } of levels) {
     if (level !== null) implementationLevels[requirementId] = level;
@@ -147,13 +149,13 @@ export function loadInput(db: Reader, assessmentId: string): AssessmentInput {
   return {
     objectiveResults: byPosition(results, (r) => objectives.get(r.objectiveId)),
     implementationLevels,
-    openPoamRequirementIds: listOpenPoamRequirementIds(db, assessmentId),
+    openPoamRequirementIds: await listOpenPoamRequirementIds(db, assessmentId),
   };
 }
 
 /** The one evaluation every response carries: `evaluateAssessment` over the stored rows. */
-export function evaluateStored(db: Reader, assessmentId: string): Evaluation {
-  return evaluateAssessment(loadCatalog(), loadInput(db, assessmentId), REGULATION);
+export async function evaluateStored(db: Reader, assessmentId: string): Promise<Evaluation> {
+  return evaluateAssessment(loadCatalog(), await loadInput(db, assessmentId), REGULATION);
 }
 
 function toAssessment(row: AssessmentRow): Assessment {
@@ -166,12 +168,12 @@ function toAssessment(row: AssessmentRow): Assessment {
   };
 }
 
-function listObjectiveResults(
+async function listObjectiveResults(
   db: Reader,
   assessmentId: string,
   objectiveId?: ObjectiveId,
-): ObjectiveResultRow[] {
-  const rows = db
+): Promise<ObjectiveResultRow[]> {
+  const rows = await db
     .select({ row: objectiveResult, updatedByName: user.displayName })
     .from(objectiveResult)
     .innerJoin(user, eq(user.id, objectiveResult.updatedBy))
@@ -180,8 +182,7 @@ function listObjectiveResults(
         eq(objectiveResult.assessmentId, assessmentId),
         objectiveId === undefined ? undefined : eq(objectiveResult.objectiveId, objectiveId),
       ),
-    )
-    .all();
+    );
   const { objectives } = catalogIndex();
   return byPosition(
     rows.map(({ row, updatedByName }) => ({
@@ -195,12 +196,12 @@ function listObjectiveResults(
   );
 }
 
-function listRequirementStates(
+async function listRequirementStates(
   db: Reader,
   assessmentId: string,
   requirementId?: RequirementId,
-): RequirementState[] {
-  const rows = db
+): Promise<RequirementState[]> {
+  const rows = await db
     .select({ row: requirementState, owner: user })
     .from(requirementState)
     .leftJoin(user, eq(user.id, requirementState.ownerUserId))
@@ -209,8 +210,7 @@ function listRequirementStates(
         eq(requirementState.assessmentId, assessmentId),
         requirementId === undefined ? undefined : eq(requirementState.requirementId, requirementId),
       ),
-    )
-    .all();
+    );
   const { requirements } = catalogIndex();
   return byPosition(
     rows.map(({ row, owner }) => ({
@@ -229,12 +229,12 @@ function listRequirementStates(
   );
 }
 
-function viewOf(db: Reader, row: AssessmentRow, now: Date): AssessmentView {
-  const input = loadInput(db, row.id);
+async function viewOf(db: Reader, row: AssessmentRow, now: Date): Promise<AssessmentView> {
+  const input = await loadInput(db, row.id);
   return {
     assessment: toAssessment(row),
-    objectiveResults: listObjectiveResults(db, row.id),
-    requirementStates: listRequirementStates(db, row.id),
+    objectiveResults: await listObjectiveResults(db, row.id),
+    requirementStates: await listRequirementStates(db, row.id),
     openPoamRequirementIds: [...(input.openPoamRequirementIds ?? [])],
     evaluation: evaluateAssessment(loadCatalog(), input, REGULATION),
     closeout:
@@ -245,8 +245,8 @@ function viewOf(db: Reader, row: AssessmentRow, now: Date): AssessmentView {
 }
 
 /** `GET /api/assessment`. Throws `not_found` when there is no assessment row. */
-export function readView(db: Reader, now: Date): AssessmentView {
-  return viewOf(db, requireAssessment(db), now);
+export async function readView(db: Reader, now: Date): Promise<AssessmentView> {
+  return await viewOf(db, await requireAssessment(db), now);
 }
 
 /**
@@ -257,20 +257,20 @@ export function updateAssessment(
   db: AppDb,
   body: UpdateAssessmentRequest,
   actor: Actor,
-): AssessmentView {
-  return db.transaction((tx) => {
-    const current = requireAssessment(tx);
+): Promise<AssessmentView> {
+  return writeTx(db, async (tx) => {
+    const current = await requireAssessment(tx);
     const { before, after } = changedFields(
       { type: current.type, conditionalStatusDate: current.conditionalStatusDate },
       body,
       ['type', 'conditionalStatusDate'],
     );
     if (!isEmpty(after)) {
-      tx.update(assessment)
+      await tx
+        .update(assessment)
         .set({ ...after, updatedAt: actor.now.toISOString() })
-        .where(eq(assessment.id, current.id))
-        .run();
-      recordAudit(tx, {
+        .where(eq(assessment.id, current.id));
+      await recordAudit(tx, {
         at: actor.now,
         actorUserId: actor.userId,
         assessmentId: current.id,
@@ -282,7 +282,7 @@ export function updateAssessment(
         requestId: actor.requestId,
       });
     }
-    return viewOf(tx, requireAssessment(tx), actor.now);
+    return await viewOf(tx, await requireAssessment(tx), actor.now);
   });
 }
 
@@ -296,9 +296,9 @@ export function putObjectiveResult(
   objectiveId: string,
   body: PutObjectiveResultRequest,
   actor: Actor,
-): ObjectiveWriteResponse {
-  return db.transaction((tx) => {
-    const { id: assessmentId } = requireAssessment(tx);
+): Promise<ObjectiveWriteResponse> {
+  return writeTx(db, async (tx) => {
+    const { id: assessmentId } = await requireAssessment(tx);
     if (!catalogIndex().objectives.has(objectiveId)) {
       throw new AppError('not_found', `No objective ${objectiveId} in the catalog.`);
     }
@@ -306,7 +306,7 @@ export function putObjectiveResult(
       eq(objectiveResult.assessmentId, assessmentId),
       eq(objectiveResult.objectiveId, objectiveId),
     );
-    const current = tx.select().from(objectiveResult).where(where).get();
+    const current = first(await tx.select().from(objectiveResult).where(where).limit(1));
     const next = { status: body.status, note: body.note };
     const stamp = { updatedBy: actor.userId, updatedAt: actor.now.toISOString() };
     const audit = {
@@ -320,24 +320,25 @@ export function putObjectiveResult(
     };
 
     if (!current) {
-      tx.insert(objectiveResult)
-        .values({ assessmentId, objectiveId, ...next, ...stamp })
-        .run();
-      recordAudit(tx, { ...audit, before: null, after: next });
+      await tx.insert(objectiveResult).values({ assessmentId, objectiveId, ...next, ...stamp });
+      await recordAudit(tx, { ...audit, before: null, after: next });
     } else {
       const { before, after } = changedFields(current, next, ['status', 'note']);
       if (!isEmpty(after)) {
-        tx.update(objectiveResult)
+        await tx
+          .update(objectiveResult)
           .set({ ...after, ...stamp })
-          .where(where)
-          .run();
-        recordAudit(tx, { ...audit, before, after });
+          .where(where);
+        await recordAudit(tx, { ...audit, before, after });
       }
     }
 
-    const [objectiveResultRow] = listObjectiveResults(tx, assessmentId, objectiveId);
+    const [objectiveResultRow] = await listObjectiveResults(tx, assessmentId, objectiveId);
     if (!objectiveResultRow) throw new Error('written objective result is missing');
-    return { objectiveResult: objectiveResultRow, evaluation: evaluateStored(tx, assessmentId) };
+    return {
+      objectiveResult: objectiveResultRow,
+      evaluation: await evaluateStored(tx, assessmentId),
+    };
   });
 }
 
@@ -359,8 +360,10 @@ interface StateFields {
   naRationale: string | null;
 }
 
-function checkOwner(db: Reader, ownerId: string): void {
-  const owner = db.select({ active: user.active }).from(user).where(eq(user.id, ownerId)).get();
+async function checkOwner(db: Reader, ownerId: string): Promise<void> {
+  const owner = first(
+    await db.select({ active: user.active }).from(user).where(eq(user.id, ownerId)).limit(1),
+  );
   if (owner?.active !== true) {
     throw new AppError('validation_failed', 'The owner must be an active user.', {
       details: [{ path: ['ownerId'], message: 'Not an active user' }],
@@ -380,7 +383,7 @@ export function patchRequirement(
   requirementId: string,
   body: PatchRequirementRequest,
   actor: Actor,
-): RequirementWriteResponse {
+): Promise<RequirementWriteResponse> {
   const entry = catalogIndex().requirements.get(requirementId);
   if (!entry) throw new AppError('not_found', `No requirement ${requirementId} in the catalog.`);
   const { scoring } = entry.requirement;
@@ -393,15 +396,15 @@ export function patchRequirement(
     );
   }
 
-  return db.transaction((tx) => {
-    const { id: assessmentId } = requireAssessment(tx);
-    if (body.ownerId !== undefined && body.ownerId !== null) checkOwner(tx, body.ownerId);
+  return writeTx(db, async (tx) => {
+    const { id: assessmentId } = await requireAssessment(tx);
+    if (body.ownerId !== undefined && body.ownerId !== null) await checkOwner(tx, body.ownerId);
 
     const where = and(
       eq(requirementState.assessmentId, assessmentId),
       eq(requirementState.requirementId, requirementId),
     );
-    const row = tx.select().from(requirementState).where(where).get();
+    const row = first(await tx.select().from(requirementState).where(where).limit(1));
     const current: StateFields = row
       ? {
           implementationStatement: row.implementationStatement,
@@ -430,12 +433,9 @@ export function patchRequirement(
         updatedBy: actor.userId,
         updatedAt: actor.now.toISOString(),
       };
-      if (row) tx.update(requirementState).set(values).where(where).run();
-      else
-        tx.insert(requirementState)
-          .values({ assessmentId, requirementId, ...values })
-          .run();
-      recordAudit(tx, {
+      if (row) await tx.update(requirementState).set(values).where(where);
+      else await tx.insert(requirementState).values({ assessmentId, requirementId, ...values });
+      await recordAudit(tx, {
         at: actor.now,
         actorUserId: actor.userId,
         assessmentId,
@@ -449,7 +449,7 @@ export function patchRequirement(
     }
 
     // No row and nothing to change: the requirement stays empty and nothing is stored.
-    const [state] = listRequirementStates(tx, assessmentId, requirementId);
+    const [state] = await listRequirementStates(tx, assessmentId, requirementId);
     const requirementStateRow: RequirementState = state ?? {
       requirementId,
       implementationLevel: null,
@@ -459,6 +459,9 @@ export function patchRequirement(
       owner: null,
       updatedAt: actor.now.toISOString(),
     };
-    return { requirementState: requirementStateRow, evaluation: evaluateStored(tx, assessmentId) };
+    return {
+      requirementState: requirementStateRow,
+      evaluation: await evaluateStored(tx, assessmentId),
+    };
   });
 }

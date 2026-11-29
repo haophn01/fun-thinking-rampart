@@ -1,10 +1,11 @@
+// pg-port: sqlite-sync
 // MFA required for every user (A2): sign-in and setup leave a pending session, and the guard
 // answers 403 `mfa_required` everywhere but the lock and MFA routes until the user enrolls or
 // enters a code.
 import { eq } from 'drizzle-orm';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
-import { session, user } from '../../../db/schema';
+import { session, user } from '../../db/tables';
 import {
   assessmentViewSchema,
   errorEnvelopeSchema,
@@ -32,8 +33,8 @@ afterEach(async () => {
   for (const h of harnesses.splice(0)) await h.close();
 });
 
-function harness(): Harness {
-  const h = createHarness();
+async function harness(): Promise<Harness> {
+  const h = await createHarness();
   harnesses.push(h);
   return h;
 }
@@ -92,7 +93,7 @@ async function expectGated(c: Client, label: string): Promise<void> {
 
 describe('sign-in waits for the code', () => {
   it('gives challenge, gates every guarded route, and verify makes a new full session', async () => {
-    const h = harness();
+    const h = await harness();
     await h.setupAdmin(); // enrolled with the harness secret
     const { c, response } = await passwordOnly(h, ADMIN.email, ADMIN.password);
     expect(rawMfa(response)).toBe('challenge');
@@ -112,7 +113,7 @@ describe('sign-in waits for the code', () => {
     expect(codeOf(await c.get('/api/assessment'))).toBe('mfa_required');
 
     const before = c.cookie;
-    const verified = await c.post('/api/session/mfa/verify', { code: h.totp(ADMIN.email) });
+    const verified = await c.post('/api/session/mfa/verify', { code: await h.totp(ADMIN.email) });
     expect(verified.statusCode, verified.body).toBe(200);
     expect(rawMfa(verified)).toBe('none');
     expect(c.cookie).not.toBeNull();
@@ -124,7 +125,7 @@ describe('sign-in waits for the code', () => {
   });
 
   it('signs out from a pending session', async () => {
-    const h = harness();
+    const h = await harness();
     await h.setupAdmin();
     const { c } = await passwordOnly(h, ADMIN.email, ADMIN.password);
     expect((await c.delete('/api/session')).statusCode).toBe(204);
@@ -133,7 +134,7 @@ describe('sign-in waits for the code', () => {
   });
 
   it('a second sign-in while full gives a new pending session, not the old full one', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     const again = await admin.post('/api/session', {
       email: ADMIN.email,
@@ -145,11 +146,11 @@ describe('sign-in waits for the code', () => {
   });
 
   it('a pending session still ends after 30 min idle', async () => {
-    const h = harness();
+    const h = await harness();
     await h.setupAdmin();
     const { c } = await passwordOnly(h, ADMIN.email, ADMIN.password);
     h.clock.advance(30 * 60_000);
-    const late = await c.post('/api/session/mfa/verify', { code: h.totp(ADMIN.email) });
+    const late = await c.post('/api/session/mfa/verify', { code: await h.totp(ADMIN.email) });
     expect(late.statusCode).toBe(401);
     expect(codeOf(late)).toBe('unauthenticated');
   });
@@ -157,7 +158,7 @@ describe('sign-in waits for the code', () => {
 
 describe('every user must enroll', () => {
   it('setup gives enroll; only the MFA and lock routes answer; confirm makes it none', async () => {
-    const h = harness();
+    const h = await harness();
     const c = h.client();
     const created = await c.post('/api/setup', ADMIN);
     expect(created.statusCode).toBe(201);
@@ -183,7 +184,7 @@ describe('every user must enroll', () => {
   });
 
   it("an unenrolled user's sign-in gives enroll", async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     expect((await admin.post('/api/users', CARL)).statusCode).toBe(201);
     h.db.update(user).set({ mustChangePassword: false }).where(eq(user.email, CARL.email)).run();
@@ -195,7 +196,7 @@ describe('every user must enroll', () => {
   });
 
   it('a second session made while unenrolled asks for the code once the user enrolls', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     expect((await admin.post('/api/users', CARL)).statusCode).toBe(201);
     h.db.update(user).set({ mustChangePassword: false }).where(eq(user.email, CARL.email)).run();
@@ -224,7 +225,7 @@ describe('existing account enrolls at next use and keeps its data', () => {
   }
 
   it('reads enroll, enrolls, reads its assessment unchanged and still signs in', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     const written = await admin.put(OBJECTIVE, { status: 'met', note: 'kept across the change' });
     expect(written.statusCode).toBe(200);
@@ -241,13 +242,13 @@ describe('existing account enrolls at next use and keeps its data', () => {
     const { c, response } = await passwordOnly(h, ADMIN.email, ADMIN.password);
     expect(rawMfa(response)).toBe('challenge');
     expect(
-      (await c.post('/api/session/mfa/verify', { code: h.totp(ADMIN.email) })).statusCode,
+      (await c.post('/api/session/mfa/verify', { code: await h.totp(ADMIN.email) })).statusCode,
     ).toBe(200);
     expect(assessmentViewSchema.parse((await c.get('/api/assessment')).json())).toEqual(before);
   });
 
   it('an old full session of an unenrolled user never skips the code once they enroll elsewhere', async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     const other = await h.signIn(ADMIN.email, ADMIN.password);
     asBeforeThisSprint(h, admin);
@@ -261,7 +262,7 @@ describe('existing account enrolls at next use and keeps its data', () => {
 
 describe('reset forces re-enrollment', () => {
   it("after an admin reset the user's next sign-in reads enroll", async () => {
-    const h = harness();
+    const h = await harness();
     const admin = await h.setupAdmin();
     const created = await admin.post('/api/users', CARL);
     expect(created.statusCode).toBe(201);

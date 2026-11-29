@@ -1,7 +1,7 @@
 import { and, desc, eq, lt, type SQL } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import type { AppDb } from '../../db/client';
-import { auditEvent, user } from '../../db/schema';
+import { type Queryable } from '../db';
+import { auditEvent, user } from '../db/tables';
 import {
   auditPageSchema,
   auditQuerySchema,
@@ -21,21 +21,23 @@ function parseJson(text: string | null): unknown {
  * One page of the audit log, newest first (id desc). `nextBefore` is the last id on the page when
  * older matching events exist, so `?before=<nextBefore>` reads the next page; otherwise null.
  */
-export function listAudit(db: Pick<AppDb, 'select'>, query: AuditQuery): AuditPage {
+export async function listAudit(
+  db: Pick<Queryable, 'select'>,
+  query: AuditQuery,
+): Promise<AuditPage> {
   const filters: SQL[] = [];
   if (query.before !== undefined) filters.push(lt(auditEvent.id, query.before));
   if (query.entityType !== undefined) filters.push(eq(auditEvent.entityType, query.entityType));
   if (query.entityId !== undefined) filters.push(eq(auditEvent.entityId, query.entityId));
 
-  const rows = db
+  const rows = await db
     .select({ event: auditEvent, actorName: user.displayName })
     .from(auditEvent)
     .leftJoin(user, eq(user.id, auditEvent.actorUserId))
     .where(and(...filters))
     .orderBy(desc(auditEvent.id))
     // One extra row says whether an older page exists.
-    .limit(query.limit + 1)
-    .all();
+    .limit(query.limit + 1);
 
   const page = rows.slice(0, query.limit);
   const last = page.at(-1);
@@ -61,10 +63,10 @@ export function listAudit(db: Pick<AppDb, 'select'>, query: AuditQuery): AuditPa
  * and writes nothing, not even an event of its own.
  */
 export function registerAuditRoutes(app: FastifyInstance, deps: ApiDeps): void {
-  app.get('/api/audit', (request) =>
-    respond(auditPageSchema, listAudit(deps.db, auditQuerySchema.parse(request.query))),
+  app.get('/api/audit', async (request) =>
+    respond(auditPageSchema, await listAudit(deps.db, auditQuerySchema.parse(request.query))),
   );
-  app.get('/api/audit/verify', () =>
-    respond(auditVerifyResponseSchema, verifyAuditChain(deps.db, deps.now())),
+  app.get('/api/audit/verify', async () =>
+    respond(auditVerifyResponseSchema, await verifyAuditChain(deps.db, deps.now())),
   );
 }

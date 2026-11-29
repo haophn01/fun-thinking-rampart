@@ -1,7 +1,8 @@
+// pg-port: sqlite-sync
 import { loadCatalog } from '@rampart/catalog';
 import { like } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
-import { auditEvent, poamItem } from '../../db/schema';
+import { auditEvent, poamItem } from '../db/tables';
 import {
   errorEnvelopeSchema,
   poamItemResponseSchema,
@@ -25,7 +26,7 @@ const CONTRIBUTOR = {
 };
 
 async function world(): Promise<{ h: Harness; admin: Client; carlId: string }> {
-  const h = createHarness();
+  const h = await createHarness();
   harnesses.push(h);
   const admin = await h.setupAdmin();
   const created = userResponseSchema.parse((await admin.post('/api/users', CONTRIBUTOR)).json());

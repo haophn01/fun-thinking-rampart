@@ -1,6 +1,7 @@
+// pg-port: sqlite-sync
 import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
-import { policyVersion } from '../../db/schema';
+import { policyVersion } from '../db/tables';
 import { StorageError, createMemoryStore, type MemoryFileStore } from '../../storage';
 import {
   FILE_INTEGRITY_MESSAGE,
@@ -24,7 +25,7 @@ afterEach(async () => {
 const UNKNOWN_ID = '00000000-0000-4000-8000-000000000000';
 
 async function world(): Promise<{ h: Harness; admin: Client; item: Policy }> {
-  const h = createHarness();
+  const h = await createHarness();
   harnesses.push(h);
   const admin = await h.setupAdmin();
   const response = await admin.post('/api/policies', { title: 'Access', description: null });
@@ -186,7 +187,7 @@ describe('policy versions', () => {
           ? Promise.reject(new StorageError('missing', `no file at /x/${key}`))
           : memory.get(key, hash),
     };
-    const h = createHarness({ store });
+    const h = await createHarness({ store });
     harnesses.push(h);
     const admin = await h.setupAdmin();
     const created = await admin.post('/api/policies', { title: 'Access', description: null });

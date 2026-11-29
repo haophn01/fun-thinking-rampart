@@ -17,24 +17,26 @@ const roleParams = z.object({ id: z.string() });
  * and removes them. Removal is soft.
  */
 export const registerSystemRoleRoutes: SspDataRoutes = (api, deps) => {
-  api.get('/api/ssp/roles', () => respond(rolesResponseSchema, listSystemRoles(deps.db)));
+  api.get('/api/ssp/roles', async () =>
+    respond(rolesResponseSchema, await listSystemRoles(deps.db)),
+  );
 
   api.post('/api/ssp/roles', async (request, reply) => {
     const body = createSystemRoleRequestSchema.parse(request.body);
-    const role = createSystemRole(deps.db, body, actorOf(request, deps));
+    const role = await createSystemRole(deps.db, body, actorOf(request, deps));
     return reply.code(201).send(respond(roleResponseSchema, { role }));
   });
 
-  api.patch('/api/ssp/roles/:id', (request) => {
+  api.patch('/api/ssp/roles/:id', async (request) => {
     const { id } = roleParams.parse(request.params);
     const body = patchSystemRoleRequestSchema.parse(request.body);
-    const role = patchSystemRole(deps.db, id, body, actorOf(request, deps));
+    const role = await patchSystemRole(deps.db, id, body, actorOf(request, deps));
     return respond(roleResponseSchema, { role });
   });
 
   api.delete('/api/ssp/roles/:id', async (request, reply) => {
     const { id } = roleParams.parse(request.params);
-    removeSystemRole(deps.db, id, actorOf(request, deps));
+    await removeSystemRole(deps.db, id, actorOf(request, deps));
     return reply.code(204).send();
   });
 };

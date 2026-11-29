@@ -1,10 +1,11 @@
+// pg-port: sqlite-sync
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openDb, runMigrations, type DbHandle } from '../../../db/client';
-import { systemRole } from '../../../db/schema';
+import { systemRole } from '../../db/tables';
 import { createMemoryStore } from '../../../storage';
 import { buildApp } from '../../app';
 import { loadConfig } from '../../config';
@@ -48,7 +49,7 @@ const CONTRIBUTOR = {
 };
 
 async function world(): Promise<{ h: Harness; admin: Client }> {
-  const h = createHarness();
+  const h = await createHarness();
   harnesses.push(h);
   const admin = await h.setupAdmin();
   return { h, admin };
