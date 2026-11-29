@@ -30,11 +30,11 @@ Use [Conventional Commits](https://www.conventionalcommits.org/), scoped by the 
 
 ## Database changes: migrations only
 
-Never change the database by hand or edit an applied migration. Change `apps/api/db/schema.ts`,
-generate a new migration with drizzle-kit, and commit both.
+Never change the database by hand or edit an applied migration. Change `apps/api/db/pg/schema.ts`,
+run `pnpm --filter @rampart/api db:generate:pg`, and commit both; never edit one after commit. The
+SQLite schema under `apps/api/db/` is legacy, kept for the data-migration tool: no change goes there.
 
-Postgres migrations work the same way: change `apps/api/db/pg/schema.ts`, run
-`pnpm --filter @rampart/api db:generate:pg`, and commit both; never edit one after commit.
+App code writes to the database only inside `writeTx` (`apps/api/src/db/`).
 
 ## Regulatory changes: data, tests, citation
 
