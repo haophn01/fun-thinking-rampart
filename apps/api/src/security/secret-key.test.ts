@@ -17,6 +17,7 @@ import { createLogger } from '../logger';
 import { expectNoSecrets } from '../testing/redaction';
 import {
   loadSecretKey,
+  readSecretKey,
   resolveMasterKey,
   SecretKeyFileError,
   type SecretKeyConfig,
@@ -178,6 +179,85 @@ describe('a bad key file is never replaced', () => {
       expect(loadSecretKey(local(path)).toString('hex'), JSON.stringify(content)).toBe(FILE_KEY);
       expect(readFileSync(path, 'utf8')).toBe(content);
     }
+  });
+});
+
+describe('readSecretKey only reads', () => {
+  /** The SecretKeyFileError `readSecretKey` throws for `config`. */
+  function readError(config: SecretKeyConfig): SecretKeyFileError {
+    try {
+      readSecretKey(config);
+    } catch (error) {
+      if (error instanceof SecretKeyFileError) return error;
+      throw error;
+    }
+    throw new Error(`expected readSecretKey to refuse ${config.secretKeyPath}`);
+  }
+
+  it('RAMPART_SECRET_KEY wins, and the file is never read or made', () => {
+    const dir = scratch();
+    const path = join(dir, 'rampart-secret.key');
+    expect(readSecretKey(local(path, ENV_KEY)).toString('hex')).toBe(ENV_KEY);
+    expect(readdirSync(dir)).toEqual([]);
+    writeFileSync(path, 'not a key');
+    expect(readSecretKey(local(path, ENV_KEY)).toString('hex')).toBe(ENV_KEY);
+    expect(readFileSync(path, 'utf8')).toBe('not a key');
+  });
+
+  it('reads the key file and leaves it exactly as it is', () => {
+    for (const content of [FILE_KEY, `${FILE_KEY}\n`, `${FILE_KEY}\r\n`, FILE_KEY.toUpperCase()]) {
+      const dir = scratch();
+      const path = join(dir, 'rampart-secret.key');
+      writeFileSync(path, content);
+      expect(readSecretKey(local(path)).toString('hex'), JSON.stringify(content)).toBe(FILE_KEY);
+      expect(readFileSync(path, 'utf8')).toBe(content);
+      expect(readdirSync(dir)).toEqual(['rampart-secret.key']);
+    }
+  });
+
+  it('a missing file throws SecretKeyFileError naming the path, and none is made', () => {
+    const dir = scratch();
+    const folder = join(dir, 'data');
+    const path = join(folder, 'rampart-secret.key');
+    const { lines, logger } = capture();
+    const error = readError(local(path));
+    expect(error.path).toBe(path);
+    expect(error.message).toContain(path);
+    expect(error.message).toMatch(/does not exist/);
+    // Not the file, not its folder and no log line: loadSecretKey would make all three.
+    expect(existsSync(folder)).toBe(false);
+    expect(readdirSync(dir)).toEqual([]);
+    expect(lines).toEqual([]);
+    // However often it runs, the reader never makes one; the app's own start would.
+    readError(local(path));
+    expect(existsSync(path)).toBe(false);
+    loadSecretKey(local(path), logger);
+    expect(existsSync(path)).toBe(true);
+  });
+
+  it('a bad file throws as loadSecretKey does and is left alone', () => {
+    for (const content of ['', '\n', FILE_KEY.slice(0, 63), '0'.repeat(64), `${FILE_KEY} `]) {
+      const path = join(scratch(), 'rampart-secret.key');
+      writeFileSync(path, content);
+      const error = readError(local(path));
+      expect(error.message, JSON.stringify(content)).toContain(path);
+      expect(readFileSync(path, 'utf8')).toBe(content);
+    }
+    const folder = join(scratch(), 'rampart-secret.key');
+    mkdirSync(folder);
+    expect(readError(local(folder)).message).toContain(folder);
+  });
+
+  it('HOSTED=true needs RAMPART_SECRET_KEY and never reads a file', () => {
+    const dir = scratch();
+    const path = join(dir, 'rampart-secret.key');
+    writeFileSync(path, FILE_KEY);
+    expect(() => readSecretKey({ hosted: true, secretKeyHex: null, secretKeyPath: path })).toThrow(
+      /HOSTED=true needs RAMPART_SECRET_KEY/,
+    );
+    const hosted = readSecretKey({ hosted: true, secretKeyHex: ENV_KEY, secretKeyPath: path });
+    expect(hosted.toString('hex')).toBe(ENV_KEY);
+    expect(readdirSync(dir)).toEqual(['rampart-secret.key']);
   });
 });
 
