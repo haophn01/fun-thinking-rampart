@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { openPgDb } from '../../apps/api/db/pg/client.ts';
-import { loadConfig } from '../../apps/api/src/config.ts';
-import { assertSafeStartup, StartupCheckError } from '../../apps/api/src/security/startup.ts';
 import { staleTestDatabases } from '../../apps/api/src/testing/pg/global-setup.ts';
 import { setupE2eDatabases } from '../../e2e/global-setup.ts';
 import { teardownE2eDatabases } from '../../e2e/global-teardown.ts';
@@ -11,15 +9,11 @@ import {
   E2E_SERVERS,
   e2eDatabase,
   e2eDatabaseUrl,
-  hostedEnv,
   probeTls,
 } from '../../e2e/helpers/databases.ts';
 
 const ADMIN_URL = 'postgres://ram%40part:p%3Ass%2Fword@db.example.test:5433/rampart'; // gitleaks:allow
 const NAME = /^rampart_t_(\d+)_[0-9a-f]{8}_s_e2e([a-z0-9]{1,13})$/;
-// A fixed test key only, the same shape the hosted e2e server uses.
-const HOSTED_KEY = '0f1e2d3c4b5a69788796a5b4c3d2e1f0'.repeat(2); // gitleaks:allow
-const NO_FIPS = { fipsEnabled: () => false };
 
 const testUrl = process.env.TEST_DATABASE_URL ?? '';
 // CI's e2e job promises a TLS server with TEST_DATABASE_TLS=true, and a test below holds it to
@@ -117,59 +111,8 @@ describe('e2e databases follow the scratch naming', () => {
   });
 });
 
-describe('the hosted e2e env passes the hosted startup rules', () => {
-  const hostedServer = (databaseUrl: string) => ({
-    HOSTED: 'true',
-    SERVE_WEB: 'true',
-    RATE_LIMIT_MULTIPLIER: '1',
-    LOG_LEVEL: 'warn',
-    RAMPART_SECRET_KEY: HOSTED_KEY,
-    ...hostedEnv(databaseUrl),
-  });
-
-  it('passes loadConfig and assertSafeStartup', () => {
-    const { url } = e2eDatabase('hosted', { adminUrl: ADMIN_URL, tls: true });
-    const config = loadConfig(hostedServer(url));
-    expect(config.hosted).toBe(true);
-    expect(config.databaseUrl).toBe(url);
-    expect(config.s3).toEqual({
-      endpoint: 'https://s3.rampart-e2e.invalid',
-      bucket: 'rampart',
-      accessKeyId: 'e2e-placeholder',
-      secretAccessKey: 'e2e-placeholder-secret', // gitleaks:allow
-      region: 'auto',
-    });
-    expect(() => {
-      assertSafeStartup(config, NO_FIPS);
-    }).not.toThrow();
-  });
-
-  it('carries the contract S3 placeholders and a TLS database URL', () => {
-    const env = hostedEnv(`${ADMIN_URL}?sslmode=disable`);
-    expect(env).toEqual({
-      DATABASE_URL: expect.any(String) as string,
-      S3_ENDPOINT: 'https://s3.rampart-e2e.invalid',
-      S3_BUCKET: 'rampart',
-      S3_ACCESS_KEY_ID: 'e2e-placeholder',
-      S3_SECRET_ACCESS_KEY: 'e2e-placeholder-secret', // gitleaks:allow
-    });
-    // Whatever URL it is given, the hosted server gets sslmode=require.
-    expect(new URL(env.DATABASE_URL).searchParams.getAll('sslmode')).toEqual(['require']);
-  });
-
-  it('without sslmode, hosted-database-tls fires', () => {
-    const { url } = e2eDatabase('hosted', { adminUrl: ADMIN_URL });
-    const config = loadConfig({ ...hostedServer(url), DATABASE_URL: url });
-    let thrown: unknown;
-    try {
-      assertSafeStartup(config, NO_FIPS);
-    } catch (error) {
-      thrown = error;
-    }
-    expect(thrown).toBeInstanceOf(StartupCheckError);
-    expect((thrown as StartupCheckError).rules).toEqual(['hosted-database-tls']);
-  });
-});
+// The hosted server's env (its database with sslmode=require, and its bucket over https) is
+// tests/repo/e2e-object-store.test.ts's, with hostedEnv in e2e/helpers/object-store.ts.
 
 describe('e2e needs TEST_DATABASE_URL with TLS', () => {
   it('the global setup without TEST_DATABASE_URL throws, naming it', async () => {

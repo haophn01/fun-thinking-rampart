@@ -168,5 +168,18 @@ describe('docker-compose.yml', () => {
     expect(String(init.environment?.RC_HOST_local)).toBe(
       `http://${String(rustfsEnv.RUSTFS_ACCESS_KEY)}:${String(rustfsEnv.RUSTFS_SECRET_KEY)}@rustfs:9000`,
     );
+
+    // The e2e job's ubuntu bucket is the same RustFS: verify's values, entry for entry.
+    const e2e = loadWorkflow().jobs?.e2e;
+    for (const name of [
+      'TEST_S3_ENDPOINT',
+      'TEST_S3_BUCKET',
+      'TEST_S3_ACCESS_KEY',
+      'TEST_S3_SECRET',
+      'TEST_S3_REGION',
+    ]) {
+      expect(e2e?.env?.[name], name).toBeDefined();
+      expect(ubuntuValue(e2e?.env?.[name]), name).toBe(s3(name));
+    }
   });
 });
