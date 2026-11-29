@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import type { Config } from '../src/config';
 import type { FileStore } from '.';
 import { createLocalStore } from './local';
@@ -32,4 +33,35 @@ export async function openFileStore(
   const store = createS3Store(config.s3, options);
   await store.checkBucket();
   return store;
+}
+
+/**
+ * What the startup line `file store opened` says: where the files live, and nothing that opens
+ * them. No S3 key, secret or region.
+ */
+export type FileStoreDescription =
+  { store: 's3'; bucket: string; endpoint: string } | { store: 'folder'; path: string };
+
+/** What an endpoint that isn't an http or https URL is called: its text could hold a key. */
+const UNPARSABLE_ENDPOINT = 'an unparsable URL';
+
+/**
+ * The endpoint's origin (scheme, host and port, as the store's requests reach it), never its
+ * text: credentials, a path, a query or a hash in a hand-built config are dropped.
+ */
+function endpointOrigin(endpoint: string): string {
+  const url = URL.canParse(endpoint) ? new URL(endpoint) : null;
+  return url !== null && (url.protocol === 'http:' || url.protocol === 'https:')
+    ? url.origin
+    : UNPARSABLE_ENDPOINT;
+}
+
+/**
+ * Where `createFileStore(config)` keeps files, for the operator to check at startup: the bucket
+ * and the endpoint's origin, or the folder as the absolute path the folder store writes under
+ * (resolved as it resolves it). It does no I/O.
+ */
+export function describeFileStore(config: FileStoreConfig): FileStoreDescription {
+  if (config.s3 === null) return { store: 'folder', path: resolve(config.storagePath) };
+  return { store: 's3', bucket: config.s3.bucket, endpoint: endpointOrigin(config.s3.endpoint) };
 }
