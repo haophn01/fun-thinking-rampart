@@ -9,14 +9,14 @@ export const ADMIN = {
 } as const;
 
 /** `RAMPART_SECRET_KEY` for every harness app unless `env` overrides it: a test key only. */
-export const HARNESS_SECRET_KEY = '0123456789abcdef'.repeat(4);
+export const HARNESS_SECRET_KEY = '0123456789abcdef'.repeat(4); // gitleaks:allow
 
 /**
  * The TOTP secret (base32) `setupAdmin()` and `signIn()` enroll an unenrolled user with, so
  * suites get a full session. Test fixture: RFC 6238's published secret ("12345678901234567890").
  */
 // nosemgrep: generic.secrets.security.detected-generic-secret.detected-generic-secret
-export const HARNESS_MFA_SECRET = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
+export const HARNESS_MFA_SECRET = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ'; // gitleaks:allow
 
 /** Where every harness clock starts. */
 export const START = new Date('2026-11-23T09:00:00.000Z');
