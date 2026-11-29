@@ -72,7 +72,6 @@ async function startServer() {
       ...process.env,
       API_PORT: AUTH_PORT,
       SERVE_WEB: 'true',
-      DATABASE_PATH: join(runDir, 'auth.sqlite'),
       DATABASE_URL: e2eDatabaseUrl('auth'),
       STORAGE_PATH: join(runDir, 'files'),
       LOG_LEVEL: 'warn',
