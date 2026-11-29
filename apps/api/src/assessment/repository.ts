@@ -1,4 +1,3 @@
-// pg-port: sqlite-sync
 import {
   loadCatalog,
   type ObjectiveId,
@@ -12,7 +11,7 @@ import {
   type ImplementationLevel,
 } from '@rampart/rules';
 import { REGULATION, closeoutClock } from '@rampart/rules/poam';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import { first, writeTx, type AppDb } from '../db';
 import { assessment, objectiveResult, poamItem, requirementState, user } from '../db/tables';
 import { recordAudit } from '../audit/record';
@@ -96,7 +95,7 @@ export async function findActiveAssessment(db: Reader): Promise<AssessmentRow | 
     await db
       .select()
       .from(assessment)
-      .orderBy(asc(assessment.createdAt), sql`rowid`)
+      .orderBy(asc(assessment.createdAt), asc(assessment.id))
       .limit(1),
   );
 }
