@@ -1,11 +1,9 @@
-// pg-port: sqlite-sync
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { connect, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
-import { openDb } from '../../db/client';
 import { buildApp } from '../app';
 import { loadConfig } from '../config';
 import { createHarness, type Harness } from '../testing/harness';
@@ -283,29 +281,26 @@ describe('registerWebApp', () => {
 
   it('serve-web off and build missing', async () => {
     const { dist } = makeBuild({ 'assets/a.js': 'a' });
-    const handle = openDb(':memory:');
-    try {
-      const build = (path: string) =>
-        buildApp({
-          config: loadConfig({ DATABASE_PATH: ':memory:', SERVE_WEB: 'true', WEB_DIST_PATH: path }),
-          db: handle.db,
-          logStream: { write: () => undefined },
-        });
-      for (const path of [dist, join(dist, 'no-such-folder')]) {
-        let thrown: unknown;
-        try {
-          await build(path).close();
-        } catch (error) {
-          thrown = error;
-        }
-        expect(thrown, path).toBeInstanceOf(WebBuildMissingError);
-        expect((thrown as Error).name).toBe('WebBuildMissingError');
-        expect((thrown as Error).message).toBe(
-          `SERVE_WEB=true but ${path}/index.html is missing. Run \`pnpm build\` first.`,
-        );
+    const h = await createHarness();
+    harnesses.push(h);
+    const build = (path: string) =>
+      buildApp({
+        config: loadConfig({ DATABASE_PATH: ':memory:', SERVE_WEB: 'true', WEB_DIST_PATH: path }),
+        db: h.db,
+        logStream: { write: () => undefined },
+      });
+    for (const path of [dist, join(dist, 'no-such-folder')]) {
+      let thrown: unknown;
+      try {
+        await build(path).close();
+      } catch (error) {
+        thrown = error;
       }
-    } finally {
-      handle.sqlite.close();
+      expect(thrown, path).toBeInstanceOf(WebBuildMissingError);
+      expect((thrown as Error).name).toBe('WebBuildMissingError');
+      expect((thrown as Error).message).toBe(
+        `SERVE_WEB=true but ${path}/index.html is missing. Run \`pnpm build\` first.`,
+      );
     }
 
     // Without SERVE_WEB nothing is served, even with a full build in place.
