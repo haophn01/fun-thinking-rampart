@@ -81,21 +81,6 @@ export function e2eDatabaseUrl(server: string, env: NodeJS.ProcessEnv = process.
   return url;
 }
 
-/**
- * What the hosted e2e server adds to its env: its database over TLS, and S3 placeholders, which
- * hosted mode with a DATABASE_URL requires. Until object-storage the app reads no S3_ setting and
- * nothing contacts the endpoint (`.invalid` never resolves); object-storage swaps in RustFS.
- */
-export function hostedEnv(databaseUrl: string) {
-  return {
-    DATABASE_URL: withSslmodeRequire(databaseUrl),
-    S3_ENDPOINT: 'https://s3.rampart-e2e.invalid',
-    S3_BUCKET: 'rampart',
-    S3_ACCESS_KEY_ID: 'e2e-placeholder',
-    S3_SECRET_ACCESS_KEY: 'e2e-placeholder-secret', // gitleaks:allow
-  };
-}
-
 /** Runs `work` on a one-connection pool at `url`; errors carry no password. */
 async function withSql<T>(
   url: string,

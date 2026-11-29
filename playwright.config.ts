@@ -3,8 +3,9 @@ import { registerHooks } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
-import { setupE2eDatabases } from './e2e/global-setup.ts';
+import { setupE2eBucket, setupE2eDatabases } from './e2e/global-setup.ts';
 import { e2eDatabaseUrl } from './e2e/helpers/databases.ts';
+import { e2eBucket, serverS3Env } from './e2e/helpers/object-store.ts';
 
 // `@rampart/catalog` imports its JSON data without `with { type: 'json' }` (Vite, Vitest, tsx and
 // tsup don't need it), but Playwright loads specs through Node's own ESM loader, which refuses
@@ -24,6 +25,12 @@ registerHooks({
 // Fresh state every run: one new folder per `pnpm e2e`, shared by every worker through the env.
 process.env.E2E_RUN_DIR ??= mkdtempSync(join(tmpdir(), 'rampart-e2e-'));
 const runDir = process.env.E2E_RUN_DIR;
+
+// The run's bucket, when TEST_S3_* name one (the compose RustFS): every server gets it, and the
+// hosted checks reach it over https through a TLS endpoint of their own; without one they skip.
+// TEST_S3_REQUIRED=true without a bucket, or a bucket that doesn't answer, stops the run here,
+// before the build. It is checked before the databases are made, so a failed check leaves none.
+await setupE2eBucket(process.env);
 
 // Every server gets its own Postgres database on TEST_DATABASE_URL, which must speak TLS; without
 // it the run stops here, before the build. This runs while the config loads, not as Playwright's
@@ -62,6 +69,8 @@ export default defineConfig({
       API_PORT: webPort,
       SERVE_WEB: 'true',
       DATABASE_URL: e2eDatabaseUrl('web'),
+      // The run's bucket, or the five S3_ keys blank: an S3_* in the shell never reaches it.
+      ...serverS3Env(e2eBucket()),
       STORAGE_PATH: join(runDir, 'files'),
       // This run's own master key, never the checkout's apps/api/data key; a RAMPART_SECRET_KEY
       // inherited from the shell is blanked so it can't win.
