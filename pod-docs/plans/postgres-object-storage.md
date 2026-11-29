@@ -2,7 +2,7 @@
 
 _Generated: 2026-11-28 · Status: active · Grilled-with: pod (fast)_
 
-Port base: 3200
+Port base: 3800
 <!-- autopilot-run: started=2026-11-28T10:00:00-08:00 sprints=0 waves=0 -->
 
 ## Goal
@@ -99,7 +99,7 @@ sequenceDiagram
 
 | Sprint | Goal | Status | Depends on |
 |--------|------|--------|------------|
-| pg-foundation | Docker Compose; the pg-core schema, baseline migration and plpgsql triggers, with parity tests against today's schema; config; a Postgres test harness; CI Postgres and MinIO on both OSes | planned | — |
+| pg-foundation | Docker Compose; the pg-core schema, baseline migration and plpgsql triggers, with parity tests against today's schema; config; a Postgres test harness; CI Postgres and MinIO on both OSes | active | — |
 | pg-port | Every repository, route and transaction converted to async Postgres with no behaviour change; the whole unit suite green on Postgres | planned | pg-foundation |
 | object-storage | The S3 file-store adapter, hash-checked reads, MinIO in dev and CI, hosted startup rules; the e2e and look specs green on Postgres and MinIO | planned | pg-port |
 | data-migration | The SQLite-to-Postgres-plus-bucket tool with verification; docs; moving the human's app; plan-end parity | planned | object-storage |
