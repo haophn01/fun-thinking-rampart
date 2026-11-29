@@ -1,5 +1,6 @@
 import { getFips } from 'node:crypto';
 import { type Config, databaseUsesTls } from '../config';
+import { isLoopbackHost, readDatabaseUrl } from './database-url';
 
 /** What `assertSafeStartup` asks about the running process; tests inject their own answer. */
 export interface StartupProbe {
@@ -9,6 +10,15 @@ export interface StartupProbe {
 
 /** The real process: `crypto.getFips()` is 1 only when Node runs with a FIPS provider. */
 const PROCESS_PROBE: StartupProbe = { fipsEnabled: () => getFips() === 1 };
+
+/**
+ * Whether a DATABASE_URL's host is this computer. A URL `loadConfig` took always reads; one that
+ * somehow doesn't counts as another computer.
+ */
+function databaseOnThisComputer(databaseUrl: string): boolean {
+  const { target } = readDatabaseUrl(databaseUrl);
+  return target !== null && isLoopbackHost(target.host);
+}
 
 /** A rule `assertSafeStartup` enforces, with what the operator reads when it breaks. */
 interface StartupRule {
@@ -55,6 +65,19 @@ const STARTUP_RULES: readonly StartupRule[] = [
       'HOSTED=true needs DATABASE_URL with sslmode=require, verify-ca or verify-full (TLS to the database)',
   },
   {
+    // Every mode: the database carries every password hash and sealed secret, so it is reached
+    // in clear only on this computer. Hosted mode is held to more by hosted-database-tls (TLS
+    // even on loopback), which already names every URL this rule would, so it isn't said twice.
+    id: 'database-remote-needs-tls',
+    broken: (config) =>
+      !config.hosted &&
+      config.databaseUrl !== null &&
+      !databaseOnThisComputer(config.databaseUrl) &&
+      !databaseUsesTls(config.databaseUrl),
+    explain:
+      'DATABASE_URL names another computer, so it needs sslmode=require, verify-ca or verify-full (TLS to the database); only 127.0.0.1, ::1 and localhost may go without',
+  },
+  {
     // Whatever DATABASE_URL is: a hosted config without either breaks database-url-required too.
     id: 'hosted-needs-object-store',
     broken: (config) => config.hosted && config.s3 === null,
@@ -73,7 +96,66 @@ const STARTUP_RULES: readonly StartupRule[] = [
     explain:
       "FIPS_MODE=required but Node's crypto isn't in FIPS mode (crypto.getFips() is 0); run Node with --enable-fips and a FIPS-validated OpenSSL provider, or set FIPS_MODE=off",
   },
+  {
+    id: 'one-mode-only',
+    broken: (config) => config.hosted && config.installed,
+    explain: 'HOSTED=true and INSTALLED=true are both set; choose one mode',
+  },
+  {
+    id: 'installed-needs-data-dir',
+    broken: (config) => config.installed && config.dataDir === null,
+    explain:
+      'INSTALLED=true needs RAMPART_DATA_DIR, the folder Rampart was installed with (run Setup again and choose Repair)',
+  },
+  {
+    id: 'data-dir-needs-installed',
+    broken: (config) => !config.installed && config.dataDir !== null,
+    explain:
+      'RAMPART_DATA_DIR is set but INSTALLED=true is not; set INSTALLED=true, or unset RAMPART_DATA_DIR',
+  },
+  {
+    id: 'installed-needs-serve-web',
+    broken: (config) => config.installed && !config.serveWeb,
+    explain: 'INSTALLED=true needs SERVE_WEB=true, so the pages carry the CSP',
+  },
+  {
+    id: 'installed-real-rate-limits',
+    broken: (config) => config.installed && config.rateLimitMultiplier !== 1,
+    explain: 'INSTALLED=true needs RATE_LIMIT_MULTIPLIER=1 (the real limits)',
+  },
+  {
+    id: 'installed-log-level',
+    broken: (config) =>
+      config.installed && (config.logLevel === 'debug' || config.logLevel === 'trace'),
+    explain: 'INSTALLED=true refuses LOG_LEVEL debug and trace',
+  },
+  {
+    // A variable would sit in plain text in the service's settings, readable beside the key's
+    // locked file.
+    id: 'installed-key-file-only',
+    broken: (config) => config.installed && config.secretKeyHex !== null,
+    explain:
+      'INSTALLED=true refuses RAMPART_SECRET_KEY: the key lives in its locked file under RAMPART_DATA_DIR, never in a setting; unset RAMPART_SECRET_KEY',
+  },
+  {
+    id: 'installed-no-object-store',
+    broken: (config) => config.installed && config.s3 !== null,
+    explain: 'INSTALLED=true keeps its files under RAMPART_DATA_DIR; unset the S3_ settings',
+  },
+  {
+    // TLS or not: the installer runs Postgres beside the app, and nothing else.
+    id: 'installed-database-loopback',
+    broken: (config) =>
+      config.installed &&
+      config.databaseUrl !== null &&
+      !databaseOnThisComputer(config.databaseUrl),
+    explain:
+      'INSTALLED=true needs DATABASE_URL on this computer (127.0.0.1, ::1 or localhost), TLS or not',
+  },
 ];
+
+/** Every rule's id, in the order the error lists them. */
+export const STARTUP_RULE_IDS: readonly string[] = STARTUP_RULES.map((rule) => rule.id);
 
 /** Thrown when the config is unsafe to start; `rules` names every broken rule, in order. */
 export class StartupCheckError extends Error {
@@ -87,9 +169,10 @@ export class StartupCheckError extends Error {
 }
 
 /**
- * Refuses a config without DATABASE_URL, unsafe hosted combinations, and FIPS_MODE=required
- * without FIPS crypto. `server.ts` calls it before opening the database; `buildApp` never does,
- * so tests can build any combination. Local mode with a DATABASE_URL passes unless FIPS is
+ * Refuses a config without DATABASE_URL, a database on another computer without TLS, unsafe
+ * hosted or installed combinations, both modes at once, and FIPS_MODE=required without FIPS
+ * crypto. `server.ts` calls it before opening the database; `buildApp` never does, so tests can
+ * build any combination. Local mode with a DATABASE_URL on this computer passes unless FIPS is
  * required and missing.
  */
 export function assertSafeStartup(config: Config, probe: StartupProbe = PROCESS_PROBE): void {
