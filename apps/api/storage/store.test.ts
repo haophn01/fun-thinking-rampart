@@ -1,8 +1,16 @@
+import { randomBytes } from 'node:crypto';
 import { mkdtemp, readdir, readFile, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createLocalStore, createMemoryStore, StorageError, type FileStore } from '.';
+import {
+  createLocalStore,
+  createMemoryStore,
+  createS3Store,
+  StorageError,
+  type FileStore,
+} from '.';
+import { s3TestGate } from './testing/s3-env';
 
 /** The NIST FIPS 180-2 SHA-256 test vector for "abc". */
 const ABC_SHA256 = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
@@ -65,7 +73,27 @@ const subjects: Subject[] = [
   },
 ];
 
-describe.each(subjects)('$name store', ({ make }) => {
+/**
+ * The S3 store on the bucket at TEST_S3_* (RustFS locally and on ubuntu CI). Each make gets its
+ * own random prefix, so it starts empty. Without the variables its cases are skipped; with
+ * TEST_S3_REQUIRED=true and one missing, make throws the gate's message, so they fail.
+ */
+const s3Gate = s3TestGate(process.env);
+
+const s3Subject: Subject = {
+  name: 's3',
+  make() {
+    if (s3Gate.state !== 'run') {
+      const message = s3Gate.state === 'fail' ? s3Gate.message : 'TEST_S3_* are not set';
+      return Promise.reject(new Error(message));
+    }
+    const prefix = `store-test-${randomBytes(6).toString('hex')}/`;
+    return Promise.resolve({ store: createS3Store(s3Gate.config, { prefix }), root: null });
+  },
+};
+
+/** The cases every store passes, whatever keeps its bytes. */
+function sharedCases(make: Subject['make']): void {
   it('round trip', async () => {
     const { store } = await make();
     const stored = await store.put(ABC);
@@ -129,6 +157,14 @@ describe.each(subjects)('$name store', ({ make }) => {
     for (const result of results) expect(result.key).toBe(ABC_SHA256);
     expect(Array.from(await store.get(ABC_SHA256, ABC_SHA256))).toEqual(Array.from(ABC));
   });
+}
+
+describe.each(subjects)('$name store', ({ make }) => {
+  sharedCases(make);
+});
+
+describe.skipIf(s3Gate.state === 'skip')('s3 store', () => {
+  sharedCases(s3Subject.make);
 });
 
 describe('local store', () => {
