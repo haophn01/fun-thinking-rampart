@@ -21,6 +21,10 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    # The Postgres tests run against this; without it they skip, and in CI they fail.
+    # Throwaway dev credentials of a CI-only database.
+    env:
+      TEST_DATABASE_URL: postgres://rampart:rampart@127.0.0.1:5432/rampart # gitleaks:allow
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
@@ -29,6 +33,18 @@ jobs:
           # v5 caches by packageManager by default and calls pnpm before
           # `corepack enable` below has put it on PATH.
           package-manager-cache: false
+      # Postgres 17: from docker-compose.yml on ubuntu; natively on windows, whose runners can't
+      # run Linux containers. Same user, password, database and port on both.
+      - run: docker compose up -d --wait postgres
+        if: matrix.os == 'ubuntu-latest'
+      - uses: ikalnytskyi/action-setup-postgres@325155bfd7807b2a21ac9c2c7bb9b9a6eacc44df # v9
+        if: matrix.os == 'windows-latest'
+        with:
+          postgres-version: '17'
+          username: rampart
+          password: rampart # gitleaks:allow
+          database: rampart
+          port: 5432
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: pnpm verify

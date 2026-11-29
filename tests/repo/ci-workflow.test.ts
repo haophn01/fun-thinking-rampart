@@ -13,6 +13,7 @@ interface Step {
 }
 interface Job {
   'runs-on'?: string;
+  env?: Record<string, unknown>;
   permissions?: unknown;
   container?: string | { image?: string };
   services?: Record<string, { image?: string }>;
@@ -35,6 +36,21 @@ function workflowText(): string {
 function loadWorkflow(): Workflow {
   return parse(workflowText()) as Workflow;
 }
+
+interface Compose {
+  services?: Record<string, { image?: string }>;
+}
+
+const composePath = join(import.meta.dirname, '..', '..', 'docker-compose.yml');
+
+/** Every image the dev compose file runs; CI starts its Postgres from it on ubuntu. */
+function composeImages(): (string | undefined)[] {
+  const compose = parse(readFileSync(composePath, 'utf8')) as Compose;
+  return Object.values(compose.services ?? {}).map((service) => service.image);
+}
+
+/** What CI's Postgres steps and the compose file both use. */
+const CI_DATABASE_URL = 'postgres://rampart:rampart@127.0.0.1:5432/rampart'; // gitleaks:allow
 
 /**
  * A pinned `uses:` line names an action by a full 40-hex commit SHA, followed by a
@@ -141,6 +157,13 @@ describe('pod-ci workflow', () => {
     for (const image of found) {
       expect(PINNED_IMAGE.test(image), image).toBe(true);
     }
+
+    // The dev compose file too: CI runs it on ubuntu.
+    const fromCompose = composeImages();
+    expect(fromCompose.length).toBeGreaterThan(0);
+    for (const image of fromCompose) {
+      expect(image !== undefined && PINNED_IMAGE.test(image), String(image)).toBe(true);
+    }
   });
 
   it('jobs and permissions', () => {
@@ -223,12 +246,51 @@ describe('pod-ci workflow', () => {
     expect(actions(verify.steps)).toEqual([
       'actions/checkout',
       'actions/setup-node',
+      'docker compose up -d --wait postgres',
+      'ikalnytskyi/action-setup-postgres',
       'corepack enable',
       'pnpm install --frozen-lockfile',
       'pnpm verify',
     ]);
-    const setupNode = verify.steps?.find((step) => step.uses?.startsWith('actions/setup-node@'));
+    const steps = verify.steps ?? [];
+    const setupNode = steps.find((step) => step.uses?.startsWith('actions/setup-node@'));
     expect(String(setupNode?.with?.['node-version'])).toBe('24');
+
+    // Postgres comes from compose on ubuntu and natively on windows, where a runner can't run
+    // Linux containers. Every other step runs on both.
+    expect(steps.map((step) => step.if)).toEqual([
+      undefined,
+      undefined,
+      "matrix.os == 'ubuntu-latest'",
+      "matrix.os == 'windows-latest'",
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    const setupPostgres = steps[3];
+    const inputs = Object.fromEntries(
+      Object.entries(setupPostgres?.with ?? {}).map(([key, value]) => [key, String(value)]),
+    );
+    expect(inputs).toEqual({
+      'postgres-version': '17',
+      username: 'rampart',
+      password: 'rampart',
+      database: 'rampart',
+      port: '5432',
+    });
+  });
+
+  it('verify gets Postgres on both OSes', () => {
+    const verify = job('verify');
+    // TEST_DATABASE_URL makes the Postgres tests run rather than skip (and CI fails without it).
+    // MinIO isn't in CI yet (no pullable image; see pod-docs/decisions.md), so no S3 variable is
+    // set and the S3 tests skip on both OSes.
+    expect(verify.env).toEqual({ TEST_DATABASE_URL: CI_DATABASE_URL });
+    expect(verify.services).toBeUndefined();
+    // Only verify gets a database: e2e still runs the SQLite app on its own.
+    const e2e = job('e2e');
+    expect(e2e.env).toBeUndefined();
+    expect(e2e.services).toBeUndefined();
   });
 
   it('pnpm is available before setup-node caches', () => {

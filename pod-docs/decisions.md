@@ -91,3 +91,9 @@ Consequences: near the end of the US day, countdowns and "due today" can be off 
 
 - **Pending secret:** showing enrollment again (a reload) returns the stored pending secret while it still decrypts, so a QR already scanned keeps working. A new secret is made only when none is stored or it can't be read. This came from G1's PENDING and was fixed in wave 2.
 - **Unfinished setup:** an admin reset of a user who started but never confirmed setup clears the secret, ends their sessions and writes `user.mfa_reset` with `pendingSetup: true → false` (R1's choice, accepted).
+
+## 2026-11-28 — Postgres in CI on both OSes; MinIO waits for an image (pg-foundation, C1)
+
+- **What:** `docker-compose.yml` runs Postgres 17 (`postgres:17.12`, pinned by digest) on `127.0.0.1:${POSTGRES_PORT:-5432}`, user, password and database `rampart`. CI's verify job gets the same Postgres on both OSes: from compose on ubuntu, and natively on windows through `ikalnytskyi/action-setup-postgres` v9 (pinned by commit), because Windows runners can't run Linux service containers. Verify sets `TEST_DATABASE_URL`, so the Postgres tests run there. The e2e job is unchanged and gets no database.
+- **S3 suites:** the plan runs them on ubuntu CI only, against MinIO, and skips them on windows. `tests/repo/ci-services.test.ts` has the gate (`TEST_S3_*`, `TEST_S3_REQUIRED`) and the MinIO check.
+- **MinIO not in yet:** `minio/minio` and `minio/mc` are gone from Docker Hub (the repositories answer 404), and `quay.io/minio/*` needs a sign-in. No image can be pulled, so compose and CI have no MinIO service and no `TEST_S3_*` values, and the S3 tests skip on both OSes. Choosing an image (or another S3 emulator) is left to the human.

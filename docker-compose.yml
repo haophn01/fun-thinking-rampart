@@ -1,0 +1,31 @@
+# Dev and CI services. Local only: every port binds to 127.0.0.1, and each host port can be
+# moved with its variable (for example POSTGRES_PORT=5445 docker compose up -d --wait postgres).
+# Images are pinned by digest; tests/repo/ci-workflow.test.ts enforces it.
+# The credentials are throwaway dev values, never used outside this machine or CI.
+#
+# To start: docker compose up -d --wait postgres
+# To stop and delete the data: docker compose down -v
+#
+# MinIO isn't here yet: its community images are no longer published (pod-docs/decisions.md).
+
+services:
+  postgres:
+    image: postgres:17.12@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+    environment:
+      POSTGRES_USER: rampart
+      POSTGRES_PASSWORD: rampart # gitleaks:allow
+      POSTGRES_DB: rampart
+    ports:
+      - '127.0.0.1:${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U rampart -d rampart']
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  pgdata:
