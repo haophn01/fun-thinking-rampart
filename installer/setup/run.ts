@@ -51,9 +51,17 @@ export function isWindowsAbsolute(file: string): boolean {
   return /^[A-Za-z]:\\/.test(file) && win32.isAbsolute(file);
 }
 
-/** The default RunTool. A file that isn't an absolute Windows path is refused, never searched. */
+/**
+ * An absolute path on this platform: on Windows, one that starts at a drive (never a bare
+ * `\folder`, which means a different folder on each drive).
+ */
+export function isAbsolutePath(file: string): boolean {
+  return process.platform === 'win32' ? isWindowsAbsolute(file) : isAbsolute(file);
+}
+
+/** The default RunTool. A file that isn't an absolute path is refused, never searched. */
 export function runTool(file: string, args: readonly string[]): ToolResult {
-  if (!isWindowsAbsolute(file)) {
+  if (!isAbsolutePath(file)) {
     return {
       status: null,
       stdout: '',

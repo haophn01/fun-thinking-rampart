@@ -11,7 +11,7 @@ import { pipeline } from 'node:stream/promises';
 import {
   consoleIo,
   invokedDirectly,
-  isWindowsAbsolute,
+  isAbsolutePath,
   parseRegValues,
   requiredFlag,
   runStep,
@@ -106,7 +106,7 @@ export function runVcredist(argv: readonly string[], deps: VcredistDeps): Promis
           if (installed !== null && compareVersions(installed, wanted) >= 0) {
             return [`the Visual C++ runtime ${installed.join('.')} is installed; nothing to do`];
           }
-          if (!isWindowsAbsolute(installer) || !existsSync(installer)) {
+          if (!isAbsolutePath(installer) || !existsSync(installer)) {
             throw new StepError(PLAIN_FAILED, [`the runtime installer ${installer} isn't there`]);
           }
           const actual = await sha256Of(installer);
