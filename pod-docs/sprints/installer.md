@@ -16,7 +16,7 @@ _From plan: pod-docs/plans/self-hosted-foundation.md · Slug: installer · Statu
 | 2 | N2 | Setup.exe: three services, first install, Repair and uninstall, tested on CI | installer-n2 | merged | done | medium | S2, M1, Q1 |
 | 2 | A2 | Ops api: the status checks and the trust downloads | installer-a2 | merged | done | medium | A1 |
 | 2 | U1 | Screens: the wizard, the status page, Get help and the trust page | installer-u1 | merged | done | medium | L1, A1 |
-| 3 | V1 | CI proof: a Windows without the runtime, a fresh trust store, the wizard in a browser | installer-v1 | — | pending | — | N2, A2, U1 |
+| 3 | V1 | CI proof: a Windows without the runtime, a fresh trust store, the wizard in a browser | installer-v1 | — | pushed | medium | N2, A2, U1 |
 | 3 | X2 | Docs: the brief, feature details, SECURITY.md | installer-x2 | — | pushed | high | N2, A2, U1 |
 
 ## Shared contract
