@@ -35,7 +35,17 @@ const REQUIREMENTS = [
   '3.14.2',
 ] as const;
 
-const STRIDE_COMPONENTS = ['api', 'web', 'file store', 'CI', 'migration tool'] as const;
+const STRIDE_COMPONENTS = [
+  'api',
+  'web',
+  'file store',
+  'CI',
+  'migration tool',
+  'installed mode',
+] as const;
+
+/** The runtime start checks of installed mode, which `installed-start.ts` defines. */
+const INSTALLED_START = 'apps/api/src/security/installed-start.ts';
 
 /** The migration tool's own code (data-migration M1); its STRIDE row cites it in every cell. */
 const MIGRATION_TOOL_DIR = 'apps/api/db/sqlite-to-postgres/';
@@ -152,6 +162,8 @@ describe('SECURITY.md', () => {
       /virus scan/i,
       /encrypt(ed|ion) at rest/i,
       /ACL/,
+      /made before/i,
+      /limited role/i,
       /synchronous/i,
       /WebAuthn/,
       /env file .*plain text/i,
@@ -219,6 +231,46 @@ describe('SECURITY.md', () => {
     const startup = readFileSync(join(root, STARTUP_RULES), 'utf8');
     for (const rule of rules) {
       if (!startup.includes(`id: '${rule}'`)) problems.push(`api I: ${rule} isn't a startup rule`);
+    }
+    expect(problems).toEqual([]);
+  });
+
+  it("installed mode's row cites what exists", () => {
+    const rows = tableRows(section(securityText(), 'Threat model (STRIDE)'));
+    const row = rows.find((r) => r[0] === 'installed mode');
+    const problems: string[] = [];
+    if (row === undefined) problems.push('installed mode: no row');
+    const cited = (cell: string) => backticked(/\(([^()]*)\)\s*$/.exec(cell)?.[1] ?? '');
+    const ids = new Set<string>();
+    const startup = readFileSync(join(root, STARTUP_RULES), 'utf8');
+    const runtime = readFileSync(join(root, INSTALLED_START), 'utf8');
+    row?.slice(1).forEach((cell, i) => {
+      const letter = 'STRIDE'[i] ?? '?';
+      const paths = cited(cell);
+      if (paths.length === 0) problems.push(`installed mode ${letter}: no code path`);
+      for (const p of paths) {
+        const problem = repoPathProblem(p, 'any');
+        if (problem !== null) problems.push(`installed mode ${letter}: ${problem}`);
+      }
+      for (const token of backticked(cell)) {
+        if (/^[a-z0-9]+(?:-[a-z0-9]+)+$/.test(token) && token.startsWith('installed-'))
+          ids.add(token);
+      }
+    });
+    // Every installed-mode rule the row names is one the code defines, and the row names the
+    // four runtime checks.
+    for (const id of ids) {
+      if (!startup.includes(`id: '${id}'`) && !runtime.includes(`'${id}'`)) {
+        problems.push(`installed mode: ${id} isn't a startup rule`);
+      }
+    }
+    for (const id of [
+      'installed-data-dir',
+      'installed-key-not-locked',
+      'installed-limited-role',
+      'installed-schema-not-current',
+    ]) {
+      if (!ids.has(id)) problems.push(`installed mode: doesn't name ${id}`);
     }
     expect(problems).toEqual([]);
   });
