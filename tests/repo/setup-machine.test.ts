@@ -13,10 +13,12 @@ import {
 import type { NetworkInterfaceInfo } from 'node:os';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
+import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runInstallFile, serverNames, type Machine } from '../../installer/setup/install-file.ts';
 import type { Io, RunTool, ToolResult } from '../../installer/setup/run.ts';
+import { canBind, runPorts } from '../../installer/setup/ports.ts';
 import { runVcredist, VCREDIST_PIN } from '../../installer/setup/vcredist.ts';
 
 const root = join(import.meta.dirname, '..', '..');
@@ -389,5 +391,149 @@ describe('the Visual C++ runtime', () => {
     });
     expect(current.code).toBe(0);
     expect(ranInstaller(current.calls)).toEqual([]);
+  });
+});
+
+/** What `netsh interface ipv4 show excludedportrange protocol=tcp` prints. */
+function excludedRanges(...ranges: [number, number, string?][]): string {
+  return [
+    '',
+    'Protocol tcp Port Exclusion Ranges',
+    '',
+    'Start Port    End Port      ',
+    '----------    --------      ',
+    ...ranges.map(
+      ([start, end, mark = ' ']) =>
+        `${String(start).padStart(10)}  ${String(end).padStart(10)}     ${mark}`,
+    ),
+    '',
+    '* - Administered port exclusions.',
+    '',
+  ].join('\r\n');
+}
+
+/** What `netstat -a -n -o` prints: each listener, then a connection and a UDP socket to ignore. */
+function listeners(...locals: string[]): string {
+  return [
+    '',
+    'Active Connections',
+    '',
+    '  Proto  Local Address          Foreign Address        State           PID',
+    ...locals.map((local) =>
+      local.startsWith('[')
+        ? `  TCP    ${local.padEnd(23)}[::]:0                 LISTENING       4`
+        : `  TCP    ${local.padEnd(23)}0.0.0.0:0              LISTENING       4`,
+    ),
+    '  TCP    127.0.0.1:41181        127.0.0.1:50000        ESTABLISHED     77',
+    '  UDP    0.0.0.0:41182          *:*                                    88',
+    '',
+  ].join('\r\n');
+}
+
+describe('ports', () => {
+  it("ports avoid Windows' reserved ranges and busy ports", async () => {
+    async function pick(
+      options: {
+        excluded?: string;
+        listening?: string;
+        refuse?: number[];
+        netshFails?: boolean;
+      } = {},
+    ) {
+      const io = capture();
+      const binds: string[] = [];
+      const tools = fakeTools((call) => {
+        if (call.file === `${SYSTEM32}netsh.exe`) {
+          return options.netshFails === true
+            ? { status: 1, stdout: 'The requested operation requires elevation.' }
+            : { status: 0, stdout: options.excluded ?? excludedRanges() };
+        }
+        if (call.file === `${SYSTEM32}netstat.exe`) {
+          return { status: 0, stdout: options.listening ?? listeners() };
+        }
+        return { status: 9 };
+      });
+      const code = await runPorts(['pick', '--data-dir', dataDir], {
+        io,
+        run: tools.run,
+        env: WINDOWS_ENV,
+        canBind: (host, port) => {
+          binds.push(`${host}:${String(port)}`);
+          return Promise.resolve(!(options.refuse ?? []).includes(port));
+        },
+      });
+      return { code, io, calls: tools.calls, binds };
+    }
+    const ports = () => (existsSync(installFile()) ? readInstall().ports : undefined);
+
+    // Nothing in the way: 443, and the first of each loopback range.
+    const free = await pick();
+    expect(free.code, free.io.stderr.join('\n')).toBe(0);
+    expect(ports()).toEqual({ https: 443, app: 41080, postgres: 41180 });
+    // Windows' reserved ranges come from System32's netsh, the listeners from its netstat.
+    expect(free.calls).toEqual([
+      {
+        file: `${SYSTEM32}netsh.exe`,
+        args: ['interface', 'ipv4', 'show', 'excludedportrange', 'protocol=tcp'],
+      },
+      { file: `${SYSTEM32}netstat.exe`, args: ['-a', '-n', '-o'] },
+    ]);
+    // https is checked on every address, the app and Postgres on loopback.
+    expect(free.binds).toEqual(['0.0.0.0:443', '127.0.0.1:41080', '127.0.0.1:41180']);
+
+    // https goes 443 → 8443 → 9443 → 10443: 443 has a listener, 8443 is reserved, and 9443 won't
+    // bind. A reserved range, a listener on IPv6 and one on IPv4 move the app and Postgres too.
+    rmSync(installFile());
+    const moved = await pick({
+      excluded: excludedRanges([8443, 8443], [41080, 41081, '*']),
+      listening: listeners('0.0.0.0:443', '[::]:41082', '127.0.0.1:41180'),
+      refuse: [9443],
+    });
+    expect(moved.code, moved.io.stderr.join('\n')).toBe(0);
+    expect(ports()).toEqual({ https: 10443, app: 41083, postgres: 41181 });
+
+    // A recorded port is kept while it is free, even with an earlier one free.
+    writeInstall(
+      JSON.stringify({ schema: 1, dataDir, ports: { https: 9443, app: 41090, postgres: 41190 } }),
+    );
+    expect((await pick()).code).toBe(0);
+    expect(ports()).toEqual({ https: 9443, app: 41090, postgres: 41190 });
+    // A recorded port that is busy, or now reserved, moves to the first free one.
+    const busy = await pick({
+      excluded: excludedRanges([41190, 41199]),
+      listening: listeners('0.0.0.0:9443'),
+    });
+    expect(busy.code).toBe(0);
+    expect(ports()).toEqual({ https: 443, app: 41090, postgres: 41180 });
+    // The three never share a port.
+    writeInstall(JSON.stringify({ schema: 1, dataDir, ports: { app: 41180 } }));
+    expect((await pick()).code).toBe(0);
+    expect(ports()).toEqual({ https: 443, app: 41180, postgres: 41181 });
+
+    // With none left in a range, it exits 1 in plain words and changes nothing.
+    writeInstall(JSON.stringify({ schema: 1, dataDir }));
+    const before = readFileSync(installFile(), 'utf8');
+    const none = await pick({ refuse: [443, 8443, 9443, 10443] });
+    expect(none.code).toBe(1);
+    expect(none.io.stderr[0]).toMatch(/^rampart-setup ports pick: /);
+    expectPlain(none.io.stderr[0]);
+    expect(none.io.stderr.join('\n')).toMatch(/443, 8443, 9443, 10443/);
+    const noApp = await pick({ excluded: excludedRanges([41000, 41099]) });
+    expect(noApp.code).toBe(1);
+    expect(noApp.io.stderr.join('\n')).toMatch(/41080-41099/);
+    // So does a netsh that fails: a reserved range is never guessed at.
+    const blind = await pick({ netshFails: true });
+    expect(blind.code).toBe(1);
+    expect(readFileSync(installFile(), 'utf8')).toBe(before);
+
+    // The real bind check: a port someone listens on isn't free (M1's own range, 3230-3239).
+    const taken = createServer();
+    await new Promise<void>((done) => taken.listen(3232, '127.0.0.1', done));
+    try {
+      expect(await canBind('127.0.0.1', 3232)).toBe(false);
+    } finally {
+      await new Promise((done) => taken.close(done));
+    }
+    expect(await canBind('127.0.0.1', 3232)).toBe(true);
   });
 });
