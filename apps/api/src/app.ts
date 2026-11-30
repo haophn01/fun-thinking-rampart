@@ -8,6 +8,7 @@ import { ping, type AppDb } from './db';
 import { AppError, registerEarlyNotFound, registerErrorHandling } from './errors';
 import { createLogger } from './logger';
 import { respond } from './respond';
+import { REAL_MACHINE, type OpsMachine } from './ops/status';
 import { registerApiRoutes } from './routes';
 import type { SecurityContext } from './security/context';
 import { registerSecurityHeaders } from './security/headers';
@@ -41,6 +42,11 @@ export interface BuildAppOptions {
    * memory store.
    */
   store?: FileStore;
+  /**
+   * The PC the status page checks: its OS, and the probe that reads it. Omitted, this PC, probed
+   * for real. Tests pass a fake one.
+   */
+  machine?: OpsMachine;
 }
 
 /** Reuses a well-formed incoming `x-request-id`; anything else gets a fresh UUID. */
@@ -60,6 +66,7 @@ export function buildApp({
   now = () => new Date(),
   secretKey,
   store = createFileStore(config),
+  machine = REAL_MACHINE,
 }: BuildAppOptions): FastifyInstance {
   const keys = deriveKeys(resolveMasterKey(secretKey, config));
   const app = Fastify({
@@ -103,7 +110,7 @@ export function buildApp({
   });
 
   // Everything else under /api needs a session unless the route says it is public.
-  registerApiRoutes(app, { config, db, keys, now, store });
+  registerApiRoutes(app, { config, db, keys, now, store, machine });
 
   // Last, so the api routes always win over the web app's fallback.
   registerWebApp(app, ctx);

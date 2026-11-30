@@ -3,6 +3,8 @@ import {
   PROJECT_HELP_LINKS,
   helpResponseSchema,
   helperResponseSchema,
+  statusQuerySchema,
+  statusResponseSchema,
   updateHelperRequestSchema,
   wizardResponseSchema,
   wizardStepParamSchema,
@@ -20,6 +22,7 @@ import {
   wizardView,
   type WriteContext,
 } from './settings';
+import { createStatusChecks } from './status';
 
 /** Who is writing, now, from the signed-in admin's request. */
 function writeContext(deps: ApiDeps, request: FastifyRequest): WriteContext {
@@ -30,9 +33,12 @@ function writeContext(deps: ApiDeps, request: FastifyRequest): WriteContext {
 
 /**
  * The ops api (`/api/ops/*`), registered inside the session guard: Get help for anyone, signed
- * out too; the helper and the first-run wizard for admins.
+ * out too; the helper and the first-run wizard for admins; the status page for any signed-in
+ * user.
  */
 export function registerOpsRoutes(app: FastifyInstance, deps: ApiDeps): void {
+  const status = createStatusChecks({ config: deps.config, machine: deps.machine, now: deps.now });
+
   app.get('/api/ops/help', { config: { public: true } }, async (request) =>
     respond(helpResponseSchema, {
       helper: await readHelper(deps.db, request.log),
@@ -65,5 +71,10 @@ export function registerOpsRoutes(app: FastifyInstance, deps: ApiDeps): void {
     const context = writeContext(deps, request);
     const state = await writeTx(deps.db, (tx) => finishWizard(tx, context));
     return respond(wizardResponseSchema, wizardView(state, deps.config.installed));
+  });
+
+  app.get('/api/ops/status', async (request) => {
+    const { fresh } = statusQuerySchema.parse(request.query);
+    return respond(statusResponseSchema, await status.read({ fresh, log: request.log }));
   });
 }

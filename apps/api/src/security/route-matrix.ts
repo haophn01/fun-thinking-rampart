@@ -80,6 +80,7 @@ const NO_URL_ID = { notApplicable: 'no row id in the url: it acts on the active 
 const SESSION_ROUTE = { notApplicable: 'the caller’s own session, not an assessment’s row' };
 const USERS_GLOBAL = { notApplicable: 'users are global, not per assessment' };
 const OPS_GLOBAL = { notApplicable: 'one install-wide ops setting, not an assessment’s row' };
+const PC_GLOBAL = { notApplicable: 'the computer Rampart runs on, the same for every assessment' };
 const CATALOG_ID = {
   notApplicable: 'catalog ids are the same for every assessment; the row is the active one’s',
 };
@@ -575,6 +576,8 @@ export const ROUTE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
     sample: { url: '/api/ops/wizard/finish' },
     idor: OPS_GLOBAL,
   },
+  // The status page, for any signed-in user.
+  'GET /api/ops/status': { access: 'session', sample: { url: '/api/ops/status' }, idor: PC_GLOBAL },
 };
 
 /** A route's matrix key, `<METHOD> <url>`. */
