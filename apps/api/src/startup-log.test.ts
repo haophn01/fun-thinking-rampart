@@ -326,7 +326,7 @@ describe('the startup lines', () => {
       database: database.described,
       tls: databaseUsesTls(database.url),
     });
-    expect(fields(ready)).toEqual([...PINO_FIELDS, 'database', 'tls'].sort());
+    expect(fields(ready)).toEqual([...PINO_FIELDS, 'database', 'mode', 'tls'].sort());
 
     // The store first, then the database, and both before it listened. The two come from one
     // logger, so the output keeps their order; the listening line is the app's, so its time says.
@@ -400,7 +400,7 @@ describe('the startup lines', () => {
       tls: databaseUsesTls(database.url),
     });
     expect(String(ready.database).startsWith(`${host}:`)).toBe(true);
-    expect(fields(ready)).toEqual([...PINO_FIELDS, 'database', 'tls'].sort());
+    expect(fields(ready)).toEqual([...PINO_FIELDS, 'database', 'mode', 'tls'].sort());
     // The URL's user info, which holds that password, appears nowhere.
     expectNoSecret(run, {
       ...secretForms(secrets, { s3: false }),
