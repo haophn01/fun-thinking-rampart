@@ -294,7 +294,8 @@ describe('the bundled Postgres in a clean Windows container', () => {
         '-c',
         'select 1',
       ]);
-      expect(query.status, query.out).toBe(0);
+      const serverLog = () => exec('cmd.exe', ['/d', '/c', 'type', PG_LOG]).out;
+      expect(query.status, `${query.out}\n${serverLog()}`).toBe(0);
       expect(query.out.trim()).toBe('1');
       const stop = exec(inApp('pgsql', 'bin', 'pg_ctl.exe'), [
         '-D',
