@@ -236,3 +236,39 @@ jobs:
           name: installed-screens
           path: test-results/installed/
           retention-days: 7
+
+  # The Visual C++ runtime step on a Windows that has never had it. The runner has the runtime,
+  # so the check runs in a Windows Server Core container of the runner's own build (process
+  # isolation), pinned by digest, which lacks it (tests/repo/installer-clean.test.ts). The app
+  # folder is built as the package job builds it; nothing installs on the runner itself.
+  clean-windows:
+    name: clean-windows (runtime)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          # Same as verify: the default cache would call pnpm before corepack enable.
+          package-manager-cache: false
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: installer/.cache
+          key: installer-cache-${{ hashFiles('installer/components.json') }}
+      - run: node installer/fetch.ts
+      - run: node installer/assemble.ts
+      # Docker's engine can still be starting when a job begins; this waits for it.
+      - run: Start-Service docker
+        shell: pwsh
+      # Windows Server 2025 (build 26100), the runner's own build; about 5.6 GB, a few minutes.
+      - run: docker pull mcr.microsoft.com/windows/servercore:ltsc2025@sha256:a43c2d41a3d6e940dec865731e2f5db5c3e03f705f5300ef0b5817d3e01ecfb1
+      - run: pnpm exec vitest run --project repo tests/repo/installer-clean.test.ts
+        env:
+          RAMPART_PACKAGE_DIR: ${{ github.workspace }}\installer\out\Rampart
+          RAMPART_CLEAN_IMAGE: mcr.microsoft.com/windows/servercore:ltsc2025@sha256:a43c2d41a3d6e940dec865731e2f5db5c3e03f705f5300ef0b5817d3e01ecfb1

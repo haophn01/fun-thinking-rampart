@@ -202,12 +202,17 @@ describe('pod-ci workflow', () => {
       'audit',
       'semgrep',
       'package',
+      'clean-windows',
     ]);
     expect(workflow.permissions).toEqual({ contents: 'read', 'pull-requests': 'read' });
-    // No job widens the top-level permissions; package narrows them to reading the code.
+    // No job widens the top-level permissions; the two Windows install jobs narrow them to
+    // reading the code.
     for (const [name, each] of Object.entries(workflow.jobs ?? {})) {
-      if (name === 'package') expect(each.permissions, name).toEqual({ contents: 'read' });
-      else expect(each.permissions, name).toBeUndefined();
+      if (name === 'package' || name === 'clean-windows') {
+        expect(each.permissions, name).toEqual({ contents: 'read' });
+      } else {
+        expect(each.permissions, name).toBeUndefined();
+      }
     }
   });
 
@@ -624,6 +629,47 @@ describe('pod-ci workflow', () => {
     );
     const cacheLine = usesLines(workflowText()).find((line) => line.includes('actions/cache@'));
     expect(cacheLine !== undefined && isPinnedUsesLine(cacheLine), String(cacheLine)).toBe(true);
+  });
+
+  it('clean-windows job proves the runtime step', () => {
+    const clean = job('clean-windows');
+    // One windows runner, its own job, never a matrix; it only reads the code.
+    expect(clean['runs-on']).toBe('windows-latest');
+    expect(clean.strategy).toBeUndefined();
+    expect(clean['timeout-minutes']).toBe(45);
+    expect(clean.permissions).toEqual({ contents: 'read' });
+    expect(clean.env).toBeUndefined();
+    expect(clean.services).toBeUndefined();
+    expect(clean.container).toBeUndefined();
+    const steps = clean.steps ?? [];
+    const order = actions(steps);
+    // The app folder, built exactly as the package job builds it.
+    expect(order.slice(0, 8)).toEqual(actions(job('package').steps).slice(0, 8));
+    expect(steps.slice(0, 8)).toEqual((job('package').steps ?? []).slice(0, 8));
+    expect(order.slice(8)).toEqual([
+      'Start-Service docker',
+      expect.stringMatching(/^docker pull /),
+      'pnpm exec vitest run --project repo tests/repo/installer-clean.test.ts',
+    ]);
+    expect(steps.map((step) => step.if)).toEqual(steps.map(() => undefined));
+    expect(steps[8]?.shell).toBe('pwsh');
+
+    // One image, pinned by digest: Windows Server Core for Windows Server 2025, the build
+    // windows-latest runs, so it can run with process isolation. The test gets the same image.
+    const pulled = words(steps[9]?.run);
+    expect(pulled).toHaveLength(3);
+    const image = pulled[2] ?? '';
+    expect(image).toMatch(
+      /^mcr\.microsoft\.com\/windows\/servercore:ltsc2025@sha256:[0-9a-f]{64}$/,
+    );
+    expect(PINNED_IMAGE.test(image)).toBe(true);
+    expect(steps[10]?.env).toEqual({
+      RAMPART_PACKAGE_DIR: '${{ github.workspace }}\\installer\\out\\Rampart',
+      RAMPART_CLEAN_IMAGE: image,
+    });
+    for (const [index, step] of steps.entries()) {
+      if (index !== 10) expect(step.env, order[index]).toBeUndefined();
+    }
   });
 
   it('secrets job runs gitleaks with fetch-depth 0', () => {
