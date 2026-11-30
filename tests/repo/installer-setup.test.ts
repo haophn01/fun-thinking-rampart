@@ -25,7 +25,18 @@ import { hostname, tmpdir } from 'node:os';
 import { join, win32 } from 'node:path';
 import { getCACertificates } from 'node:tls';
 import { afterEach, describe, expect, it } from 'vitest';
-import { bannedWordsIn } from '../../apps/api/src/contract/ops.ts';
+import { base32Decode } from '../../apps/api/src/auth/mfa/base32.ts';
+import { totpAt } from '../../apps/api/src/auth/mfa/totp.ts';
+import { sessionResponseSchema } from '../../apps/api/src/contract/auth.ts';
+import { CSRF_HEADER } from '../../apps/api/src/contract/common.ts';
+import { mfaEnrollmentResponseSchema } from '../../apps/api/src/contract/mfa.ts';
+import { bannedWordsIn, statusResponseSchema } from '../../apps/api/src/contract/ops.ts';
+import {
+  PART_TIMEOUT_MS,
+  driveLetterOf,
+  probeChecks,
+  runProbeParts,
+} from '../../apps/api/src/ops/probes.ts';
 import { checkKeyFileLocked } from '../../apps/api/src/security/key-acl.ts';
 import { loopbackInterceptor, selfSignedCertificate } from '../../e2e/helpers/tls.ts';
 import { MARKER, MARKER_TEXT } from '../../installer/assemble.ts';
@@ -1766,6 +1777,52 @@ function serviceLogs(): string {
   return lines.join('\n');
 }
 
+/** What an api call answered: its status, its text, and its JSON (null when it had none). */
+interface Answered {
+  status: number;
+  text: string;
+  json: unknown;
+}
+
+/**
+ * A plain client for the installed Rampart's api on loopback, as a browser behind Caddy uses
+ * it: it keeps the cookies the api sets, and sends the session's CSRF token on writes.
+ */
+function loopbackApi(port: number) {
+  const base = `http://127.0.0.1:${String(port)}`;
+  const cookies = new Map<string, string>();
+  let csrf = '';
+  return async (method: 'GET' | 'POST', path: string, body?: unknown): Promise<Answered> => {
+    const headers: Record<string, string> = {};
+    if (cookies.size > 0) {
+      headers.cookie = [...cookies].map(([name, value]) => `${name}=${value}`).join('; ');
+    }
+    if (method !== 'GET' && csrf !== '') headers[CSRF_HEADER] = csrf;
+    if (body !== undefined) headers['content-type'] = 'application/json';
+    const response = await fetch(`${base}${path}`, {
+      method,
+      headers,
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      signal: AbortSignal.timeout(120_000),
+    });
+    for (const line of response.headers.getSetCookie()) {
+      const pair = line.split(';')[0] ?? '';
+      const at = pair.indexOf('=');
+      if (at > 0) cookies.set(pair.slice(0, at).trim(), pair.slice(at + 1).trim());
+    }
+    const text = await response.text();
+    let json: unknown;
+    try {
+      json = text === '' ? null : JSON.parse(text);
+    } catch {
+      json = null;
+    }
+    const token = sessionResponseSchema.safeParse(json);
+    if (token.success && token.data.csrfToken !== null) csrf = token.data.csrfToken;
+    return { status: response.status, text, json };
+  };
+}
+
 describe('Setup.exe on a CI runner', () => {
   // Throws outside a CI windows runner when RAMPART_SETUP_DIR is set: the file fails here,
   // before any check below has run anything.
@@ -2017,6 +2074,60 @@ describe('Setup.exe on a CI runner', () => {
       );
     }
   });
+
+  // The status page's PC checks, as a shop gets them: the installed Rampart runs the probe itself,
+  // as NT SERVICE\Rampart in session 0, with no admin rights and a service account whose
+  // PowerShell has never run before. Each part answers inside its own limit, honestly.
+  it(
+    'the status page checks this computer as the Rampart service',
+    { timeout: 600_000 },
+    async () => {
+      await expectServing();
+      expect(serviceConfig('Rampart').account.toLowerCase()).toBe('nt service\\rampart');
+      const api = loopbackApi(installRecord().ports.app);
+
+      // The first admin, with two-step sign-in, through the api.
+      const setup = await api('POST', '/api/setup', {
+        email: 'status-check@example.com',
+        displayName: 'Status check',
+        password: `Status-${randomBytes(12).toString('hex')}`,
+      });
+      expect(setup.status, setup.text).toBe(201);
+      const enroll = await api('POST', '/api/session/mfa/enroll');
+      expect(enroll.status, enroll.text).toBe(200);
+      const { secret } = mfaEnrollmentResponseSchema.parse(enroll.json);
+      const confirm = await api('POST', '/api/session/mfa/enroll/confirm', {
+        code: totpAt(base32Decode(secret), new Date()),
+      });
+      expect(confirm.status, confirm.text).toBe(200);
+
+      // The status page's own request: the probe runs now, in the service, for the first time.
+      const started = Date.now();
+      const answered = await api('GET', '/api/ops/status?fresh=true');
+      const took = Date.now() - started;
+      expect(answered.status, answered.text).toBe(200);
+      const { checks } = statusResponseSchema.parse(answered.json);
+      const shown = JSON.stringify(checks);
+      // Both parts answered inside their own limit: none was stopped, failed or garbled.
+      expect(took, shown).toBeLessThan(PART_TIMEOUT_MS);
+      expect(shown).not.toMatch(/took longer|couldn.t run|can.t be read/i);
+      const network = checks.find((check) => check.id === 'network');
+      const disk = checks.find((check) => check.id === 'disk-encrypted');
+
+      // What this runner's administrator reads, by the same probe, to hold the service's answer to.
+      const drive = driveLetterOf(dataDir) ?? 'C';
+      const own = probeChecks(await runProbeParts(drive, process.env, AbortSignal.timeout(60_000)));
+      // The network is read the same way as the service: the runner's own GO or NO GO.
+      expect(['go', 'nogo'], shown).toContain(network?.state);
+      expect(network?.state, shown).toBe(own.network.state);
+      // BitLocker: the service never says GO where the administrator reads the disk as not
+      // encrypted, and its — names the value Windows gave, for the IT helper.
+      if (own['disk-encrypted'].state !== 'go') expect(disk?.state, shown).not.toBe('go');
+      if (disk?.state === 'na') {
+        expect(disk.details.join('\n'), shown).toMatch(/BitLocker protection: /);
+      }
+    },
+  );
 
   it('Rampart comes back after its database and after a crash', { timeout: 900_000 }, async () => {
     await expectServing();
