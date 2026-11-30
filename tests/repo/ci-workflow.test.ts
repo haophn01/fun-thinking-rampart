@@ -8,6 +8,7 @@ interface Step {
   uses?: string;
   run?: string;
   if?: string;
+  shell?: string;
   with?: Record<string, unknown>;
   env?: Record<string, unknown>;
 }
@@ -201,12 +202,17 @@ describe('pod-ci workflow', () => {
       'audit',
       'semgrep',
       'package',
+      'clean-windows',
     ]);
     expect(workflow.permissions).toEqual({ contents: 'read', 'pull-requests': 'read' });
-    // No job widens the top-level permissions; package narrows them to reading the code.
+    // No job widens the top-level permissions; the two Windows install jobs narrow them to
+    // reading the code.
     for (const [name, each] of Object.entries(workflow.jobs ?? {})) {
-      if (name === 'package') expect(each.permissions, name).toEqual({ contents: 'read' });
-      else expect(each.permissions, name).toBeUndefined();
+      if (name === 'package' || name === 'clean-windows') {
+        expect(each.permissions, name).toEqual({ contents: 'read' });
+      } else {
+        expect(each.permissions, name).toBeUndefined();
+      }
     }
   });
 
@@ -532,11 +538,20 @@ describe('pod-ci workflow', () => {
       'node installer/build-setup.ts --version 1 --test-fail-at health',
       'node installer/build-setup.ts --version 1 --test-fail-at acl',
       'pnpm exec vitest run --project repo tests/repo/installer-setup.test.ts',
+      // Then the shop's first run in a browser on a fresh install, and the trust downloads it
+      // saved, checked on a fresh trust store.
+      'pnpm exec playwright install chromium',
+      'pnpm exec playwright test --config playwright.installed.config.ts',
+      'pnpm exec vitest run --project repo tests/repo/installer-https.test.ts',
+      'actions/upload-artifact',
       'actions/upload-artifact',
     ]);
     const steps = pkg.steps ?? [];
-    // Every step runs, in order; none is skipped on a condition.
-    expect(steps.map((step) => step.if)).toEqual(steps.map(() => undefined));
+    // Every step runs, in order; none is skipped on a condition but the screenshots' upload,
+    // which runs after a failure too.
+    expect(steps.map((step) => step.if)).toEqual(
+      steps.map((_, index) => (index === steps.length - 1 ? 'always()' : undefined)),
+    );
 
     const setupNode = steps[1];
     expect(String(setupNode?.with?.['node-version'])).toBe('24');
@@ -572,14 +587,29 @@ describe('pod-ci workflow', () => {
     expect(env(14)).toEqual(['RAMPART_SETUP_DIR']);
     expect(String(steps[14]?.env?.RAMPART_SETUP_DIR)).toMatch(/installer\\out\\setup$/);
     for (const [index, step] of steps.entries()) {
-      if (index !== 8 && index !== 14) expect(step.env, actions([step])[0]).toBeUndefined();
+      if (![8, 14, 16, 17].includes(index)) expect(step.env, actions([step])[0]).toBeUndefined();
     }
+    // The browser run installs again from the same Setup.exe files, and hands the trust test the
+    // downloads it saved, in the runner's own temp folder.
+    expect(env(16)).toEqual(['RAMPART_SETUP_DIR', 'RAMPART_TRUST_DOWNLOADS']);
+    expect(steps[16]?.env?.RAMPART_SETUP_DIR).toBe(steps[14]?.env?.RAMPART_SETUP_DIR);
+    expect(String(steps[16]?.env?.RAMPART_TRUST_DOWNLOADS)).toMatch(
+      /^\$\{\{\s*runner\.temp\s*\}\}\\rampart-trust$/,
+    );
+    expect(env(17)).toEqual(['RAMPART_TRUST_DOWNLOADS']);
+    expect(steps[17]?.env?.RAMPART_TRUST_DOWNLOADS).toBe(steps[16]?.env?.RAMPART_TRUST_DOWNLOADS);
     expect(pkg.env).toBeUndefined();
     expect(pkg.services).toBeUndefined();
 
+    // The browser's screenshots, after a failure too, kept 7 days.
+    const screens = steps.at(-1);
+    expect(screens?.with?.name).toBe('installed-screens');
+    expect(String(screens?.with?.path).trim()).toBe('test-results/installed/');
+    expect(screens?.with?.['retention-days']).toBe(7);
+
     // The release Setup.exe files and their SHA-256 files, never a test build's, kept 7 days; a
     // run that made none fails.
-    const upload = steps.at(-1);
+    const upload = steps.at(-2);
     expect(upload?.if).toBeUndefined();
     expect(String(upload?.with?.path).trim().split(/\r?\n/)).toEqual([
       'installer/out/setup/*.exe',
@@ -599,6 +629,47 @@ describe('pod-ci workflow', () => {
     );
     const cacheLine = usesLines(workflowText()).find((line) => line.includes('actions/cache@'));
     expect(cacheLine !== undefined && isPinnedUsesLine(cacheLine), String(cacheLine)).toBe(true);
+  });
+
+  it('clean-windows job proves the runtime step', () => {
+    const clean = job('clean-windows');
+    // One windows runner, its own job, never a matrix; it only reads the code.
+    expect(clean['runs-on']).toBe('windows-latest');
+    expect(clean.strategy).toBeUndefined();
+    expect(clean['timeout-minutes']).toBe(45);
+    expect(clean.permissions).toEqual({ contents: 'read' });
+    expect(clean.env).toBeUndefined();
+    expect(clean.services).toBeUndefined();
+    expect(clean.container).toBeUndefined();
+    const steps = clean.steps ?? [];
+    const order = actions(steps);
+    // The app folder, built exactly as the package job builds it.
+    expect(order.slice(0, 8)).toEqual(actions(job('package').steps).slice(0, 8));
+    expect(steps.slice(0, 8)).toEqual((job('package').steps ?? []).slice(0, 8));
+    expect(order.slice(8)).toEqual([
+      'Start-Service docker',
+      expect.stringMatching(/^docker pull /),
+      'pnpm exec vitest run --project repo tests/repo/installer-clean.test.ts',
+    ]);
+    expect(steps.map((step) => step.if)).toEqual(steps.map(() => undefined));
+    expect(steps[8]?.shell).toBe('pwsh');
+
+    // One image, pinned by digest: Windows Server Core for Windows Server 2025, the build
+    // windows-latest runs, so it can run with process isolation. The test gets the same image.
+    const pulled = words(steps[9]?.run);
+    expect(pulled).toHaveLength(3);
+    const image = pulled[2] ?? '';
+    expect(image).toMatch(
+      /^mcr\.microsoft\.com\/windows\/servercore:ltsc2025@sha256:[0-9a-f]{64}$/,
+    );
+    expect(PINNED_IMAGE.test(image)).toBe(true);
+    expect(steps[10]?.env).toEqual({
+      RAMPART_PACKAGE_DIR: '${{ github.workspace }}\\installer\\out\\Rampart',
+      RAMPART_CLEAN_IMAGE: image,
+    });
+    for (const [index, step] of steps.entries()) {
+      if (index !== 10) expect(step.env, order[index]).toBeUndefined();
+    }
   });
 
   it('secrets job runs gitleaks with fetch-depth 0', () => {
