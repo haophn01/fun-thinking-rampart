@@ -53,16 +53,13 @@ jobs:
           "session $([Diagnostics.Process]::GetCurrentProcess().SessionId) interactive $([Environment]::UserInteractive)"
           query session 2>&1; $global:LASTEXITCODE = 0
           Get-Process -Name explorer -ErrorAction SilentlyContinue | Select-Object Id, SessionId
-      - name: certutil user root
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: ui probe
         shell: pwsh
-        run: |
-          $cert = New-SelfSignedCertificate -Subject 'CN=V1 probe root' -CertStoreLocation Cert:\CurrentUser\My -KeyUsage CertSign, CRLSign -TextExtension @('2.5.29.19={critical}{text}ca=1') -NotAfter (Get-Date).AddDays(1)
-          $file = Join-Path $env:RUNNER_TEMP 'probe-root.cer'
-          Export-Certificate -Cert $cert -FilePath $file | Out-Null
-          $sw = [Diagnostics.Stopwatch]::StartNew()
-          $p = Start-Process -FilePath "$env:SystemRoot\System32\certutil.exe" -ArgumentList @('-user', '-addstore', 'Root', $file) -PassThru -NoNewWindow -RedirectStandardOutput (Join-Path $env:RUNNER_TEMP 'cu.out')
-          $done = $p.WaitForExit(60000)
-          "finished $done after $($sw.Elapsed)"
-          if ($done) { "exit $($p.ExitCode)" } else { $p.Kill(); 'killed' }
-          Get-Content (Join-Path $env:RUNNER_TEMP 'cu.out')
-          "in CurrentUser Root: $([bool](Get-ChildItem Cert:\CurrentUser\Root | Where-Object Thumbprint -eq $cert.Thumbprint))"
+        run: ./.github/probe-ui.ps1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: probe-shots
+          path: ${{ runner.temp }}/shots
+          retention-days: 3
