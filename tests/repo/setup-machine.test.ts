@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runInstallFile, serverNames, type Machine } from '../../installer/setup/install-file.ts';
 import type { Io, RunTool, ToolResult } from '../../installer/setup/run.ts';
 import { selfSignedCertificate } from '../../e2e/helpers/tls.ts';
+import { runFirewall } from '../../installer/setup/firewall.ts';
 import {
   caddyRootPath,
   renderCaddyfile,
@@ -800,5 +801,100 @@ describe('trusting the root', () => {
       );
       expect(result.code, String(status)).toBe(code);
     }
+  });
+});
+
+describe('the firewall rule', () => {
+  it('the firewall rule allows only the HTTPS port on private networks', async () => {
+    const netsh = `${SYSTEM32}netsh.exe`;
+    const caddy = join(appFolder(), 'caddy', 'caddy.exe');
+    writeFileSync(caddy, 'a stand-in for caddy.exe');
+    writeInstall(
+      JSON.stringify({ ...SHOP_INSTALL, dataDir, ports: { ...SHOP_INSTALL.ports, https: 8443 } }),
+    );
+    const firewall = async (argv: string[], tools = fakeTools()) => {
+      const io = capture();
+      const code = await runFirewall(argv, { io, run: tools.run, env: WINDOWS_ENV });
+      return { code, io, calls: tools.calls };
+    };
+    const NO_RULE = { status: 1, stdout: 'No rules match the specified criteria.\r\n' };
+    const RULE = ['advfirewall', 'firewall'];
+
+    // allow: deletes the rule (missing is fine), then adds it for TCP on the https port, the
+    // private profile only, and caddy.exe only.
+    const allowed = await firewall(
+      ['allow', '--caddy', caddy, '--data-dir', dataDir],
+      fakeTools((call) => (call.args[2] === 'delete' ? NO_RULE : undefined)),
+    );
+    expect(allowed.code, allowed.io.stderr.join('\n')).toBe(0);
+    expect(allowed.calls).toEqual([
+      { file: netsh, args: [...RULE, 'delete', 'rule', 'name=Rampart HTTPS'] },
+      {
+        file: netsh,
+        args: [
+          ...RULE,
+          'add',
+          'rule',
+          'name=Rampart HTTPS',
+          'dir=in',
+          'action=allow',
+          'protocol=TCP',
+          'localport=8443',
+          'profile=private',
+          `program=${caddy}`,
+          'enable=yes',
+        ],
+      },
+    ]);
+    // A failed add exits 1 in plain words.
+    const refused = await firewall(
+      ['allow', '--caddy', caddy, '--data-dir', dataDir],
+      fakeTools((call) =>
+        call.args[2] === 'add' ? { status: 1, stdout: 'Access is denied.' } : undefined,
+      ),
+    );
+    expect(refused.code).toBe(1);
+    expectPlain(refused.io.stderr[0]);
+    expect(refused.io.stderr.join('\n')).toContain('Access is denied.');
+    // caddy.exe must be an absolute path to a file named caddy.exe that exists, with no quote.
+    for (const bad of [
+      'caddy.exe',
+      join(work, 'other.exe'),
+      join(work, 'missing', 'caddy.exe'),
+      `${caddy}"`,
+    ]) {
+      const result = await firewall(['allow', '--caddy', bad, '--data-dir', dataDir]);
+      expect(result.code, bad).toBe(1);
+      expect(result.calls, bad).toEqual([]);
+    }
+    // No https port recorded: refused before netsh runs.
+    writeInstall(JSON.stringify({ ...SHOP_INSTALL, dataDir, ports: {} }));
+    const portless = await firewall(['allow', '--caddy', caddy, '--data-dir', dataDir]);
+    expect(portless.code).toBe(1);
+    expect(portless.calls).toEqual([]);
+
+    // remove: deletes the rule; a missing one is fine.
+    const removed = await firewall(['remove']);
+    expect(removed.code).toBe(0);
+    expect(removed.calls).toEqual([
+      { file: netsh, args: [...RULE, 'delete', 'rule', 'name=Rampart HTTPS'] },
+    ]);
+    const missing = await firewall(
+      ['remove', '--data-dir', dataDir],
+      fakeTools((call) =>
+        call.args[2] === 'delete' || call.args[2] === 'show' ? NO_RULE : undefined,
+      ),
+    );
+    expect(missing.code).toBe(0);
+    expect(missing.calls.map((call) => call.args[2])).toEqual(['delete', 'show']);
+    // A delete that fails while the rule is still there isn't.
+    const stuck = await firewall(
+      ['remove'],
+      fakeTools((call) =>
+        call.args[2] === 'delete' ? { status: 1, stdout: 'Access is denied.' } : undefined,
+      ),
+    );
+    expect(stuck.code).toBe(1);
+    expectPlain(stuck.io.stderr[0]);
   });
 });
