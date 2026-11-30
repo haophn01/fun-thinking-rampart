@@ -268,11 +268,12 @@ describePg('the installed start', () => {
   }
 
   it('an installed server starts on its limited role', { timeout: 120_000 }, async () => {
+    const PORT = 3251;
     const before = await schemaSnapshot();
     const dataDir = dataFolder();
-    const server = await startServer(installedEnv(dataDir, 3251));
+    const server = await startServer(installedEnv(dataDir, PORT));
     try {
-      const health = await fetch('http://127.0.0.1:3251/api/health');
+      const health = await fetch(`http://127.0.0.1:${String(PORT)}/api/health`);
       expect(health.status).toBe(200);
       // Every connection the server holds is the app role's.
       const roles = await asAdmin(
@@ -302,7 +303,7 @@ describePg('the installed start', () => {
     }
 
     // The next start (a reboot) reads that key, passes its lock check and changes nothing.
-    const again = await startServer(installedEnv(dataDir, 3251));
+    const again = await startServer(installedEnv(dataDir, PORT));
     await again.stop();
     expect(again.output()).toContain('database ready');
     expect(again.output()).not.toContain('created the secret key file');
