@@ -918,6 +918,9 @@ describe('the firewall rule', () => {
   });
 });
 
+/** The step files allowed to import node:child_process, each for its own no-shell runner. */
+const RUNNER_FILES = ['run.ts', 'data-folder.ts'];
+
 describe('running tools', () => {
   it('steps run Windows tools by absolute path with no shell', async () => {
     // Every command of every step, each with a fake that records what it would run.
@@ -1014,7 +1017,22 @@ describe('running tools', () => {
       expect(source, file).not.toMatch(
         /(?<![.\w])(exec|execSync|execFile|execFileSync|spawn|fork)\(/,
       );
-      if (file !== 'run.ts') expect(source, file).not.toMatch(/node:child_process/);
+      if (!/node:child_process/.test(source)) continue;
+      // A file that starts programs itself holds a runner: each spawnSync call passes
+      // `shell: false`. run.ts is M1's (its refusal of a bare name is tested above);
+      // data-folder.ts is Q1's own, because the contract has "Q1 imports nothing from M1: each
+      // file is self-contained" (database.ts uses Q1's through data-folder.ts).
+      expect(RUNNER_FILES, `${file} starts programs without a runner this test knows`).toContain(
+        file,
+      );
+      const calls = [...source.matchAll(/spawnSync\(([^;]*?)\);/gs)].map((m) => m[1] ?? '');
+      expect(calls.length, file).toBeGreaterThan(0);
+      for (const call of calls) {
+        const options = /\bSPAWN_OPTIONS\b/.test(call)
+          ? (/const SPAWN_OPTIONS = \{([\s\S]*?)\}/.exec(source)?.[1] ?? '')
+          : call;
+        expect(options, `${file}: spawnSync(${call})`).toMatch(/\bshell:\s*false\b/);
+      }
     }
   });
 });
