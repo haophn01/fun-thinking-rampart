@@ -199,7 +199,13 @@ describe('Status page', () => {
     const tiles = await screen.findByRole('list', { name: 'Checks' });
     const unsure = within(tiles).getAllByRole('listitem')[2];
     expect(unsure).toHaveAccessibleName(/—.*Couldn’t check the disk/);
-    expect(screen.getByRole('region', { name: /ALL OK/ })).toBeInTheDocument();
+    const okBlock = screen.getByRole('region', { name: /ALL OK/ });
+    // The title stays true when a check couldn't run, and the tile keeps its reason visible.
+    expect(within(okBlock).getByRole('heading', { level: 2 })).toHaveTextContent(
+      'Rampart is running',
+    );
+    expect(okBlock).toHaveTextContent('A check below couldn’t run');
+    expect(unsure).toHaveTextContent('Couldn’t check the disk');
   });
 
   it('no technical words on the main screens', async () => {

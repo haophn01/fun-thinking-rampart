@@ -273,6 +273,9 @@ describe('The first-run wizard', () => {
       'Trust-Rampart-SHOP-PC.cmd',
     );
     expect(screen.getByText('https://SHOP-PC')).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Steps for Windows' })).toHaveTextContent(
+      'choose Keep',
+    );
 
     await user.click(screen.getByRole('radio', { name: 'Mac' }));
     const mac = screen.getByRole('link', { name: 'Download for Mac' });

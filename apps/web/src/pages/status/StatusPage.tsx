@@ -120,7 +120,15 @@ export function StatusPage() {
     <section className={styles.page}>
       <h1>Status</h1>
       {answer.kind === 'ok' ? (
-        <AnswerBlock kind="ok" title="Everything is working" text="Nothing needs your attention." />
+        <AnswerBlock
+          kind="ok"
+          title="Rampart is running"
+          text={
+            status.checks.some((check) => check.state === 'na')
+              ? 'Nothing needs your attention. A check below couldn’t run; its reason is in that tile.'
+              : 'Nothing needs your attention.'
+          }
+        />
       ) : (
         <AnswerBlock
           kind="todo"
@@ -147,7 +155,7 @@ export function StatusPage() {
         ))}
       </GaugeGrid>
       <p className={styles.more}>
-        Want to use Rampart on another computer?{' '}
+        <span>Want to use Rampart on another computer?</span>
         <Link className={styles.link} to="/trust">
           Add another computer
         </Link>

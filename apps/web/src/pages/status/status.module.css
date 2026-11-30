@@ -11,6 +11,10 @@
 }
 
 .more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
   font-size: var(--rp-text-body-lg);
 }
 
@@ -31,14 +35,22 @@
 /* Inside "Details for your IT helper": copy-exact lines in Space Mono. */
 .details {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   font-family: var(--rp-font-mono);
   font-size: var(--rp-text-mono);
   overflow-wrap: anywhere;
 }
 
+/* The base paragraph rule breaks only at the end of a line: long values must wrap inside. */
+.details p {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .detailGroup {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   padding-top: 8px;
   border-top: var(--rp-rule) solid var(--rp-ink);

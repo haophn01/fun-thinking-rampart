@@ -47,9 +47,16 @@
 
 .details {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   font-family: var(--rp-font-mono);
   font-size: var(--rp-text-mono);
+  overflow-wrap: anywhere;
+}
+
+/* The base paragraph rule breaks only at the end of a line: long values must wrap inside. */
+.details p {
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 

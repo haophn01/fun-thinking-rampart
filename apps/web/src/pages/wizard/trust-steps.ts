@@ -42,7 +42,7 @@ export function trustSteps(kind: ComputerKind, facts: TrustFacts): string[] {
   switch (kind) {
     case 'windows':
       return [
-        'Press “Download for Windows” and save the file. If you aren’t on that computer, send the file to it by email, on a USB stick or in a shared folder.',
+        'Press “Download for Windows” and save the file. Your browser may ask whether to keep this file; choose Keep. If you aren’t on that computer, send the file to it by email, on a USB stick or in a shared folder.',
         `On the Windows computer, double-click the file ${windowsFile}. If Windows says it protected your PC, choose “More info”, then “Run anyway”.`,
         'Windows asks once whether to add it. Choose “Yes”.',
         `Open ${address} in your browser. A padlock next to the address means it worked.`,
