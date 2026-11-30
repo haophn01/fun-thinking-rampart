@@ -288,12 +288,17 @@ describe('hosted Postgres and object-store rules', () => {
 describe('installed mode and the database host', () => {
   const DATA_DIR = resolve(tmpdir(), 'rampart-startup-installed');
   const fipsOff = { fipsEnabled: () => false };
-  /** What the installer writes: its folder, the pages served, Postgres here without TLS. */
+  /** `url` with no password, as an installed config names its database. */
+  const withoutPassword = (url: string) => url.replace(`:${DB_PASSWORD}@`, '@');
+  /**
+   * What the installer writes: its folder, the pages served, Postgres here without TLS, and no
+   * password (it's in the locked password file).
+   */
   const safeInstalled = {
     INSTALLED: 'true',
     RAMPART_DATA_DIR: DATA_DIR,
     SERVE_WEB: 'true',
-    DATABASE_URL: NO_TLS_DB,
+    DATABASE_URL: withoutPassword(NO_TLS_DB),
   };
   /** Another computer's database, over TLS. */
   const REMOTE_TLS_DB = `postgres://rampart:${DB_PASSWORD}@db.internal:5432/rampart?sslmode=verify-full`;
@@ -336,6 +341,7 @@ describe('installed mode and the database host', () => {
       'installed-real-rate-limits',
       'installed-log-level',
       'installed-key-file-only',
+      'installed-database-url-no-password',
       'installed-no-object-store',
       'installed-database-loopback',
     ]);
@@ -346,7 +352,7 @@ describe('installed mode and the database host', () => {
       expect(rulesOf({ ...safeInstalled, LOG_LEVEL: level }), level).toEqual([]);
     }
     for (const host of ['127.0.0.1', '[::1]', 'localhost', 'LOCALHOST']) {
-      const url = `postgres://rampart:${DB_PASSWORD}@${host}:5433/rampart`;
+      const url = `postgres://rampart@${host}:5433/rampart`;
       expect(rulesOf({ ...safeInstalled, DATABASE_URL: url }), host).toEqual([]);
       expect(rulesOf({ ...safeInstalled, DATABASE_URL: `${url}?sslmode=require` })).toEqual([]);
     }
@@ -396,8 +402,13 @@ describe('installed mode and the database host', () => {
       ],
       [
         'installed-database-loopback',
-        { ...safeInstalled, DATABASE_URL: REMOTE_TLS_DB },
+        { ...safeInstalled, DATABASE_URL: withoutPassword(REMOTE_TLS_DB) },
         'INSTALLED=true needs DATABASE_URL on this computer',
+      ],
+      [
+        'installed-database-url-no-password',
+        { ...safeInstalled, DATABASE_URL: NO_TLS_DB },
+        'INSTALLED=true refuses a password in DATABASE_URL',
       ],
     ];
     for (const multiplier of ['2', '100', '1000']) {
@@ -448,6 +459,7 @@ describe('installed mode and the database host', () => {
       'installed-real-rate-limits',
       'installed-log-level',
       'installed-key-file-only',
+      'installed-database-url-no-password',
       'installed-no-object-store',
       'installed-database-loopback',
     ]);
@@ -530,7 +542,9 @@ describe('installed mode and the database host', () => {
       [],
     );
     // Installed: with installed-database-loopback, which no sslmode lifts.
-    expect(rulesOf({ ...safeInstalled, DATABASE_URL: remote('db.internal') })).toEqual([
+    expect(
+      rulesOf({ ...safeInstalled, DATABASE_URL: withoutPassword(remote('db.internal')) }),
+    ).toEqual([
       RULE,
       'installed-database-loopback',
     ]);
@@ -539,7 +553,9 @@ describe('installed mode and the database host', () => {
     for (const host of ['127.0.0.1', '[::1]', 'localhost', 'LocalHost']) {
       for (const query of ['', '?sslmode=disable', '?sslmode=prefer']) {
         expect(rulesOf({ DATABASE_URL: remote(host, query) }), host + query).toEqual([]);
-        expect(rulesOf({ ...safeInstalled, DATABASE_URL: remote(host, query) })).toEqual([]);
+        expect(
+          rulesOf({ ...safeInstalled, DATABASE_URL: withoutPassword(remote(host, query)) }),
+        ).toEqual([]);
       }
       // Hosted mode keeps hosted-database-tls, even on loopback.
       expect(rulesOf({ ...hosted, DATABASE_URL: remote(host) }), host).toEqual([
@@ -554,15 +570,50 @@ describe('installed mode and the database host', () => {
       'installed-database-loopback: INSTALLED=true needs DATABASE_URL on this computer (127.0.0.1, ::1 or localhost), TLS or not';
     for (const host of ['db.internal', '10.0.0.5', '127.0.0.2', '0.0.0.0', 'localhost.', '[::2]']) {
       for (const mode of ['require', 'verify-ca', 'verify-full']) {
-        const url = `postgres://rampart:${DB_PASSWORD}@${host}:5432/rampart?sslmode=${mode}`;
+        const url = `postgres://rampart@${host}:5432/rampart?sslmode=${mode}`;
         const error = startupError({ ...safeInstalled, DATABASE_URL: url });
         expect(error.rules, `${host} ${mode}`).toEqual([RULE]);
         expect(error.message).toContain(EXPLAIN);
-        expect(error.message).not.toContain(DB_PASSWORD);
       }
     }
     // Outside installed mode the same URLs pass.
     expect(rulesOf({ DATABASE_URL: REMOTE_TLS_DB })).toEqual([]);
+  });
+
+  it('installed mode keeps the database password out of the service file', () => {
+    const RULE = 'installed-database-url-no-password';
+    const EXPLAIN = `${RULE}: INSTALLED=true refuses a password in DATABASE_URL`;
+    // nosemgrep: generic.secrets.security.detected-generic-secret.detected-generic-secret — a made-up test value, not a secret
+    const ODD_PASSWORD = 'p@ss:w/rd#1%'; // gitleaks:allow
+    const withPassword = [
+      NO_TLS_DB,
+      `${NO_TLS_DB}?sslmode=require`,
+      `postgres://rampart_app:${DB_PASSWORD}@[::1]:41180/rampart`,
+      `postgres://rampart_app:${encodeURIComponent(ODD_PASSWORD)}@localhost/rampart`,
+    ];
+    for (const url of withPassword) {
+      const error = startupError({ ...safeInstalled, DATABASE_URL: url });
+      // Alone, naming the setting and where the password lives, never the password.
+      expect(error.rules, url).toEqual([RULE]);
+      expect(error.message, url).toContain(EXPLAIN);
+      expect(error.message, url).toContain('DATABASE_URL');
+      expect(error.message, url).toContain('database-password');
+      for (const secret of [DB_PASSWORD, ODD_PASSWORD, encodeURIComponent(ODD_PASSWORD)]) {
+        expect(error.message, url).not.toContain(secret);
+      }
+    }
+    // No password, or an empty one, passes.
+    for (const url of [
+      'postgres://rampart_app@127.0.0.1:41180/rampart',
+      'postgres://rampart_app:@127.0.0.1:41180/rampart',
+    ]) {
+      expect(rulesOf({ ...safeInstalled, DATABASE_URL: url }), url).toEqual([]);
+    }
+    // Local and hosted mode keep their passwords in the URL.
+    expect(rulesOf({ DATABASE_URL: NO_TLS_DB })).toEqual([]);
+    expect(
+      rulesOf({ HOSTED: 'true', SERVE_WEB: 'true', RAMPART_SECRET_KEY: SECRET_KEY, ...POSTGRES }),
+    ).toEqual([]);
   });
 });
 
