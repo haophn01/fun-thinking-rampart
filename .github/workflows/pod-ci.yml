@@ -159,3 +159,51 @@ jobs:
       - run: >-
           semgrep scan --config p/default --config p/typescript --config p/react
           --severity ERROR --error --metrics off
+
+  # The Windows package, from the pinned components (installer/README.md): the app folder and its
+  # own tests, then a trial Setup.exe built at two versions, installed, upgraded over itself,
+  # reinstalled and uninstalled. The install tests register a Windows service, which is safe only
+  # on a throwaway runner like this one; they refuse to run anywhere CI=true and RUNNER_OS=Windows
+  # aren't both set. Reading the code is all the job needs.
+  package:
+    name: package (windows)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          # Same as verify: the default cache would call pnpm before corepack enable.
+          package-manager-cache: false
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      # The downloads, by the pins alone; fetch.ts still checks every file's SHA-256 before use.
+      - uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: installer/.cache
+          key: installer-cache-${{ hashFiles('installer/components.json') }}
+      - run: node installer/fetch.ts
+      - run: node installer/assemble.ts
+      - run: pnpm exec vitest run --project repo tests/repo/installer-folder.test.ts
+        env:
+          RAMPART_PACKAGE_DIR: ${{ github.workspace }}\installer\out\Rampart
+      # Inno Setup in portable mode, from the verified installer in the cache, into installer\out.
+      - run: node installer/build-setup.ts --install-inno
+      - run: node installer/build-setup.ts --version 1
+      # Version 2 has another default data folder, so the upgrade shows the recorded one is kept.
+      - run: node installer/build-setup.ts --version 2 --default-data-dir "{commonappdata}\RampartTrialOther"
+      - run: pnpm exec vitest run --project repo tests/repo/installer-trial.test.ts
+        env:
+          RAMPART_TRIAL_SETUP: ${{ github.workspace }}\installer\out\setup
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: rampart-setup
+          path: |
+            installer/out/setup/*.exe
+            installer/out/setup/*.sha256
+          retention-days: 7
+          if-no-files-found: error

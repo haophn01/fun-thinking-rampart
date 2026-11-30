@@ -1,11 +1,14 @@
 // Runs the assembled app folder (`node installer/assemble.ts`) as the Windows package will: its
 // own node.exe, Postgres, Caddy and WinSW, nothing from this checkout. It runs only on Windows
 // with RAMPART_PACKAGE_DIR set to the folder (installer/out/Rampart), and never installs a
-// service: WinSW is asked only for its version, from a copy in a temp folder.
+// service: WinSW is asked only for its version, from a copy in a temp folder. The local case runs
+// the server as the Postgres superuser; the installed case does what Setup will (provision.js,
+// then migrate.js --app-role, then install.json) and runs it in installed mode on the app role.
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import {
   copyFileSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -15,6 +18,10 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { base32Decode } from '../../apps/api/src/auth/mfa/base32.ts';
+import { totpAt } from '../../apps/api/src/auth/mfa/totp.ts';
+import { CSRF_HEADER } from '../../apps/api/src/contract/common.ts';
+import { checkKeyFileLocked } from '../../apps/api/src/security/key-acl.ts';
 import { parseComponents } from '../../installer/fetch.ts';
 
 const root = join(import.meta.dirname, '..', '..');
@@ -35,6 +42,8 @@ function port(key: string, fallback: number): number {
 }
 const pgPort = port('RAMPART_PACKAGE_PG_PORT', 5444);
 const appPort = port('RAMPART_PACKAGE_APP_PORT', 3260);
+/** The installed-mode server's port: N1's own range (3270-3279). */
+const installedPort = port('RAMPART_PACKAGE_INSTALLED_PORT', 3270);
 
 const folder = (...parts: string[]) => join(packageDir, ...parts);
 const pgBin = (tool: string) => folder('pgsql', 'bin', `${tool}.exe`);
@@ -99,6 +108,139 @@ async function answers(url: string): Promise<boolean> {
   }
 }
 
+/**
+ * A cluster from the folder's own initdb in `work`, started with its own pg_ctl on loopback at
+ * `pgPort`, with a superuser `postgres` signing in by SCRAM with a password of its own, as an
+ * install's would. Stopped by the test's cleanup.
+ */
+function startCluster(work: string) {
+  const data = join(work, 'pgdata');
+  const password = randomBytes(18).toString('hex');
+  const pwfile = join(work, 'pwfile');
+  writeFileSync(pwfile, `${password}\n`);
+  const init = run(pgBin('initdb'), [
+    '-D',
+    data,
+    '-U',
+    'postgres',
+    '--pwfile',
+    pwfile,
+    '-A',
+    'scram-sha-256',
+    '-E',
+    'UTF8',
+    '--locale=C',
+  ]);
+  expect(init.status, init.out).toBe(0);
+  rmSync(pwfile);
+  const pgLog = join(work, 'pg.log');
+  const start = spawnSync(
+    pgBin('pg_ctl'),
+    ['-D', data, '-l', pgLog, '-o', `-p ${String(pgPort)} -h 127.0.0.1`, '-w', '-t', '60', 'start'],
+    // pg_ctl leaves the server running: it gets no pipe of this process to hold open.
+    { env: baseEnv(), stdio: 'ignore', timeout: 90_000 },
+  );
+  cleanups.push(() => {
+    spawnSync(pgBin('pg_ctl'), ['-D', data, '-m', 'fast', '-w', 'stop'], {
+      env: baseEnv(),
+      stdio: 'ignore',
+      timeout: 90_000,
+    });
+  });
+  const readLog = () => {
+    try {
+      return readFileSync(pgLog, 'utf8');
+    } catch {
+      return '(no log)';
+    }
+  };
+  expect(start.status, readLog()).toBe(0);
+  /** The folder's psql, as `role` (the superuser by default). */
+  const psql = (database: string, command: string, role = 'postgres', rolePassword = password) =>
+    run(
+      pgBin('psql'),
+      [
+        '-h',
+        '127.0.0.1',
+        '-p',
+        String(pgPort),
+        '-U',
+        role,
+        '-d',
+        database,
+        '-At',
+        '-v',
+        'ON_ERROR_STOP=1',
+        '-c',
+        command,
+      ],
+      { env: { PGPASSWORD: rolePassword } },
+    );
+  return { password, psql };
+}
+
+/** Starts the folder's server.js with `env`; resolves once health answers 200. */
+async function startServer(env: NodeJS.ProcessEnv, base: string, cwd: string) {
+  const server: ChildProcess = spawn(
+    folder('node', 'node.exe'),
+    [folder('app', 'api', 'dist', 'server.js')],
+    { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] },
+  );
+  let output = '';
+  server.stdout?.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));
+  server.stderr?.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));
+  const exited = new Promise<void>((resolve) => {
+    server.once('exit', () => {
+      resolve();
+    });
+  });
+  const stop = async () => {
+    if (server.exitCode === null && server.signalCode === null) {
+      server.kill();
+      await exited;
+    }
+  };
+  cleanups.push(stop);
+  let health: Response | null = null;
+  for (let tries = 0; tries < 240 && health === null; tries += 1) {
+    if (server.exitCode !== null) break;
+    health = await fetch(`${base}/api/health`).catch(() => null);
+    if (health === null) await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  expect(health?.status, output).toBe(200);
+  return { output: () => output, stop };
+}
+
+/** A client that keeps the session cookie and sends the CSRF token, as the web app does. */
+class Client {
+  private cookie = '';
+  csrf = '';
+
+  constructor(private readonly base: string) {}
+
+  cookieName(): string {
+    return this.cookie.split('=')[0] ?? '';
+  }
+
+  async send(method: string, path: string, body?: unknown) {
+    const headers: Record<string, string> = {};
+    if (this.cookie !== '') headers.cookie = this.cookie;
+    if (method !== 'GET' && this.csrf !== '') headers[CSRF_HEADER] = this.csrf;
+    if (body !== undefined) headers['content-type'] = 'application/json';
+    const response = await fetch(`${this.base}${path}`, {
+      method,
+      headers,
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    const [setCookie] = response.headers.getSetCookie();
+    if (setCookie !== undefined) this.cookie = setCookie.split(';')[0] ?? '';
+    const text = await response.text();
+    const parsed = (text === '' ? null : JSON.parse(text)) as Record<string, unknown> | null;
+    if (typeof parsed?.csrfToken === 'string') this.csrf = parsed.csrfToken;
+    return { status: response.status, body: parsed, text };
+  }
+}
+
 describe.skipIf(!runs)('the assembled app folder', () => {
   it('every bundled tool reports its pinned version', { timeout: 120_000 }, () => {
     const node = run(folder('node', 'node.exe'), ['--version']);
@@ -143,80 +285,7 @@ describe.skipIf(!runs)('the assembled app folder', () => {
     async () => {
       const before = filesUnder(packageDir);
       const work = tempDir('local');
-      const data = join(work, 'pgdata');
-      // A password of its own, so the server signs in with SCRAM as an install's would.
-      const password = randomBytes(18).toString('hex');
-      const pwfile = join(work, 'pwfile');
-      writeFileSync(pwfile, `${password}\n`);
-      const pgEnv = { PGPASSWORD: password };
-
-      // A cluster from the folder's own initdb, started with its own pg_ctl on loopback.
-      const init = run(pgBin('initdb'), [
-        '-D',
-        data,
-        '-U',
-        'postgres',
-        '--pwfile',
-        pwfile,
-        '-A',
-        'scram-sha-256',
-        '-E',
-        'UTF8',
-        '--locale=C',
-      ]);
-      expect(init.status, init.out).toBe(0);
-      rmSync(pwfile);
-      const pgLog = join(work, 'pg.log');
-      const start = spawnSync(
-        pgBin('pg_ctl'),
-        [
-          '-D',
-          data,
-          '-l',
-          pgLog,
-          '-o',
-          `-p ${String(pgPort)} -h 127.0.0.1`,
-          '-w',
-          '-t',
-          '60',
-          'start',
-        ],
-        // pg_ctl leaves the server running: it gets no pipe of this process to hold open.
-        { env: baseEnv(), stdio: 'ignore', timeout: 90_000 },
-      );
-      cleanups.push(() => {
-        spawnSync(pgBin('pg_ctl'), ['-D', data, '-m', 'fast', '-w', 'stop'], {
-          env: baseEnv(),
-          stdio: 'ignore',
-          timeout: 90_000,
-        });
-      });
-      const readLog = () => {
-        try {
-          return readFileSync(pgLog, 'utf8');
-        } catch {
-          return '(no log)';
-        }
-      };
-      expect(start.status, readLog()).toBe(0);
-      const psql = (database: string, command: string) =>
-        run(
-          pgBin('psql'),
-          [
-            '-h',
-            '127.0.0.1',
-            '-p',
-            String(pgPort),
-            '-U',
-            'postgres',
-            '-d',
-            database,
-            '-At',
-            '-c',
-            command,
-          ],
-          { env: pgEnv },
-        );
+      const { password, psql } = startCluster(work);
       const created = psql('postgres', 'create database rampart');
       expect(created.status, created.out).toBe(0);
 
@@ -295,6 +364,144 @@ describe.skipIf(!runs)('the assembled app folder', () => {
       server.kill();
       await exited;
       // A run writes nothing into the folder (Program Files, once installed).
+      expect(filesUnder(packageDir)).toEqual(before);
+    },
+  );
+
+  it(
+    'the folder runs Rampart in installed mode on its limited role',
+    { timeout: 300_000 },
+    async () => {
+      const before = filesUnder(packageDir);
+      const work = tempDir('installed');
+      const { password, psql } = startCluster(work);
+      const node = folder('node', 'node.exe');
+      const bundle = (name: string) => folder('app', 'api', 'dist', `${name}.js`);
+      const url = (role: string, secret: string, database: string) =>
+        `postgres://${role}:${secret}@127.0.0.1:${String(pgPort)}/${database}`;
+      // As Setup will: 32 to 128 letters and digits each, made here and never printed.
+      const ownerPassword = randomBytes(24).toString('hex');
+      const appPassword = randomBytes(24).toString('hex');
+      const secrets = [password, ownerPassword, appPassword];
+      const expectNoSecret = (out: string) => {
+        for (const secret of secrets)
+          expect(out.includes(secret), 'a password in the output').toBe(false);
+      };
+
+      // The folder's provision.js makes the database and the two roles.
+      const provisioned = run(
+        node,
+        [
+          bundle('provision'),
+          '--database',
+          'rampart',
+          '--owner',
+          'rampart_owner',
+          '--app',
+          'rampart_app',
+        ],
+        {
+          cwd: work,
+          env: {
+            DATABASE_ADMIN_URL: url('postgres', password, 'postgres'),
+            RAMPART_DB_OWNER_PASSWORD: ownerPassword,
+            RAMPART_DB_APP_PASSWORD: appPassword,
+          },
+        },
+      );
+      expect(provisioned.status, provisioned.out).toBe(0);
+      expect(provisioned.out).toContain('rampart_owner');
+      expect(provisioned.out).toContain('rampart_app');
+      expectNoSecret(provisioned.out);
+
+      // Its migrate.js, as the owner, migrates and grants the app role its rights.
+      const migrated = run(node, [bundle('migrate'), '--app-role', 'rampart_app'], {
+        cwd: work,
+        env: { DATABASE_URL: url('rampart_owner', ownerPassword, 'rampart') },
+      });
+      expect(migrated.status, migrated.out).toBe(0);
+      expectNoSecret(migrated.out);
+
+      // The data folder, with the install.json Setup writes.
+      const dataDir = join(work, 'data');
+      mkdirSync(join(dataDir, 'config'), { recursive: true });
+      writeFileSync(
+        join(dataDir, 'config', 'install.json'),
+        `${JSON.stringify({ schema: 1, dataDir })}\n`,
+      );
+      const temp = join(work, 'temp');
+      mkdirSync(temp);
+
+      // server.js in installed mode, as the app role. A service's environment has its own temp
+      // folder (the key's lock writes a scratch file there), and nothing else of this shell's.
+      const base = `http://127.0.0.1:${String(installedPort)}`;
+      expect(await answers(`${base}/api/health`), `something already answers on ${base}`).toBe(
+        false,
+      );
+      const server = await startServer(
+        {
+          ...baseEnv(),
+          TEMP: temp,
+          TMP: temp,
+          INSTALLED: 'true',
+          RAMPART_DATA_DIR: dataDir,
+          SERVE_WEB: 'true',
+          API_PORT: String(installedPort),
+          DATABASE_URL: url('rampart_app', appPassword, 'rampart'),
+        },
+        base,
+        work,
+      );
+      const ready = server
+        .output()
+        .split(/\r?\n/)
+        .flatMap((line) => {
+          try {
+            return [JSON.parse(line) as Record<string, unknown>];
+          } catch {
+            return [];
+          }
+        })
+        .find((line) => line.msg === 'database ready');
+      expect(ready, server.output()).toMatchObject({ mode: 'installed' });
+
+      // Setup and two-step enrolment over the api, on the Secure __Host- cookie, then Verify.
+      const admin = new Client(base);
+      const setUp = await admin.send('POST', '/api/setup', {
+        email: 'owner@shop.example',
+        displayName: 'Shop Owner',
+        password: 'installed folder passphrase 4417',
+      });
+      expect(setUp.status, setUp.text).toBe(201);
+      expect(admin.cookieName()).toBe('__Host-rampart_session');
+      const enrolment = await admin.send('POST', '/api/session/mfa/enroll');
+      expect(enrolment.status, enrolment.text).toBe(200);
+      const secret = String(enrolment.body?.secret);
+      const confirmed = await admin.send('POST', '/api/session/mfa/enroll/confirm', {
+        code: totpAt(base32Decode(secret), new Date()),
+      });
+      expect(confirmed.status, confirmed.text).toBe(200);
+      expect(confirmed.body?.mfa).toBe('none');
+      const verified = await admin.send('GET', '/api/audit/verify');
+      expect(verified.status, verified.text).toBe(200);
+      expect(verified.body).toMatchObject({ ok: true, firstBroken: null });
+      expect(Number(verified.body?.checked)).toBeGreaterThan(0);
+
+      // The folder's psql, as the app role, can't turn the audit log's guard off.
+      const disabled = psql(
+        'rampart',
+        'ALTER TABLE audit_event DISABLE TRIGGER audit_event_no_update',
+        'rampart_app',
+        appPassword,
+      );
+      expect(disabled.status, disabled.out).not.toBe(0);
+      expect(disabled.out).toContain('must be owner of table audit_event');
+
+      // The key the start made is locked to this account.
+      expect(checkKeyFileLocked(join(dataDir, 'key', 'rampart-secret.key'))).toEqual({ ok: true });
+
+      await server.stop();
+      expectNoSecret(server.output());
       expect(filesUnder(packageDir)).toEqual(before);
     },
   );

@@ -53,6 +53,15 @@ installs with `pnpm install --frozen-lockfile`, so a lockfile that disagrees wit
 `package.json` fails the build. Install with pnpm only (through corepack); never add a second
 lockfile. New versions must be at least a day old (`minimumReleaseAge` in `pnpm-workspace.yaml`).
 
+## Bundled components: pin and document together
+
+The Windows package bundles Node, Postgres, Caddy, WinSW and Inno Setup. A change to any of them
+(a version, a URL, a hash) updates `installer/components.json` and `installer/COMPONENTS.md`
+together, in the same commit: the version, the size, the SHA-256, the licence and the date its
+redistribution terms were checked. Take the SHA-256 from the vendor's published sums where there is
+one, and say so when you computed it yourself. `tests/repo/installer-components.test.ts` fails when
+the two files disagree. Run `node installer/fetch.ts` to prove the new pin downloads and verifies.
+
 ## Supply chain
 
 - **Actions are pinned by commit.** Every `uses:` in `.github/workflows/` names a full 40-hex
