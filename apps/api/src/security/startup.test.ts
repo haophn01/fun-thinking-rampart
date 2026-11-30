@@ -5,8 +5,11 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import postgres from 'postgres';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '../config';
+import { describePg, pgTestUrl } from '../testing/pg/env';
+import { createScratchDatabase, type ScratchDatabase } from '../testing/pg/scratch';
 import { assertSafeStartup, STARTUP_RULE_IDS, StartupCheckError } from './startup';
 
 const apiRoot = resolve(import.meta.dirname, '..', '..');
@@ -1040,4 +1043,87 @@ describe('server checks its bucket at startup', () => {
       expect(bucket.seen).toEqual([`HEAD /${BUCKET} signed`]);
     },
   );
+});
+
+describePg('local mode still migrates at start', () => {
+  const dirs: string[] = [];
+  const databases: ScratchDatabase[] = [];
+  afterEach(async () => {
+    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+    for (const database of databases.splice(0)) await database.drop();
+  });
+
+  it('local mode still migrates at start', { timeout: 120_000 }, async () => {
+    // An empty database: the local start migrates it and chains it, as before installed mode.
+    const database = await createScratchDatabase(pgTestUrl() ?? '', 'localstart');
+    databases.push(database);
+    const dir = mkdtempSync(join(tmpdir(), 'rampart-startup-local-'));
+    dirs.push(dir);
+    const env: Record<string, string> = {
+      PATH: process.env.PATH ?? '',
+      SYSTEMROOT: process.env.SYSTEMROOT ?? '',
+      API_PORT: '3250',
+      DATABASE_URL: database.url,
+      STORAGE_PATH: join(dir, 'files'),
+      SECRET_KEY_PATH: join(dir, 'rampart-secret.key'),
+    };
+    // The new key's lock reads its ACL through a scratch file in the temp folder.
+    for (const name of ['TEMP', 'TMP', 'TMPDIR']) {
+      const value = process.env[name];
+      if (value !== undefined) env[name] = value;
+    }
+    const child = spawn(process.execPath, ['--import', 'tsx', 'src/server.ts'], {
+      cwd: apiRoot,
+      env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const chunks: string[] = [];
+    const output = () => chunks.join('');
+    const exited = new Promise<ServerExit>((done) => {
+      child.once('error', (error) => {
+        done({ status: null, signal: null, error });
+      });
+      child.once('close', (status, signal) => {
+        done({ status, signal });
+      });
+    });
+    child.stderr.on('data', (chunk: Buffer) => chunks.push(chunk.toString()));
+    const listened = await new Promise<boolean>((done) => {
+      const timer = setTimeout(() => {
+        done(false);
+      }, 60_000);
+      child.stdout.on('data', (chunk: Buffer) => {
+        chunks.push(chunk.toString());
+        if (output().includes('Server listening')) {
+          clearTimeout(timer);
+          done(true);
+        }
+      });
+      void exited.then(() => {
+        clearTimeout(timer);
+        done(false);
+      });
+    });
+    child.kill();
+    const exit = await exited;
+    expect(listened, exitReport(exit, output())).toBe(true);
+
+    const ready = output()
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith('{'))
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .find((line) => line.msg === 'database ready');
+    expect(ready, output()).toMatchObject({ mode: 'local', tls: false });
+    const journal = JSON.parse(
+      readFileSync(join(apiRoot, 'db', 'pg', 'migrations', 'meta', '_journal.json'), 'utf8'),
+    ) as { entries: unknown[] };
+    const sql = postgres(database.url, { max: 1, onnotice: () => undefined });
+    try {
+      const [applied] = await sql<{ n: number }[]>`
+        select count(*)::int as n from drizzle.__drizzle_migrations`;
+      expect(applied?.n).toBe(journal.entries.length);
+    } finally {
+      await sql.end({ timeout: 5 });
+    }
+  });
 });
