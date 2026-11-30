@@ -1,0 +1,86 @@
+/* Get help: a plain button, and a ruled sheet under it with the helper's name and links. */
+.help {
+  position: relative;
+}
+
+.toggle {
+  min-height: var(--rp-control-min);
+  padding: 0 16px;
+  border: var(--rp-rule) solid var(--rp-ink);
+  background: var(--rp-sheet);
+  color: var(--rp-ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.toggle[aria-expanded='true'] {
+  background: var(--rp-ink);
+  color: var(--rp-sheet);
+}
+
+.toggle:focus-visible {
+  outline: var(--rp-focus-width) solid var(--rp-ink);
+  outline-offset: var(--rp-focus-offset);
+}
+
+.panel {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 20;
+  display: grid;
+  gap: 12px;
+  width: 340px;
+  max-width: calc(100vw - 32px);
+  margin-top: 8px;
+  padding: 16px;
+  border: var(--rp-rule) solid var(--rp-ink);
+  background: var(--rp-sheet);
+  color: var(--rp-ink);
+  text-align: left;
+}
+
+.panel[hidden] {
+  display: none;
+}
+
+.title {
+  font-family: var(--rp-font-mono);
+  font-size: var(--rp-text-label);
+  color: var(--rp-graphite);
+}
+
+.helper {
+  display: grid;
+  gap: 8px;
+}
+
+.name {
+  font-family: var(--rp-font-display);
+  font-size: var(--rp-text-body-lg);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.links {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--rp-control-min);
+  color: var(--rp-blue);
+  font-weight: 600;
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+
+.link:focus-visible {
+  outline: var(--rp-focus-width) solid var(--rp-ink);
+  outline-offset: var(--rp-focus-offset);
+}

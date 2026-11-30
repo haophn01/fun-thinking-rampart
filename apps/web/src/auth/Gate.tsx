@@ -1,6 +1,7 @@
 import { PRODUCT_NAME } from '@rampart/api/contract';
 import { useState, type ReactNode } from 'react';
 import { tooManyRequestsText } from '../api/too-many';
+import { GetHelp } from '../help/GetHelp';
 import { Alert, Button } from '../look';
 import { usePageTitle } from '../pages/usePageTitle';
 import { RegistrationMarks } from '../shell/RegistrationMarks';
@@ -25,6 +26,7 @@ function AuthFrame({ children }: { children: ReactNode }) {
           {PRODUCT_NAME}
           <span className={styles.tag}>CMMC L2</span>
         </span>
+        <GetHelp />
       </header>
       <main className={styles.body}>
         <div className={styles.sheet}>{children}</div>

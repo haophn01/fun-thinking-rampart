@@ -5,6 +5,10 @@
 
 .head {
   position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
   padding: 12px 48px;
   border-bottom: var(--rp-rule) solid var(--rp-ink);
 }
@@ -107,6 +111,10 @@
 }
 
 @media (max-width: 767px) {
+  .head {
+    padding: 12px 16px;
+  }
+
   .body {
     padding: 24px 16px;
   }
