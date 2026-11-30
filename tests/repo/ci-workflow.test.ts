@@ -8,6 +8,7 @@ interface Step {
   uses?: string;
   run?: string;
   if?: string;
+  shell?: string;
   with?: Record<string, unknown>;
   env?: Record<string, unknown>;
 }
@@ -532,11 +533,20 @@ describe('pod-ci workflow', () => {
       'node installer/build-setup.ts --version 1 --test-fail-at health',
       'node installer/build-setup.ts --version 1 --test-fail-at acl',
       'pnpm exec vitest run --project repo tests/repo/installer-setup.test.ts',
+      // Then the shop's first run in a browser on a fresh install, and the trust downloads it
+      // saved, checked on a fresh trust store.
+      'pnpm exec playwright install chromium',
+      'pnpm exec playwright test --config playwright.installed.config.ts',
+      'pnpm exec vitest run --project repo tests/repo/installer-https.test.ts',
+      'actions/upload-artifact',
       'actions/upload-artifact',
     ]);
     const steps = pkg.steps ?? [];
-    // Every step runs, in order; none is skipped on a condition.
-    expect(steps.map((step) => step.if)).toEqual(steps.map(() => undefined));
+    // Every step runs, in order; none is skipped on a condition but the screenshots' upload,
+    // which runs after a failure too.
+    expect(steps.map((step) => step.if)).toEqual(
+      steps.map((_, index) => (index === steps.length - 1 ? 'always()' : undefined)),
+    );
 
     const setupNode = steps[1];
     expect(String(setupNode?.with?.['node-version'])).toBe('24');
@@ -572,14 +582,29 @@ describe('pod-ci workflow', () => {
     expect(env(14)).toEqual(['RAMPART_SETUP_DIR']);
     expect(String(steps[14]?.env?.RAMPART_SETUP_DIR)).toMatch(/installer\\out\\setup$/);
     for (const [index, step] of steps.entries()) {
-      if (index !== 8 && index !== 14) expect(step.env, actions([step])[0]).toBeUndefined();
+      if (![8, 14, 16, 17].includes(index)) expect(step.env, actions([step])[0]).toBeUndefined();
     }
+    // The browser run installs again from the same Setup.exe files, and hands the trust test the
+    // downloads it saved, in the runner's own temp folder.
+    expect(env(16)).toEqual(['RAMPART_SETUP_DIR', 'RAMPART_TRUST_DOWNLOADS']);
+    expect(steps[16]?.env?.RAMPART_SETUP_DIR).toBe(steps[14]?.env?.RAMPART_SETUP_DIR);
+    expect(String(steps[16]?.env?.RAMPART_TRUST_DOWNLOADS)).toMatch(
+      /^\$\{\{\s*runner\.temp\s*\}\}\\rampart-trust$/,
+    );
+    expect(env(17)).toEqual(['RAMPART_TRUST_DOWNLOADS']);
+    expect(steps[17]?.env?.RAMPART_TRUST_DOWNLOADS).toBe(steps[16]?.env?.RAMPART_TRUST_DOWNLOADS);
     expect(pkg.env).toBeUndefined();
     expect(pkg.services).toBeUndefined();
 
+    // The browser's screenshots, after a failure too, kept 7 days.
+    const screens = steps.at(-1);
+    expect(screens?.with?.name).toBe('installed-screens');
+    expect(String(screens?.with?.path).trim()).toBe('test-results/installed/');
+    expect(screens?.with?.['retention-days']).toBe(7);
+
     // The release Setup.exe files and their SHA-256 files, never a test build's, kept 7 days; a
     // run that made none fails.
-    const upload = steps.at(-1);
+    const upload = steps.at(-2);
     expect(upload?.if).toBeUndefined();
     expect(String(upload?.with?.path).trim().split(/\r?\n/)).toEqual([
       'installer/out/setup/*.exe',

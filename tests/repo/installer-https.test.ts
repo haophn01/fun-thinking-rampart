@@ -1,0 +1,254 @@
+// The trust downloads of an installed Rampart, checked the way another computer would use them
+// (pod-ci.yml's package job, after tests/installed/wizard.spec.ts).
+//
+// The browser run saved the wizard's two downloads, "Download for Windows" (the `.cmd`) and
+// "Download for Mac" (the `.crt`), into RAMPART_TRUST_DOWNLOADS. Here a client that trusts
+// nothing but the root those files carry reaches Rampart by every name Setup gave it, with name
+// checks, and a client without it is refused.
+//
+// It runs only on a CI windows runner (CI=true, RUNNER_OS=Windows) with Rampart installed by
+// Setup.exe; with RAMPART_TRUST_DOWNLOADS set anywhere else the file fails before anything runs.
+import { spawnSync } from 'node:child_process';
+import { X509Certificate } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { request } from 'node:https';
+import { isIPv4 } from 'node:net';
+import { join, win32 } from 'node:path';
+import { checkServerIdentity, type PeerCertificate } from 'node:tls';
+import { describe, expect, it } from 'vitest';
+
+const root = join(import.meta.dirname, '..', '..');
+const REFUSAL = 'refusing to run the installed trust checks outside CI';
+
+/**
+ * The folder of saved downloads, or null to skip: only a CI windows runner, where Setup.exe
+ * installed Rampart, runs these checks. Set anywhere else, it is an error, not a skip.
+ */
+function downloadsFor(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string | null {
+  const dir = env.RAMPART_TRUST_DOWNLOADS ?? '';
+  if (dir === '') return null;
+  if (env.CI !== 'true' || env.RUNNER_OS !== 'Windows' || platform !== 'win32') {
+    throw new Error(
+      `RAMPART_TRUST_DOWNLOADS is set, but this isn't a CI windows runner (CI=true and ` +
+        `RUNNER_OS=Windows): ${REFUSAL}`,
+    );
+  }
+  return dir;
+}
+
+/**
+ * The PEM a trust `.cmd` writes: the lines its `( echo … ) > "%RAMPART_ROOT%"` block echoes, or
+ * null when the file has no such block or echoes anything but PEM lines.
+ */
+function pemOfTrustFile(text: string): string | null {
+  const lines = text.split('\r\n');
+  const open = lines.indexOf('(');
+  const close = lines.findIndex((line) => line === ') > "%RAMPART_ROOT%"');
+  if (open === -1 || close <= open) return null;
+  const echoed = lines.slice(open + 1, close).map((line) => /^echo (.*)$/.exec(line)?.[1]);
+  if (
+    echoed.some(
+      (line) => line === undefined || !/^(?:-----[A-Z ]+-----|[A-Za-z0-9+/=]+)$/.test(line),
+    )
+  ) {
+    return null;
+  }
+  return `${echoed.join('\n')}\n`;
+}
+
+/** A PEM's text with LF line ends and one final newline, to compare files as text. */
+function normalPem(text: string): string {
+  return `${text.replace(/\r\n/g, '\n').trim()}\n`;
+}
+
+describe('the trust guard and the Windows file', () => {
+  it('the installed trust checks refuse to run outside CI', { timeout: 120_000 }, () => {
+    const ci = { CI: 'true', RUNNER_OS: 'Windows' };
+    expect(downloadsFor({}, 'win32')).toBeNull();
+    expect(downloadsFor(ci, 'win32')).toBeNull();
+    expect(downloadsFor({ ...ci, RAMPART_TRUST_DOWNLOADS: 'C:\\t' }, 'win32')).toBe('C:\\t');
+    for (const [env, platform] of [
+      [{ RAMPART_TRUST_DOWNLOADS: 'C:\\t' }, 'win32'],
+      [{ RAMPART_TRUST_DOWNLOADS: 'C:\\t', CI: 'true' }, 'win32'],
+      [{ RAMPART_TRUST_DOWNLOADS: 'C:\\t', RUNNER_OS: 'Windows' }, 'win32'],
+      [{ RAMPART_TRUST_DOWNLOADS: 'C:\\t', CI: '1', RUNNER_OS: 'Windows' }, 'win32'],
+      [{ RAMPART_TRUST_DOWNLOADS: 'C:\\t', ...ci }, 'linux'],
+    ] as const) {
+      expect(() => downloadsFor(env, platform), JSON.stringify(env)).toThrow(REFUSAL);
+    }
+
+    // And as vitest runs this file: set without CI, the file fails before any check runs.
+    const env = Object.fromEntries(
+      Object.entries(process.env).filter(
+        ([name]) => !/^(CI|RUNNER_OS|GITHUB_ACTIONS)$/i.test(name) && !/^VITEST/i.test(name),
+      ),
+    );
+    const child = spawnSync(
+      process.execPath,
+      [
+        join(root, 'node_modules', 'vitest', 'vitest.mjs'),
+        'run',
+        '--project',
+        'repo',
+        'tests/repo/installer-https.test.ts',
+        '-t',
+        'after the download alone',
+      ],
+      {
+        cwd: root,
+        env: { ...env, RAMPART_TRUST_DOWNLOADS: join(root, 'no-such-folder'), NO_COLOR: '1' },
+        encoding: 'utf8',
+        timeout: 110_000,
+      },
+    );
+    const output = `${child.stdout}${child.stderr}`;
+    expect(child.status, output).not.toBe(0);
+    expect(output).toContain(REFUSAL);
+  });
+
+  it('the Windows file is read for exactly the root it echoes', () => {
+    const pem = [
+      '-----BEGIN CERTIFICATE-----',
+      'MIIBszCCAVmgAwIBAgIQ',
+      'AbC+/9=',
+      '-----END CERTIFICATE-----',
+    ];
+    const file = (body: string[]) =>
+      ['@echo off', 'setlocal', '(', ...body, ') > "%RAMPART_ROOT%"', 'pause', ''].join('\r\n');
+    expect(pemOfTrustFile(file(pem.map((line) => `echo ${line}`)))).toBe(`${pem.join('\n')}\n`);
+    // Anything else inside the block, or no block, is no root.
+    expect(pemOfTrustFile(file([...pem.map((line) => `echo ${line}`), 'echo & calc']))).toBeNull();
+    expect(pemOfTrustFile(file([...pem.map((line) => `echo ${line}`), 'del x']))).toBeNull();
+    expect(pemOfTrustFile(['@echo off', 'pause', ''].join('\r\n'))).toBeNull();
+    expect(
+      pemOfTrustFile(file(pem.map((line) => `echo ${line}`)).replace(/\r\n/g, '\n')),
+    ).toBeNull();
+    expect(normalPem('a\r\nb\r\n\r\n')).toBe('a\nb\n');
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// The checks on the installed Rampart.
+
+const dataDir = win32.join(process.env.ProgramData ?? 'C:\\ProgramData', 'Rampart');
+
+interface InstallFile {
+  ports: { https: number };
+  serverNames: string[];
+  root?: { sha1: string; sha256: string };
+}
+
+interface Saved {
+  windows: { file: string; zone: string | null };
+  other: { file: string; zone: string | null };
+  address: string;
+}
+
+interface Reached {
+  status: number | null;
+  error: string | null;
+}
+
+/**
+ * GET /api/health on the installed Rampart's HTTPS port, by `name`: an address is dialled as
+ * itself (no SNI), a name on loopback with the name as SNI. `ca` replaces Node's own roots when
+ * given; `identity` is the name the certificate is checked against (the name itself by default).
+ */
+function health(
+  name: string,
+  port: number,
+  ca: string[] | undefined,
+  identity = name,
+): Promise<Reached> {
+  return new Promise((done) => {
+    const req = request(
+      {
+        host: isIPv4(name) ? name : '127.0.0.1',
+        ...(isIPv4(name) ? {} : { servername: name }),
+        port,
+        path: '/api/health',
+        method: 'GET',
+        agent: false,
+        timeout: 30_000,
+        ...(ca === undefined ? {} : { ca }),
+        checkServerIdentity: (_host: string, cert: PeerCertificate) =>
+          checkServerIdentity(identity, cert),
+      },
+      (response) => {
+        response.resume();
+        response.on('end', () => {
+          done({ status: response.statusCode ?? null, error: null });
+        });
+      },
+    );
+    req.on('timeout', () => req.destroy(new Error('timed out')));
+    req.on('error', (error: NodeJS.ErrnoException) => {
+      done({ status: null, error: error.code ?? error.message });
+    });
+    req.end();
+  });
+}
+
+/** Errors a TLS client gives for a certificate it doesn't trust, or a name it doesn't match. */
+const NOT_TRUSTED = new Set([
+  'SELF_SIGNED_CERT_IN_CHAIN',
+  'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',
+  'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+  'DEPTH_ZERO_SELF_SIGNED_CERT',
+]);
+
+describe('the trust downloads on an installed Rampart', () => {
+  const downloads = downloadsFor(process.env, process.platform);
+  if (downloads === null) {
+    it.skip('needs RAMPART_TRUST_DOWNLOADS on a CI windows runner', () => undefined);
+    return;
+  }
+
+  it(
+    'a fresh trust store trusts Rampart after the download alone',
+    { timeout: 300_000 },
+    async () => {
+      const saved = JSON.parse(readFileSync(join(downloads, 'downloads.json'), 'utf8')) as Saved;
+      const record = JSON.parse(
+        readFileSync(win32.join(dataDir, 'config', 'install.json'), 'utf8'),
+      ) as InstallFile;
+      const cmdPath = join(downloads, saved.windows.file);
+      const crtPath = join(downloads, saved.other.file);
+      expect(existsSync(cmdPath), cmdPath).toBe(true);
+      expect(existsSync(crtPath), crtPath).toBe(true);
+
+      // The `.cmd` carries the same root as the `.crt` and the one Setup keeps for the downloads.
+      const fromCmd = pemOfTrustFile(readFileSync(cmdPath, 'latin1'));
+      expect(fromCmd, 'the .cmd echoes one PEM').not.toBeNull();
+      const pem = fromCmd ?? '';
+      expect(normalPem(readFileSync(crtPath, 'utf8'))).toBe(pem);
+      expect(
+        normalPem(readFileSync(win32.join(dataDir, 'config', 'trust', 'root.crt'), 'utf8')),
+      ).toBe(pem);
+      const rootCert = new X509Certificate(pem);
+      expect(rootCert.ca).toBe(true);
+      expect(rootCert.fingerprint256.replace(/:/g, '').toLowerCase()).toBe(record.root?.sha256);
+
+      // A client that trusts only that root reaches Rampart by every name and address Setup gave,
+      // each checked against the certificate.
+      const port = record.ports.https;
+      expect(record.serverNames.length).toBeGreaterThan(1);
+      for (const name of record.serverNames) {
+        expect(await health(name, port, [pem]), name).toEqual({ status: 200, error: null });
+      }
+
+      // Without it nothing trusts Rampart: neither Node's own roots nor an empty store.
+      const first = record.serverNames[0] ?? '';
+      for (const ca of [undefined, []]) {
+        const refused = await health(first, port, ca);
+        expect(refused.status, JSON.stringify(ca)).toBeNull();
+        expect(NOT_TRUSTED.has(refused.error ?? ''), String(refused.error)).toBe(true);
+      }
+      // With it, the names still count: a name Setup didn't give is refused.
+      const otherName = await health(first, port, [pem], 'not-rampart.example');
+      expect(otherName).toEqual({ status: null, error: 'ERR_TLS_CERT_ALTNAME_INVALID' });
+      const unserved = await health('not-rampart.example', port, [pem]);
+      expect(unserved.status).toBeNull();
+    },
+  );
+});
