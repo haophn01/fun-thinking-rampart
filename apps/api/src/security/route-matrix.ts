@@ -60,6 +60,11 @@ export interface MatrixEntry {
   sample: SampleRequest;
   /** A seeder for a route whose url names an assessment's row, or why the route has none. */
   idor: IdorSeeder | { notApplicable: string };
+  /**
+   * Set on a read that answers only on an installed Rampart: anywhere else (the matrix's own
+   * local apps) it refuses with this error, and why.
+   */
+  onlyInstalled?: { code: 'trust_unavailable'; why: string };
 }
 
 /** The only `/api` routes outside the session guard. */
@@ -81,6 +86,10 @@ const SESSION_ROUTE = { notApplicable: 'the caller’s own session, not an asses
 const USERS_GLOBAL = { notApplicable: 'users are global, not per assessment' };
 const OPS_GLOBAL = { notApplicable: 'one install-wide ops setting, not an assessment’s row' };
 const PC_GLOBAL = { notApplicable: 'the computer Rampart runs on, the same for every assessment' };
+const TRUST_INSTALLED_ONLY = {
+  code: 'trust_unavailable',
+  why: 'only an installed Rampart has a root to share; elsewhere the download is 404',
+} as const;
 const CATALOG_ID = {
   notApplicable: 'catalog ids are the same for every assessment; the row is the active one’s',
 };
@@ -576,8 +585,21 @@ export const ROUTE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
     sample: { url: '/api/ops/wizard/finish' },
     idor: OPS_GLOBAL,
   },
-  // The status page, for any signed-in user.
+  // The status page and the trust files, for any signed-in user.
   'GET /api/ops/status': { access: 'session', sample: { url: '/api/ops/status' }, idor: PC_GLOBAL },
+  'GET /api/ops/trust': { access: 'session', sample: { url: '/api/ops/trust' }, idor: PC_GLOBAL },
+  'GET /api/ops/trust/windows': {
+    access: 'session',
+    sample: { url: '/api/ops/trust/windows' },
+    idor: PC_GLOBAL,
+    onlyInstalled: TRUST_INSTALLED_ONLY,
+  },
+  'GET /api/ops/trust/root.crt': {
+    access: 'session',
+    sample: { url: '/api/ops/trust/root.crt' },
+    idor: PC_GLOBAL,
+    onlyInstalled: TRUST_INSTALLED_ONLY,
+  },
 };
 
 /** A route's matrix key, `<METHOD> <url>`. */

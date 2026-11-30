@@ -1,10 +1,13 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   PROJECT_HELP_LINKS,
+  TRUST_ROOT_URL,
+  TRUST_WINDOWS_URL,
   helpResponseSchema,
   helperResponseSchema,
   statusQuerySchema,
   statusResponseSchema,
+  trustResponseSchema,
   updateHelperRequestSchema,
   wizardResponseSchema,
   wizardStepParamSchema,
@@ -13,6 +16,7 @@ import { writeTx } from '../db';
 import { AppError } from '../errors';
 import { respond } from '../respond';
 import type { ApiDeps } from '../routes';
+import { attachmentDisposition } from '../uploads/upload';
 import {
   finishWizard,
   markWizardStep,
@@ -23,6 +27,13 @@ import {
   type WriteContext,
 } from './settings';
 import { createStatusChecks } from './status';
+import {
+  ROOT_CONTENT_TYPE,
+  readTrust,
+  trustView,
+  windowsTrustFile,
+  type TrustReady,
+} from './trust';
 
 /** Who is writing, now, from the signed-in admin's request. */
 function writeContext(deps: ApiDeps, request: FastifyRequest): WriteContext {
@@ -31,10 +42,37 @@ function writeContext(deps: ApiDeps, request: FastifyRequest): WriteContext {
   return { actorUserId, at: deps.now(), requestId: request.id, log: request.log };
 }
 
+/** The trust files when they can be shared; otherwise 404 `trust_unavailable`. */
+function readyTrust(deps: ApiDeps, request: FastifyRequest): TrustReady {
+  const state = readTrust(deps.config, request.log);
+  if (!state.available) {
+    throw new AppError(
+      'trust_unavailable',
+      'Rampart has nothing to share with other computers yet.',
+      {
+        details: { reason: state.reason },
+      },
+    );
+  }
+  return state;
+}
+
+/** Answers 200 with `text` as a download that is never cached. */
+function sendDownload(reply: FastifyReply, text: string, fileName: string, contentType: string) {
+  const body = Buffer.from(text, 'latin1');
+  return reply
+    .code(200)
+    .header('content-type', contentType)
+    .header('content-disposition', attachmentDisposition(fileName))
+    .header('content-length', String(body.length))
+    .header('cache-control', 'no-store')
+    .send(body);
+}
+
 /**
  * The ops api (`/api/ops/*`), registered inside the session guard: Get help for anyone, signed
- * out too; the helper and the first-run wizard for admins; the status page for any signed-in
- * user.
+ * out too; the helper and the first-run wizard for admins; the status page and the trust files
+ * for any signed-in user.
  */
 export function registerOpsRoutes(app: FastifyInstance, deps: ApiDeps): void {
   const status = createStatusChecks({ config: deps.config, machine: deps.machine, now: deps.now });
@@ -76,5 +114,24 @@ export function registerOpsRoutes(app: FastifyInstance, deps: ApiDeps): void {
   app.get('/api/ops/status', async (request) => {
     const { fresh } = statusQuerySchema.parse(request.query);
     return respond(statusResponseSchema, await status.read({ fresh, log: request.log }));
+  });
+
+  app.get('/api/ops/trust', (request) =>
+    respond(trustResponseSchema, trustView(readTrust(deps.config, request.log))),
+  );
+
+  app.get(TRUST_WINDOWS_URL, (request, reply) => {
+    const ready = readyTrust(deps, request);
+    return sendDownload(
+      reply,
+      windowsTrustFile(ready),
+      ready.windowsFile,
+      'application/octet-stream',
+    );
+  });
+
+  app.get(TRUST_ROOT_URL, (request, reply) => {
+    const ready = readyTrust(deps, request);
+    return sendDownload(reply, ready.pem, ready.otherFile, ROOT_CONTENT_TYPE);
   });
 }
