@@ -11,7 +11,7 @@ import {
   trustResponseSchema,
   type TrustResponse,
 } from '../contract';
-import { createHarness, type Client, type Harness } from '../testing/harness';
+import { ADMIN, createHarness, type Client, type Harness } from '../testing/harness';
 
 const TRUST = '/api/ops/trust';
 
@@ -116,8 +116,13 @@ const sha256Of = (pem: string) =>
 const sha1Of = (pem: string) =>
   createHash('sha1').update(new X509Certificate(pem).raw).digest('hex');
 
+/** When ROOT is valid, from its own dates: the tests run inside them unless they say otherwise. */
+const ROOT_FROM = new X509Certificate(ROOT).validFromDate;
+const ROOT_TO = new X509Certificate(ROOT).validToDate;
+const IN_ROOT_DATES = new Date(ROOT_FROM.getTime() + 30 * 86_400_000);
+
 async function world(env: Record<string, string> = {}): Promise<{ h: Harness; admin: Client }> {
-  const h = await createHarness({ env });
+  const h = await createHarness({ env, start: IN_ROOT_DATES });
   harnesses.push(h);
   const admin = await h.setupAdmin();
   return { h, admin };
@@ -284,6 +289,34 @@ describe('the trust files', () => {
       const logged = h.logs.slice(before).filter((line) => line.msg === 'trust files not ready');
       expect(logged.length, name).toBeGreaterThan(0);
       expect(JSON.stringify(logged), name).not.toContain('MIIB');
+    }
+
+    // A root outside its dates is not ready either: a second before it starts, or after it ends.
+    // Each date gets a new sign-in, as no session lasts across years.
+    folder.install();
+    folder.root(ROOT);
+    const SECOND = 1000;
+    const dates: [string, Date, boolean][] = [
+      ['a second before it starts', new Date(ROOT_FROM.getTime() - SECOND), false],
+      ['the second it starts', ROOT_FROM, true],
+      ['the second it ends', ROOT_TO, true],
+      ['a second after it ends', new Date(ROOT_TO.getTime() + SECOND), false],
+    ];
+    for (const [name, at, ready] of dates) {
+      h.clock.set(at);
+      const signedIn = await h.signIn(ADMIN.email, ADMIN.password);
+      const before = h.logs.length;
+      const answer = trustOf(await signedIn.get(TRUST));
+      if (ready) {
+        expect(answer.available, name).toBe(true);
+        expect((await signedIn.get(TRUST_ROOT_URL)).statusCode, name).toBe(200);
+        continue;
+      }
+      expect(answer, name).toEqual({ available: false, reason: 'not_ready' });
+      expectUnavailable(await signedIn.get(TRUST_WINDOWS_URL));
+      expectUnavailable(await signedIn.get(TRUST_ROOT_URL));
+      const logged = h.logs.slice(before).filter((line) => line.msg === 'trust files not ready');
+      expect(JSON.stringify(logged), name).toContain('validity dates');
     }
   });
 

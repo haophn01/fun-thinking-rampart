@@ -41,8 +41,12 @@ export interface TrustLog {
 const ONE_PEM =
   /^-----BEGIN CERTIFICATE-----\n(?:[A-Za-z0-9+/=]{1,76}\n)+-----END CERTIFICATE-----\n?$/;
 
-/** The root as Rampart serves it, or what is wrong with the file (never its content). */
-function readRoot(path: string): { pem: string; sha256: string } | { problem: string } {
+/**
+ * The root as Rampart serves it, or what is wrong with the file (never its content). A root that
+ * isn't valid at `now` (before its start or after its end, both inclusive) is refused: no
+ * computer would accept what it signs, so handing it out would only fail later.
+ */
+function readRoot(path: string, now: Date): { pem: string; sha256: string } | { problem: string } {
   let text: string;
   try {
     text = readFileSync(path, 'latin1');
@@ -64,6 +68,13 @@ function readRoot(path: string): { pem: string; sha256: string } | { problem: st
   if (!x509.ca || !x509.checkIssued(x509) || !x509.verify(x509.publicKey)) {
     return { problem: 'is not a self-signed CA certificate' };
   }
+  const from = x509.validFromDate;
+  const to = x509.validToDate;
+  if (now.getTime() < from.getTime() || now.getTime() > to.getTime()) {
+    return {
+      problem: `is outside its validity dates (${from.toISOString()} to ${to.toISOString()})`,
+    };
+  }
   const lines = x509.raw.toString('base64').match(/.{1,64}/g) ?? [];
   return {
     pem: ['-----BEGIN CERTIFICATE-----', ...lines, '-----END CERTIFICATE-----', ''].join('\n'),
@@ -74,9 +85,9 @@ function readRoot(path: string): { pem: string; sha256: string } | { problem: st
 /**
  * Whether the trust files can be shared, from install.json and the root's copy. Anything but an
  * installed Rampart is `not_installed`; an installed one missing its names, its HTTPS port or a
- * good root is `not_ready`, logged with the reason.
+ * good root (valid at `now`, the app clock) is `not_ready`, logged with the reason.
  */
-export function readTrust(config: Config, log: TrustLog): TrustState {
+export function readTrust(config: Config, log: TrustLog, now: Date): TrustState {
   if (!config.installed || config.dataDir === null) {
     return { available: false, reason: 'not_installed' };
   }
@@ -94,7 +105,7 @@ export function readTrust(config: Config, log: TrustLog): TrustState {
   if (first === undefined) return notReady('install.json has no valid server name');
   if (ports.https === null) return notReady('install.json has no valid https port');
   const path = trustRootPath(config.dataDir);
-  const root = readRoot(path);
+  const root = readRoot(path, now);
   if ('problem' in root) return notReady(`${path} ${root.problem}`);
   return {
     available: true,

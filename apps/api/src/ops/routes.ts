@@ -44,7 +44,7 @@ function writeContext(deps: ApiDeps, request: FastifyRequest): WriteContext {
 
 /** The trust files when they can be shared; otherwise 404 `trust_unavailable`. */
 function readyTrust(deps: ApiDeps, request: FastifyRequest): TrustReady {
-  const state = readTrust(deps.config, request.log);
+  const state = readTrust(deps.config, request.log, deps.now());
   if (!state.available) {
     throw new AppError(
       'trust_unavailable',
@@ -117,7 +117,7 @@ export function registerOpsRoutes(app: FastifyInstance, deps: ApiDeps): void {
   });
 
   app.get('/api/ops/trust', (request) =>
-    respond(trustResponseSchema, trustView(readTrust(deps.config, request.log))),
+    respond(trustResponseSchema, trustView(readTrust(deps.config, request.log, deps.now()))),
   );
 
   app.get(TRUST_WINDOWS_URL, (request, reply) => {
