@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, normalize } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -6,6 +6,32 @@ const root = join(import.meta.dirname, '..', '..');
 
 const INSTALLED_DOC = 'pod-docs/feature-details/installed-mode.md';
 const BRIEF = 'pod-docs/codebase-structure.md';
+/** The installer sprint's docs: the brief and the four feature docs it touches. */
+const INSTALLER_DOCS = [
+  BRIEF,
+  INSTALLED_DOC,
+  'pod-docs/feature-details/first-run-wizard.md',
+  'pod-docs/feature-details/status-page.md',
+  'pod-docs/feature-details/setup-and-sign-in.md',
+] as const;
+/** Folders the build makes and git ignores: a doc may name them, and a clean clone has none. */
+const GENERATED_PREFIXES = [
+  'installer/.cache',
+  'installer/out',
+  'apps/api/dist',
+  'apps/web/dist',
+  'apps/api/data',
+  'node_modules',
+];
+
+/** `sslmode` values: hyphenated words that a paragraph about startup rules may name. */
+const NOT_RULES = new Set(['verify-ca', 'verify-full']);
+
+/** A path written out in full from the repo root: its first folder is one the repo has. */
+function startsAtRepoRoot(path: string): boolean {
+  const top = path.split('/')[0] ?? '';
+  return top !== '' && !top.startsWith('@') && readdirSync(root).includes(top);
+}
 /** Where startup rules are defined: static ones as `id: '<rule>'`, runtime ones as a quoted code. */
 const STARTUP = 'apps/api/src/security/startup.ts';
 const INSTALLED_START = 'apps/api/src/security/installed-start.ts';
@@ -136,6 +162,49 @@ describe('the installed-mode docs', () => {
     );
     for (const id of installedOnly) {
       if (!named.has(id)) problems.push(`${INSTALLED_DOC}: does not name ${id}`);
+    }
+    expect(problems).toEqual([]);
+  });
+
+  it('the installer docs cite only what exists', () => {
+    const { staticIds, runtimeIds } = definedInstalledRules();
+    const defined = new Set([...staticIds, ...runtimeIds]);
+    const problems: string[] = [];
+    for (const doc of INSTALLER_DOCS) {
+      if (!existsSync(join(root, doc))) {
+        problems.push(`${doc}: does not exist`);
+        continue;
+      }
+      const text = read(doc);
+      if (/arrives? with N1/i.test(text)) problems.push(`${doc}: still says "arrives with N1"`);
+
+      for (const path of backticked(text).filter(looksLikeRepoPath).filter(startsAtRepoRoot)) {
+        if (GENERATED_PREFIXES.some((prefix) => path.startsWith(prefix))) continue;
+        const problem = pathProblem(path);
+        if (problem !== null) problems.push(`${doc}: ${problem}`);
+      }
+      for (const m of text.matchAll(/\]\((?!https?:|#)([^)#\s]+)(?:#[^)]*)?\)/g)) {
+        const target = m[1] ?? '';
+        if (!existsSync(join(root, dirname(doc), target))) {
+          problems.push(`${doc}: ${target}: link target does not exist`);
+        }
+      }
+      for (const ref of testRefs(text)) {
+        const full = join(root, ref.file);
+        if (!existsSync(full) || !statSync(full).isFile()) {
+          problems.push(`${doc}: ${ref.file}: test file does not exist`);
+          continue;
+        }
+        const source = readFileSync(full, 'utf8');
+        if (!["'", '"', '`'].some((q) => source.includes(`${q}${ref.name}${q}`))) {
+          problems.push(`${doc}: ${ref.file}: no test named "${ref.name}"`);
+        }
+      }
+      for (const id of namedRules(text)) {
+        if (!defined.has(id) && !NOT_RULES.has(id)) {
+          problems.push(`${doc}: ${id} is not a startup rule`);
+        }
+      }
     }
     expect(problems).toEqual([]);
   });
