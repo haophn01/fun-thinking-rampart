@@ -10,7 +10,15 @@
 // Setup.exe; with RAMPART_TRUST_DOWNLOADS set anywhere else the file fails before anything runs.
 import { spawnSync } from 'node:child_process';
 import { X509Certificate } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { request } from 'node:https';
 import { isIPv4 } from 'node:net';
 import { join, win32 } from 'node:path';
@@ -131,6 +139,8 @@ describe('the trust guard and the Windows file', () => {
 // The checks on the installed Rampart.
 
 const dataDir = win32.join(process.env.ProgramData ?? 'C:\\ProgramData', 'Rampart');
+const system32 = (tool: string) =>
+  win32.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', tool);
 
 interface InstallFile {
   ports: { https: number };
@@ -251,4 +261,148 @@ describe('the trust downloads on an installed Rampart', () => {
       expect(unserved.status).toBeNull();
     },
   );
+
+  // The `.cmd` itself, as a shop runs it: opened from Windows (a double-click), carrying the
+  // internet zone's mark an emailed or downloaded file gets. A watcher on this runner's desktop
+  // reports every window Windows shows, takes a screenshot of each, and answers the two questions
+  // a shop answers: "Run" on the open-file warning, "Yes" on Windows' own question. The root must
+  // then be in this user's Root store, and nowhere else changed.
+  it(
+    'the Windows file makes this user trust Rampart once Windows asks',
+    { timeout: 300_000 },
+    () => {
+      const saved = JSON.parse(readFileSync(join(downloads, 'downloads.json'), 'utf8')) as Saved;
+      console.log(`what the browser marked on its downloads: ${JSON.stringify(saved, null, 2)}`);
+      const record = JSON.parse(
+        readFileSync(win32.join(dataDir, 'config', 'install.json'), 'utf8'),
+      ) as InstallFile;
+      const sha1 = record.root?.sha1 ?? '';
+      expect(sha1).toMatch(/^[0-9a-f]{40}$/);
+      const userRoot = () =>
+        spawnSync(system32('certutil.exe'), ['-user', '-store', 'Root', sha1], {
+          encoding: 'utf8',
+          windowsHide: true,
+          timeout: 60_000,
+        }).status;
+      expect(userRoot(), 'not yet trusted for this user').not.toBe(0);
+
+      // A copy of the download with the internet zone's mark, as an emailed file has.
+      const work = mkdtempSync(join(tmpdir(), 'rampart-trust-run-'));
+      const cmd = join(work, saved.windows.file);
+      copyFileSync(join(downloads, saved.windows.file), cmd);
+      writeFileSync(
+        `${cmd}:Zone.Identifier`,
+        `[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=${saved.address}/api/ops/trust/windows\r\n`,
+      );
+      const watcher = join(work, 'watch.ps1');
+      writeFileSync(watcher, WATCHER);
+      const shots = join(root, 'test-results', 'installed', 'screens');
+      mkdirSync(shots, { recursive: true });
+      const ran = spawnSync(
+        system32('WindowsPowerShell\\v1.0\\powershell.exe'),
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-ExecutionPolicy',
+          'Bypass',
+          '-File',
+          watcher,
+          '-Target',
+          cmd,
+          '-Shots',
+          shots,
+          '-Sha1',
+          sha1,
+        ],
+        { encoding: 'utf8', windowsHide: true, timeout: 240_000 },
+      );
+      const said = `${ran.stdout}${ran.stderr}`;
+      console.log(`what Windows showed when the file was opened:\n${said}`);
+      expect(ran.status, said).toBe(0);
+      // Windows asked once, and the shop's Yes added the root for this user.
+      expect(said.match(/^asked: Security Warning$/gm), said).toHaveLength(1);
+      expect(userRoot(), said).toBe(0);
+    },
+  );
 });
+
+/**
+ * The desktop watcher (Windows PowerShell): opens `-File` as a double-click does, then for up to
+ * 120 s lists each new window on the desktop (title, class, program) with a screenshot, answers
+ * "Run" on the open-file warning and "Yes" on Windows' "Security Warning" question, and ends
+ * once the root `-Sha1` is in this user's Root store and the file's window waits at its pause.
+ * Only the processes it started are stopped. Its lines: `window: …`, `asked: …`, `done`.
+ */
+const WATCHER = String.raw`param([string]$Target, [string]$Shots, [string]$Sha1)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class Desk {
+  public delegate bool Each(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Each f, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr p, Each f, IntPtr l);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] static extern int GetDlgCtrlID(IntPtr h);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  public static string Text(IntPtr h) { var s = new StringBuilder(512); GetWindowText(h, s, 512); return s.ToString(); }
+  public static string Kind(IntPtr h) { var s = new StringBuilder(256); GetClassName(h, s, 256); return s.ToString(); }
+  public static uint Owner(IntPtr h) { uint p; GetWindowThreadProcessId(h, out p); return p; }
+  public static List<IntPtr> Windows() { var l = new List<IntPtr>(); EnumWindows((h, x) => { if (IsWindowVisible(h)) l.Add(h); return true; }, IntPtr.Zero); return l; }
+  public static List<IntPtr> Children(IntPtr p) { var l = new List<IntPtr>(); EnumChildWindows(p, (h, x) => { l.Add(h); return true; }, IntPtr.Zero); return l; }
+  // A button's click, as its dialog gets it: WM_COMMAND with the button's id, BN_CLICKED.
+  public static bool Press(IntPtr dialog, string label) {
+    foreach (var c in Children(dialog)) {
+      if (Kind(c) == "Button" && Text(c).Replace("&", "") == label) {
+        return PostMessage(dialog, 0x0111, (IntPtr)GetDlgCtrlID(c), c);
+      }
+    }
+    return false;
+  }
+}
+'@
+function Shot([string]$name) {
+  $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+  $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+  $bmp.Save((Join-Path $Shots ($name + '.png')))
+  $g.Dispose(); $bmp.Dispose()
+}
+function Trusted { [bool](Get-ChildItem Cert:\CurrentUser\Root | Where-Object { $_.Thumbprint -eq $Sha1.ToUpperInvariant() }) }
+$before = @{}; foreach ($h in [Desk]::Windows()) { $before[[string]$h] = $true }
+# Opened from another process, as Explorer would: a warning Windows shows while opening it blocks
+# its opener until answered, and this watcher must stay free to answer it.
+$opener = Start-Process -PassThru -WindowStyle Hidden -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList @('-NoProfile', '-NonInteractive', '-Command', ("Start-Process -FilePath '" + $Target + "'"))
+'opened: ' + $Target
+$seen = @{}; $shot = 0; $answered = @{}
+$until = (Get-Date).AddSeconds(120)
+while ((Get-Date) -lt $until) {
+  foreach ($h in [Desk]::Windows()) {
+    $key = [string]$h
+    if ($before.ContainsKey($key)) { continue }
+    $title = [Desk]::Text($h); $kind = [Desk]::Kind($h)
+    $program = (Get-Process -Id ([Desk]::Owner($h)) -ErrorAction SilentlyContinue).ProcessName
+    $line = 'window: [' + $title + '] class=' + $kind + ' program=' + $program
+    if (-not $seen.ContainsKey($line)) { $seen[$line] = $true; $line; $shot += 1; Shot ('trust-run-' + $shot) }
+    if ($answered.ContainsKey($key)) { continue }
+    if ($title -eq 'Security Warning' -and [Desk]::Press($h, 'Yes')) { 'asked: Security Warning'; $answered[$key] = $true }
+    elseif ($title -like 'Open File*' -and [Desk]::Press($h, 'Run')) { 'asked: ' + $title; $answered[$key] = $true }
+  }
+  if (Trusted) { Start-Sleep -Seconds 3; $shot += 1; Shot ('trust-run-' + $shot); break }
+  Start-Sleep -Milliseconds 500
+}
+'trusted: ' + (Trusted)
+# Only what this run started: the opener, and the file's own window waiting at its pause.
+$ours = @($opener.Id) + @(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($Target) } | ForEach-Object { $_.ProcessId })
+foreach ($id in ($ours | Sort-Object -Unique)) {
+  if ($id -ne $PID) { & "$env:SystemRoot\System32\taskkill.exe" /F /T /PID $id 2>&1 | Out-Null }
+}
+if (Trusted) { 'done'; exit 0 } else { exit 1 }
+`;
