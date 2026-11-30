@@ -1,0 +1,64 @@
+name: probe-diag (throwaway)
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: as the runner
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force C:\probe-diag | Out-Null
+          & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$env:GITHUB_WORKSPACE\diag\run.ps1" -Out C:\probe-diag\runner.txt
+          Get-Content C:\probe-diag\runner.txt
+      - name: as a service virtual account
+        shell: pwsh
+        run: |
+          node installer/fetch.ts --only winsw
+          $dir = 'C:\probe-diag'
+          New-Item -ItemType Directory -Force "$dir\svc", "$dir\temp", "$dir\logs" | Out-Null
+          Copy-Item installer\.cache\winsw\WinSW-x64.exe "$dir\svc\ProbeDiag.exe"
+          Copy-Item diag\run.ps1 "$dir\run.ps1"
+          $xml = @"
+          <service>
+            <id>ProbeDiag</id>
+            <name>ProbeDiag</name>
+            <description>throwaway</description>
+            <executable>C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe</executable>
+            <arguments>-NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:\probe-diag\run.ps1 -Out C:\probe-diag\service.txt</arguments>
+            <workingdirectory>C:\probe-diag</workingdirectory>
+            <startmode>Manual</startmode>
+            <serviceaccount>
+              <domain>NT SERVICE</domain>
+              <user>ProbeDiag</user>
+            </serviceaccount>
+            <env name="TEMP" value="C:\probe-diag\temp" />
+            <env name="TMP" value="C:\probe-diag\temp" />
+            <logpath>C:\probe-diag\logs</logpath>
+          </service>
+          "@
+          Set-Content -Path "$dir\svc\ProbeDiag.xml" -Value $xml -Encoding utf8
+          & "$dir\svc\ProbeDiag.exe" install
+          icacls $dir /grant "NT SERVICE\ProbeDiag:(OI)(CI)M" | Out-Null
+          sc.exe qc ProbeDiag
+          & "$dir\svc\ProbeDiag.exe" start
+          $until = (Get-Date).AddMinutes(20)
+          while ((Get-Date) -lt $until) {
+            if ((Test-Path "$dir\service.txt") -and ((Get-Content "$dir\service.txt") -contains 'DONE')) { break }
+            Start-Sleep -Seconds 5
+          }
+          Get-Content "$dir\service.txt"
+          Get-ChildItem "$dir\logs" | ForEach-Object { "--- $($_.Name)"; Get-Content $_.FullName -Tail 40 }
+          & "$dir\svc\ProbeDiag.exe" stop
+          & "$dir\svc\ProbeDiag.exe" uninstall
