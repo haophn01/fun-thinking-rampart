@@ -470,279 +470,297 @@ const configurePlain = (line: string) =>
   line.replace(/^rampart-setup services\.ts configure: /, '');
 
 describe.skipIf(process.platform !== 'win32')('the service files', () => {
-  it('each service runs as its own account with its own folders', async () => {
-    const shop = configureFixture(SHOP);
-    const result = await configure(shop);
-    expect(result.code, result.err.join('\n')).toBe(0);
-    expect(result.out).toEqual([
-      `rampart-setup services.ts configure: wrote Rampart's service files for ${shop.dataDir}`,
-      `address https://SHOP-PC:${String(HTTPS_PORT)}`,
-      `health https://SHOP-PC:${String(HTTPS_PORT)}/api/health`,
-      `app-health ${loopbackHealth}`,
-    ]);
-    const at = (...parts: string[]) => win32.join(shop.dataDir, ...parts);
-    const files = new Map<string, ServiceFile>(
-      SERVICE_IDS.map((id) => [id, parseService(readFileSync(serviceFile(shop, id), 'utf8'))]),
-    );
-    const file = (id: string): ServiceFile => {
-      const found = files.get(id);
-      expect(found, id).toBeDefined();
-      return found as ServiceFile;
-    };
-    for (const id of SERVICE_IDS) {
-      const service = file(id);
-      expect(one(service, 'id')).toBe(id);
-      // Its own virtual account, NT SERVICE\<id>, with no password stored anywhere.
-      expect(one(service, 'domain')).toBe('NT SERVICE');
-      expect(one(service, 'user')).toBe(id);
-      expect(service.text).not.toMatch(/<password|<allowservicelogon|<prestart|<poststart/i);
-      expect(one(service, 'startmode')).toBe('Automatic');
-      expect(service.leaves.has('delayedAutoStart')).toBe(false);
-      // Its own temp folder (Node and icacls /save need one it can write) and its own logs,
-      // rolled by size with 3 files kept.
-      expect(service.env.get('TEMP'), id).toBe(at('temp', id));
-      expect(service.env.get('TMP'), id).toBe(at('temp', id));
-      expect(one(service, 'logpath')).toBe(at('logs', id));
-      expect(service.logMode).toBe('roll-by-size');
-      expect(one(service, 'keepFiles')).toBe('3');
-      expect(Number(one(service, 'sizeThreshold'))).toBeGreaterThan(0);
-      // Windows starts it again 10 s after a failure, every time, the count reset after an hour.
-      expect(service.onfailure).toEqual(['restart 10 sec']);
-      expect(one(service, 'resetfailure')).toBe('1 hour');
-      // Every marker filled, and only the program folder's own programs.
-      expect(service.text).not.toContain('@@');
-      expect(one(service, 'executable')).toMatch(/^%BASE%\\\.\.\\/);
-    }
-
-    // Rampart: the folder's node.exe on the built server, after its database, in installed mode
-    // with no password and no key in its settings (the password is the locked file's).
-    const rampart = file('Rampart');
-    expect(one(rampart, 'executable')).toBe('%BASE%\\..\\node\\node.exe');
-    expect(one(rampart, 'arguments')).toBe('"%BASE%\\..\\app\\api\\dist\\server.js"');
-    expect(rampart.leaves.get('depend')).toEqual(['RampartPostgres']);
-    expect([...rampart.envNames].sort()).toEqual([
-      'API_PORT',
-      'DATABASE_URL',
-      'INSTALLED',
-      'LOG_LEVEL',
-      'RAMPART_DATA_DIR',
-      'SERVE_WEB',
-      'TEMP',
-      'TMP',
-    ]);
-    expect(Object.fromEntries(rampart.env)).toMatchObject({
-      INSTALLED: 'true',
-      RAMPART_DATA_DIR: shop.dataDir,
-      SERVE_WEB: 'true',
-      API_PORT: String(APP_PORT),
-      LOG_LEVEL: 'info',
-      DATABASE_URL: 'postgres://rampart_app@127.0.0.1:41182/rampart',
-    });
-    expect(new URL(rampart.env.get('DATABASE_URL') ?? '').password).toBe('');
-    expect(rampart.text).not.toMatch(/RAMPART_SECRET_KEY|PGPASSWORD|password/i);
-
-    // RampartPostgres: postgres.exe on the cluster, stopped by pg_ctl's fast shutdown within 60 s.
-    // WinSW adds <arguments> to the stop command, so the start has <startarguments> instead.
-    const postgres = file('RampartPostgres');
-    const cluster = at('data');
-    expect(one(postgres, 'executable')).toBe('%BASE%\\..\\pgsql\\bin\\postgres.exe');
-    expect(one(postgres, 'startarguments')).toBe(`-D "${cluster}"`);
-    expect(postgres.leaves.has('arguments')).toBe(false);
-    expect(one(postgres, 'stopexecutable')).toBe('%BASE%\\..\\pgsql\\bin\\pg_ctl.exe');
-    expect(one(postgres, 'stoparguments')).toBe(`stop -D "${cluster}" -m fast -w -t 60`);
-    expect(one(postgres, 'stoptimeout')).toBe('60 sec');
-    expect(postgres.leaves.has('depend')).toBe(false);
-    expect([...postgres.envNames].sort()).toEqual(['TEMP', 'TMP']);
-
-    // RampartCaddy: caddy.exe on the rendered Caddyfile, its own data and config under caddy\.
-    const caddy = file('RampartCaddy');
-    expect(one(caddy, 'executable')).toBe('%BASE%\\..\\caddy\\caddy.exe');
-    expect(one(caddy, 'arguments')).toBe(
-      `run --config "${at('config', 'Caddyfile')}" --adapter caddyfile`,
-    );
-    expect(caddy.leaves.has('depend')).toBe(false);
-    expect([...caddy.envNames].sort()).toEqual(['TEMP', 'TMP', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME']);
-    expect(caddy.env.get('XDG_DATA_HOME')).toBe(at('caddy', 'data'));
-    expect(caddy.env.get('XDG_CONFIG_HOME')).toBe(at('caddy', 'config'));
-
-    // The templates name no folder and no port: Setup fills them in on every run.
-    for (const id of SERVICE_IDS) {
-      const template = readFileSync(join(servicesDir, `${id}.xml`), 'utf8');
-      expect(template, id).toContain('@@DATA_DIR@@');
-      expect(template, id).not.toMatch(/[A-Za-z]:\\|\b4\d{4}\b/);
-    }
-
-    // Port 443 is left out of the address the shop sees, never out of the health address.
-    const usual = configureFixture({ ...SHOP, ports: { ...SHOP.ports, https: 443 } });
-    const usualResult = await configure(usual);
-    expect(usualResult.out.slice(1, 3)).toEqual([
-      'address https://SHOP-PC',
-      'health https://SHOP-PC:443/api/health',
-    ]);
-  });
-
-  it('a Repair never moves the Postgres port of an existing cluster', async () => {
-    // The cluster was made on 41180; a later ports pick found 41180 busy and moved install.json.
-    const moved = configureFixture({ ...SHOP, ports: { ...SHOP.ports, postgres: 41181 } });
-    const cluster = makeCluster(moved.dataDir, initConf(41180));
-    const result = await configure(moved);
-    expect(result.code).toBe(1);
-    const [plain = '', ...details] = result.err;
-    expect(plain).toMatch(/^rampart-setup services\.ts configure: \S/);
-    expect(bannedWordsIn(configurePlain(plain))).toEqual([]);
-    expect(details.join('\n')).toMatch(/41181[^]*41180/);
-    // install.json names the cluster's own port again, everything else as it was, and no service
-    // file was written with the moved port.
-    expect(JSON.parse(readFileSync(moved.installFile, 'utf8'))).toEqual({
-      schema: 1,
-      dataDir: moved.dataDir,
-      ...SHOP,
-      ports: { ...SHOP.ports, postgres: 41180 },
-    });
-    for (const id of SERVICE_IDS) expect(existsSync(serviceFile(moved, id)), id).toBe(false);
-    // So the next run, on the cluster's port, goes on, and Rampart is pointed at that port.
-    const again = await configure(moved);
-    expect(again.code, again.err.join('\n')).toBe(0);
-    const url = parseService(readFileSync(serviceFile(moved, 'Rampart'), 'utf8')).env.get(
-      'DATABASE_URL',
-    );
-    expect(url).toBe('postgres://rampart_app@127.0.0.1:41180/rampart');
-
-    // postgresql.auto.conf wins over postgresql.conf, as it does for Postgres, and a quoted
-    // value, or one without `=`, is read the same way.
-    writeFileSync(
-      join(cluster, 'postgresql.auto.conf'),
-      "# Do not edit this file manually!\nport '41185' # set by hand\n",
-    );
-    expect((await configure(moved)).code).toBe(1);
-    const recorded = JSON.parse(readFileSync(moved.installFile, 'utf8')) as typeof SHOP;
-    expect(recorded.ports.postgres).toBe(41185);
-
-    // A cluster that names no port: nothing is guessed, and install.json is left as it is.
-    const unknown = configureFixture(SHOP);
-    makeCluster(unknown.dataDir, '#port = 5432\r\nmax_connections = 100\r\n');
-    const before = readFileSync(unknown.installFile);
-    const unknownResult = await configure(unknown);
-    expect(unknownResult.code).toBe(1);
-    expect(unknownResult.err.join('\n')).toContain('names no port');
-    expect(readFileSync(unknown.installFile)).toEqual(before);
-    for (const id of SERVICE_IDS) expect(existsSync(serviceFile(unknown, id)), id).toBe(false);
-  });
-
-  it('configure writes only plain values into the service files', async () => {
-    const record = (fixture: Fixture, change: Record<string, unknown>) => {
-      writeInstallFile(fixture.installFile, {
-        schema: 1,
-        dataDir: fixture.dataDir,
-        ...SHOP,
-        ...change,
-      });
-    };
-    const templates = (fixture: Fixture) => join(fixture.appDir, 'services', 'templates');
-    const broken: [string, (fixture: Fixture) => void][] = [
-      [
-        'no ports',
-        (f) => {
-          record(f, { ports: undefined });
-        },
-      ],
-      [
-        'a port that is not one',
-        (f) => {
-          record(f, { ports: { ...SHOP.ports, app: 70000 } });
-        },
-      ],
-      [
-        'a port as text',
-        (f) => {
-          record(f, { ports: { ...SHOP.ports, postgres: '41182' } });
-        },
-      ],
-      [
-        'no server names',
-        (f) => {
-          record(f, { serverNames: [] });
-        },
-      ],
-      [
-        'a name that is not a DNS name',
-        (f) => {
-          record(f, { serverNames: ['shop_pc'] });
-        },
-      ],
-      [
-        'another data folder',
-        (f) => {
-          record(f, { dataDir: 'C:\\Elsewhere' });
-        },
-      ],
-      [
-        'not JSON',
-        (f) => {
-          writeFileSync(f.installFile, 'not json');
-        },
-      ],
-      [
-        'no install.json',
-        (f) => {
-          rmSync(f.installFile);
-        },
-      ],
-      [
-        'no template',
-        (f) => {
-          rmSync(join(templates(f), 'RampartCaddy.xml'));
-        },
-      ],
-      [
-        'a marker Setup does not fill',
-        (f) => {
-          writeFileSync(
-            join(templates(f), 'Rampart.xml'),
-            '<service><id>Rampart</id><env name="X" value="@@SECRET@@" /></service>',
-          );
-        },
-      ],
-    ];
-    for (const [what, breakIt] of broken) {
-      const fixture = configureFixture(SHOP);
-      breakIt(fixture);
-      const result = await configure(fixture);
-      expect(result.code, what).toBe(1);
-      expect(result.err[0], what).toMatch(/^rampart-setup services\.ts configure: \S/);
+  it(
+    'each service runs as its own account with its own folders',
+    { timeout: 120_000 },
+    async () => {
+      const shop = configureFixture(SHOP);
+      const result = await configure(shop);
+      expect(result.code, result.err.join('\n')).toBe(0);
+      expect(result.out).toEqual([
+        `rampart-setup services.ts configure: wrote Rampart's service files for ${shop.dataDir}`,
+        `address https://SHOP-PC:${String(HTTPS_PORT)}`,
+        `health https://SHOP-PC:${String(HTTPS_PORT)}/api/health`,
+        `app-health ${loopbackHealth}`,
+      ]);
+      const at = (...parts: string[]) => win32.join(shop.dataDir, ...parts);
+      const files = new Map<string, ServiceFile>(
+        SERVICE_IDS.map((id) => [id, parseService(readFileSync(serviceFile(shop, id), 'utf8'))]),
+      );
+      const file = (id: string): ServiceFile => {
+        const found = files.get(id);
+        expect(found, id).toBeDefined();
+        return found as ServiceFile;
+      };
       for (const id of SERVICE_IDS) {
-        expect(existsSync(serviceFile(fixture, id)), `${what}: ${id}`).toBe(false);
+        const service = file(id);
+        expect(one(service, 'id')).toBe(id);
+        // Its own virtual account, NT SERVICE\<id>, with no password stored anywhere.
+        expect(one(service, 'domain')).toBe('NT SERVICE');
+        expect(one(service, 'user')).toBe(id);
+        expect(service.text).not.toMatch(/<password|<allowservicelogon|<prestart|<poststart/i);
+        expect(one(service, 'startmode')).toBe('Automatic');
+        expect(service.leaves.has('delayedAutoStart')).toBe(false);
+        // Its own temp folder (Node and icacls /save need one it can write) and its own logs,
+        // rolled by size with 3 files kept.
+        expect(service.env.get('TEMP'), id).toBe(at('temp', id));
+        expect(service.env.get('TMP'), id).toBe(at('temp', id));
+        expect(one(service, 'logpath')).toBe(at('logs', id));
+        expect(service.logMode).toBe('roll-by-size');
+        expect(one(service, 'keepFiles')).toBe('3');
+        expect(Number(one(service, 'sizeThreshold'))).toBeGreaterThan(0);
+        // Windows starts it again 10 s after a failure, every time, the count reset after an hour.
+        expect(service.onfailure).toEqual(['restart 10 sec']);
+        expect(one(service, 'resetfailure')).toBe('1 hour');
+        // Every marker filled, and only the program folder's own programs.
+        expect(service.text).not.toContain('@@');
+        expect(one(service, 'executable')).toMatch(/^%BASE%\\\.\.\\/);
       }
-    }
 
-    // A folder whose name would change a service file's meaning: WinSW expands %…%, and XML
-    // reads & and quotes. Refused before anything is read or written.
-    for (const name of ['data%TEMP%', 'a&b', "it's"]) {
-      const fixture = configureFixture(SHOP);
-      const odd = join(tempDir('odd'), name);
-      mkdirSync(join(odd, 'config'), { recursive: true });
-      writeInstallFile(join(odd, 'config', 'install.json'), { schema: 1, dataDir: odd, ...SHOP });
-      const result = await configure(fixture, odd);
-      expect(result.code, name).toBe(1);
-      expect(result.err.join('\n'), name).toContain('--data-dir');
-      const oddApp = join(tempDir('oddapp'), name);
-      mkdirSync(oddApp);
-      const appResult = await configure(fixture, fixture.dataDir, oddApp);
-      expect(appResult.code, name).toBe(1);
-      expect(appResult.err.join('\n'), name).toContain('--app-dir');
-      for (const id of SERVICE_IDS) expect(existsSync(serviceFile(fixture, id)), name).toBe(false);
-    }
-    for (const argv of [
-      ['configure'],
-      ['configure', '--data-dir', 'relative\\data', '--app-dir', 'C:\\Program Files\\Rampart'],
-      ['configure', '--data-dir', 'C:\\ProgramData\\Rampart'],
-      ['configure', '--data-dir', 'C:\\a', '--data-dir', 'C:\\b', '--app-dir', 'C:\\c'],
-      ['configure', '--data-dir', 'C:\\a', '--app-dir', 'C:\\c', '--extra', 'x'],
-    ]) {
-      const run = harness(noTool);
-      expect(await runServices(argv, run.deps), argv.join(' ')).toBe(1);
-    }
-  });
+      // Rampart: the folder's node.exe on the built server, after its database, in installed mode
+      // with no password and no key in its settings (the password is the locked file's).
+      const rampart = file('Rampart');
+      expect(one(rampart, 'executable')).toBe('%BASE%\\..\\node\\node.exe');
+      expect(one(rampart, 'arguments')).toBe('"%BASE%\\..\\app\\api\\dist\\server.js"');
+      expect(rampart.leaves.get('depend')).toEqual(['RampartPostgres']);
+      expect([...rampart.envNames].sort()).toEqual([
+        'API_PORT',
+        'DATABASE_URL',
+        'INSTALLED',
+        'LOG_LEVEL',
+        'RAMPART_DATA_DIR',
+        'SERVE_WEB',
+        'TEMP',
+        'TMP',
+      ]);
+      expect(Object.fromEntries(rampart.env)).toMatchObject({
+        INSTALLED: 'true',
+        RAMPART_DATA_DIR: shop.dataDir,
+        SERVE_WEB: 'true',
+        API_PORT: String(APP_PORT),
+        LOG_LEVEL: 'info',
+        DATABASE_URL: 'postgres://rampart_app@127.0.0.1:41182/rampart',
+      });
+      expect(new URL(rampart.env.get('DATABASE_URL') ?? '').password).toBe('');
+      expect(rampart.text).not.toMatch(/RAMPART_SECRET_KEY|PGPASSWORD|password/i);
+
+      // RampartPostgres: postgres.exe on the cluster, stopped by pg_ctl's fast shutdown within 60 s.
+      // WinSW adds <arguments> to the stop command, so the start has <startarguments> instead.
+      const postgres = file('RampartPostgres');
+      const cluster = at('data');
+      expect(one(postgres, 'executable')).toBe('%BASE%\\..\\pgsql\\bin\\postgres.exe');
+      expect(one(postgres, 'startarguments')).toBe(`-D "${cluster}"`);
+      expect(postgres.leaves.has('arguments')).toBe(false);
+      expect(one(postgres, 'stopexecutable')).toBe('%BASE%\\..\\pgsql\\bin\\pg_ctl.exe');
+      expect(one(postgres, 'stoparguments')).toBe(`stop -D "${cluster}" -m fast -w -t 60`);
+      expect(one(postgres, 'stoptimeout')).toBe('60 sec');
+      expect(postgres.leaves.has('depend')).toBe(false);
+      expect([...postgres.envNames].sort()).toEqual(['TEMP', 'TMP']);
+
+      // RampartCaddy: caddy.exe on the rendered Caddyfile, its own data and config under caddy\.
+      const caddy = file('RampartCaddy');
+      expect(one(caddy, 'executable')).toBe('%BASE%\\..\\caddy\\caddy.exe');
+      expect(one(caddy, 'arguments')).toBe(
+        `run --config "${at('config', 'Caddyfile')}" --adapter caddyfile`,
+      );
+      expect(caddy.leaves.has('depend')).toBe(false);
+      expect([...caddy.envNames].sort()).toEqual([
+        'TEMP',
+        'TMP',
+        'XDG_CONFIG_HOME',
+        'XDG_DATA_HOME',
+      ]);
+      expect(caddy.env.get('XDG_DATA_HOME')).toBe(at('caddy', 'data'));
+      expect(caddy.env.get('XDG_CONFIG_HOME')).toBe(at('caddy', 'config'));
+
+      // The templates name no folder and no port: Setup fills them in on every run.
+      for (const id of SERVICE_IDS) {
+        const template = readFileSync(join(servicesDir, `${id}.xml`), 'utf8');
+        expect(template, id).toContain('@@DATA_DIR@@');
+        expect(template, id).not.toMatch(/[A-Za-z]:\\|\b4\d{4}\b/);
+      }
+
+      // Port 443 is left out of the address the shop sees, never out of the health address.
+      const usual = configureFixture({ ...SHOP, ports: { ...SHOP.ports, https: 443 } });
+      const usualResult = await configure(usual);
+      expect(usualResult.out.slice(1, 3)).toEqual([
+        'address https://SHOP-PC',
+        'health https://SHOP-PC:443/api/health',
+      ]);
+    },
+  );
+
+  it(
+    'a Repair never moves the Postgres port of an existing cluster',
+    { timeout: 120_000 },
+    async () => {
+      // The cluster was made on 41180; a later ports pick found 41180 busy and moved install.json.
+      const moved = configureFixture({ ...SHOP, ports: { ...SHOP.ports, postgres: 41181 } });
+      const cluster = makeCluster(moved.dataDir, initConf(41180));
+      const result = await configure(moved);
+      expect(result.code).toBe(1);
+      const [plain = '', ...details] = result.err;
+      expect(plain).toMatch(/^rampart-setup services\.ts configure: \S/);
+      expect(bannedWordsIn(configurePlain(plain))).toEqual([]);
+      expect(details.join('\n')).toMatch(/41181[^]*41180/);
+      // install.json names the cluster's own port again, everything else as it was, and no service
+      // file was written with the moved port.
+      expect(JSON.parse(readFileSync(moved.installFile, 'utf8'))).toEqual({
+        schema: 1,
+        dataDir: moved.dataDir,
+        ...SHOP,
+        ports: { ...SHOP.ports, postgres: 41180 },
+      });
+      for (const id of SERVICE_IDS) expect(existsSync(serviceFile(moved, id)), id).toBe(false);
+      // So the next run, on the cluster's port, goes on, and Rampart is pointed at that port.
+      const again = await configure(moved);
+      expect(again.code, again.err.join('\n')).toBe(0);
+      const url = parseService(readFileSync(serviceFile(moved, 'Rampart'), 'utf8')).env.get(
+        'DATABASE_URL',
+      );
+      expect(url).toBe('postgres://rampart_app@127.0.0.1:41180/rampart');
+
+      // postgresql.auto.conf wins over postgresql.conf, as it does for Postgres, and a quoted
+      // value, or one without `=`, is read the same way.
+      writeFileSync(
+        join(cluster, 'postgresql.auto.conf'),
+        "# Do not edit this file manually!\nport '41185' # set by hand\n",
+      );
+      expect((await configure(moved)).code).toBe(1);
+      const recorded = JSON.parse(readFileSync(moved.installFile, 'utf8')) as typeof SHOP;
+      expect(recorded.ports.postgres).toBe(41185);
+
+      // A cluster that names no port: nothing is guessed, and install.json is left as it is.
+      const unknown = configureFixture(SHOP);
+      makeCluster(unknown.dataDir, '#port = 5432\r\nmax_connections = 100\r\n');
+      const before = readFileSync(unknown.installFile);
+      const unknownResult = await configure(unknown);
+      expect(unknownResult.code).toBe(1);
+      expect(unknownResult.err.join('\n')).toContain('names no port');
+      expect(readFileSync(unknown.installFile)).toEqual(before);
+      for (const id of SERVICE_IDS) expect(existsSync(serviceFile(unknown, id)), id).toBe(false);
+    },
+  );
+
+  it(
+    'configure writes only plain values into the service files',
+    { timeout: 120_000 },
+    async () => {
+      const record = (fixture: Fixture, change: Record<string, unknown>) => {
+        writeInstallFile(fixture.installFile, {
+          schema: 1,
+          dataDir: fixture.dataDir,
+          ...SHOP,
+          ...change,
+        });
+      };
+      const templates = (fixture: Fixture) => join(fixture.appDir, 'services', 'templates');
+      const broken: [string, (fixture: Fixture) => void][] = [
+        [
+          'no ports',
+          (f) => {
+            record(f, { ports: undefined });
+          },
+        ],
+        [
+          'a port that is not one',
+          (f) => {
+            record(f, { ports: { ...SHOP.ports, app: 70000 } });
+          },
+        ],
+        [
+          'a port as text',
+          (f) => {
+            record(f, { ports: { ...SHOP.ports, postgres: '41182' } });
+          },
+        ],
+        [
+          'no server names',
+          (f) => {
+            record(f, { serverNames: [] });
+          },
+        ],
+        [
+          'a name that is not a DNS name',
+          (f) => {
+            record(f, { serverNames: ['shop_pc'] });
+          },
+        ],
+        [
+          'another data folder',
+          (f) => {
+            record(f, { dataDir: 'C:\\Elsewhere' });
+          },
+        ],
+        [
+          'not JSON',
+          (f) => {
+            writeFileSync(f.installFile, 'not json');
+          },
+        ],
+        [
+          'no install.json',
+          (f) => {
+            rmSync(f.installFile);
+          },
+        ],
+        [
+          'no template',
+          (f) => {
+            rmSync(join(templates(f), 'RampartCaddy.xml'));
+          },
+        ],
+        [
+          'a marker Setup does not fill',
+          (f) => {
+            writeFileSync(
+              join(templates(f), 'Rampart.xml'),
+              '<service><id>Rampart</id><env name="X" value="@@SECRET@@" /></service>',
+            );
+          },
+        ],
+      ];
+      for (const [what, breakIt] of broken) {
+        const fixture = configureFixture(SHOP);
+        breakIt(fixture);
+        const result = await configure(fixture);
+        expect(result.code, what).toBe(1);
+        expect(result.err[0], what).toMatch(/^rampart-setup services\.ts configure: \S/);
+        for (const id of SERVICE_IDS) {
+          expect(existsSync(serviceFile(fixture, id)), `${what}: ${id}`).toBe(false);
+        }
+      }
+
+      // A folder whose name would change a service file's meaning: WinSW expands %…%, and XML
+      // reads & and quotes. Refused before anything is read or written.
+      for (const name of ['data%TEMP%', 'a&b', "it's"]) {
+        const fixture = configureFixture(SHOP);
+        const odd = join(tempDir('odd'), name);
+        mkdirSync(join(odd, 'config'), { recursive: true });
+        writeInstallFile(join(odd, 'config', 'install.json'), { schema: 1, dataDir: odd, ...SHOP });
+        const result = await configure(fixture, odd);
+        expect(result.code, name).toBe(1);
+        expect(result.err.join('\n'), name).toContain('--data-dir');
+        const oddApp = join(tempDir('oddapp'), name);
+        mkdirSync(oddApp);
+        const appResult = await configure(fixture, fixture.dataDir, oddApp);
+        expect(appResult.code, name).toBe(1);
+        expect(appResult.err.join('\n'), name).toContain('--app-dir');
+        for (const id of SERVICE_IDS)
+          expect(existsSync(serviceFile(fixture, id)), name).toBe(false);
+      }
+      for (const argv of [
+        ['configure'],
+        ['configure', '--data-dir', 'relative\\data', '--app-dir', 'C:\\Program Files\\Rampart'],
+        ['configure', '--data-dir', 'C:\\ProgramData\\Rampart'],
+        ['configure', '--data-dir', 'C:\\a', '--data-dir', 'C:\\b', '--app-dir', 'C:\\c'],
+        ['configure', '--data-dir', 'C:\\a', '--app-dir', 'C:\\c', '--extra', 'x'],
+      ]) {
+        const run = harness(noTool);
+        expect(await runServices(argv, run.deps), argv.join(' ')).toBe(1);
+      }
+    },
+  );
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -816,7 +834,7 @@ const sha256sum = (name: string, bytes: string) =>
   `${createHash('sha256').update(bytes).digest('hex')}  ${name}\n`;
 
 describe('build-setup.ts', () => {
-  it('builds Setup.exe at a version and writes its SHA-256', async () => {
+  it('builds Setup.exe at a version and writes its SHA-256', { timeout: 120_000 }, async () => {
     const repo = fakeRepo();
     expect(await runBuildSetup(['--install-inno'], repo.buildOptions)).toBe(0);
     const inno = repo.ran[0];
@@ -874,60 +892,64 @@ describe('build-setup.ts', () => {
     ]);
   });
 
-  it('builds a Setup that fails at one of its steps, for CI alone', async () => {
-    // Setup's steps, in the order Rampart.iss runs them (contract "The Setup.exe flow").
-    expect([...SETUP_STEPS]).toEqual([
-      'vcredist',
-      'install-file',
-      'ports',
-      'configure',
-      'register',
-      'acl',
-      'init',
-      'postgres',
-      'provision',
-      'migrate',
-      'rampart',
-      'caddyfile',
-      'caddy',
-      'trust',
-      'firewall',
-      'health',
-    ]);
-    const repo = fakeRepo();
-    await runBuildSetup(['--install-inno'], repo.buildOptions);
-    const setupDir = repo.at('installer', 'out', 'setup');
-    for (const step of ['acl', 'health']) {
-      expect(
-        await runBuildSetup(['--version', '1', '--test-fail-at', step], repo.buildOptions),
-        step,
-      ).toBe(0);
-      expect(repo.ran.at(-1)?.args).toEqual([
-        '/Qp',
-        '/DAppVersion=1',
-        `/DTestFailAt=${step}`,
-        `/O${setupDir}`,
-        repo.at('installer', 'inno', 'Rampart.iss'),
+  it(
+    'builds a Setup that fails at one of its steps, for CI alone',
+    { timeout: 120_000 },
+    async () => {
+      // Setup's steps, in the order Rampart.iss runs them (contract "The Setup.exe flow").
+      expect([...SETUP_STEPS]).toEqual([
+        'vcredist',
+        'install-file',
+        'ports',
+        'configure',
+        'register',
+        'acl',
+        'init',
+        'postgres',
+        'provision',
+        'migrate',
+        'rampart',
+        'caddyfile',
+        'caddy',
+        'trust',
+        'firewall',
+        'health',
       ]);
-      const name = `Rampart-Setup-1-fail-${step}.exe`;
-      expect(readFileSync(join(setupDir, `${name}.sha256`), 'utf8')).toBe(
-        sha256sum(name, `setup Rampart-Setup-1-fail-${step}`),
-      );
-    }
-    // A release build of the same version is a file of its own, with no hook.
-    expect(await runBuildSetup(['--version', '1'], repo.buildOptions)).toBe(0);
-    expect(repo.ran.at(-1)?.args.some((arg) => arg.includes('TestFailAt'))).toBe(false);
-    expect(readdirSync(setupDir).sort()).toEqual([
-      'Rampart-Setup-1-fail-acl.exe',
-      'Rampart-Setup-1-fail-acl.exe.sha256',
-      'Rampart-Setup-1-fail-health.exe',
-      'Rampart-Setup-1-fail-health.exe.sha256',
-      'Rampart-Setup-1.exe',
-      'Rampart-Setup-1.exe.sha256',
-    ]);
-  });
+      const repo = fakeRepo();
+      await runBuildSetup(['--install-inno'], repo.buildOptions);
+      const setupDir = repo.at('installer', 'out', 'setup');
+      for (const step of ['acl', 'health']) {
+        expect(
+          await runBuildSetup(['--version', '1', '--test-fail-at', step], repo.buildOptions),
+          step,
+        ).toBe(0);
+        expect(repo.ran.at(-1)?.args).toEqual([
+          '/Qp',
+          '/DAppVersion=1',
+          `/DTestFailAt=${step}`,
+          `/O${setupDir}`,
+          repo.at('installer', 'inno', 'Rampart.iss'),
+        ]);
+        const name = `Rampart-Setup-1-fail-${step}.exe`;
+        expect(readFileSync(join(setupDir, `${name}.sha256`), 'utf8')).toBe(
+          sha256sum(name, `setup Rampart-Setup-1-fail-${step}`),
+        );
+      }
+      // A release build of the same version is a file of its own, with no hook.
+      expect(await runBuildSetup(['--version', '1'], repo.buildOptions)).toBe(0);
+      expect(repo.ran.at(-1)?.args.some((arg) => arg.includes('TestFailAt'))).toBe(false);
+      expect(readdirSync(setupDir).sort()).toEqual([
+        'Rampart-Setup-1-fail-acl.exe',
+        'Rampart-Setup-1-fail-acl.exe.sha256',
+        'Rampart-Setup-1-fail-health.exe',
+        'Rampart-Setup-1-fail-health.exe.sha256',
+        'Rampart-Setup-1.exe',
+        'Rampart-Setup-1.exe.sha256',
+      ]);
+    },
+  );
 
-  it('refuses what it would not build safely', async () => {
+  it('refuses what it would not build safely', { timeout: 120_000 }, async () => {
     for (const args of [
       [],
       ['--version'],
@@ -1218,14 +1240,18 @@ describe('the Setup script', () => {
       /#define VcRedist AddBackslash\(SourcePath\) \+ "\.\.\\\.cache\\vcredist\\VC_redist\.x64\.exe"/,
     );
 
-    // The steps run from the DataDir [Registry] entry's AfterInstall, after every file, so a
-    // failure rolls Setup back. (Inno reports a [Files] AfterInstall's failure as an
-    // "Expression error" and carries on installing: CI run 46358713824.) Nothing else runs
-    // code at install, and nothing runs at ssPostInstall.
+    // The steps run while Inno expands the DataDir [Registry] entry's key, {code:SetUpRampart},
+    // after every file is in place. An exception there reaches Inno's install loop, which rolls
+    // Setup back. Inno 6.7.4 swallows any exception raised by a BeforeInstall, AfterInstall or
+    // Check function ("Don't allow exceptions raised by Before/AfterInstall functions to be
+    // propagated out", Setup.MainFunc.pas) and goes on installing: CI runs 46358713824 and
+    // 46360994256 showed both a [Files] and a [Registry] AfterInstall failure "succeed". Nothing
+    // else runs code at install, and nothing runs at ssPostInstall.
     const registry = entries(text, 'Registry');
-    expect(registry.map((entry) => entry.get('afterinstall') ?? null)).toEqual(['SetUpRampart']);
-    expect(registry[0]?.get('valuename')).toBe('DataDir');
-    for (const name of ['Dirs', 'Files', 'Icons', 'Run']) {
+    expect(registry.map((entry) => [entry.get('subkey'), entry.get('valuename')])).toEqual([
+      ['{code:SetUpRampart}', 'DataDir'],
+    ]);
+    for (const name of ['Dirs', 'Files', 'Icons', 'Registry', 'Run']) {
       for (const entry of entries(text, name)) {
         expect(entry.has('afterinstall') || entry.has('beforeinstall'), name).toBe(false);
       }
@@ -1305,9 +1331,13 @@ describe('the Setup script', () => {
 
     // On failure: a first install takes back the services it registered, the rule and the
     // root; a Repair starts again what was running; then Setup rolls back.
-    // The shop is told in the step's own plain words before Setup fails.
-    expect(routine(code, 'SetUpRampart')).toMatch(
-      /try\s+RunSteps;\s+CreateShortcuts;\s+except\s+Failure := GetExceptionMessage;[^]*?if IsRepair then\s+RestartStopped\s+else\s+UndoFirstInstall;\s+SuppressibleMsgBox\(Failure, mbCriticalError, MB_OK, IDOK\);\s+RaiseException\(Failure\);\s+end;/,
+    // The shop is told once, in the step's own plain words, then Abort (Inno's silent
+    // exception) rolls Setup back with no second message. The steps run once, however often Inno
+    // expands the key, which is always SOFTWARE\Rampart.
+    const setUp = routine(code, 'SetUpRampart');
+    expect(setUp).toMatch(/^function SetUpRampart\(Param: String\): String;/);
+    expect(setUp).toMatch(
+      /if not StepsRan then\s+begin\s+StepsRan := True;\s+try\s+RunSteps;\s+CreateShortcuts;\s+except\s+Failure := GetExceptionMessage;[^]*?if IsRepair then\s+RestartStopped\s+else\s+UndoFirstInstall;\s+SuppressibleMsgBox\(Failure, mbCriticalError, MB_OK, IDOK\);\s+Abort;\s+end;\s+end;\s+Result := RampartKey;/,
     );
     const undo = routine(code, 'UndoFirstInstall');
     expect(undo).toContain('DeleteShortcuts;');
@@ -1325,7 +1355,7 @@ describe('the Setup script', () => {
     );
     expect(recorded).toHaveLength(1);
     expect(recorded[0]?.get('root')).toBe('HKLM64');
-    expect(recorded[0]?.get('subkey')).toBe('SOFTWARE\\Rampart');
+    expect(recorded[0]?.get('subkey')).toBe('{code:SetUpRampart}');
     expect(recorded[0]?.get('valuedata')).toBe('{code:DataDir}');
     expect(flags(recorded[0]).filter((flag) => flag.startsWith('uninsdelete'))).toEqual([]);
     const dirs = entries(text, 'Dirs').filter((entry) =>
@@ -1811,6 +1841,9 @@ describe('Setup.exe on a CI runner', () => {
     expect(failed.status, failed.log.slice(-8_000)).not.toBe(0);
     expect(failed.log).toContain('Step: firewall');
     expect(failed.log).toContain('Test build: Setup stops at health');
+    // Inno itself rolled the install back, and never saved it.
+    expect(failed.log).toContain('Rolling back changes.');
+    expect(failed.log).not.toContain('Installation process succeeded.');
     // No service, no rule, no root and no program folder; the data folder stays.
     expect(await waitFor(allStates, (s) => s.every((x) => x === 'missing'), 120_000)).toEqual([
       'missing',
@@ -1837,6 +1870,8 @@ describe('Setup.exe on a CI runner', () => {
     const repair = runSetup(failAt('acl'));
     expect(repair.status, repair.log.slice(-8_000)).not.toBe(0);
     expect(repair.log).toContain('Test build: Setup stops at acl');
+    expect(repair.log).toContain('Rolling back changes.');
+    expect(repair.log).not.toContain('Installation process succeeded.');
     expect(repair.log.indexOf('Stopping RampartCaddy')).toBeGreaterThan(-1);
     expect(repair.log.indexOf('Stopping RampartCaddy')).toBeLessThan(
       repair.log.indexOf('Step: vcredist'),

@@ -6,8 +6,8 @@
 ; It installs the app folder into Program Files and sets Rampart up as three Windows services
 ; (installer/services/): RampartPostgres, Rampart and RampartCaddy, each under its own virtual
 ; account. Its steps are the Node scripts in installer/setup/, run by the folder's own node.exe in
-; the order of sprint installer's contract ("The Setup.exe flow"), from the DataDir [Registry]
-; entry's AfterInstall, after every file, so a failure rolls Setup back:
+; the order of sprint installer's contract ("The Setup.exe flow"), while Inno expands the DataDir
+; [Registry] entry's key, after every file, so a failure rolls Setup back:
 ;  - a failed first install removes the services, the firewall rule and the root it added, and
 ;    keeps the data folder, so a retry succeeds;
 ;  - a failed Repair (the same version again) starts every service that was running before.
@@ -119,10 +119,11 @@ Source: "{#VcRedist}"; DestDir: "{tmp}"
 
 [Registry]
 ; No uninsdelete flag: the value outlives an uninstall, so a reinstall finds the data.
-; Once every file is in place and the value is written, Setup's steps run (SetUpRampart). They
-; run here, not from a [Files] entry: Inno reports a [Files] AfterInstall's failure as an
-; "Expression error" and goes on installing, but a [Registry] one's rolls Setup back.
-Root: HKLM64; Subkey: "SOFTWARE\Rampart"; ValueType: string; ValueName: "DataDir"; ValueData: "{code:DataDir}"; AfterInstall: SetUpRampart
+; Setup's steps run while Inno expands this entry's key, {code:SetUpRampart} (always
+; SOFTWARE\Rampart), after every file is in place. A failure there reaches Inno's install loop,
+; which rolls Setup back. Inno swallows a failure in any BeforeInstall, AfterInstall or Check
+; function and goes on installing, so the steps can't run from one.
+Root: HKLM64; Subkey: "{code:SetUpRampart}"; ValueType: string; ValueName: "DataDir"; ValueData: "{code:DataDir}"
 
 [Run]
 Filename: "{code:RampartAddress}"; Description: "{cm:OpenRampart}"; Flags: postinstall shellexec nowait skipifsilent
@@ -154,6 +155,8 @@ var
   Address, HealthUrl, AppHealthUrl: String;
   { The Visual C++ runtime asked for a restart (its installer's 3010). }
   RestartLater: Boolean;
+  { SetUpRampart has run the steps: Inno may expand the key it returns more than once. }
+  StepsRan: Boolean;
 
 { The data folder: the one recorded by an earlier install, or else this build's default. }
 function DataDir(Param: String): String;
@@ -633,27 +636,34 @@ begin
 end;
 
 {
-  After every file is in place (the DataDir [Registry] entry's AfterInstall): Setup's steps,
-  then the shortcuts. A failure undoes this run's changes, tells the shop in the step's own plain
-  words, then fails Setup, which rolls its files back.
+  The DataDir [Registry] entry's key, SOFTWARE\Rampart. Expanding it the first time runs Setup's
+  steps, then writes the shortcuts, with every file already in place. A failure undoes this run's
+  changes and tells the shop once, in the step's own plain words. Then Abort, Inno's silent
+  exception, reaches its install loop, which rolls the files back without a second message
+  (Setup's exit code is then 5).
 }
-procedure SetUpRampart;
+function SetUpRampart(Param: String): String;
 var
   Failure: String;
 begin
-  try
-    RunSteps;
-    CreateShortcuts;
-  except
-    Failure := GetExceptionMessage;
-    Log('Setup failed: ' + Failure);
-    if IsRepair then
-      RestartStopped
-    else
-      UndoFirstInstall;
-    SuppressibleMsgBox(Failure, mbCriticalError, MB_OK, IDOK);
-    RaiseException(Failure);
+  if not StepsRan then
+  begin
+    StepsRan := True;
+    try
+      RunSteps;
+      CreateShortcuts;
+    except
+      Failure := GetExceptionMessage;
+      Log('Setup failed: ' + Failure);
+      if IsRepair then
+        RestartStopped
+      else
+        UndoFirstInstall;
+      SuppressibleMsgBox(Failure, mbCriticalError, MB_OK, IDOK);
+      Abort;
+    end;
   end;
+  Result := RampartKey;
 end;
 
 { Before anything changes: another installed version stops Setup; the same one is a Repair. }
