@@ -419,13 +419,16 @@ function Trusted {
   $LASTEXITCODE -eq 0
 }
 $before = @{}; foreach ($h in [Desk]::Windows()) { $before[[string]$h] = $true }
-# Opened from another process, as Explorer would: a warning Windows shows while opening it blocks
-# its opener until answered, and this watcher must stay free to answer it.
-$opener = Start-Process -PassThru -WindowStyle Hidden -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList @('-NoProfile', '-NonInteractive', '-Command', ("Start-Process -FilePath '" + $Target + "'"))
+$startedAt = Get-Date
+# Opened by Explorer, the way a double-click opens it (with Windows' checks of a marked file).
+& "$env:SystemRoot\explorer.exe" $Target
 'opened: ' + $Target
 $seen = @{}; $shot = 0; $answered = @{}
-$until = (Get-Date).AddSeconds(120)
+$until = $startedAt.AddSeconds(120)
+$marks = @(5, 20, 60)
 while ((Get-Date) -lt $until) {
+  $elapsed = ((Get-Date) - $startedAt).TotalSeconds
+  if ($marks.Count -gt 0 -and $elapsed -ge $marks[0]) { Shot ('trust-run-at-' + $marks[0] + 's'); $marks = @($marks | Select-Object -Skip 1) }
   foreach ($h in [Desk]::Windows()) {
     $key = [string]$h
     if ($before.ContainsKey($key)) { continue }
@@ -441,10 +444,14 @@ while ((Get-Date) -lt $until) {
   Start-Sleep -Milliseconds 500
 }
 'trusted: ' + (Trusted)
-# Only what this run started: the opener, and the file's own window waiting at its pause.
-$ours = @($opener.Id) + @(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($Target) } | ForEach-Object { $_.ProcessId })
+Shot 'trust-run-end'
+# What started since the file was opened, for the report.
+$since = Get-CimInstance Win32_Process | Where-Object { $_.CreationDate -ge $startedAt -and $_.ProcessId -ne $PID }
+foreach ($p in $since) { 'process: ' + $p.Name + ' pid=' + $p.ProcessId + ' parent=' + $p.ParentProcessId + ' [' + $p.CommandLine + ']' }
+# Only what this run started: the file's own window waiting at its pause, and its certutil.
+$ours = @($since | Where-Object { $_.CommandLine -and ($_.CommandLine.Contains($Target) -or $_.CommandLine.Contains('rampart-root-')) } | ForEach-Object { $_.ProcessId })
 foreach ($id in ($ours | Sort-Object -Unique)) {
-  if ($id -ne $PID) { & "$env:SystemRoot\System32\taskkill.exe" /F /T /PID $id 2>&1 | Out-Null }
+  & "$env:SystemRoot\System32\taskkill.exe" /F /T /PID $id 2>&1 | Out-Null
 }
 if (Trusted) { 'done'; exit 0 } else { exit 1 }
 `;
