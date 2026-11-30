@@ -38,6 +38,16 @@ export const WRITE_LOCK_KEY = 0x52414d57;
 export interface WriteTxOptions {
   /** How long a write waits for the write lock before it fails (55P03). */
   lockTimeoutMs?: number;
+  /** How long a write waits in its pool's queue before it gives up (`WriteQueueTimeoutError`). */
+  queueTimeoutMs?: number;
+}
+
+/** A writer that waited longer than its `queueTimeoutMs` in its pool's queue; it never ran. */
+export class WriteQueueTimeoutError extends Error {
+  constructor(queueTimeoutMs: number) {
+    super(`the write waited over ${String(queueTimeoutMs)} ms in the queue and never ran`);
+    this.name = 'WriteQueueTimeoutError';
+  }
 }
 
 type TxKind = 'write' | 'read';
@@ -48,21 +58,42 @@ const current = new AsyncLocalStorage<TxKind>();
 /** Each pool's queue of writers: the promise the next writer waits on. */
 const queues = new WeakMap<object, Promise<void>>();
 
+/** The longest a timer waits (2^31 - 1 ms); a longer one would fire at once. */
+const MAX_TIMER_MS = 2_147_483_647;
+
 /**
  * Runs `fn` once every writer queued before it on `db` has finished. Writers on one pool wait
  * here, in order, rather than each holding a pooled connection while it waits for the lock.
+ * One that waits over `queueTimeoutMs` rejects with `WriteQueueTimeoutError` and never runs
+ * `fn`; its place passes on only when the writer ahead of it finishes, so the ones behind it
+ * still run one at a time and in order.
  */
-async function queued<T>(db: AppDb, fn: () => Promise<T>): Promise<T> {
+async function queued<T>(db: AppDb, queueTimeoutMs: number, fn: () => Promise<T>): Promise<T> {
   const before = queues.get(db) ?? Promise.resolve();
   let release: () => void = () => undefined;
   const done = new Promise<void>((resolve) => {
     release = resolve;
   });
+  // The next writer waits for this one's turn to come and go: `before`, then `done`.
   queues.set(
     db,
     before.then(() => done),
   );
-  await before;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const gaveUp = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new WriteQueueTimeoutError(queueTimeoutMs));
+    }, queueTimeoutMs);
+  });
+  try {
+    await Promise.race([before, gaveUp]);
+  } catch (error) {
+    // Released now, the next writer still waits for `before` first.
+    release();
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
   try {
     return await fn();
   } finally {
@@ -83,9 +114,12 @@ function refuseNesting(): void {
  * commit.
  *
  * Starting a transaction inside one rejects with `already in a transaction` before `fn` runs.
- * Postgres: writers on one pool queue in order; then `db.transaction` at READ COMMITTED, whose
- * first statements are `SET LOCAL lock_timeout` and `pg_advisory_xact_lock(WRITE_LOCK_KEY)`. A
- * lock wait over `lockTimeoutMs` rejects (55P03) before `fn` runs, and writes nothing.
+ * Postgres: writers on one pool queue in order, and one that waits there over `queueTimeoutMs`
+ * (30 s) rejects with `WriteQueueTimeoutError` before `fn` runs, writes nothing and never runs
+ * later. Then `db.transaction` at READ COMMITTED, whose first statements are `SET LOCAL
+ * lock_timeout` and `pg_advisory_xact_lock(WRITE_LOCK_KEY)`. A lock wait over `lockTimeoutMs`
+ * (10 s) rejects (55P03) before `fn` runs, and writes nothing. Each limit must be a positive
+ * integer, or the call rejects with `RangeError` before it queues.
  */
 export async function writeTx<T>(
   db: AppDb,
@@ -93,11 +127,16 @@ export async function writeTx<T>(
   options: WriteTxOptions = {},
 ): Promise<T> {
   refuseNesting();
-  const { lockTimeoutMs = 10_000 } = options;
+  const { lockTimeoutMs = 10_000, queueTimeoutMs = 30_000 } = options;
   if (!(lockTimeoutMs > 0) || !Number.isInteger(lockTimeoutMs)) {
     throw new RangeError('lockTimeoutMs must be a positive integer');
   }
-  return queued(db, () =>
+  if (!(queueTimeoutMs > 0) || !Number.isInteger(queueTimeoutMs) || queueTimeoutMs > MAX_TIMER_MS) {
+    throw new RangeError(
+      `queueTimeoutMs must be a positive integer of ms up to ${String(MAX_TIMER_MS)}`,
+    );
+  }
+  return queued(db, queueTimeoutMs, () =>
     db.transaction(
       async (tx) => {
         // A checked integer, so it can be spliced in: SET takes no bind parameters.

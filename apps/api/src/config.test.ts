@@ -1,4 +1,5 @@
-import { isAbsolute, join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { isAbsolute, join, resolve, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { type Config, ConfigError, databaseUsesTls, loadConfig } from './config';
 import { assertSafeStartup, StartupCheckError } from './security/startup';
@@ -25,6 +26,8 @@ describe('config', () => {
       storagePath: join(apiRoot, 'data', 'files'),
       logLevel: 'info',
       hosted: false,
+      installed: false,
+      dataDir: null,
       serveWeb: false,
       webDistPath: resolve(apiRoot, '..', 'web', 'dist'),
       rateLimitMultiplier: 1,
@@ -182,6 +185,147 @@ describe('config', () => {
         'WEB_DIST_PATH',
       ]);
       for (const key of error.keys) expect(error.message).toContain(key);
+    });
+  });
+
+  describe('installed mode', () => {
+    const windows = process.platform === 'win32';
+    /** An absolute local folder on this OS. */
+    const DATA_DIR = resolve(tmpdir(), 'rampart-installed-data');
+
+    it('INSTALLED and RAMPART_DATA_DIR', () => {
+      // Defaults: not installed, no data folder.
+      expect(loadConfig({})).toMatchObject({ installed: false, dataDir: null });
+      expect(loadConfig({ INSTALLED: '', RAMPART_DATA_DIR: '' })).toMatchObject({
+        installed: false,
+        dataDir: null,
+      });
+      // INSTALLED is exactly true or false.
+      expect(loadConfig({ INSTALLED: 'true' }).installed).toBe(true);
+      expect(loadConfig({ INSTALLED: 'false' }).installed).toBe(false);
+      for (const bad of ['TRUE', 'True', '1', '0', 'yes', 'no', ' true', 'true ', 'on']) {
+        const error = configError({ INSTALLED: bad });
+        expect(error.keys, `INSTALLED=${bad}`).toEqual(['INSTALLED']);
+        expect(error.message).toContain('INSTALLED must be true or false');
+      }
+
+      // An absolute local path is kept, normalized; it is read whatever INSTALLED says.
+      expect(loadConfig({ RAMPART_DATA_DIR: DATA_DIR }).dataDir).toBe(DATA_DIR);
+      expect(loadConfig({ RAMPART_DATA_DIR: `${DATA_DIR}${sep}` }).dataDir).toBe(DATA_DIR);
+      expect(
+        loadConfig({ RAMPART_DATA_DIR: join(DATA_DIR, 'x', '..'), INSTALLED: 'true' }).dataDir,
+      ).toBe(DATA_DIR);
+      if (windows) {
+        expect(loadConfig({ RAMPART_DATA_DIR: 'C:\\ProgramData\\Rampart' }).dataDir).toBe(
+          'C:\\ProgramData\\Rampart',
+        );
+        expect(loadConfig({ RAMPART_DATA_DIR: 'D:/Rampart Data' }).dataDir).toBe(
+          'D:\\Rampart Data',
+        );
+      } else {
+        expect(loadConfig({ RAMPART_DATA_DIR: '/var/lib/rampart' }).dataDir).toBe(
+          '/var/lib/rampart',
+        );
+      }
+
+      // Refused, naming the key and never the value: relative, network (UNC) and \\?\ paths, a
+      // drive-relative or rootless one on Windows, blanks and control characters.
+      const refused = [
+        'hiddenfolder',
+        './hiddenfolder',
+        '..\\hiddenfolder',
+        'C:hiddenfolder',
+        '\\\\hiddenserver\\hiddenshare\\Rampart',
+        '//hiddenserver/hiddenshare/Rampart',
+        '\\\\?\\C:\\hiddenfolder',
+        '//?/C:/hiddenfolder',
+        '\\\\.\\C:\\hiddenfolder',
+        '\\\\?\\UNC\\hiddenserver\\hiddenshare',
+        ' ',
+        ` ${join(DATA_DIR, 'hiddenfolder')}`,
+        `${join(DATA_DIR, 'hiddenfolder')} `,
+        `${DATA_DIR}\u0000hiddenfolder`,
+        `${DATA_DIR}\nhiddenfolder`,
+        ...(windows ? ['\\hiddenfolder', '/hiddenfolder'] : []),
+      ];
+      for (const value of refused) {
+        const error = configError({ RAMPART_DATA_DIR: value });
+        expect(error.keys, JSON.stringify(value)).toEqual(['RAMPART_DATA_DIR']);
+        expect(error.message, JSON.stringify(value)).toContain('RAMPART_DATA_DIR');
+        for (const part of ['hiddenfolder', 'hiddenserver', 'hiddenshare']) {
+          expect(error.message, JSON.stringify(value)).not.toContain(part);
+        }
+      }
+      // Each kind says what is wrong with it.
+      expect(configError({ RAMPART_DATA_DIR: 'data' }).message).toContain(
+        'RAMPART_DATA_DIR must be an absolute path',
+      );
+      expect(configError({ RAMPART_DATA_DIR: '\\\\server\\share' }).message).toContain(
+        'RAMPART_DATA_DIR must be a folder on this computer, not a network (UNC) path',
+      );
+      expect(configError({ RAMPART_DATA_DIR: '\\\\?\\C:\\x' }).message).toContain(
+        'RAMPART_DATA_DIR must not be a \\\\?\\ or \\\\.\\ path',
+      );
+    });
+
+    it('installed mode fixes its paths under RAMPART_DATA_DIR', () => {
+      const installed = loadConfig({ INSTALLED: 'true', RAMPART_DATA_DIR: DATA_DIR });
+      expect(installed).toMatchObject({
+        installed: true,
+        dataDir: DATA_DIR,
+        storagePath: join(DATA_DIR, 'files'),
+        secretKeyPath: join(DATA_DIR, 'key', 'rampart-secret.key'),
+      });
+      // Empty means unset, so an installer's blank lines change nothing.
+      expect(
+        loadConfig({
+          INSTALLED: 'true',
+          RAMPART_DATA_DIR: DATA_DIR,
+          STORAGE_PATH: '',
+          SECRET_KEY_PATH: '',
+          DATABASE_PATH: '',
+        }),
+      ).toEqual(installed);
+
+      // Setting a path beside it is refused, naming each one, with every other bad key.
+      const elsewhere = resolve(tmpdir(), 'elsewhere');
+      for (const key of ['STORAGE_PATH', 'SECRET_KEY_PATH', 'DATABASE_PATH']) {
+        const error = configError({
+          INSTALLED: 'true',
+          RAMPART_DATA_DIR: DATA_DIR,
+          [key]: elsewhere,
+        });
+        expect(error.keys, key).toEqual([key]);
+        expect(error.message).toBe(
+          `Invalid configuration: ${key} is set by RAMPART_DATA_DIR in installed mode`,
+        );
+      }
+      const all = configError({
+        INSTALLED: 'true',
+        STORAGE_PATH: 'files',
+        SECRET_KEY_PATH: elsewhere,
+        DATABASE_PATH: ':memory:',
+        API_PORT: 'abc',
+      });
+      expect(all.keys).toEqual(['API_PORT', 'DATABASE_PATH', 'SECRET_KEY_PATH', 'STORAGE_PATH']);
+      for (const key of ['DATABASE_PATH', 'SECRET_KEY_PATH', 'STORAGE_PATH']) {
+        expect(all.message).toContain(`${key} is set by RAMPART_DATA_DIR in installed mode`);
+      }
+      // A bad data folder is named with them.
+      expect(
+        configError({ INSTALLED: 'true', RAMPART_DATA_DIR: 'relative', STORAGE_PATH: 'files' })
+          .keys,
+      ).toEqual(['RAMPART_DATA_DIR', 'STORAGE_PATH']);
+
+      // Outside installed mode the paths are the operator's, even with a data folder set (the
+      // startup rule data-dir-needs-installed refuses that start).
+      const local = loadConfig({ RAMPART_DATA_DIR: DATA_DIR, STORAGE_PATH: elsewhere });
+      expect(local.installed).toBe(false);
+      expect(local.storagePath).toBe(elsewhere);
+      expect(local.secretKeyPath).toBe(join(apiRoot, 'data', 'rampart-secret.key'));
+      expect(loadConfig({ INSTALLED: 'false', STORAGE_PATH: elsewhere }).storagePath).toBe(
+        elsewhere,
+      );
     });
   });
 

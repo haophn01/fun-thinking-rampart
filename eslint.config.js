@@ -14,6 +14,9 @@ export default tseslint.config(
       'test-results/**',
       '.claude/**',
       'packages/catalog/sources/**',
+      // The Windows package's downloads and build output (installer/fetch.ts).
+      'installer/.cache/**',
+      'installer/out/**',
     ],
   },
   js.configs.recommended,

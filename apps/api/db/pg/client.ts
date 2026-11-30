@@ -18,6 +18,10 @@ export interface PgOpenOptions {
   max?: number;
   /** How long a connection attempt may take before the query fails. */
   connectTimeoutSeconds?: number;
+  /** The server's `statement_timeout` for each connection, in ms; 0 turns it off. */
+  statementTimeoutMs?: number;
+  /** The server's `idle_in_transaction_session_timeout` for each connection, in ms; 0 is off. */
+  idleInTransactionTimeoutMs?: number;
 }
 
 type PgOptions = postgres.Options<Record<string, never>>;
@@ -75,22 +79,59 @@ export function pgConnectionOptions(url: string, applicationName = 'rampart'): P
   };
 }
 
+/** The largest time limit the server takes, in ms (its int GUCs stop at INT_MAX). */
+const MAX_LIMIT_MS = 2_147_483_647;
+
+/** `value` as a server time limit in ms: 0 (off) or a positive integer, else a `RangeError`. */
+function timeLimit(name: string, value: number): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > MAX_LIMIT_MS) {
+    throw new RangeError(
+      `${name} must be 0 (off) or a positive integer of ms up to ${String(MAX_LIMIT_MS)}`,
+    );
+  }
+  // -0 is 0, and the server reads it as off either way.
+  return value === 0 ? 0 : value;
+}
+
 /**
  * Opens a pool on the Postgres at `url`. It connects lazily, on the first query, and only where
  * the URL says (`pgConnectionOptions`); a URL with a parameter other than sslmode,
  * channel_binding or application_name throws before anything connects. Errors from postgres.js
  * name the host and port, never the password.
+ *
+ * Each connection starts with the server's `statement_timeout` (30 s by default) and
+ * `idle_in_transaction_session_timeout` (60 s), sent as startup parameters, so one stuck
+ * statement or forgotten transaction can't hold the write lock for ever: the server cancels the
+ * statement (57014, the connection stays) or ends the connection (the pool opens another). 0
+ * turns a limit off, sent as 0 so no role or database default applies either; any other value
+ * that isn't a positive integer throws `RangeError` before anything connects.
  */
 export function openPgDb(
   url: string,
-  { max = 10, connectTimeoutSeconds = 10 }: PgOpenOptions = {},
+  {
+    max = 10,
+    connectTimeoutSeconds = 10,
+    statementTimeoutMs = 30_000,
+    idleInTransactionTimeoutMs = 60_000,
+  }: PgOpenOptions = {},
 ): PgHandle {
+  const statementTimeout = timeLimit('statementTimeoutMs', statementTimeoutMs);
+  const idleInTransactionTimeout = timeLimit(
+    'idleInTransactionTimeoutMs',
+    idleInTransactionTimeoutMs,
+  );
+  const options = pgConnectionOptions(url);
   const sql = postgres({
-    ...pgConnectionOptions(url),
+    ...options,
     max,
     connect_timeout: connectTimeoutSeconds,
     idle_timeout: 20,
     onnotice: () => undefined,
+    connection: {
+      ...options.connection,
+      statement_timeout: statementTimeout,
+      idle_in_transaction_session_timeout: idleInTransactionTimeout,
+    },
   });
   let closing: Promise<void> | undefined;
   return {

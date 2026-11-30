@@ -48,4 +48,25 @@ describe('.gitignore', () => {
       expect(ignored(path), path).toBe(false);
     }
   });
+
+  it('keeps installer downloads and builds out of the repo', () => {
+    // installer/fetch.ts downloads the pinned components into installer/.cache/, and the app
+    // folder and Setup.exe are built into installer/out/: hundreds of MB, never committed.
+    for (const path of [
+      'installer/.cache/downloads/postgresql-17.12-2-windows-x64-binaries.zip',
+      'installer/.cache/postgres/pgsql/bin/psql.exe',
+      'installer/.cache/node/.verified',
+      'installer/out/Rampart/node/node.exe',
+      'installer/out/Rampart-Setup-0.1.0.exe',
+    ]) {
+      expect(ignored(path), path).toBe(true);
+    }
+    for (const path of [
+      'installer/components.json',
+      'installer/fetch.ts',
+      'installer/COMPONENTS.md',
+    ]) {
+      expect(ignored(path), path).toBe(false);
+    }
+  });
 });
