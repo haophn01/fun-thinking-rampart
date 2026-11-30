@@ -314,7 +314,16 @@ describe('the trust downloads on an installed Rampart', () => {
           '-Sha1',
           sha1,
         ],
-        { encoding: 'utf8', windowsHide: true, timeout: 240_000 },
+        // Windows PowerShell with its own modules: a PSModulePath from PowerShell 7 (the job's
+        // shell) makes its built-in ones fail to load.
+        {
+          encoding: 'utf8',
+          windowsHide: true,
+          timeout: 240_000,
+          env: Object.fromEntries(
+            Object.entries(process.env).filter(([name]) => name.toLowerCase() !== 'psmodulepath'),
+          ),
+        },
       );
       const said = `${ran.stdout}${ran.stderr}`;
       console.log(`what Windows showed when the file was opened:\n${said}`);
@@ -375,7 +384,11 @@ function Shot([string]$name) {
   $bmp.Save((Join-Path $Shots ($name + '.png')))
   $g.Dispose(); $bmp.Dispose()
 }
-function Trusted { [bool](Get-ChildItem Cert:\CurrentUser\Root | Where-Object { $_.Thumbprint -eq $Sha1.ToUpperInvariant() }) }
+function Trusted {
+  $store = New-Object System.Security.Cryptography.X509Certificates.X509Store('Root', 'CurrentUser')
+  $store.Open('ReadOnly')
+  try { $store.Certificates.Find('FindByThumbprint', $Sha1, $false).Count -gt 0 } finally { $store.Close() }
+}
 $before = @{}; foreach ($h in [Desk]::Windows()) { $before[[string]$h] = $true }
 # Opened from another process, as Explorer would: a warning Windows shows while opening it blocks
 # its opener until answered, and this watcher must stay free to answer it.
