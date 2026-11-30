@@ -28,7 +28,12 @@ import { tmpdir } from 'node:os';
 import { join, win32 } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { checkKeyFileLocked } from '../../apps/api/src/security/key-acl.ts';
-import { runTool, virtualAccountSid, type RunTool } from '../../installer/setup/data-folder.ts';
+import {
+  runDataFolder,
+  runTool,
+  virtualAccountSid,
+  type RunTool,
+} from '../../installer/setup/data-folder.ts';
 import { ensurePasswordFile, runDatabase } from '../../installer/setup/database.ts';
 
 const root = join(import.meta.dirname, '..', '..');
@@ -355,6 +360,150 @@ describe.runIf(onWindows)('data-folder.ts acl', () => {
       ...adminArgs,
     ]);
     expectRefused(everyone, /wrong way/);
+  });
+});
+
+// ---------- the data folder, against icacls as Windows behaves ----------
+
+/** An SDDL's entries, its aliases (and `LA`, `LG` in `account`'s domain) as SIDs. */
+function entriesOf(sddl: string, account: string): Entry[] {
+  const domain = account.replace(/-\d+$/, '');
+  const relative: Record<string, string> = { LA: `${domain}-500`, LG: `${domain}-501` };
+  return [...sddl.matchAll(/\(([^;()]*);([^;()]*);([^;()]*);;;([^;()]*)\)/g)].map(
+    ([, type = '', flags = '', rights = '', sid = '']) => ({
+      type,
+      flags: (flags.match(/../g) ?? []).sort().join(''),
+      mask: rights === 'FA' ? MASK.F : Number.parseInt(rights, 16),
+      sid: relative[sid] ?? ALIASES[sid] ?? sid,
+    }),
+  );
+}
+
+/**
+ * A machine's ACLs, kept by path, with a whoami and an icacls that read and change them as the
+ * real ones do: `/save` writes SDDL (the RID-500 account as `LA`), each option applies in the
+ * order given, and `/grant:r` replaces only the account's explicit entry of the same scope.
+ */
+function fakeWindows(account: string, fresh: (path: string) => string) {
+  const domain = account.replace(/-\d+$/, '');
+  const written = (sid: string) =>
+    sid === `${domain}-500` ? 'LA' : sid === `${domain}-501` ? 'LG' : sid;
+  const RIGHTS: Record<string, number> = { F: MASK.F, M: MASK.M, RX: MASK.RX, R: MASK.R };
+  const acls = new Map<string, { protected: boolean; entries: Entry[] }>();
+  const aclOf = (path: string) => {
+    const key = path.toLowerCase();
+    let acl = acls.get(key);
+    if (acl === undefined) {
+      const sddl = fresh(path);
+      acl = { protected: /^D:P/.test(sddl), entries: entriesOf(sddl, account) };
+      acls.set(key, acl);
+    }
+    return acl;
+  };
+  const sddlOfAcl = (acl: { protected: boolean; entries: Entry[] }) =>
+    `D:${acl.protected ? 'PAI' : 'AI'}${acl.entries
+      .map(({ type, flags, mask, sid }) => {
+        const rights = mask === MASK.F ? 'FA' : `0x${mask.toString(16)}`;
+        return `(${type};${flags};${rights};;;${written(sid)})`;
+      })
+      .join('')}`;
+  const calls: string[][] = [];
+  const run: RunTool = (file, args) => {
+    const ok = (stdout = '') => ({ status: 0, stdout, stderr: '' });
+    const tool = win32.basename(file).toLowerCase();
+    if (tool === 'whoami.exe') {
+      expect(args).toEqual(['/user', '/fo', 'csv', '/nh']);
+      return ok(`"shop\\administrator","${account}"\r\n`);
+    }
+    expect(tool).toBe('icacls.exe');
+    calls.push([...args]);
+    const [path = '', ...ops] = args;
+    const acl = aclOf(path);
+    if (ops[0] === '/save') {
+      const name = win32.basename(path);
+      writeFileSync(ops[1] ?? '', Buffer.from(`${name}\r\n${sddlOfAcl(acl)}\r\n`, 'utf16le'));
+      return ok();
+    }
+    let mode = '';
+    for (const op of ops) {
+      if (op.startsWith('/')) {
+        mode = op;
+        if (op === '/inheritance:r') {
+          acl.protected = true;
+          acl.entries = acl.entries.filter(({ flags }) => !flags.includes('ID'));
+        } else expect(['/grant:r', '/remove', '/remove:g', '/remove:d']).toContain(op);
+        continue;
+      }
+      if (mode === '/grant:r') {
+        const [, sid = '', inherit = '', rights = ''] =
+          /^\*(S-1-[\d-]+):((?:\(OI\)\(CI\))?)\(([A-Z]+)\)$/.exec(op) ?? [];
+        expect(RIGHTS[rights], op).toBeDefined();
+        const flags = inherit === '' ? '' : 'CIOI';
+        acl.entries = acl.entries.filter(
+          (e) => !(e.sid === sid && e.type === 'A' && e.flags === flags),
+        );
+        acl.entries.push({ type: 'A', flags, mask: RIGHTS[rights] ?? 0, sid });
+      } else {
+        const sid = /^\*(S-1-[\d-]+)$/.exec(op)?.[1];
+        expect(sid, op).toBeDefined();
+        const types = mode === '/remove:g' ? ['A'] : mode === '/remove:d' ? ['D'] : ['A', 'D'];
+        acl.entries = acl.entries.filter(
+          (e) => !(e.sid === sid && types.includes(e.type) && !e.flags.includes('ID')),
+        );
+      }
+    }
+    return ok('processed file\r\nSuccessfully processed 1 files; Failed processing 0 files');
+  };
+  return { run, calls, sddl: (path: string) => sddlOfAcl(aclOf(path)) };
+}
+
+describe.runIf(onWindows)('data-folder.ts acl, on any Windows', () => {
+  it("removes every entry outside the table, however it got there, and keeps the table's", () => {
+    // Setup runs as the built-in Administrator (RID 500, which SDDL writes `LA`), here also
+    // playing each service. Under a folder whose own ACL isn't auto-inherited (CI's temp folder
+    // is one), Windows gives each new folder explicit (OI)(CI) entries, not inherited ones; and
+    // the data folder also holds an explicit this-folder-only entry for Administrators.
+    const account = 'S-1-5-21-1111111111-2222222222-3333333333-500';
+    const dataDir = tempDir('acl-legacy');
+    writeInstall(dataDir, { schema: 1, dataDir });
+    const legacy = '(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;LA)';
+    const windows = fakeWindows(account, (path) =>
+      path === dataDir ? `D:${legacy}(A;;FA;;;BA)` : `D:${legacy}`,
+    );
+    const lines: string[] = [];
+    const io = {
+      run: windows.run,
+      out: (line: string) => lines.push(line),
+      err: (line: string) => lines.push(line),
+    };
+    const argv = ['acl', '--data-dir', dataDir, '--rampart', account, '--postgres', account];
+    argv.push('--caddy', account);
+    const code = runDataFolder(argv, io);
+    expect(lines.join('\n')).toMatch(/^rampart-setup data-folder\.ts acl: protected 16 folders/);
+    expect(code).toBe(0);
+
+    // Each folder holds exactly the table's entries for these accounts, protected, with the real
+    // Administrators group (the run is as Setup's, elevated).
+    const table = Object.entries(contractAcls(account, account, account));
+    const sddls: Record<string, string> = {};
+    for (const [path, wanted] of table) {
+      const sddl = windows.sddl(path === '.' ? dataDir : join(dataDir, path));
+      expect(sddl, path).toMatch(/^D:P/);
+      const want = wanted.map((e) => (e.sid === admins ? { ...e, sid: ADMINISTRATORS } : e));
+      // One account in three parts holds each entry once.
+      expect(described(entriesOf(sddl, account)), path).toEqual([...new Set(described(want))]);
+      sddls[path] = described(entriesOf(sddl, account)).join(' ');
+    }
+
+    // A rerun finds nothing more to change, and changes nothing.
+    const before = windows.calls.length;
+    expect(runDataFolder(argv, io)).toBe(0);
+    for (const [path] of table) {
+      const sddl = windows.sddl(path === '.' ? dataDir : join(dataDir, path));
+      expect(described(entriesOf(sddl, account)).join(' '), path).toBe(sddls[path]);
+    }
+    const changes = windows.calls.slice(before).filter((args) => args[1] !== '/save');
+    expect(changes.every((args) => args[1] === '/inheritance:r')).toBe(true);
   });
 });
 
