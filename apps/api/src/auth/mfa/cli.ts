@@ -2,12 +2,14 @@
 // recovery codes. It opens the existing database at DATABASE_URL (never creating or migrating
 // one), chains any audit events written before the hash chain (once, as the server's start
 // would), runs the same `resetMfa` as the admin route inside one transaction, and prints plain
-// text. It never prints a secret, a code, a hash or the database password.
+// text. It never prints a secret, a code, a hash or the database password, and a database error
+// only by its code and the names it gives, as the logger logs one (`describeFailure`).
 import { eq, sql } from 'drizzle-orm';
 import { chainAuditLog } from '../../audit/chain';
 import { loadConfig } from '../../config';
 import { first, openPgDb, writeTx, type AppDb } from '../../db';
 import { user } from '../../db/tables';
+import { createLogger } from '../../logger';
 import { describeUrl, redactPassword } from '../../security/database-url';
 import { resetMfa } from './reset';
 
@@ -18,6 +20,56 @@ const NOT_MIGRATED = 'Start Rampart once to update the database, then run this a
 export interface CliResult {
   code: 0 | 1 | 2;
   message: string;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+/** `error` as the logger's `err` serializer gives it, read back from one captured line. */
+function asLogged(error: unknown): Record<string, unknown> {
+  let line = '';
+  const capture = createLogger('error', {
+    write: (chunk: string) => {
+      line = chunk;
+    },
+  });
+  capture.error({ err: error });
+  const parsed: unknown = JSON.parse(line);
+  return isRecord(parsed) && isRecord(parsed.err) ? parsed.err : {};
+}
+
+/**
+ * The names a database error is logged by: the logger keeps only its type, code, constraint,
+ * table and column (never its message, statement, parameters or detail). Null for another error.
+ */
+function databaseErrorText(logged: Record<string, unknown>): string | null {
+  if ('message' in logged) return null;
+  const code = typeof logged.errorCode === 'string' ? logged.errorCode : 'with no code';
+  const names = (['constraint', 'table', 'column'] as const)
+    .filter((name) => typeof logged[name] === 'string')
+    .map((name) => `${name} ${String(logged[name])}`);
+  return `database error ${code}${names.length > 0 ? ` (${names.join(', ')})` : ''}`;
+}
+
+/**
+ * What a failure prints: a database error, or an error holding one, by the logger's rule (its
+ * code and names, never its values); any other error by its message, without the URL's password.
+ */
+export function describeFailure(error: unknown, databaseUrl: string | null): string {
+  const logged = asLogged(error);
+  const own = databaseErrorText(logged);
+  if (own !== null) return own;
+  // An error that holds a database error keeps its own message; its cause is logged by the rule.
+  const cause = isRecord(logged.cause) ? databaseErrorText(logged.cause) : null;
+  const message =
+    typeof logged.message === 'string' && logged.message !== ''
+      ? logged.message
+      : error instanceof Error
+        ? error.message
+        : 'unknown error';
+  const safe = databaseUrl === null ? message : redactPassword(message, databaseUrl);
+  return cause === null ? safe : `${safe}: ${cause}`;
 }
 
 /** Whether the database has the schema this CLI needs (the MFA columns), without changing it. */
@@ -45,10 +97,9 @@ export async function runResetMfa(
     try {
       migrated = await hasSchema(handle.db);
     } catch (error) {
-      const reason = error instanceof Error ? error.message : 'unknown error';
       return {
         code: 1,
-        message: `Could not reach the database at ${describeUrl(databaseUrl)}: ${redactPassword(reason, databaseUrl)}`,
+        message: `Could not reach the database at ${describeUrl(databaseUrl)}: ${describeFailure(error, databaseUrl)}`,
       };
     }
     if (!migrated) return { code: 1, message: NOT_MIGRATED };
@@ -87,8 +138,7 @@ async function main(): Promise<void> {
     (result.code === 0 ? console.log : console.error)(result.message);
     process.exitCode = result.code;
   } catch (error) {
-    const reason = error instanceof Error ? error.message : 'unknown error';
-    console.error(`Could not reset: ${url === null ? reason : redactPassword(reason, url)}`);
+    console.error(`Could not reset: ${describeFailure(error, url)}`);
     process.exitCode = 1;
   }
 }

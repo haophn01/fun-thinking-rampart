@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { asc, sql } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
+import { runPgMigrations } from '../../../db/pg/migrate';
 import { openPgDb, type AppDb } from '../../db';
 import { auditEvent, mfaRecoveryCode, session, user } from '../../db/tables';
 import { verifyAuditChain } from '../../audit/chain';
@@ -293,6 +294,56 @@ describe('keeps the audit chain', () => {
       if (index > 0) expect(event.prevHash).toBe(events[index - 1]?.hash);
     }
     expect(check).toMatchObject({ ok: true, checked: 4, total: 4, headHash: events[3]?.hash });
+  });
+});
+
+describe('a database error prints its code, never its values', () => {
+  // Spawns the CLI (tsx); Windows CI needs more than vitest's 5 s.
+  it('a database error prints its code, never its values', { timeout: 120_000 }, async () => {
+    // A scratch database of its own: the trigger below must never reach a reused lease.
+    const scratch = await createScratchDatabase(requireTestDatabaseUrl(process.env), 'clidberror');
+    scratches.push(scratch);
+    await runPgMigrations(scratch.url);
+    const id = crypto.randomUUID();
+    await inspect(scratch.url, async (db) => {
+      await db.insert(user).values({
+        id,
+        email: 'ada@example.com',
+        displayName: 'Ada',
+        role: 'contributor',
+        passwordHash: 'x',
+        createdAt: NOW,
+        updatedAt: NOW,
+        mfaSecretEnc: SEALED,
+        mfaLastStep: 7,
+        mfaEnrolledAt: NOW,
+      });
+      await db.insert(mfaRecoveryCode).values({ userId: id, codeHash: 'h1', createdAt: NOW });
+      // The reset's first write fails, and the server's message carries a stored value, as
+      // `invalid input syntax` and friends do; drizzle's error adds the statement's parameters.
+      await db.execute(sql`
+        create function p1_refuse() returns trigger language plpgsql as $$
+        begin raise exception 'refused while % was set', old.mfa_secret_enc; end $$`);
+      await db.execute(sql`
+        create trigger p1_refuse before update on "user"
+        for each row execute function p1_refuse()`);
+    });
+
+    const result = runCli(scratch.url, ['ada@example.com']);
+    expect(result.status, result.out).toBe(1);
+    // P0001 is plpgsql's raise_exception.
+    expect(result.out).toContain('P0001');
+    expect(result.out).not.toContain(SEALED);
+    expect(result.out).not.toContain(id);
+    expect(result.out).not.toContain(NOW);
+    expect(result.out).not.toContain('Failed query');
+    // Nothing changed: the reset's transaction rolled back.
+    const stored = await inspect(scratch.url, async (db) => ({
+      users: await db.select().from(user),
+      codes: await db.select().from(mfaRecoveryCode),
+    }));
+    expect(stored.users[0]).toMatchObject({ mfaSecretEnc: SEALED, mfaEnrolledAt: NOW });
+    expect(stored.codes).toHaveLength(1);
   });
 });
 
