@@ -196,6 +196,17 @@ describe('install.json', () => {
       expect(readdirSync(join(dataDir, 'config')), text).toEqual(['install.json']);
     }
 
+    // On Windows a folder named in another case, or with a trailing backslash, is the same
+    // folder: it is accepted, and the file keeps its own spelling.
+    if (process.platform === 'win32') {
+      for (const spelling of [dataDir.toUpperCase(), `${dataDir}\\`]) {
+        writeInstall(JSON.stringify({ ...kept, dataDir: spelling }));
+        const same = await write('1.0.2');
+        expect(same.code, spelling).toBe(0);
+        expect(readInstall().dataDir, spelling).toBe(spelling);
+      }
+    }
+
     // A version that isn't numbers and dots, or a relative data folder, is refused.
     rmSync(installFile());
     expect((await write('1.0; rm')).code).toBe(1);
