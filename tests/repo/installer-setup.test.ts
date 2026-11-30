@@ -7,11 +7,13 @@
 // RUNNER_OS=Windows) with RAMPART_SETUP_DIR set to the folder build-setup.ts wrote the Setup.exe
 // files into (pod-ci.yml's package job). With RAMPART_SETUP_DIR set anywhere else they fail
 // before anything runs: nothing installs on a developer's machine.
+import { createHash } from 'node:crypto';
 import {
   cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -24,6 +26,13 @@ import { getCACertificates } from 'node:tls';
 import { afterEach, describe, expect, it } from 'vitest';
 import { bannedWordsIn } from '../../apps/api/src/contract/ops.ts';
 import { loopbackInterceptor, selfSignedCertificate } from '../../e2e/helpers/tls.ts';
+import { MARKER, MARKER_TEXT } from '../../installer/assemble.ts';
+import {
+  BUILD_SETUP_USAGE,
+  runBuildSetup,
+  SETUP_STEPS,
+  type BuildSetupOptions,
+} from '../../installer/build-setup.ts';
 import type { ToolResult } from '../../installer/setup/run.ts';
 import { runServices, SERVICE_IDS, type ServicesDeps } from '../../installer/setup/services.ts';
 
@@ -716,5 +725,243 @@ describe.skipIf(process.platform !== 'win32')('the service files', () => {
       const run = harness(noTool);
       expect(await runServices(argv, run.deps), argv.join(' ')).toBe(1);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// build-setup.ts, with a stand-in for the compiler and the Inno Setup installer.
+
+interface Ran {
+  file: string;
+  args: string[];
+}
+
+/** A repo-shaped temp folder: the script, an assembled folder and a verified Inno installer. */
+function fakeRepo(options: { marker?: boolean; innoBytes?: string } = {}) {
+  const repo = tempDir('build');
+  const innoBytes = options.innoBytes ?? 'the inno setup installer';
+  const sha = createHash('sha256').update(innoBytes).digest('hex');
+  const components = [
+    {
+      name: 'innosetup',
+      version: '6.7.4',
+      url: 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe',
+      sha256: createHash('sha256').update('the inno setup installer').digest('hex'),
+      bytes: 24,
+      kind: 'file',
+      licence: 'InnoSetup',
+    },
+  ];
+  const at = (...parts: string[]) => join(repo, ...parts);
+  const write = (path: string, text: string) => {
+    rmSync(path, { force: true });
+    mkdirSync(join(path, '..'), { recursive: true });
+    writeFileSync(path, text);
+  };
+  write(at('installer', 'components.json'), JSON.stringify(components));
+  write(at('installer', 'inno', 'Rampart.iss'), '; script');
+  write(at('installer', '.cache', 'innosetup', 'innosetup-6.7.4.exe'), innoBytes);
+  write(at('installer', '.cache', 'innosetup', '.verified'), `${sha}\n`);
+  write(at('installer', 'out', 'Rampart', 'MANIFEST.sha256'), '');
+  if (options.marker ?? true) {
+    write(at('installer', 'out', 'Rampart', MARKER), MARKER_TEXT);
+  }
+  const ran: Ran[] = [];
+  const lines: string[] = [];
+  const buildOptions: BuildSetupOptions = {
+    scriptPath: at('installer', 'inno', 'Rampart.iss'),
+    componentsPath: at('installer', 'components.json'),
+    cacheDir: at('installer', '.cache'),
+    outDir: at('installer', 'out'),
+    run: (file, args) => {
+      ran.push({ file, args: [...args] });
+      // The compiler writes the Setup.exe the script names: /O, /DAppVersion and, for a test
+      // build, /DTestFailAt (the script's OutputBaseFilename). The installer writes ISCC.exe.
+      const out = args.find((arg) => arg.startsWith('/O'))?.slice(2);
+      const define = (name: string) =>
+        args.find((arg) => arg.startsWith(`/D${name}=`))?.slice(name.length + 3);
+      const version = define('AppVersion');
+      const failAt = define('TestFailAt');
+      if (out !== undefined && version !== undefined) {
+        const name = `Rampart-Setup-${version}${failAt === undefined ? '' : `-fail-${failAt}`}`;
+        write(join(out, `${name}.exe`), `setup ${name}`);
+      }
+      const dir = args.find((arg) => arg.startsWith('/DIR='))?.slice('/DIR='.length);
+      if (dir !== undefined) write(join(dir, 'ISCC.exe'), 'iscc');
+      return { status: 0 };
+    },
+    log: (line) => lines.push(line),
+  };
+  return { repo, at, ran, lines, buildOptions };
+}
+
+const sha256sum = (name: string, bytes: string) =>
+  `${createHash('sha256').update(bytes).digest('hex')}  ${name}\n`;
+
+describe('build-setup.ts', () => {
+  it('builds Setup.exe at a version and writes its SHA-256', async () => {
+    const repo = fakeRepo();
+    expect(await runBuildSetup(['--install-inno'], repo.buildOptions)).toBe(0);
+    const inno = repo.ran[0];
+    expect(inno?.file).toBe(repo.at('installer', '.cache', 'innosetup', 'innosetup-6.7.4.exe'));
+    // Portable, for this account, silent: no uninstaller, registry entry or file association.
+    expect(inno?.args).toEqual([
+      '/PORTABLE=1',
+      '/CURRENTUSER',
+      '/VERYSILENT',
+      '/SUPPRESSMSGBOXES',
+      '/NORESTART',
+      '/NOICONS',
+      `/DIR=${repo.at('installer', 'out', 'innosetup')}`,
+      `/LOG=${repo.at('installer', 'out', 'innosetup-install.log')}`,
+    ]);
+
+    expect(
+      await runBuildSetup(
+        ['--version', '2', '--default-data-dir', '{commonappdata}\\RampartOther'],
+        repo.buildOptions,
+      ),
+    ).toBe(0);
+    const setupDir = repo.at('installer', 'out', 'setup');
+    expect(repo.ran[1]).toEqual({
+      file: repo.at('installer', 'out', 'innosetup', 'ISCC.exe'),
+      args: [
+        '/Qp',
+        '/DAppVersion=2',
+        '/DDefaultDataDir={commonappdata}\\RampartOther',
+        `/O${setupDir}`,
+        repo.at('installer', 'inno', 'Rampart.iss'),
+      ],
+    });
+    const two = 'Rampart-Setup-2.exe';
+    expect(readFileSync(join(setupDir, `${two}.sha256`), 'utf8')).toBe(
+      sha256sum(two, 'setup Rampart-Setup-2'),
+    );
+    expect(repo.lines.join('\n')).toContain(
+      createHash('sha256').update('setup Rampart-Setup-2').digest('hex'),
+    );
+
+    // Without a default data folder, the script's own default stands.
+    expect(await runBuildSetup(['--version', '1'], repo.buildOptions)).toBe(0);
+    expect(repo.ran[2]?.args).toEqual([
+      '/Qp',
+      '/DAppVersion=1',
+      `/O${setupDir}`,
+      repo.at('installer', 'inno', 'Rampart.iss'),
+    ]);
+    expect(readdirSync(setupDir).sort()).toEqual([
+      'Rampart-Setup-1.exe',
+      'Rampart-Setup-1.exe.sha256',
+      'Rampart-Setup-2.exe',
+      'Rampart-Setup-2.exe.sha256',
+    ]);
+  });
+
+  it('builds a Setup that fails at one of its steps, for CI alone', async () => {
+    // Setup's steps, in the order Rampart.iss runs them (contract "The Setup.exe flow").
+    expect([...SETUP_STEPS]).toEqual([
+      'vcredist',
+      'install-file',
+      'ports',
+      'configure',
+      'register',
+      'acl',
+      'init',
+      'postgres',
+      'provision',
+      'migrate',
+      'rampart',
+      'caddyfile',
+      'caddy',
+      'trust',
+      'firewall',
+      'health',
+    ]);
+    const repo = fakeRepo();
+    await runBuildSetup(['--install-inno'], repo.buildOptions);
+    const setupDir = repo.at('installer', 'out', 'setup');
+    for (const step of ['acl', 'health']) {
+      expect(
+        await runBuildSetup(['--version', '1', '--test-fail-at', step], repo.buildOptions),
+        step,
+      ).toBe(0);
+      expect(repo.ran.at(-1)?.args).toEqual([
+        '/Qp',
+        '/DAppVersion=1',
+        `/DTestFailAt=${step}`,
+        `/O${setupDir}`,
+        repo.at('installer', 'inno', 'Rampart.iss'),
+      ]);
+      const name = `Rampart-Setup-1-fail-${step}.exe`;
+      expect(readFileSync(join(setupDir, `${name}.sha256`), 'utf8')).toBe(
+        sha256sum(name, `setup Rampart-Setup-1-fail-${step}`),
+      );
+    }
+    // A release build of the same version is a file of its own, with no hook.
+    expect(await runBuildSetup(['--version', '1'], repo.buildOptions)).toBe(0);
+    expect(repo.ran.at(-1)?.args.some((arg) => arg.includes('TestFailAt'))).toBe(false);
+    expect(readdirSync(setupDir).sort()).toEqual([
+      'Rampart-Setup-1-fail-acl.exe',
+      'Rampart-Setup-1-fail-acl.exe.sha256',
+      'Rampart-Setup-1-fail-health.exe',
+      'Rampart-Setup-1-fail-health.exe.sha256',
+      'Rampart-Setup-1.exe',
+      'Rampart-Setup-1.exe.sha256',
+    ]);
+  });
+
+  it('refuses what it would not build safely', async () => {
+    for (const args of [
+      [],
+      ['--version'],
+      ['--version', '1;2'],
+      ['--version', '1', '--version', '2'],
+      ['--version', '1', '--default-data-dir', "{commonappdata}\\it's"],
+      ['--version', '1', '--default-data-dir', 'relative\\folder'],
+      ['--version', '1', '--default-data-dir', '\\\\server\\share'],
+      ['--version', '1', '--define', 'X=1'],
+      ['--version', '1', '--test-fail-at', 'everything'],
+      ['--version', '1', '--test-fail-at', "acl' or '1"],
+      ['--version', '1', '--test-fail-at', 'acl', '--test-fail-at', 'init'],
+      ['--test-fail-at', 'acl'],
+      ['--install-inno', '--version', '1'],
+    ]) {
+      const repo = fakeRepo();
+      expect(await runBuildSetup(args, repo.buildOptions), args.join(' ')).toBe(1);
+      expect(repo.lines.join('\n'), args.join(' ')).toContain(BUILD_SETUP_USAGE);
+      expect(repo.ran, args.join(' ')).toEqual([]);
+    }
+    expect(BUILD_SETUP_USAGE).toContain('--test-fail-at <step>');
+
+    // A folder assemble didn't make, and a compiler that isn't there.
+    const unmarked = fakeRepo({ marker: false });
+    await runBuildSetup(['--install-inno'], unmarked.buildOptions);
+    expect(await runBuildSetup(['--version', '1'], unmarked.buildOptions)).toBe(1);
+    expect(unmarked.lines.join('\n')).toContain('installer/assemble.ts');
+    expect(unmarked.ran).toHaveLength(1);
+    const noCompiler = fakeRepo();
+    expect(await runBuildSetup(['--version', '1'], noCompiler.buildOptions)).toBe(1);
+    expect(noCompiler.lines.join('\n')).toContain('--install-inno');
+    expect(noCompiler.ran).toEqual([]);
+
+    // An Inno Setup installer that isn't the pinned one is never run.
+    const swapped = fakeRepo({ innoBytes: 'another installer' });
+    expect(await runBuildSetup(['--install-inno'], swapped.buildOptions)).toBe(1);
+    expect(swapped.lines.join('\n')).toMatch(/innosetup.*SHA-256/);
+    expect(swapped.ran).toEqual([]);
+
+    // A compiler that fails leaves no Setup.exe and no .sha256 behind.
+    const failing = fakeRepo();
+    await runBuildSetup(['--install-inno'], failing.buildOptions);
+    const run = failing.buildOptions.run;
+    failing.buildOptions.run = (file, args) => {
+      run(file, args);
+      return { status: 2 };
+    };
+    expect(
+      await runBuildSetup(['--version', '1', '--test-fail-at', 'acl'], failing.buildOptions),
+    ).toBe(1);
+    expect(failing.lines.join('\n')).toContain('exit code 2');
+    expect(readdirSync(failing.at('installer', 'out', 'setup'))).toEqual([]);
   });
 });
