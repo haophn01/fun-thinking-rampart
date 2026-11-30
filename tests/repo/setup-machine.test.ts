@@ -17,7 +17,14 @@ import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runInstallFile, serverNames, type Machine } from '../../installer/setup/install-file.ts';
-import type { Io, RunTool, ToolResult } from '../../installer/setup/run.ts';
+import {
+  runTool,
+  SPAWN_OPTIONS,
+  systemTool,
+  type Io,
+  type RunTool,
+  type ToolResult,
+} from '../../installer/setup/run.ts';
 import { selfSignedCertificate } from '../../e2e/helpers/tls.ts';
 import { runFirewall } from '../../installer/setup/firewall.ts';
 import {
@@ -896,5 +903,106 @@ describe('the firewall rule', () => {
     );
     expect(stuck.code).toBe(1);
     expectPlain(stuck.io.stderr[0]);
+  });
+});
+
+describe('running tools', () => {
+  it('steps run Windows tools by absolute path with no shell', async () => {
+    // Every command of every step, each with a fake that records what it would run.
+    const app = appFolder();
+    const caddy = join(app, 'caddy', 'caddy.exe');
+    writeFileSync(caddy, 'a stand-in for caddy.exe');
+    const installer = join(app, 'VC_redist.x64.exe');
+    writeFileSync(installer, 'a stand-in for VC_redist.x64.exe');
+    const tools = fakeTools((call) =>
+      call.args[0] === 'query' ? MISSING_KEY : { status: 0, stdout: excludedRanges() },
+    );
+    const deps = { io: capture(), run: tools.run, env: WINDOWS_ENV };
+    expect(
+      await runVcredist(['ensure', '--installer', installer], {
+        ...deps,
+        pin: {
+          version: '14.52.37029.0',
+          sha256: createHash('sha256').update(readFileSync(installer)).digest('hex'),
+        },
+      }),
+    ).toBe(0);
+    expect(
+      await runInstallFile(['write', '--data-dir', dataDir, '--version', '1'], {
+        ...deps,
+        machine: () => SHOP,
+      }),
+    ).toBe(0);
+    expect(
+      await runPorts(['pick', '--data-dir', dataDir], {
+        ...deps,
+        canBind: () => Promise.resolve(true),
+      }),
+    ).toBe(0);
+    const clock = { now: () => 0, sleep: () => Promise.resolve() };
+    expect(
+      await runHttps(['caddyfile', '--app-dir', app, '--data-dir', dataDir], { ...deps, ...clock }),
+    ).toBe(0);
+    mkdirSync(join(caddyRootPath(dataDir), '..'), { recursive: true });
+    writeFileSync(caddyRootPath(dataDir), selfSignedCertificate().cert);
+    expect(await runHttps(['trust', '--data-dir', dataDir], { ...deps, ...clock })).toBe(0);
+    expect(await runHttps(['untrust', '--data-dir', dataDir], { ...deps, ...clock })).toBe(0);
+    expect(await runFirewall(['allow', '--caddy', caddy, '--data-dir', dataDir], deps)).toBe(0);
+    expect(await runFirewall(['remove'], deps)).toBe(0);
+
+    // Each is a System32 tool by its absolute path, or the bundled installer Setup named.
+    const files = new Set(tools.calls.map((call) => call.file));
+    expect([...files].sort()).toEqual(
+      [
+        installer,
+        `${SYSTEM32}certutil.exe`,
+        `${SYSTEM32}netsh.exe`,
+        `${SYSTEM32}netstat.exe`,
+        `${SYSTEM32}reg.exe`,
+      ].sort(),
+    );
+    // Always an argument array: no argument holds a quote put there to survive a shell.
+    for (const call of tools.calls) {
+      expect(Array.isArray(call.args)).toBe(true);
+      for (const arg of call.args) expect(arg, call.file).not.toMatch(/^".*"$/);
+    }
+
+    // System32 comes from %SystemRoot%, and only from a plain absolute one.
+    expect(systemTool('reg.exe', { SystemRoot: 'D:\\Win' })).toBe('D:\\Win\\System32\\reg.exe');
+    for (const odd of ['Windows', 'C:\\Win"dows', '\\\\server\\share', '']) {
+      expect(systemTool('reg.exe', { SystemRoot: odd }), odd).toBe(
+        'C:\\Windows\\System32\\reg.exe',
+      );
+    }
+
+    // The real runner never starts a shell, and refuses a bare name instead of searching PATH.
+    expect(SPAWN_OPTIONS.shell).toBe(false);
+    for (const bare of ['certutil.exe', 'netsh', '.\\caddy.exe', 'bin/caddy.exe']) {
+      const refused = runTool(bare, []);
+      expect(refused.status, bare).toBeNull();
+      expect(refused.error?.message, bare).toMatch(/absolute/);
+    }
+    // Arguments reach the program exactly, with nothing a shell would act on.
+    const echoed = runTool(process.execPath, [
+      '-e',
+      'process.stdout.write(JSON.stringify(process.argv.slice(1)))',
+      'two words',
+      '"quoted"',
+      'a&b|c>d',
+      '%SystemRoot%',
+    ]);
+    expect(echoed.status, echoed.stderr).toBe(0);
+    expect(JSON.parse(echoed.stdout)).toEqual(['two words', '"quoted"', 'a&b|c>d', '%SystemRoot%']);
+
+    // And no step file starts a program any other way.
+    const setupDir = join(root, 'installer', 'setup');
+    for (const file of readdirSync(setupDir).filter((name) => name.endsWith('.ts'))) {
+      const source = readFileSync(join(setupDir, file), 'utf8');
+      expect(source, file).not.toMatch(/shell:\s*true/);
+      expect(source, file).not.toMatch(
+        /(?<![.\w])(exec|execSync|execFile|execFileSync|spawn|fork)\(/,
+      );
+      if (file !== 'run.ts') expect(source, file).not.toMatch(/node:child_process/);
+    }
   });
 });
