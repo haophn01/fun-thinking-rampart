@@ -623,8 +623,27 @@ export async function runAssemble(args: string[], options: AssembleOptions): Pro
     }
     await mkdir(stage, { recursive: true });
     await build(stage, options, components);
-    await rm(out, { recursive: true, force: true });
-    await rename(stage, out);
+    // The old folder is moved aside whole before the new one goes in, and deleted only then:
+    // a folder in use (a node.exe running from it) can't be moved, so it is never half deleted.
+    const old = `${stage}-old`;
+    if (existsSync(out)) {
+      try {
+        await rename(out, old);
+      } catch (error) {
+        throw new AssembleError(
+          `${out} is in use (${error instanceof Error ? error.message : String(error)}); stop what runs from it and run this again`,
+        );
+      }
+    }
+    try {
+      await rename(stage, out);
+    } catch (error) {
+      if (existsSync(old)) await rename(old, out);
+      throw error;
+    }
+    await rm(old, { recursive: true, force: true }).catch((error: unknown) => {
+      log(`the old folder ${old} couldn't be deleted (${String(error)}); delete it by hand`);
+    });
     log(`${out} ready`);
     return 0;
   } catch (error) {

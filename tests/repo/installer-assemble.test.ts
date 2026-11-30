@@ -1,9 +1,11 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+  closeSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   readdirSync,
   rmSync,
@@ -687,6 +689,27 @@ describe('the app folder', () => {
     expect(filesUnder(again.out)).toEqual(first);
     expect(readdirSync(dirname(again.out))).toEqual(['Rampart']);
   });
+
+  // On Windows a file held open (a node.exe running from the folder) blocks moving its folder.
+  it.skipIf(process.platform !== 'win32')(
+    'a folder in use is kept whole, not half replaced',
+    async () => {
+      const fake = fakeInputs();
+      expect(await runAssemble([], fake.options), fake.lines.join('\n')).toBe(0);
+      const first = filesUnder(fake.out);
+      const held = openSync(join(fake.out, 'app', 'api', 'dist', 'server.js'), 'r');
+      try {
+        expect(await runAssemble([], fake.options)).toBe(1);
+      } finally {
+        closeSync(held);
+      }
+      expect(filesUnder(fake.out)).toEqual(first);
+      expect(readdirSync(dirname(fake.out))).toEqual(['Rampart']);
+      // Once nothing holds it, the next run replaces it.
+      expect(await runAssemble([], fake.options), fake.lines.join('\n')).toBe(0);
+      expect(filesUnder(fake.out)).toEqual(first);
+    },
+  );
 
   it('assemble refuses a run it cannot do right', async () => {
     const fake = fakeInputs();
