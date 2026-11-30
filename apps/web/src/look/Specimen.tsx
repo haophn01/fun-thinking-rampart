@@ -98,6 +98,8 @@ const TEXT_CLASS: Record<keyof typeof TEXT_SIZES_PX, string | undefined> = {
   'display-1': styles.display1,
   'display-2': styles.display2,
   'display-3': styles.display3,
+  answer: styles.answer,
+  'answer-lg': styles.answerLg,
   'body-lg': styles.bodyLg,
   body: styles.body,
   label: styles.labelText,
@@ -337,7 +339,11 @@ export function Specimen() {
           {(Object.keys(TEXT_SIZES_PX) as (keyof typeof TEXT_SIZES_PX)[]).map((token) => (
             <div key={token} className={styles.typeRow}>
               <span className={TEXT_CLASS[token]}>
-                {token.startsWith('display') ? 'SPRS 72' : 'Readiness, measured like a part.'}
+                {token.startsWith('display')
+                  ? 'SPRS 72'
+                  : token.startsWith('answer')
+                    ? 'Plug in the backup drive'
+                    : 'Readiness, measured like a part.'}
               </span>
               <span className={styles.meta}>
                 --rp-text-{token} · {TEXT_SIZES_PX[token]} px

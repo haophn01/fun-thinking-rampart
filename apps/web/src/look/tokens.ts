@@ -35,6 +35,10 @@ export const TEXT_SIZES_PX = {
   'display-1': 64,
   'display-2': 40,
   'display-3': 28,
+  /** The gauge panel's top answer ("1 THING TO DO", "ALL OK"): 30 px on a phone… */
+  answer: 30,
+  /** …and 48 px from 768 px wide. */
+  'answer-lg': 48,
   'body-lg': 18,
   body: 16,
   label: 16,
