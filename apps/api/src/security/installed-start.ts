@@ -5,19 +5,18 @@ import { checkAppRole, readSchemaLevel, type SchemaLevel } from '../../db/pg/rol
 import type { Config } from '../config';
 import { openPgDb, ping, type AppDb, type PgHandle } from '../db';
 import { checkKeyFileLocked, type KeyLockCheck } from './key-acl';
-import { loadSecretKey } from './secret-key';
+import { loadSecretKey, SecretKeyFileError } from './secret-key';
 
 // The installed start: what an installed Rampart checks before it listens, in this order, after
 // the static rules (`startup.ts`) have passed. Each check that fails stops the start with one
-// `InstalledStartError` naming its rule and what to do; the steps between them (the key, the
-// file store, the pool) fail with their own errors, as they do in local mode. Installed mode
-// never migrates or backfills at start: the installer and the update runner run
-// `db:migrate --app-role` as the owner, so here the database is only checked.
+// `InstalledStartError` naming its rule and what to do. Installed mode never migrates or
+// backfills at start: the installer and the update runner run `db:migrate --app-role` as the
+// owner, so here the database is only checked.
 //
 //  1. installed-data-dir            <dataDir>/config/install.json names this data folder
-//  2. the key                       read, or created locked (`loadSecretKey`)
+//  2. installed-key-unreadable      the key is read, or created locked (`loadSecretKey`)
 //  3. installed-key-not-locked      only this account and Administrators can open it
-//  4. the file store                the folder under <dataDir>/files; `file store opened`
+//  4. installed-file-store          the folder under <dataDir>/files opens; `file store opened`
 //  5. the pool                      opened on DATABASE_URL, and answering
 //  6. installed-limited-role        DATABASE_URL is the app's limited role (`checkAppRole`)
 //  7. installed-schema-not-current  the database holds exactly this build's migrations
@@ -25,14 +24,21 @@ import { loadSecretKey } from './secret-key';
 /** The installed start's rules, in the order they are checked. */
 export const INSTALLED_START_RULE_IDS = [
   'installed-data-dir',
+  'installed-key-unreadable',
   'installed-key-not-locked',
+  'installed-file-store',
   'installed-limited-role',
   'installed-schema-not-current',
 ] as const;
 export type InstalledStartRule = (typeof INSTALLED_START_RULE_IDS)[number];
 
-/** What a shop does about any of them: Repair puts the install back as Setup made it. */
-const REPAIR = 'run Setup again and choose Repair';
+/**
+ * What a shop does about a refused start, the last words of each refusal: a restart brings up
+ * whatever wasn't ready, and Repair puts the install back as Setup made it.
+ */
+export const INSTALLED_START_ADVICE =
+  "restart the computer; if that doesn't fix it, run Setup again and choose Repair";
+const ADVICE = INSTALLED_START_ADVICE;
 
 /**
  * An installed start refused by one of its rules. The message starts with the rule id, then says
@@ -131,6 +137,23 @@ function errorCode(error: unknown): string | undefined {
     : undefined;
 }
 
+/** An error's code for a refusal, never its text: the text could hold what a file holds. */
+function codeOf(error: unknown): string {
+  return errorCode(error) ?? 'unknown error';
+}
+
+/**
+ * A lock check's answer, with a check that couldn't run (`icacls /save` writes to the temp
+ * folder, so a service account needs a writable TEMP) as a file not shown to be locked.
+ */
+function lockCheck(check: () => KeyLockCheck): KeyLockCheck {
+  try {
+    return check();
+  } catch (error) {
+    return { ok: false, problems: [`can't be checked (${codeOf(error)})`] };
+  }
+}
+
 /** What is wrong with install.json for `dataDir`, or null when it names that folder. */
 function installFileProblem(
   read: () => string,
@@ -198,7 +221,7 @@ function schemaDetail({ state, applied, expected }: SchemaLevel): string {
     case 'behind':
       return (
         `the database is behind this version of Rampart (${String(applied)} of ` +
-        `${String(expected)} migrations applied); ${REPAIR}, which brings it up to date`
+        `${String(expected)} migrations applied), and Setup brings it up to date; ${ADVICE}`
       );
     case 'ahead':
       return (
@@ -217,7 +240,7 @@ function schemaDetail({ state, applied, expected }: SchemaLevel): string {
 
 /**
  * Runs the installed checks in order, stopping at the first failure: an `InstalledStartError`
- * for a broken rule, or the step's own error for the key, the file store or the pool. Nothing
+ * for a broken rule, or the pool's own error. Nothing
  * after a failed step runs, and a pool opened before it is closed again. Writes nothing but a
  * new key file (locked as it is made) and changes no database.
  */
@@ -240,21 +263,39 @@ export async function startInstalled(
   if (fileProblem !== null) {
     throw new InstalledStartError(
       'installed-data-dir',
-      `${installFile} ${fileProblem}, so this isn't the folder Rampart was installed in; ${REPAIR}`,
+      `${installFile} ${fileProblem}, so this isn't the folder Rampart was installed in; ${ADVICE}`,
     );
   }
 
-  const secretKey = steps.loadSecretKey(config, log);
-  const lock = steps.checkKeyFileLocked(config.secretKeyPath);
+  let secretKey: Buffer;
+  try {
+    secretKey = steps.loadSecretKey(config, log);
+  } catch (error) {
+    // SecretKeyFileError names the file and what is wrong with it, never what it holds.
+    const detail =
+      error instanceof SecretKeyFileError
+        ? error.message.replace(/\.$/, '')
+        : `the key file ${config.secretKeyPath} can't be read or made (${codeOf(error)})`;
+    throw new InstalledStartError('installed-key-unreadable', `${detail}; ${ADVICE}`);
+  }
+  const lock = lockCheck(() => steps.checkKeyFileLocked(config.secretKeyPath));
   if (!lock.ok) {
     throw new InstalledStartError(
       'installed-key-not-locked',
       `the key file ${config.secretKeyPath} ${lock.problems.join('; ')}; only the account ` +
-        `Rampart runs as and Administrators may open it; ${REPAIR}`,
+        `Rampart runs as and Administrators may open it; ${ADVICE}`,
     );
   }
 
-  const store = await steps.openFileStore(config);
+  let store: FileStore;
+  try {
+    store = await steps.openFileStore(config);
+  } catch (error) {
+    throw new InstalledStartError(
+      'installed-file-store',
+      `the file folder ${config.storagePath} won't open (${codeOf(error)}); ${ADVICE}`,
+    );
+  }
   log.info({ ...describeFileStore(config) }, 'file store opened');
 
   // The static rule database-url-required refused a config without one.
@@ -265,7 +306,7 @@ export async function startInstalled(
       throw new InstalledStartError(
         'installed-limited-role',
         `DATABASE_URL must sign in as Rampart's limited app role, which owns nothing and can't ` +
-          `change the audit log: ${roleSummary(role)}; ${REPAIR}`,
+          `change the audit log: ${roleSummary(role)}; ${ADVICE}`,
       );
     }
     const level = await steps.readSchemaLevel(handle.db, options.migrationsFolder);

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { FileStore } from '../../storage';
 import { loadConfig, type Config } from '../config';
 import type { PgHandle } from '../db';
+import { SecretKeyFileError } from './secret-key';
 import {
   INSTALLED_START_RULE_IDS,
   InstalledStartError,
@@ -40,6 +41,9 @@ function installedConfig(dataDir: string): Config {
     DATABASE_URL: APP_URL,
   });
 }
+
+/** What every refusal ends with: what a shop does about it. */
+const ADVICE = "restart the computer; if that doesn't fix it, run Setup again and choose Repair";
 
 const STEPS = [
   'readInstallFile',
@@ -162,10 +166,10 @@ describe('the installed start', () => {
       loadSecretKey: {
         breaks: {
           loadSecretKey: () => {
-            throw boom('loadSecretKey');
+            throw new SecretKeyFileError(config.secretKeyPath, 'holds one byte repeated 32 times');
           },
         },
-        rule: null,
+        rule: 'installed-key-unreadable',
       },
       checkKeyFileLocked: {
         breaks: {
@@ -178,7 +182,7 @@ describe('the installed start', () => {
       },
       openFileStore: {
         breaks: { openFileStore: () => Promise.reject(boom('openFileStore')) },
-        rule: null,
+        rule: 'installed-file-store',
       },
       openPool: { breaks: { openPool: () => Promise.reject(boom('openPool')) }, rule: null },
       checkAppRole: {
@@ -218,6 +222,8 @@ describe('the installed start', () => {
         expect(error, step).toBeInstanceOf(InstalledStartError);
         expect(refused(error).rule, step).toBe(rule);
         expect(error.message.startsWith(`${rule}: `), step).toBe(true);
+        // What to do comes last.
+        expect(error.message.endsWith(ADVICE), step).toBe(true);
       }
       // The pool is closed exactly when it was opened before the failure.
       expect(run.closed, step).toEqual(at > STEPS.indexOf('openPool') ? ['pool'] : []);
@@ -243,10 +249,95 @@ describe('the installed start', () => {
     }
   });
 
+  it('the key and the file store fail with their own rule ids', async () => {
+    const config = installedConfig(tempDir());
+    // A key file that can't be read or isn't a key, a key that can't be made, and any other
+    // failure of the key step: installed-key-unreadable, naming the file but nothing in it.
+    const keyFailures: [string, () => Buffer, string][] = [
+      [
+        'not a key',
+        () => {
+          throw new SecretKeyFileError(
+            config.secretKeyPath,
+            'must hold exactly 64 hex characters and one optional newline',
+          );
+        },
+        '64 hex characters',
+      ],
+      [
+        'a folder it cannot write',
+        () => {
+          throw Object.assign(new Error('EPERM: operation not permitted, open x'), {
+            code: 'EPERM',
+          });
+        },
+        'EPERM',
+      ],
+    ];
+    for (const [label, loadSecretKey, says] of keyFailures) {
+      const run = recorder(config);
+      const error = refused(
+        await refusal(
+          startInstalled(config, run.log, {
+            migrationsFolder: 'migrations',
+            steps: { ...run.healthy, loadSecretKey },
+          }),
+        ),
+      );
+      expect(error.rule, label).toBe('installed-key-unreadable');
+      expect(error.message, label).toContain(config.secretKeyPath);
+      expect(error.message, label).toContain(says);
+      expect(error.message.endsWith(ADVICE), label).toBe(true);
+      expect(run.calls, label).toEqual(['readInstallFile']);
+    }
+
+    // A key check that can't run (icacls needs a writable TEMP) is a key not shown locked.
+    const unchecked = recorder(config);
+    const notChecked = refused(
+      await refusal(
+        startInstalled(config, unchecked.log, {
+          migrationsFolder: 'migrations',
+          steps: {
+            ...unchecked.healthy,
+            checkKeyFileLocked: () => {
+              throw Object.assign(new Error('EPERM: mkdtemp'), { code: 'EPERM' });
+            },
+          },
+        }),
+      ),
+    );
+    expect(notChecked.rule).toBe('installed-key-not-locked');
+    expect(notChecked.message).toContain("can't be checked (EPERM)");
+    expect(notChecked.message.endsWith(ADVICE)).toBe(true);
+
+    // A folder store that won't open: installed-file-store, naming the folder.
+    const store = recorder(config);
+    const noStore = refused(
+      await refusal(
+        startInstalled(config, store.log, {
+          migrationsFolder: 'migrations',
+          steps: {
+            ...store.healthy,
+            openFileStore: () =>
+              Promise.reject(Object.assign(new Error('EACCES: files'), { code: 'EACCES' })),
+          },
+        }),
+      ),
+    );
+    expect(noStore.rule).toBe('installed-file-store');
+    expect(noStore.message).toContain(config.storagePath);
+    expect(noStore.message).toContain('EACCES');
+    expect(noStore.message.endsWith(ADVICE)).toBe(true);
+    expect(store.logged).not.toContain('file store opened');
+    expect(store.calls).not.toContain('openPool');
+  });
+
   it('the rule ids are the contract’s, in order', () => {
     expect(INSTALLED_START_RULE_IDS).toEqual([
       'installed-data-dir',
+      'installed-key-unreadable',
       'installed-key-not-locked',
+      'installed-file-store',
       'installed-limited-role',
       'installed-schema-not-current',
     ]);
