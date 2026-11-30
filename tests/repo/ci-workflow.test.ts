@@ -12,6 +12,7 @@ interface Step {
   env?: Record<string, unknown>;
 }
 interface Job {
+  name?: string;
   'runs-on'?: string;
   env?: Record<string, unknown>;
   permissions?: unknown;
@@ -199,11 +200,13 @@ describe('pod-ci workflow', () => {
       'e2e',
       'audit',
       'semgrep',
+      'package',
     ]);
     expect(workflow.permissions).toEqual({ contents: 'read', 'pull-requests': 'read' });
-    // No job widens the top-level permissions.
+    // No job widens the top-level permissions; package narrows them to reading the code.
     for (const [name, each] of Object.entries(workflow.jobs ?? {})) {
-      expect(each.permissions, name).toBeUndefined();
+      if (name === 'package') expect(each.permissions, name).toEqual({ contents: 'read' });
+      else expect(each.permissions, name).toBeUndefined();
     }
   });
 
@@ -501,6 +504,83 @@ describe('pod-ci workflow', () => {
     // No step carries env of its own: the job env is the whole story.
     for (const each of steps) expect(each.env, actions([each])[0]).toBeUndefined();
     expect(e2e.services).toBeUndefined();
+  });
+
+  it('package job builds, smoke-tests and trial-installs Setup.exe on windows', () => {
+    const pkg = job('package');
+    // One windows runner, never a matrix: the install tests register a service, which is safe
+    // only on a throwaway Windows machine.
+    expect(pkg['runs-on']).toBe('windows-latest');
+    expect(pkg.strategy).toBeUndefined();
+    expect(pkg['timeout-minutes']).toBe(45);
+    expect(pkg.permissions).toEqual({ contents: 'read' });
+    expect(actions(pkg.steps)).toEqual([
+      'actions/checkout',
+      'actions/setup-node',
+      'corepack enable',
+      'pnpm install --frozen-lockfile',
+      'pnpm build',
+      'actions/cache',
+      'node installer/fetch.ts',
+      'node installer/assemble.ts',
+      'pnpm exec vitest run --project repo tests/repo/installer-folder.test.ts',
+      'node installer/build-setup.ts --install-inno',
+      'node installer/build-setup.ts --version 1',
+      'node installer/build-setup.ts --version 2 --default-data-dir "{commonappdata}\\RampartTrialOther"',
+      'pnpm exec vitest run --project repo tests/repo/installer-trial.test.ts',
+      'actions/upload-artifact',
+    ]);
+    const steps = pkg.steps ?? [];
+    // Every step runs, in order; none is skipped on a condition.
+    expect(steps.map((step) => step.if)).toEqual(steps.map(() => undefined));
+
+    const setupNode = steps[1];
+    expect(String(setupNode?.with?.['node-version'])).toBe('24');
+    // Same trap as verify: setup-node v5 would call pnpm before corepack enable.
+    expect(setupNode?.with?.['package-manager-cache']).toBe(false);
+    expect(setupNode?.with?.cache).toBeUndefined();
+
+    // The downloads are cached by the pins alone: a changed components.json is a new cache.
+    const cache = steps[5];
+    expect(cache?.with?.path).toBe('installer/.cache');
+    expect(String(cache?.with?.key)).toMatch(
+      /\$\{\{\s*hashFiles\('installer\/components\.json'\)\s*\}\}$/,
+    );
+    expect(cache?.with?.['restore-keys']).toBeUndefined();
+
+    // The folder tests and the trial install tests each get the folder they check, and nothing
+    // else: no database URL and no S3 settings reach a package step.
+    const env = (index: number) => Object.keys(steps[index]?.env ?? {});
+    expect(env(8)).toEqual(['RAMPART_PACKAGE_DIR']);
+    expect(String(steps[8]?.env?.RAMPART_PACKAGE_DIR)).toMatch(/installer\\out\\Rampart$/);
+    expect(env(12)).toEqual(['RAMPART_TRIAL_SETUP']);
+    expect(String(steps[12]?.env?.RAMPART_TRIAL_SETUP)).toMatch(/installer\\out\\setup$/);
+    for (const [index, step] of steps.entries()) {
+      if (index !== 8 && index !== 12) expect(step.env, actions([step])[0]).toBeUndefined();
+    }
+    expect(pkg.env).toBeUndefined();
+    expect(pkg.services).toBeUndefined();
+
+    // Both Setup.exe files and their SHA-256 files, kept 7 days; a run that made none fails.
+    const upload = steps.at(-1);
+    expect(upload?.if).toBeUndefined();
+    expect(String(upload?.with?.path).trim().split(/\r?\n/)).toEqual([
+      'installer/out/setup/*.exe',
+      'installer/out/setup/*.sha256',
+    ]);
+    expect(upload?.with?.['retention-days']).toBe(7);
+    expect(upload?.with?.['if-no-files-found']).toBe('error');
+
+    // The same pinned commits the other jobs use, and the cache pinned like every action.
+    const pinOf = (name: string, jobName: string) =>
+      job(jobName).steps?.find((step) => step.uses?.startsWith(`${name}@`))?.uses;
+    expect(pinOf('actions/checkout', 'package')).toBe(pinOf('actions/checkout', 'verify'));
+    expect(pinOf('actions/setup-node', 'package')).toBe(pinOf('actions/setup-node', 'verify'));
+    expect(pinOf('actions/upload-artifact', 'package')).toBe(
+      pinOf('actions/upload-artifact', 'e2e'),
+    );
+    const cacheLine = usesLines(workflowText()).find((line) => line.includes('actions/cache@'));
+    expect(cacheLine !== undefined && isPinnedUsesLine(cacheLine), String(cacheLine)).toBe(true);
   });
 
   it('secrets job runs gitleaks with fetch-depth 0', () => {
