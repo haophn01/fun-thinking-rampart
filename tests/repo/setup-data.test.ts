@@ -944,3 +944,36 @@ describe.runIf(onWindows)('database.ts provision waits for Postgres', () => {
     expect(refused.waited).toBe(0);
   });
 });
+
+// PROBE (throwaway branch only): what icacls does to a fresh temp folder on this machine.
+describe.runIf(onWindows)('PROBE acl', () => {
+  it('PROBE prints the SDDL at each step', () => {
+    const lines: string[] = [`me ${me} elevated ${String(elevated)}`, `tmp ${sddlOf(tmpdir())}`];
+    const icacls = (args: string[]) => {
+      const r = spawnSync(sys('icacls.exe'), args, { encoding: 'latin1', windowsHide: true });
+      lines.push(`icacls ${args.slice(1).join(' ')} -> ${String(r.status)} ${r.stdout.trim()}`);
+    };
+    const grants = [`*${ADMINISTRATORS}:(OI)(CI)(F)`, `*${SYSTEM}:(OI)(CI)(F)`, `*${me}:(RX)`];
+    const a = tempDir('probe-a');
+    lines.push(`A fresh ${sddlOf(a)}`);
+    icacls([a, '/inheritance:r', '/grant:r', ...grants]);
+    lines.push(`A combined ${sddlOf(a)}`);
+    icacls([a, '/remove', `*${me}`]);
+    lines.push(`A removed-me ${sddlOf(a)}`);
+    const b = tempDir('probe-b');
+    icacls([b, '/grant:r', ...grants]);
+    lines.push(`B grant-first ${sddlOf(b)}`);
+    icacls([b, '/inheritance:r']);
+    lines.push(`B then-r ${sddlOf(b)}`);
+    const c = tempDir('probe-c');
+    icacls([c, '/inheritance:r']);
+    lines.push(`C r-only ${sddlOf(c)}`);
+    icacls([c, '/grant:r', ...grants]);
+    lines.push(`C then-grant ${sddlOf(c)}`);
+    const d = tempDir('probe-d');
+    mkdirSync(join(d, 'sub'));
+    lines.push(`D sub fresh ${sddlOf(join(d, 'sub'))}`);
+    console.log(lines.join('\n'));
+    expect(lines.join('\n')).toBe('PROBE');
+  });
+});
