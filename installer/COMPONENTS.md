@@ -1,6 +1,7 @@
 # Bundled components
 
-The Windows package bundles four programs and is built with a fifth. Each is pinned in
+The Windows package bundles four programs, is built with a fifth, and carries a sixth that Setup
+runs (the Visual C++ runtime). Each is pinned in
 [`components.json`](components.json) by version, URL, size and SHA-256, and
 `node installer/fetch.ts [--only <name>]` downloads it into `installer/.cache/` and refuses it
 unless every byte matches. **A component change updates `components.json` and this file in the
@@ -11,13 +12,14 @@ How a pin is made: take the version from the vendor's own release page, the SHA-
 vendor's published sums where there are any, download the file, check that its SHA-256 and size
 match, and read the licence and redistribution terms again. Licences are SPDX ids.
 
-| Component | Version                   | Kind | Licence      | Used for                                      |
-| --------- | ------------------------- | ---- | ------------ | --------------------------------------------- |
-| node      | 24.22.3                   | zip  | `MIT`        | runs Rampart                                  |
-| postgres  | 17.12 (EDB build 17.12-2) | zip  | `PostgreSQL` | Rampart's database                            |
-| caddy     | 2.11.9                    | zip  | `Apache-2.0` | HTTPS for the shop's network                  |
-| winsw     | 2.12.0                    | file | `MIT`        | runs each program as a Windows service        |
-| innosetup | 6.7.4                     | file | `InnoSetup`  | builds `Setup.exe` (not bundled; its stub is) |
+| Component | Version                   | Kind | Licence                          | Used for                                                              |
+| --------- | ------------------------- | ---- | -------------------------------- | --------------------------------------------------------------------- |
+| node      | 24.22.3                   | zip  | `MIT`                            | runs Rampart                                                          |
+| postgres  | 17.12 (EDB build 17.12-2) | zip  | `PostgreSQL`                     | Rampart's database                                                    |
+| caddy     | 2.11.9                    | zip  | `Apache-2.0`                     | HTTPS for the shop's network                                          |
+| winsw     | 2.12.0                    | file | `MIT`                            | runs each program as a Windows service                                |
+| innosetup | 6.7.4                     | file | `InnoSetup`                      | builds `Setup.exe` (not bundled; its stub is)                         |
+| vcredist  | 14.52.37029.0             | file | `LicenseRef-Microsoft-VC-Redist` | the Visual C++ runtime Postgres needs; Setup installs it when missing |
 
 All terms below were checked 2026-11-29.
 
@@ -165,3 +167,73 @@ All terms below were checked 2026-11-29.
   a request, not a condition of the licence. Terms:
   <https://github.com/jrsoftware/issrc/blob/is-6_7_4/license.txt> and
   <https://jrsoftware.org/isinfo.php>, checked 2026-11-29.
+
+## vcredist
+
+- **Source:** <https://download.visualstudio.microsoft.com/download/pr/78d061c5-9ef3-42ab-98ed-3309d1095dc4/9C02C9ED120F671B900E6B9471D890E3B2414117A7E53F4AE2E855466FA2B7C9/VC_redist.x64.exe>,
+  Microsoft's versioned download of the Visual C++ v14 Redistributable for x64. Microsoft's
+  "Latest supported Visual C++ Redistributable downloads" page
+  (<https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist>) links the permalink
+  `https://aka.ms/vc14/vc_redist.x64.exe`, which redirects (through
+  `https://aka.ms/vs/18/release/vc_redist.x64.exe`) to this URL today and to a newer file after
+  each release; the pin is the versioned URL, never the permalink. Last-Modified 2026-11-06.
+- **Why Rampart needs it:** the bundled Postgres (`pgsql\bin\*.exe`) is built with MSVC and loads
+  `vcruntime140.dll` and `msvcp140.dll`, which a fresh Windows may not have. `node.exe` is linked
+  statically, and `caddy.exe` and `WinSW-x64.exe` don't use it.
+- **Version:** 14.52.37029.0, the exe's file and product version ("Microsoft Visual C++ v14
+  Redistributable (x64) - 14.52.37029"). Authenticode signed by Microsoft Corporation, valid on
+  2026-11-29.
+- **SHA-256:** `9c02c9ed120f671b900e6b9471d890e3b2414117a7e53f4ae2e855466fa2b7c9`. Microsoft
+  publishes it as the versioned URL's last folder (upper case), and the download matched it.
+- **Size:** 18,863,624 bytes.
+- **Licence:** `LicenseRef-Microsoft-VC-Redist` (no SPDX id exists): the "Microsoft Software
+  License Terms, Microsoft Visual C++ v14 Redistributable and Runtime", last updated 2025-10-01,
+  EULA ID `Cpp_v14_ENU.1033` (<https://aka.ms/VCRedistLicense>, which points to
+  <https://visualstudio.microsoft.com/license-terms/vs2026-ga-visualcpp-v14-redist-runtime/>).
+- **How Setup uses it:** `installer/setup/vcredist.ts ensure` reads
+  `HKLM\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64` and runs the exe with
+  `/install /quiet /norestart` only when the runtime is missing or older than this pin, after
+  checking its SHA-256 again. The pin is repeated in `vcredist.ts`, which
+  `tests/repo/setup-machine.test.ts` keeps equal to `components.json`.
+- **Redistribution:** allowed only to licensed Visual Studio users, on conditions. **The human must
+  confirm them before any `Setup.exe` that carries this file is given to anyone.**
+  - **The runtime's own licence doesn't allow it.** It grants "install and use any number of
+    copies", and says "You may not … share, publish, rent, lease, or otherwise distribute the
+    software or any of its code; or provide the software as a stand-alone offering or combined
+    with any of your applications for others to use".
+  - **The right comes from a Visual Studio licence.** Microsoft's pages say "Redistribution is
+    permitted only for licensed Visual Studio users, as described in the Visual Studio license
+    terms" and "Distribution of the Visual C++ Runtime Redistributable package, merge modules,
+    and individual binaries obtained from those pages is limited to licensed Visual Studio users
+    and is subject to its license terms"
+    (<https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files>,
+    <https://learn.microsoft.com/visualstudio/releases/2026/redistribution>). The Visual Studio
+    2026 "Distributable List" (<https://aka.ms/vs/18/redistribution>) includes the Visual C++
+    redistributable folder, to "copy and distribute with your program … unmodified".
+  - **Visual Studio Community 2026** (terms last updated 2025-10-01,
+    <https://visualstudio.microsoft.com/license-terms/vs2026-ga-community/>) is free. An
+    individual may use it for their own applications, "either to sell or for any other purpose",
+    and an organisation's users may use it, any number of them, for "applications released under
+    Open Source Initiative (OSI) approved open source software licenses" (Rampart is AGPL-3.0).
+    Otherwise up to 5 users of an organisation that isn't an "enterprise" (more than 250 PCs or
+    users, or US$1 million a year in revenue).
+  - **Its "Distributable Code" conditions,** for whoever distributes `Setup.exe`:
+    1. "add significant primary functionality to it in your applications" (Rampart does);
+    2. "require distributors and external end users to agree to terms that protect the
+       Distributable Code at least as much as these license terms" (Setup has no licence page
+       today, so this needs one, or terms the shop accepts another way);
+    3. "indemnify, defend, and hold harmless Microsoft from any claims … related to the
+       distribution or use of your applications, except to the extent that any claim is based
+       solely on the Distributable Code";
+    4. not use Microsoft's trademarks in the application's name, and not make the Distributable
+       Code subject to an "Excluded License" (one that requires its source be disclosed or lets
+       others modify it). Shipping the unmodified exe beside an AGPL program, as a separate
+       program, doesn't place it under the AGPL.
+  - **Forks:** each party that distributes its own `Setup.exe` needs its own Visual Studio
+    licence and the same conditions.
+  - **Not forbidden for a licensed user, but not free of conditions:** nothing here was decided
+    on the human's behalf. The other way, if the conditions don't suit, is for Setup to download
+    this same pinned URL on the shop's PC and check its SHA-256, which needs the internet there.
+  - Terms read 2026-11-29: the runtime licence and the Community 2026 licence from Microsoft's own
+    `.docx` files behind those pages, and the two Microsoft Learn pages above, checked
+    2026-11-29.
