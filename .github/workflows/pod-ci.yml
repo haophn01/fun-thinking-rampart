@@ -11,8 +11,18 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
-      - run: docker version
-      - run: docker info
+      - name: docker daemon
+        shell: pwsh
+        run: |
+          Get-Service docker, com.docker.service -ErrorAction SilentlyContinue | Format-List Name, Status, StartType
+          Get-Command docker, dockerd -ErrorAction SilentlyContinue | Format-List Name, Source
+          Get-WindowsOptionalFeature -Online -FeatureName Containers | Format-List FeatureName, State
+          Get-WindowsFeature Containers, Hyper-V -ErrorAction SilentlyContinue | Format-List Name, InstallState
+          $svc = Get-Service docker -ErrorAction SilentlyContinue
+          if ($svc) { Set-Service docker -StartupType Manual -ErrorAction SilentlyContinue; Start-Service docker; Get-Service docker | Format-List Name, Status }
+          docker version
+          docker info
+          exit 0
       - name: pull servercore ltsc2025
         shell: pwsh
         run: |
@@ -41,7 +51,7 @@ jobs:
         run: |
           whoami
           "session $([Diagnostics.Process]::GetCurrentProcess().SessionId) interactive $([Environment]::UserInteractive)"
-          query session 2>&1
+          query session 2>&1; $global:LASTEXITCODE = 0
           Get-Process -Name explorer -ErrorAction SilentlyContinue | Select-Object Id, SessionId
       - name: certutil user root
         shell: pwsh
