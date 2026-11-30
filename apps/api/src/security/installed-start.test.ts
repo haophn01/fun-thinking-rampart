@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, mkdirSync, mkdtempSync, openSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -6,9 +6,11 @@ import type { FileStore } from '../../storage';
 import { loadConfig, type Config } from '../config';
 import type { PgHandle } from '../db';
 import { SecretKeyFileError } from './secret-key';
+import { lockKeyFile } from './key-acl';
 import {
   INSTALLED_START_RULE_IDS,
   InstalledStartError,
+  databasePasswordPath,
   installFilePath,
   sameFolder,
   startInstalled,
@@ -30,8 +32,12 @@ function tempDir(): string {
   return dir;
 }
 
+/** What the installer's service sets: the app role, with no password. */
+const APP_URL = 'postgres://rampart_app@127.0.0.1:5999/rampart';
 // nosemgrep: generic.secrets.security.detected-generic-secret.detected-generic-secret — a made-up test value, not a secret
-const APP_URL = 'postgres://rampart_app:installedStartPw77@127.0.0.1:5999/rampart'; // gitleaks:allow
+const FILE_PASSWORD = 'installedStartFilePw77QxZ0aB9cD8eF7gH6jK5'; // gitleaks:allow
+/** APP_URL with the password file's password, as the pool must get it. */
+const APP_URL_WITH_PASSWORD = `postgres://rampart_app:${FILE_PASSWORD}@127.0.0.1:5999/rampart`;
 
 function installedConfig(dataDir: string): Config {
   return loadConfig({
@@ -50,6 +56,8 @@ const STEPS = [
   'loadSecretKey',
   'checkKeyFileLocked',
   'openFileStore',
+  'checkPasswordFileLocked',
+  'readPasswordFile',
   'openPool',
   'checkAppRole',
   'readSchemaLevel',
@@ -67,6 +75,8 @@ const STORE: FileStore = {
 function recorder(config: Config) {
   const calls: Step[] = [];
   const closed: string[] = [];
+  /** The URLs the pool was opened on. */
+  const opened: string[] = [];
   const logged: string[] = [];
   const handle = {
     sql: {},
@@ -93,8 +103,17 @@ function recorder(config: Config) {
       calls.push('openFileStore');
       return Promise.resolve(STORE);
     },
-    openPool: () => {
+    checkPasswordFileLocked: () => {
+      calls.push('checkPasswordFileLocked');
+      return { ok: true };
+    },
+    readPasswordFile: () => {
+      calls.push('readPasswordFile');
+      return `${FILE_PASSWORD}\n`;
+    },
+    openPool: (url) => {
       calls.push('openPool');
+      opened.push(url);
       return Promise.resolve(handle);
     },
     checkAppRole: () => {
@@ -111,7 +130,7 @@ function recorder(config: Config) {
       logged.push(message);
     },
   };
-  return { calls, closed, logged, handle, healthy, log };
+  return { calls, closed, opened, logged, handle, healthy, log };
 }
 
 /** What `startInstalled` rejected with; fails the test when it resolved. */
@@ -154,6 +173,8 @@ describe('the installed start', () => {
     expect(started.handle).toBe(ok.handle);
     expect(ok.closed).toEqual([]);
     expect(ok.logged).toContain('file store opened');
+    // The pool signs in with the password file's password, its newline dropped.
+    expect(ok.opened).toEqual([APP_URL_WITH_PASSWORD]);
 
     // Each step failing in turn: the start rejects with that step's failure, and no later step
     // runs. The pool, once open, is closed again.
@@ -183,6 +204,16 @@ describe('the installed start', () => {
       openFileStore: {
         breaks: { openFileStore: () => Promise.reject(boom('openFileStore')) },
         rule: 'installed-file-store',
+      },
+      checkPasswordFileLocked: {
+        breaks: {
+          checkPasswordFileLocked: () => ({ ok: false, problems: ['inherits entries from its folder'] }),
+        },
+        rule: 'installed-database-password',
+      },
+      readPasswordFile: {
+        breaks: { readPasswordFile: () => 'too short' },
+        rule: 'installed-database-password',
       },
       openPool: { breaks: { openPool: () => Promise.reject(boom('openPool')) }, rule: null },
       checkAppRole: {
@@ -332,12 +363,108 @@ describe('the installed start', () => {
     expect(store.calls).not.toContain('openPool');
   });
 
+  it('installed-database-password refuses a missing or unlocked password file', async () => {
+    /** Made as Setup makes it: an empty file, locked, then written. */
+    const locked = (text: string) => (path: string) => {
+      closeSync(openSync(path, 'wx'));
+      lockKeyFile(path);
+      writeFileSync(path, text);
+    };
+    const letters = (count: number) => 'aB3'.repeat(50).slice(0, count);
+    const refusals: [string, ((path: string) => void) | null, string][] = [
+      ['missing', null, 'does not exist'],
+      ['a folder in its place', (path) => mkdirSync(path), 'is not a file'],
+      [
+        'not locked',
+        (path) => {
+          writeFileSync(path, FILE_PASSWORD);
+        },
+        process.platform === 'win32' ? 'inherits entries from its folder' : 'has mode',
+      ],
+      ['empty', locked(''), 'is empty'],
+      ['a newline alone', locked('\n'), 'is empty'],
+      ['31 characters', locked(letters(31)), '32 to 128 letters and digits'],
+      ['129 characters', locked(letters(129)), '32 to 128 letters and digits'],
+      ['a symbol', locked(`${letters(40)}-${letters(4)}`), '32 to 128 letters and digits'],
+      ['a space before it', locked(` ${letters(40)}`), '32 to 128 letters and digits'],
+      ['two newlines', locked(`${letters(40)}\n\n`), '32 to 128 letters and digits'],
+      ['a byte-order mark', locked(`\uFEFF${letters(40)}`), '32 to 128 letters and digits'],
+    ];
+    for (const [label, write, says] of refusals) {
+      const dataDir = tempDir();
+      const config = installedConfig(dataDir);
+      const path = databasePasswordPath(dataDir);
+      mkdirSync(join(dataDir, 'key'), { recursive: true });
+      write?.(path);
+      const run = recorder(config);
+      const rest: Partial<InstalledStartSteps> = { ...run.healthy };
+      delete rest.checkPasswordFileLocked;
+      delete rest.readPasswordFile;
+      const error = refused(
+        await refusal(startInstalled(config, run.log, { migrationsFolder: 'migrations', steps: rest })),
+      );
+      expect(error.rule, label).toBe('installed-database-password');
+      expect(error.message, label).toContain(path);
+      expect(error.message, label).toContain(says);
+      expect(error.message.endsWith(ADVICE), label).toBe(true);
+      // What the file holds is never said.
+      expect(error.message, label).not.toContain(letters(31));
+      expect(error.message, label).not.toContain(FILE_PASSWORD);
+      // No pool opens.
+      expect(run.calls, label).not.toContain('openPool');
+      expect(run.opened, label).toEqual([]);
+    }
+
+    // 32 and 128 letters and digits pass, with one newline (LF or CRLF) or none.
+    for (const text of [letters(32), letters(128), `${letters(48)}\n`, `${letters(48)}\r\n`]) {
+      const dataDir = tempDir();
+      const config = installedConfig(dataDir);
+      mkdirSync(join(dataDir, 'key'), { recursive: true });
+      locked(text)(databasePasswordPath(dataDir));
+      const run = recorder(config);
+      const rest: Partial<InstalledStartSteps> = { ...run.healthy };
+      delete rest.checkPasswordFileLocked;
+      delete rest.readPasswordFile;
+      await startInstalled(config, run.log, { migrationsFolder: 'migrations', steps: rest });
+      const password = text.replace(/\r?\n$/, '');
+      expect(run.opened, JSON.stringify(text.length)).toEqual([
+        `postgres://rampart_app:${password}@127.0.0.1:5999/rampart`,
+      ]);
+    }
+
+    // A lock check that can't run refuses too.
+    const config = installedConfig(tempDir());
+    const run = recorder(config);
+    const unchecked = refused(
+      await refusal(
+        startInstalled(config, run.log, {
+          migrationsFolder: 'migrations',
+          steps: {
+            ...run.healthy,
+            checkPasswordFileLocked: () => {
+              throw Object.assign(new Error('EPERM: mkdtemp'), { code: 'EPERM' });
+            },
+          },
+        }),
+      ),
+    );
+    expect(unchecked.rule).toBe('installed-database-password');
+    expect(unchecked.message).toContain("can't be checked (EPERM)");
+    expect(run.opened).toEqual([]);
+  });
+
+  it('the password file lives at <dataDir>/key/database-password', () => {
+    const dataDir = tempDir();
+    expect(databasePasswordPath(dataDir)).toBe(join(dataDir, 'key', 'database-password'));
+  });
+
   it('the rule ids are the contract’s, in order', () => {
     expect(INSTALLED_START_RULE_IDS).toEqual([
       'installed-data-dir',
       'installed-key-unreadable',
       'installed-key-not-locked',
       'installed-file-store',
+      'installed-database-password',
       'installed-limited-role',
       'installed-schema-not-current',
     ]);

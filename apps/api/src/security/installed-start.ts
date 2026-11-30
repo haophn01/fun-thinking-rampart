@@ -17,9 +17,14 @@ import { loadSecretKey, SecretKeyFileError } from './secret-key';
 //  2. installed-key-unreadable      the key is read, or created locked (`loadSecretKey`)
 //  3. installed-key-not-locked      only this account and Administrators can open it
 //  4. installed-file-store          the folder under <dataDir>/files opens; `file store opened`
-//  5. the pool                      opened on DATABASE_URL, and answering
-//  6. installed-limited-role        DATABASE_URL is the app's limited role (`checkAppRole`)
-//  7. installed-schema-not-current  the database holds exactly this build's migrations
+//  5. installed-database-password   <dataDir>/key/database-password is locked and well formed
+//  6. the pool                      opened on DATABASE_URL with that password, and answering
+//  7. installed-limited-role        DATABASE_URL is the app's limited role (`checkAppRole`)
+//  8. installed-schema-not-current  the database holds exactly this build's migrations
+//
+// DATABASE_URL names the app role with no password (the static rule
+// installed-database-url-no-password): the service's settings are readable beside it, so the
+// password lives only in its locked file, and only the pool's URL carries it, never a log line.
 
 /** The installed start's rules, in the order they are checked. */
 export const INSTALLED_START_RULE_IDS = [
@@ -27,6 +32,7 @@ export const INSTALLED_START_RULE_IDS = [
   'installed-key-unreadable',
   'installed-key-not-locked',
   'installed-file-store',
+  'installed-database-password',
   'installed-limited-role',
   'installed-schema-not-current',
 ] as const;
@@ -67,6 +73,14 @@ export function installFilePath(dataDir: string): string {
   return join(dataDir, 'config', 'install.json');
 }
 
+/** Where Setup keeps the app role's database password, locked to the account Rampart runs as. */
+export function databasePasswordPath(dataDir: string): string {
+  return join(dataDir, 'key', 'database-password');
+}
+
+/** A database password as Setup makes one (48), within what Rampart takes, and one newline. */
+const PASSWORD_FILE = /^([A-Za-z0-9]{32,128})(?:\r?\n)?$/;
+
 /**
  * Whether two absolute paths name one folder: resolved (separators, `.` and `..`, a trailing
  * separator), and on Windows compared without case, as NTFS does.
@@ -90,6 +104,9 @@ export interface InstalledStartSteps {
   loadSecretKey: (config: Config, log: StartLog) => Buffer;
   checkKeyFileLocked: (path: string) => KeyLockCheck;
   openFileStore: (config: Config) => Promise<FileStore>;
+  checkPasswordFileLocked: (path: string) => KeyLockCheck;
+  /** The text of the password file; throws as `readFileSync` does. */
+  readPasswordFile: (path: string) => string;
   /** A pool on the URL that has answered once; rejects, leaving nothing open, when it can't. */
   openPool: (url: string) => Promise<PgHandle>;
   checkAppRole: (db: AppDb) => Promise<string[]>;
@@ -101,6 +118,8 @@ const REAL_STEPS: InstalledStartSteps = {
   loadSecretKey: (config, log) => loadSecretKey(config, log),
   checkKeyFileLocked: (path) => checkKeyFileLocked(path),
   openFileStore: (config) => openFileStore(config),
+  checkPasswordFileLocked: (path) => checkKeyFileLocked(path),
+  readPasswordFile: (path) => readFileSync(path, 'latin1'),
   openPool: async (url) => {
     const handle = openPgDb(url);
     try {
@@ -196,6 +215,52 @@ function installFileProblem(
     return `names another folder (${recorded}), not RAMPART_DATA_DIR (${dataDir})`;
   }
   return null;
+}
+
+/**
+ * The app role's password from its file, or `installed-database-password` when the file is
+ * missing, can't be read, isn't locked to this account, or isn't 32 to 128 letters and digits.
+ * The refusal says which, and never what the file holds.
+ */
+function databasePassword(
+  steps: Pick<InstalledStartSteps, 'checkPasswordFileLocked' | 'readPasswordFile'>,
+  path: string,
+): string {
+  const refuse = (problem: string) =>
+    new InstalledStartError(
+      'installed-database-password',
+      `the database password file ${path} ${problem}; ${ADVICE}`,
+    );
+  const lock = lockCheck(() => steps.checkPasswordFileLocked(path));
+  if (!lock.ok) {
+    throw refuse(
+      `${lock.problems.join('; ')}; only the account Rampart runs as and Administrators may ` +
+        `open it`,
+    );
+  }
+  let text: string;
+  try {
+    text = steps.readPasswordFile(path);
+  } catch (error) {
+    throw refuse(`can't be read (${codeOf(error)})`);
+  }
+  if (text.trim() === '') throw refuse('is empty');
+  const password = PASSWORD_FILE.exec(text)?.[1];
+  if (password === undefined) {
+    throw refuse('must hold 32 to 128 letters and digits, and at most one newline after them');
+  }
+  return password;
+}
+
+/**
+ * DATABASE_URL with the password file's password: only the pool gets it. The static rule
+ * installed-database-url-no-password refused a URL that held one, and the password is letters
+ * and digits only, so it needs no escaping.
+ */
+function withPassword(databaseUrl: string, password: string): string {
+  const url = new URL(databaseUrl);
+  url.password = password;
+  return url.toString();
 }
 
 /** The fewest owned objects the limited-role refusal lists before it counts the rest. */
@@ -298,8 +363,9 @@ export async function startInstalled(
   }
   log.info({ ...describeFileStore(config) }, 'file store opened');
 
+  const password = databasePassword(steps, databasePasswordPath(dataDir));
   // The static rule database-url-required refused a config without one.
-  const handle = await steps.openPool(config.databaseUrl ?? '');
+  const handle = await steps.openPool(withPassword(config.databaseUrl ?? '', password));
   try {
     const role = await steps.checkAppRole(handle.db);
     if (role.length > 0) {
