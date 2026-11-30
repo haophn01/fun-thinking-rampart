@@ -100,6 +100,8 @@ describe('api contract', () => {
       'invalid_mfa_code',
       'mfa_wrong_step',
       'file_refused',
+      'wizard_incomplete',
+      'trust_unavailable',
     ]);
     expect(ERROR_STATUS.file_refused).toBe(415);
 
