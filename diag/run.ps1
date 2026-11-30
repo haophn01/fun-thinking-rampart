@@ -86,27 +86,19 @@ $probe = @'
 $ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; $r = [ordered]@{ bitlocker = $null; bitlockerError = $null; profiles = $null; profilesError = $null }; $d = $env:RAMPART_PROBE_DRIVE; if ($d -cnotmatch '^[A-Z]$') { $r.bitlockerError = 'no drive letter' } else { try { $v = (New-Object -ComObject Shell.Application).NameSpace($d + ':\').Self.ExtendedProperty('System.Volume.BitLockerProtection'); if ($null -ne $v) { $r.bitlocker = [string]$v } } catch { $r.bitlockerError = $_.Exception.Message } }; try { $r.profiles = @(Get-NetConnectionProfile | ForEach-Object { [ordered]@{ alias = [string]$_.InterfaceAlias; category = [string]$_.NetworkCategory } }) } catch { if ($_.CategoryInfo.Category -eq 'ObjectNotFound') { $r.profiles = @() } else { $r.profilesError = $_.Exception.Message } }; [Console]::Out.Write((ConvertTo-Json -InputObject $r -Compress -Depth 4))
 '@
 
+Say ("PSModuleAnalysisCachePath=" + $env:PSModuleAnalysisCachePath)
+Say ("PSModulePath=" + $env:PSModulePath)
 Run 'noop' "'hello'"
-Run 'probe C (as shipped)' $probe 'C'
-Run 'probe D (as shipped)' $probe 'D'
 Run 'probe D reduced env' $probe 'D' -Reduced
-Run 'shell-create' "`$s = New-Object -ComObject Shell.Application; 'created'"
-Run 'shell-namespace C' "`$f = (New-Object -ComObject Shell.Application).NameSpace('C:\'); 'ns=' + (`$null -ne `$f)"
-Run 'shell-self C' "(New-Object -ComObject Shell.Application).NameSpace('C:\').Self.Name"
-Run 'shell-bitlocker C sta' $bitlocker 'C'
-Run 'shell-bitlocker C mta' $bitlocker 'C' -Mta
-Run 'shell-bitlocker D sta' $bitlocker 'D'
-Run 'shell-bitlocker D mta' $bitlocker 'D' -Mta
-Run 'import NetConnection' "Import-Module NetConnection; 'imported'"
-Run 'netprofile' "@(Get-NetConnectionProfile | ForEach-Object { [string]`$_.InterfaceAlias + '=' + [string]`$_.NetworkCategory }) -join ','"
-Run 'netprofile again' "@(Get-NetConnectionProfile | ForEach-Object { [string]`$_.InterfaceAlias + '=' + [string]`$_.NetworkCategory }) -join ','"
-Run 'netprofile cim' "@(Get-CimInstance -Namespace root/StandardCimv2 -ClassName MSFT_NetConnectionProfile | ForEach-Object { [string]`$_.InterfaceAlias + '=' + [string]`$_.NetworkCategory }) -join ','"
-Run 'netlistmgr' "`$m = [Activator]::CreateInstance([Type]::GetTypeFromCLSID([Guid]'DCB00C01-570F-4A9B-8D69-199FDBA5723B')); @(`$m.GetNetworks(1) | ForEach-Object { `$_.GetName() + '=' + `$_.GetCategory() }) -join ','"
-Run 'add-type only' ("Add-Type -TypeDefinition @'`n" + $propsys + "`n'@; 'compiled'")
-foreach ($flags in 0, 8, 64) {
-  foreach ($drv in 'C', 'D') {
-    Run ("propsys " + $drv + " flags=" + $flags) ("Add-Type -TypeDefinition @'`n" + $propsys + "`n'@; [ProbeProps]::Read('" + $drv + ":\', " + $flags + ")")
-  }
-}
-Run 'propsys D flags=0 mta' ("Add-Type -TypeDefinition @'`n" + $propsys + "`n'@; [ProbeProps]::Read('D:\', 0)") -Mta
+Run 'shell-bitlocker D reduced' $bitlocker 'D' -Reduced
+Run 'netprofile reduced' "@(Get-NetConnectionProfile | ForEach-Object { [string]`$_.InterfaceAlias + '=' + [string]`$_.NetworkCategory }) -join ','" -Reduced
+Run 'new-object only reduced' "`$x = New-Object System.Text.UTF8Encoding `$false; 'ok'" -Reduced
+Run 'convertto-json only reduced' "ConvertTo-Json -InputObject 1" -Reduced
+Run 'netprofile reduced + cache var' ("`$env:PSModuleAnalysisCachePath = '" + $env:PSModuleAnalysisCachePath + "'; @(Get-NetConnectionProfile | ForEach-Object { [string]`$_.InterfaceAlias + '=' + [string]`$_.NetworkCategory }) -join ','") 'D' -Reduced
+$fixed = @'
+$ErrorActionPreference = 'Stop'; $PSModuleAutoLoadingPreference = 'None'; $env:PSModulePath = (Join-Path $PSHOME 'Modules'); Import-Module -Name (Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Utility\Microsoft.PowerShell.Utility.psd1'); Import-Module -Name (Join-Path $PSHOME 'Modules\NetConnection\NetConnection.psd1'); $s = [Activator]::CreateInstance([Type]::GetTypeFromProgID('Shell.Application')); $v = $s.NameSpace($env:RAMPART_PROBE_DRIVE + ':\').Self.ExtendedProperty('System.Volume.BitLockerProtection'); $p = @(Get-NetConnectionProfile | ForEach-Object { [ordered]@{ alias = [string]$_.InterfaceAlias; category = [string]$_.NetworkCategory } }); ConvertTo-Json -Compress -InputObject ([ordered]@{ b = [string]$v; p = $p })
+'@
+Run 'fixed reduced' $fixed 'D' -Reduced
+Run 'fixed reduced again' $fixed 'D' -Reduced
+Run 'fixed full' $fixed 'D'
 Say 'DONE'
