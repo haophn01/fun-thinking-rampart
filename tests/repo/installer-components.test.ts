@@ -165,6 +165,7 @@ describe('installer components', () => {
       'caddy',
       'winsw',
       'innosetup',
+      'vcredist',
     ]);
     // Each URL is https on the vendor's own host.
     const vendor: Record<string, string> = {
@@ -173,15 +174,18 @@ describe('installer components', () => {
       caddy: 'https://github.com/caddyserver/caddy/releases/download/',
       winsw: 'https://github.com/winsw/winsw/releases/download/',
       innosetup: 'https://github.com/jrsoftware/issrc/releases/download/',
+      // Microsoft's versioned download, never the aka.ms permalink that moves to each release.
+      vcredist: 'https://download.visualstudio.microsoft.com/download/pr/',
     };
     for (const c of components) {
       expect(new URL(c.url).protocol, c.name).toBe('https:');
       expect(c.url.startsWith(vendor[c.name] ?? '-'), `${c.name}: ${c.url}`).toBe(true);
       expect(c.sha256, c.name).toMatch(HEX64);
       expect(Number.isSafeInteger(c.bytes) && c.bytes > 0, c.name).toBe(true);
+      expect(c.licence.length, c.name).toBeGreaterThan(0);
+      if (c.name === 'vcredist') continue;
       expect(c.version, c.name).toMatch(/^\d+\.\d+\.\d+$|^\d+\.\d+$/);
       expect(c.url, c.name).toContain(c.version);
-      expect(c.licence.length, c.name).toBeGreaterThan(0);
     }
     const byName = new Map(components.map((c) => [c.name, c]));
     expect(byName.get('node')?.version.split('.')[0]).toBe('24');
@@ -192,7 +196,14 @@ describe('installer components', () => {
     expect(byName.get('winsw')?.version).toMatch(/^2\./);
     expect(byName.get('winsw')?.url).toMatch(/\/WinSW-x64\.exe$/);
     expect(byName.get('innosetup')?.version).toMatch(/^6\./);
-    expect(components.map((c) => c.kind)).toEqual(['zip', 'zip', 'zip', 'file', 'file']);
+    // The Visual C++ v14 runtime the bundled Postgres needs: its file version, four parts.
+    const vcredist = byName.get('vcredist');
+    expect(vcredist?.version).toMatch(/^14\.\d+\.\d+\.\d+$/);
+    expect(vcredist?.url).toMatch(/\/VC_redist\.x64\.exe$/);
+    expect(vcredist?.url).not.toMatch(/aka\.ms/);
+    // Microsoft's versioned URL carries the file's SHA-256, upper case, as its last folder.
+    expect(vcredist?.url.split('/').at(-2)?.toLowerCase()).toBe(vcredist?.sha256);
+    expect(components.map((c) => c.kind)).toEqual(['zip', 'zip', 'zip', 'file', 'file', 'file']);
   });
 
   it('a components file that breaks the rules is refused, naming the component', () => {
@@ -548,6 +559,12 @@ describe('installer components', () => {
     for (const tool of ['postgres', 'initdb', 'pg_ctl', 'pg_dump', 'pg_restore', 'psql']) {
       expect(sections.get('postgres'), tool).toContain(`\`${tool}.exe\``);
     }
+    // The runtime's terms: its own licence, and the Visual Studio terms that allow redistributing it.
+    const vcredist = sections.get('vcredist') ?? '';
+    expect(vcredist).toContain('https://aka.ms/VCRedistLicense');
+    expect(vcredist).toContain('https://aka.ms/vs/18/redistribution');
+    expect(vcredist).toMatch(/licensed Visual Studio users/);
+    expect(vcredist).toMatch(/\*\*Redistribution:\*\*/);
   });
 
   it('the downloads and builds stay out of lint, typecheck, prettier and semgrep', () => {
