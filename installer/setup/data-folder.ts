@@ -413,9 +413,15 @@ function icaclsGrant(grant: Grant): string {
 }
 
 /**
- * Gives `path` exactly `grants`, protected: icacls drops what it inherited and replaces each
- * named account's entries in one call (so no moment has fewer than the wanted entries), then
- * removes any other account's entry, and the result is read back by SID and checked.
+ * Gives `path` exactly `grants`, protected: icacls drops what it inherited and sets each named
+ * account's entries in one call (so no moment has fewer than the wanted entries), then removes
+ * any other account's entry, and the result is read back by SID and checked.
+ *
+ * `/grant:r` replaces only an account's explicit entry of the same scope, and a folder can hold
+ * explicit entries it never had set: under a folder whose own ACL isn't auto-inherited (CI's
+ * temp folder is one), Windows writes the entries a new folder gets as explicit, not inherited,
+ * and an old tool may have left one. So a named account holding any entry the table doesn't
+ * have loses all its allow entries and gets the table's again, in one icacls call.
  */
 export function applyAcl(path: string, given: readonly Grant[], run: RunTool, me: string): void {
   const icacls = systemTool('icacls.exe');
@@ -462,7 +468,33 @@ export function applyAcl(path: string, given: readonly Grant[], run: RunTool, me
       ]);
     }
   }
-  const problems = aclProblems(others.length + denied.length > 0 ? read() : dacl, grants);
+  // A named account with an allow entry of a scope or right the table doesn't give it.
+  const want = accessMap(grants.map(grantEntry));
+  const held = accessMap(dacl.entries.filter(({ type }) => type === 'A'));
+  const strays = [
+    ...new Set(
+      [...held]
+        .filter(([key, mask]) => want.get(key) !== mask)
+        .map(([key]) => key.split('|')[0] ?? ''),
+    ),
+  ].filter((sid) => wanted.has(sid));
+  if (strays.length > 0) {
+    const regrant = grants.filter(({ sid }) => strays.includes(sid));
+    const reset = run(icacls, [
+      path,
+      '/remove:g',
+      ...strays.map((sid) => `*${sid}`),
+      '/grant:r',
+      ...regrant.map(icaclsGrant),
+    ]);
+    if (reset.status !== 0) {
+      throw new StepError(PROTECT, [
+        `resetting entries on ${path}: ${toolFailure('icacls', reset)}`,
+      ]);
+    }
+  }
+  const changed = others.length + denied.length + strays.length > 0;
+  const problems = aclProblems(changed ? read() : dacl, grants);
   if (problems.length > 0) {
     throw new StepError(
       PROTECT,
