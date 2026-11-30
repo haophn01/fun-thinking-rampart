@@ -814,7 +814,9 @@ describe('trial Setup.exe on a CI runner', () => {
 
   /** The service, answering as its virtual account at `version`. */
   async function expectServiceAt(version: string) {
-    expect(serviceState(), serviceLogs()).toBe('running');
+    // A start Setup asked for may still be pending: WinSW's first start on a runner takes ~20 s.
+    const state = await waitFor(serviceState, (value) => value === 'running', 120_000);
+    expect(state, serviceLogs()).toBe('running');
     expect(serviceAccount().toLowerCase()).toBe(ACCOUNT.toLowerCase());
     const answer = await waitFor(
       () => trialAnswer(),
@@ -934,9 +936,15 @@ describe('trial Setup.exe on a CI runner', () => {
     expect(asService).toEqual({ ok: true });
     // And not to the runner's account, which is only an Administrator here.
     const asRunner = checkKeyFileLocked(String(result.keyFile));
-    expect(asRunner.ok).toBe(false);
-    expect(JSON.stringify(asRunner)).toContain(sid);
-    expect(JSON.stringify(asRunner)).not.toContain(currentAccountSid());
+    // Exactly the service's SID besides Administrators: no entry for the runner's account at all.
+    const runner = currentAccountSid();
+    expect(asRunner).toEqual({
+      ok: false,
+      problems: [
+        `gives access to ${sid}, which is not this account or Administrators`,
+        `this account (${runner}) can't read it`,
+      ],
+    });
   });
 
   it(
