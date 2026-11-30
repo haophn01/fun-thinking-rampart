@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { sql as drizzleSql } from 'drizzle-orm';
 import postgres from 'postgres';
-import { readDatabaseUrl } from '../../src/security/database-url';
+import { isLoopbackHost, readDatabaseUrl } from '../../src/security/database-url';
 import { pgConnectionOptions, type PgAppDb } from './client';
 
 // The app's own limited database role. An installed Rampart keeps its tables under an owner role
@@ -82,8 +82,6 @@ const NAME = /^[a-z_][a-z0-9_]{0,62}$/;
 const PASSWORD = /^[A-Za-z0-9]{32,128}$/;
 /** Databases a server already has, which provisioning must never take. */
 const RESERVED_DATABASES: ReadonlySet<string> = new Set(['postgres', 'template0', 'template1']);
-/** Exactly the loopback names: the migration tool's set, and I1's `isLoopbackHost`. */
-const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['127.0.0.1', '::1', 'localhost']);
 
 /** Why `name` can't be a role's name, or null. Every name this module quotes passed it. */
 export function roleNameProblem(name: string): string | null {
@@ -151,7 +149,7 @@ export function provisionProblems(adminUrl: string, options: ProvisionOptions): 
   const problems: string[] = [];
   const reading = readDatabaseUrl(adminUrl);
   if (reading.target === null) problems.push(`DATABASE_ADMIN_URL ${reading.problem}`);
-  else if (!LOOPBACK_HOSTS.has(reading.target.host.toLowerCase())) {
+  else if (!isLoopbackHost(reading.target.host)) {
     problems.push('DATABASE_ADMIN_URL must name this computer (127.0.0.1, ::1 or localhost)');
   }
   const database = databaseNameProblem(options.database);
