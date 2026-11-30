@@ -1,0 +1,341 @@
+// The real Caddy from the app folder (RAMPART_PACKAGE_DIR, as the package job sets it) on the
+// Caddyfile Setup renders (installer/setup/https.ts), in front of a stub app on loopback. It runs
+// only on Windows with RAMPART_PACKAGE_DIR set, and never trusts Caddy's root anywhere: each
+// client is given the root itself. Caddy keeps its storage in a temp folder and runs as a plain
+// foreground process on M1's ports (3230-3239).
+//
+// Off CI the site also gets `bind 127.0.0.1`, so a local run never listens beyond loopback (on a
+// developer's PC Windows would otherwise ask to let caddy.exe through the firewall). CI runs the
+// rendered file exactly as Setup writes it.
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { X509Certificate } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import { request } from 'node:https';
+import { connect } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { connect as connectTls } from 'node:tls';
+import { afterAll, describe, expect, it } from 'vitest';
+import { caddyRootPath, renderCaddyfile } from '../../installer/setup/https.ts';
+
+const root = join(import.meta.dirname, '..', '..');
+const packageDir = process.env.RAMPART_PACKAGE_DIR ?? '';
+const runs = packageDir !== '' && process.platform === 'win32';
+const onCi = process.env.CI === 'true' && process.env.RUNNER_OS === 'Windows';
+
+/** A port from the environment, or M1's own. */
+function port(key: string, fallback: number): number {
+  const value = process.env[key];
+  if (value === undefined || value === '') return fallback;
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
+    throw new Error(`${key} must be a port number`);
+  }
+  return parsed;
+}
+const HTTPS_PORT = port('RAMPART_SETUP_HTTPS_PORT', 3230);
+const APP_PORT = port('RAMPART_SETUP_APP_PORT', 3231);
+/** Caddy's default admin port, which `admin off` must leave closed. */
+const ADMIN_PORT = 2019;
+
+const cleanup: (() => void | Promise<void>)[] = [];
+afterAll(async () => {
+  for (const step of cleanup.reverse()) await step();
+});
+
+function until<T>(what: string, ms: number, probe: () => T | null | Promise<T | null>): Promise<T> {
+  const deadline = Date.now() + ms;
+  return (async () => {
+    for (;;) {
+      const value = await probe();
+      if (value !== null) return value;
+      if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+      await new Promise((done) => setTimeout(done, 200));
+    }
+  })();
+}
+
+function accepts(portNumber: number): Promise<boolean> {
+  return new Promise((done) => {
+    const socket = connect({ host: '127.0.0.1', port: portNumber });
+    socket.setTimeout(2000);
+    socket.once('connect', () => {
+      socket.destroy();
+      done(true);
+    });
+    socket.once('error', () => {
+      done(false);
+    });
+    socket.once('timeout', () => {
+      socket.destroy();
+      done(false);
+    });
+  });
+}
+
+interface Answer {
+  status: number;
+  headers: Record<string, string | string[] | undefined>;
+  body: string;
+}
+
+interface Get {
+  /** The SNI name, and the name the certificate is checked against; none for an IP. */
+  servername?: string;
+  host: string;
+  /** The only CA the client trusts; undefined trusts Node's default store. */
+  ca?: string;
+  /** Off only where an antivirus re-signs loopback TLS, and never on CI. */
+  verify?: boolean;
+}
+
+function get(path: string, options: Get): Promise<Answer> {
+  return new Promise((done, fail) => {
+    const req = request(
+      {
+        host: '127.0.0.1',
+        port: HTTPS_PORT,
+        path,
+        method: 'GET',
+        headers: { host: options.host },
+        ...(options.servername === undefined ? {} : { servername: options.servername }),
+        ...(options.ca === undefined ? {} : { ca: options.ca }),
+        rejectUnauthorized: options.verify ?? true,
+        agent: false,
+        timeout: 10_000,
+      },
+      (res) => {
+        let body = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk: string) => (body += chunk));
+        res.on('end', () => {
+          done({ status: res.statusCode ?? 0, headers: res.headers, body });
+        });
+      },
+    );
+    req.on('timeout', () => req.destroy(new Error('timed out')));
+    req.on('error', fail);
+    req.end();
+  });
+}
+
+/** The leaf certificate Caddy sends for `servername`, read without trusting it. */
+function peerCertificate(servername: string): Promise<X509Certificate> {
+  return new Promise((done, fail) => {
+    const socket = connectTls({
+      host: '127.0.0.1',
+      port: HTTPS_PORT,
+      servername,
+      rejectUnauthorized: false,
+    });
+    socket.once('secureConnect', () => {
+      const peer = socket.getPeerX509Certificate();
+      socket.destroy();
+      if (peer === undefined) fail(new Error('no certificate'));
+      else done(peer);
+    });
+    socket.once('error', fail);
+  });
+}
+
+/** The TCP ports `pid` listens on, from netstat. */
+function listeningPorts(pid: number): number[] {
+  const netstat = join(process.env.SYSTEMROOT ?? 'C:\\Windows', 'System32', 'netstat.exe');
+  const out = spawnSync(netstat, ['-a', '-n', '-o'], { encoding: 'utf8', shell: false }).stdout;
+  const ports = new Set<number>();
+  for (const line of out.split(/\r?\n/)) {
+    const match = /^\s*TCP\s+\S+:(\d+)\s+(?:0\.0\.0\.0:0|\[::\]:0)\s+\S+\s+(\d+)\s*$/.exec(line);
+    if (match !== null && Number(match[2]) === pid) ports.add(Number(match[1]));
+  }
+  return [...ports].sort((a, b) => a - b);
+}
+
+describe.skipIf(!runs)('Caddy from the app folder', () => {
+  it('Caddy serves the app over HTTPS from its own root', { timeout: 120_000 }, async () => {
+    const work = mkdtempSync(join(tmpdir(), 'rampart-caddy-'));
+    cleanup.push(() => {
+      rmSync(work, { recursive: true, force: true });
+    });
+    const dataDir = join(work, 'data');
+    mkdirSync(join(dataDir, 'config'), { recursive: true });
+    mkdirSync(join(dataDir, 'logs', 'RampartCaddy'), { recursive: true });
+
+    // The file Setup renders, for a client reaching Caddy by name (SNI) and by address (no SNI).
+    let caddyfile = renderCaddyfile(
+      readFileSync(join(root, 'installer', 'caddy', 'Caddyfile.template'), 'utf8'),
+      {
+        names: ['localhost', '127.0.0.1'],
+        httpsPort: HTTPS_PORT,
+        appPort: APP_PORT,
+        dataDir,
+        // The repo's installer folder is laid out as {app} is: caddy\offline\index.html.
+        appDir: join(root, 'installer'),
+      },
+    );
+    if (!onCi) {
+      caddyfile = caddyfile.replace(/^(https:\/\/\S.*\{)$/m, '$1\n\tbind 127.0.0.1');
+      expect(caddyfile).toContain('\tbind 127.0.0.1');
+    }
+    const config = join(dataDir, 'config', 'Caddyfile');
+    writeFileSync(config, caddyfile);
+
+    // The stub app answers with what reached it.
+    const app: Server = createServer((req, res) => {
+      res.setHeader('content-type', 'application/json');
+      res.end(
+        JSON.stringify({
+          path: req.url,
+          host: req.headers.host,
+          forwardedFor: req.headers['x-forwarded-for'],
+        }),
+      );
+    });
+    await new Promise<void>((done) => app.listen(APP_PORT, '127.0.0.1', done));
+    let appOpen = true;
+    cleanup.push(
+      () =>
+        new Promise<void>((done) => {
+          if (appOpen)
+            app.close(() => {
+              done();
+            });
+          else done();
+        }),
+    );
+
+    // Caddy as RampartCaddy runs it, with its XDG folders under the data folder.
+    const caddyExe = join(packageDir, 'caddy', 'caddy.exe');
+    expect(existsSync(caddyExe), caddyExe).toBe(true);
+    const windows = process.env.SYSTEMROOT ?? 'C:\\Windows';
+    let output = '';
+    const caddy: ChildProcess = spawn(
+      caddyExe,
+      ['run', '--config', config, '--adapter', 'caddyfile'],
+      {
+        env: {
+          SYSTEMROOT: windows,
+          PATH: join(windows, 'System32'),
+          XDG_DATA_HOME: join(dataDir, 'caddy'),
+          XDG_CONFIG_HOME: join(dataDir, 'caddy'),
+        },
+        stdio: ['ignore', 'pipe', 'pipe'],
+        shell: false,
+        windowsHide: true,
+      },
+    );
+    caddy.stdout?.on('data', (chunk: Buffer) => (output += chunk.toString()));
+    caddy.stderr?.on('data', (chunk: Buffer) => (output += chunk.toString()));
+    let exited = false;
+    caddy.once('exit', () => (exited = true));
+    cleanup.push(() => {
+      if (!exited) caddy.kill();
+    });
+    const pid = caddy.pid ?? 0;
+    expect(pid).toBeGreaterThan(0);
+
+    // Its root appears in the data folder's storage, and the https port opens.
+    const rootPath = caddyRootPath(dataDir);
+    await until(`Caddy's root (${output})`, 30_000, () => (existsSync(rootPath) ? true : null));
+    await until(`port ${String(HTTPS_PORT)} (${output})`, 30_000, async () =>
+      (await accepts(HTTPS_PORT)) ? true : null,
+    );
+    const rootPem = readFileSync(rootPath, 'utf8');
+    const rootCert = new X509Certificate(rootPem);
+    expect(rootCert.ca).toBe(true);
+    const intermediate = new X509Certificate(
+      readFileSync(join(rootPath, '..', 'intermediate.crt'), 'utf8'),
+    );
+    expect(intermediate.checkIssued(rootCert)).toBe(true);
+
+    // On the dev machine an antivirus re-signs every loopback TLS connection Node makes
+    // (pod-docs/known-issues/norton-loopback-tls.md); then no client trusting only Caddy's root
+    // can connect, and only the answers are checked here. CI never skips these checks.
+    const leaf = await until('a certificate', 30_000, async () => {
+      try {
+        return await peerCertificate('localhost');
+      } catch {
+        return null;
+      }
+    });
+    const intercepted = !leaf.checkIssued(intermediate);
+    if (intercepted && onCi) {
+      throw new Error(`loopback TLS is re-signed by ${leaf.issuer}; CI must reach Caddy directly`);
+    }
+    if (intercepted) {
+      console.warn(
+        `loopback TLS is re-signed on this machine by ${leaf.issuer.replaceAll('\n', ', ')}; ` +
+          'the root and name checks run on CI',
+      );
+    }
+    const verify = !intercepted;
+
+    // By name, with SNI: a client trusting only Caddy's root reaches the app, with the name checked.
+    const byName = await get('/api/health', {
+      servername: 'localhost',
+      host: `localhost:${String(HTTPS_PORT)}`,
+      ca: rootPem,
+      verify,
+    });
+    expect(byName.status).toBe(200);
+    expect(JSON.parse(byName.body)).toEqual({
+      path: '/api/health',
+      host: `localhost:${String(HTTPS_PORT)}`,
+      forwardedFor: '127.0.0.1',
+    });
+    // By address, with no SNI: the certificate names 127.0.0.1, and it is checked.
+    const byAddress = await get('/api/health', {
+      host: `127.0.0.1:${String(HTTPS_PORT)}`,
+      ca: rootPem,
+      verify,
+    });
+    expect(byAddress.status).toBe(200);
+    expect((JSON.parse(byAddress.body) as { host: string }).host).toBe(
+      `127.0.0.1:${String(HTTPS_PORT)}`,
+    );
+    if (verify) {
+      // The leaf names localhost and 127.0.0.1, and comes from Caddy's own chain.
+      expect(leaf.subjectAltName).toMatch(/DNS:localhost/);
+      // A name Caddy doesn't serve fails the check, and so does a client without the root.
+      await expect(
+        get('/api/health', { servername: 'not-served.example', host: 'localhost', ca: rootPem }),
+      ).rejects.toThrow();
+      await expect(
+        get('/api/health', { servername: 'localhost', host: 'localhost' }),
+      ).rejects.toThrow(/self[- ]signed|unable to (get|verify)|issuer/i);
+    }
+
+    // Nothing answers on 80 or an admin port: Caddy listens on the https port alone.
+    expect(listeningPorts(pid)).toEqual([HTTPS_PORT]);
+    expect(await accepts(ADMIN_PORT)).toBe(false);
+
+    // With the app stopped, the offline page answers with the 502 kept.
+    await new Promise<void>((done) =>
+      app.close(() => {
+        done();
+      }),
+    );
+    appOpen = false;
+    const offline = await get('/', {
+      servername: 'localhost',
+      host: `localhost:${String(HTTPS_PORT)}`,
+      ca: rootPem,
+      verify,
+    });
+    expect(offline.status).toBe(502);
+    expect(String(offline.headers['content-type'])).toMatch(/^text\/html/);
+    expect(offline.headers['cache-control']).toBe('no-store');
+    expect(offline.body).toContain("Rampart isn't answering");
+    expect(offline.body).toBe(
+      readFileSync(join(root, 'installer', 'caddy', 'offline', 'index.html'), 'utf8'),
+    );
+    const offlineApi = await get('/api/health', {
+      host: `127.0.0.1:${String(HTTPS_PORT)}`,
+      ca: rootPem,
+      verify,
+    });
+    expect(offlineApi.status).toBe(502);
+    expect(offlineApi.body).toContain("Rampart isn't answering");
+    expect(exited).toBe(false);
+  });
+});
