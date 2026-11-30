@@ -12,6 +12,8 @@ import { PoamPage } from './pages/poam/PoamPage';
 import { PoliciesPage } from './pages/policies/PoliciesPage';
 import { SettingsPage } from './pages/settings/SettingsPage';
 import { SspPage } from './pages/ssp/SspPage';
+import { StatusPage } from './pages/status/StatusPage';
+import { TrustPage } from './pages/wizard/TrustStep';
 import { Shell } from './shell/Shell';
 import { APP_ROUTES } from './shell/routes';
 
@@ -23,6 +25,7 @@ const PAGES: Readonly<Record<string, ComponentType>> = {
   '/evidence': EvidencePage,
   '/policies': PoliciesPage,
   '/ssp': SspPage,
+  '/status': StatusPage,
   '/settings': SettingsPage,
 };
 
@@ -43,6 +46,8 @@ export function AppRoutes() {
         })}
         {/* The signed-in user's own page: inside the shell, but not a nav tab. */}
         <Route path="/account/password" element={<ChangePasswordPage />} />
+        {/* Adding a computer later: the wizard's last step, with no counter. Not a nav tab. */}
+        <Route path="/trust" element={<TrustPage />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

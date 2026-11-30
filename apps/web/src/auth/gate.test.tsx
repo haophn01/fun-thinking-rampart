@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { MemoryRouter } from 'react-router';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiSend } from '../api/client';
 import { AuthedApp } from '../App';
 import { Gate } from './Gate';
@@ -853,5 +853,90 @@ describe('recovery codes survive a re-read', () => {
     await reEnroll.requested;
     reEnroll.answer(json(200, ENROLLMENT));
     await screen.findByTestId('mfa-manual-key');
+  });
+});
+
+describe('Gate and the first-run wizard', () => {
+  const SIGNED_IN = { setupRequired: false, user: ADMIN, csrfToken: 'csrf-1' };
+  const UNFINISHED = {
+    required: true,
+    steps: [
+      { id: 'account', done: true },
+      { id: 'two-step', done: true },
+      { id: 'helper', done: false },
+      { id: 'trust', done: false },
+    ],
+    finishedAt: null,
+  };
+  const NOT_REQUIRED = { ...UNFINISHED, required: false, finishedAt: '2026-11-30T10:00:00.000Z' };
+
+  // Installed Rampart is only reached over https, which is where the wizard check runs.
+  beforeEach(() => {
+    vi.stubGlobal('location', new URL('https://shop-pc/'));
+  });
+
+  it('an unfinished installed Rampart shows its admin the wizard', async () => {
+    // An admin whose wizard is required gets the wizard, at the first step not done, no app.
+    const wizard = fakeApi({
+      'GET /api/session': () => json(200, SIGNED_IN),
+      'GET /api/ops/wizard': () => json(200, UNFINISHED),
+    });
+    const required = renderApp('/poam');
+    expect(await screen.findByText('STEP 3 OF 4')).toBeInTheDocument();
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'POA&M' })).not.toBeInTheDocument();
+    expect(wizard.sent('GET /api/ops/wizard')).toHaveLength(1);
+    required.unmount();
+
+    // A wizard that isn't required gets the app.
+    fakeApi({
+      'GET /api/session': () => json(200, SIGNED_IN),
+      'GET /api/ops/wizard': () => json(200, NOT_REQUIRED),
+    });
+    const finished = renderApp('/poam');
+    expect(await screen.findByRole('heading', { level: 1, name: 'POA&M' })).toBeInTheDocument();
+    expect(screen.queryByText(/STEP \d OF/)).not.toBeInTheDocument();
+    finished.unmount();
+
+    // A contributor gets the app, and the wizard isn't even asked about.
+    const contributor = fakeApi({
+      'GET /api/session': () =>
+        json(200, { ...SIGNED_IN, user: { ...ADMIN, role: 'contributor' } }),
+      'GET /api/ops/wizard': () => json(200, UNFINISHED),
+    });
+    const other = renderApp('/poam');
+    expect(await screen.findByRole('heading', { level: 1, name: 'POA&M' })).toBeInTheDocument();
+    expect(contributor.sent('GET /api/ops/wizard')).toHaveLength(0);
+    other.unmount();
+
+    // A page on plain http is a local run: no wizard, and no question asked.
+    vi.stubGlobal('location', new URL('http://localhost:3000/'));
+    const local = fakeApi({
+      'GET /api/session': () => json(200, SIGNED_IN),
+      'GET /api/ops/wizard': () => json(200, UNFINISHED),
+    });
+    renderApp('/poam');
+    expect(await screen.findByRole('heading', { level: 1, name: 'POA&M' })).toBeInTheDocument();
+    expect(local.sent('GET /api/ops/wizard')).toHaveLength(0);
+  });
+
+  it('shows plain words with Retry when the wizard check fails', async () => {
+    const user = userEvent.setup();
+    let fail = true;
+    const api = fakeApi({
+      'GET /api/session': () => json(200, SIGNED_IN),
+      'GET /api/ops/wizard': () =>
+        fail ? apiError(500, 'internal_error') : json(200, NOT_REQUIRED),
+    });
+    renderApp('/poam');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent("Couldn't check whether Rampart still needs setting up.");
+    // The app isn't shown over it, and Get help is there.
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Get help' })).toBeInTheDocument();
+    fail = false;
+    await user.click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'POA&M' })).toBeInTheDocument();
+    expect(api.sent('GET /api/ops/wizard')).toHaveLength(2);
   });
 });

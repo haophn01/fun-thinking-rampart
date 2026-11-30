@@ -12,6 +12,7 @@ const TABS = [
   ['Evidence', '/evidence'],
   ['Policies', '/policies'],
   ['SSP', '/ssp'],
+  ['Status', '/status'],
   ['Settings', '/settings'],
 ] as const;
 
@@ -31,6 +32,12 @@ async function renderAt(path: string) {
 beforeEach(() => {
   const answers: Record<string, unknown> = {
     '/api/session': { setupRequired: false, user: ADMIN, csrfToken: 'csrf-1' },
+    '/api/ops/status': {
+      answer: { kind: 'ok' },
+      checks: [{ id: 'running', state: 'go', line: 'Rampart is running', details: [] }],
+      details: ['Version 1.0.0'],
+    },
+    '/api/ops/trust': { available: false, reason: 'not_installed' },
     '/api/users': {
       users: [{ ...ADMIN, active: true, createdAt: '2026-11-24T10:00:00.000Z' }],
     },
@@ -52,7 +59,7 @@ describe('Shell', () => {
     const poam = await renderAt('/poam');
     const nav = screen.getByRole('navigation', { name: 'Primary' });
     const links = within(nav).getAllByRole('link');
-    expect(links).toHaveLength(7);
+    expect(links).toHaveLength(8);
     for (const [label, path] of TABS) {
       expect(within(nav).getByRole('link', { name: label })).toHaveAttribute('href', path);
     }
@@ -73,6 +80,34 @@ describe('Shell', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
     expect(await screen.findByRole('heading', { level: 2, name: /Users/ })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('the nav lists Status', async () => {
+    const status = await renderAt('/status');
+    const nav = screen.getByRole('navigation', { name: 'Primary' });
+    expect(within(nav).getByRole('link', { name: 'Status' })).toHaveAttribute('href', '/status');
+    expect(within(nav).getByRole('link', { name: 'Status' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    // The page itself: the answer is its heading.
+    expect(await screen.findByRole('region', { name: /ALL OK/ })).toBeInTheDocument();
+    expect(document.title).toBe('Status · ' + PRODUCT_NAME);
+    status.unmount();
+
+    // /trust is a page in the shell, but not a tab.
+    await renderAt('/trust');
+    expect(
+      await screen.findByRole('heading', {
+        level: 1,
+        name: 'Which other computers will use Rampart?',
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('navigation', { name: 'Primary' })).queryByRole('link', {
+        name: /Add another|trust/i,
+      }),
+    ).not.toBeInTheDocument();
   });
 
   it('marks Dashboard only at the root, not on every path', async () => {

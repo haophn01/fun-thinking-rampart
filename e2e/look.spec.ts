@@ -47,6 +47,7 @@ import {
   revisionResponseSchema,
   roleResponseSchema,
   sspProfileResponseSchema,
+  statusResponseSchema,
   systemProfileResponseSchema,
   userResponseSchema,
 } from '../apps/api/src/contract/index.ts';
@@ -686,6 +687,40 @@ async function measure(page: Page, width: number, name: string): Promise<string[
   return lines.map((line) => `${String(width)}px ${name} ${line}`);
 }
 
+// ---------- the status page's answers ----------
+
+// A2's /api/ops/status isn't on every branch this file runs on, so the browser's calls to it are
+// fulfilled from contract-shaped fixtures: one thing to do, then (after "Check again") all OK.
+const STATUS_TODO = statusResponseSchema.parse({
+  answer: {
+    kind: 'todo',
+    check: 'network',
+    title: 'Make this network private',
+    text: 'Other computers can only reach Rampart on a private network.',
+    action: { kind: 'steps', steps: 'network-private', label: 'Show me how' },
+  },
+  checks: [
+    { id: 'running', state: 'go', line: 'Rampart is running', details: ['Started 10:02'] },
+    {
+      id: 'network',
+      state: 'nogo',
+      line: 'Other computers can’t reach Rampart',
+      details: ['Profile: Public'],
+    },
+    { id: 'disk-encrypted', state: 'na', line: 'Couldn’t check the disk', details: [] },
+  ],
+  details: ['Version 1.0.0', 'Mode: installed', 'Data folder: C:\\ProgramData\\Rampart'],
+});
+const STATUS_OK = statusResponseSchema.parse({
+  answer: { kind: 'ok' },
+  checks: STATUS_TODO.checks.map((check) => ({
+    ...check,
+    state: 'go' as const,
+    line: check.id === 'network' ? 'Other computers can reach Rampart' : check.line,
+  })),
+  details: STATUS_TODO.details,
+});
+
 // ---------- the test ----------
 
 /** A browser context signed in as the seeded admin, its `/api` calls routed to the look api. */
@@ -705,6 +740,13 @@ async function lookContext(
     (url) => url.pathname.startsWith('/api/'),
     async (route) => {
       const url = new URL(route.request().url());
+      if (url.pathname === '/api/ops/status') {
+        // The fixtures above, a fresh run being the all-OK one.
+        await route.fulfill({
+          json: url.searchParams.get('fresh') === 'true' ? STATUS_OK : STATUS_TODO,
+        });
+        return;
+      }
       const response = await route.fetch({ url: `${API_ORIGIN}${url.pathname}${url.search}` });
       await route.fulfill({ response });
     },
@@ -800,6 +842,41 @@ test.describe('look', () => {
     expect(served.headers()['content-security-policy']).toMatch(/^default-src 'self'; /);
     expect(checked, 'text elements checked').toBeGreaterThan(100);
     expect(cspChecked, 'pages checked for CSP violations').toBe(views.length * WIDTHS.length);
+    expect([...new Set(found)], [...new Set(found)].join('\n')).toEqual([]);
+  });
+
+  test('the status page holds the look', async ({ browser }, testInfo) => {
+    test.setTimeout(120_000);
+    const context = await lookContext(browser, testInfo.project.use.baseURL, storageState);
+    const page = await context.newPage();
+    const found: string[] = [];
+    let checked = 0;
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: 900 });
+      await open(page, '/status');
+      // One thing to do, the red block, with its one button.
+      const block = page.getByRole('region', { name: /1 THING TO DO/ });
+      await expect(block).toBeVisible();
+      await expect(block.getByRole('button')).toHaveCount(1);
+      found.push(...(await measure(page, width, '/status (one thing to do)')));
+      // "Show me how" opens the numbered steps and the button now says "Check again".
+      await block.getByRole('button', { name: 'Show me how' }).click();
+      await expect(page.getByRole('list', { name: /^How to / })).toBeVisible();
+      found.push(...(await measure(page, width, '/status (steps)')));
+      // The IT details, in Space Mono.
+      await page.getByRole('button', { name: /Details for your IT helper/ }).click();
+      await expect(page.getByText('Version 1.0.0')).toBeVisible();
+      found.push(...(await measure(page, width, '/status (IT details)')));
+      // "I did it. Check again" asks for a fresh run: the blue block with no button.
+      await block.getByRole('button', { name: 'I did it. Check again' }).click();
+      const ok = page.getByRole('region', { name: /ALL OK/ });
+      await expect(ok).toBeVisible();
+      await expect(ok.getByRole('button')).toHaveCount(0);
+      found.push(...(await measure(page, width, '/status (all OK)')));
+      checked += (await page.evaluate(collectFacts)).texts.length;
+    }
+    await context.close();
+    expect(checked, 'text elements checked').toBeGreaterThan(20);
     expect([...new Set(found)], [...new Set(found)].join('\n')).toEqual([]);
   });
 
