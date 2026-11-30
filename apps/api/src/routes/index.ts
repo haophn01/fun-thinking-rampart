@@ -13,6 +13,7 @@ import { registerEvidenceRoutes } from '../evidence/routes';
 import { registerPoamRoutes } from '../poam/routes';
 import { registerPolicyRoutes } from '../policies/routes';
 import { registerOpsRoutes } from '../ops/routes';
+import type { OpsMachine } from '../ops/status';
 import { markGuardedScope } from '../security/route-table';
 import type { DerivedKeys } from '../security/secrets';
 import { registerSettingsRoutes } from '../settings/routes';
@@ -32,6 +33,8 @@ export interface ApiDeps {
   now: () => Date;
   /** Evidence and policy files, content-addressed by SHA-256. */
   store: FileStore;
+  /** The PC the status page checks (its OS and its probe); tests pass a fake one. */
+  machine: OpsMachine;
 }
 
 /**
