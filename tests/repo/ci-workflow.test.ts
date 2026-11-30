@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
@@ -523,7 +523,7 @@ describe('pod-ci workflow', () => {
       'actions/cache',
       'node installer/fetch.ts',
       'node installer/assemble.ts',
-      'pnpm exec vitest run --project repo tests/repo/installer-folder.test.ts',
+      'pnpm exec vitest run --project repo tests/repo/installer-folder.test.ts tests/repo/setup-',
       'node installer/build-setup.ts --install-inno',
       'node installer/build-setup.ts --version 1',
       'node installer/build-setup.ts --version 2 --default-data-dir "{commonappdata}\\RampartTrialOther"',
@@ -547,6 +547,18 @@ describe('pod-ci workflow', () => {
       /\$\{\{\s*hashFiles\('installer\/components\.json'\)\s*\}\}$/,
     );
     expect(cache?.with?.['restore-keys']).toBeUndefined();
+
+    // The folder-test step runs the folder's tests and every `tests/repo/setup-*.test.ts` (Setup's
+    // step files, on the folder's own tools). vitest's filters match by substring, never as a glob,
+    // so the step names the shared prefix; what it selects is checked here the same way.
+    const filters = words(steps[8]?.run).slice(6);
+    const repoTests = readdirSync(join(import.meta.dirname)).map((name) => `tests/repo/${name}`);
+    const selected = repoTests.filter((path) => filters.some((filter) => path.includes(filter)));
+    const setupTests = repoTests.filter((path) =>
+      /^tests\/repo\/setup-[\w-]+\.test\.ts$/.test(path),
+    );
+    expect(setupTests).toContain('tests/repo/setup-data.test.ts');
+    expect(selected.sort()).toEqual(['tests/repo/installer-folder.test.ts', ...setupTests].sort());
 
     // The folder tests and the trial install tests each get the folder they check, and nothing
     // else: no database URL and no S3 settings reach a package step.

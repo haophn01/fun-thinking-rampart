@@ -188,7 +188,9 @@ jobs:
           key: installer-cache-${{ hashFiles('installer/components.json') }}
       - run: node installer/fetch.ts
       - run: node installer/assemble.ts
-      - run: pnpm exec vitest run --project repo tests/repo/installer-folder.test.ts
+      # The folder's own tests, and Setup's step files on the folder's tools (every
+      # tests/repo/setup-*.test.ts: vitest matches the prefix as a substring, not a glob).
+      - run: pnpm exec vitest run --project repo tests/repo/installer-folder.test.ts tests/repo/setup-
         env:
           RAMPART_PACKAGE_DIR: ${{ github.workspace }}\installer\out\Rampart
       # Inno Setup in portable mode, from the verified installer in the cache, into installer\out.
