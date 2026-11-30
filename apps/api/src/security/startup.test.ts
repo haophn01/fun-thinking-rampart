@@ -978,8 +978,35 @@ describe('server checks its bucket at startup', () => {
 
   /** What no startup output may hold: the credentials and a signature. */
   const SECRETS = [DB_PASSWORD, S3_HTTPS.S3_SECRET_ACCESS_KEY, 'Signature='];
+  /** What a server that tried its database logs: the refusal and the database's port. */
+  const REACHED_DATABASE = ['ECONNREFUSED', '5999'];
+
+  /**
+   * Where a server's log would name its database had it tried to reach it: each JSON line's
+   * message and error. Never its `time` (epoch ms, which holds any digits) or its pid.
+   */
+  function messagesOf(output: string): string {
+    return output
+      .split(/\r?\n/)
+      .filter((line) => line.trim() !== '')
+      .map((line) => {
+        try {
+          const parsed = JSON.parse(line) as Record<string, unknown>;
+          return JSON.stringify([parsed.msg, parsed.err]);
+        } catch {
+          // A line that isn't the logger's counts whole.
+          return line;
+        }
+      })
+      .join('\n');
+  }
 
   it('server checks its bucket before it opens the database', { timeout: 120_000 }, async () => {
+    // A line whose clock happens to read ...5999... names no database.
+    expect(
+      messagesOf('{"level":30,"time":1764599912345,"pid":45999,"msg":"file store opened"}\n'),
+    ).not.toContain('5999');
+
     // A bucket that answers 503: the check is tried 3 times, each signed, then the server exits 1
     // naming the ObjectStoreError and the bucket, and never reaches the database.
     const down = await startBucket(503);
@@ -991,8 +1018,9 @@ describe('server checks its bucket at startup', () => {
     expect(failed.output).toContain(
       `S3 check of bucket ${BUCKET} failed: HTTP 503 after 3 attempts`,
     );
-    for (const absent of [...SECRETS, 'ECONNREFUSED', '5999']) {
-      expect(failed.output, absent).not.toContain(absent);
+    for (const absent of SECRETS) expect(failed.output, absent).not.toContain(absent);
+    for (const absent of REACHED_DATABASE) {
+      expect(messagesOf(failed.output), absent).not.toContain(absent);
     }
     // Nothing made: no STORAGE_PATH, no database file, no key file.
     expect(readdirSync(failed.dir)).toEqual([]);
@@ -1005,8 +1033,9 @@ describe('server checks its bucket at startup', () => {
     expect(refused.output).toContain(
       `S3 check of bucket ${BUCKET} failed: HTTP 403 after 1 attempt`,
     );
-    for (const absent of [...SECRETS, 'ECONNREFUSED', '5999']) {
-      expect(refused.output, absent).not.toContain(absent);
+    for (const absent of SECRETS) expect(refused.output, absent).not.toContain(absent);
+    for (const absent of REACHED_DATABASE) {
+      expect(messagesOf(refused.output), absent).not.toContain(absent);
     }
     expect(readdirSync(refused.dir)).toEqual([]);
 
