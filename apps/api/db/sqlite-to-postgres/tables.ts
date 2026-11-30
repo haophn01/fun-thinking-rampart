@@ -3,7 +3,8 @@ import { getTableConfig, PgTable, type PgColumn } from 'drizzle-orm/pg-core';
 import * as pgSchema from '../pg/schema';
 
 // The 25 tables the tool copies, read from the Postgres schema (the target), so a new column or
-// table is copied and checked without a change here.
+// table is copied and checked without a change here. The tables only Postgres has
+// (`POSTGRES_ONLY_TABLES`) have no rows in an old SQLite install, so the tool leaves them alone.
 
 /** What a column holds: SQLite stores the first two as text and integer, a boolean as 0 or 1. */
 export type ColumnKind = 'text' | 'integer' | 'boolean';
@@ -78,11 +79,18 @@ function foreignKeyOrder(specs: readonly TableSpec[]): TableSpec[] {
   return ordered;
 }
 
-/** Every table of the Postgres schema, in foreign-key order. */
+/**
+ * The tables only the Postgres schema has, which the app fills itself. The target must have them
+ * empty (`targetProblems`), and the tool neither reads nor writes them.
+ */
+export const POSTGRES_ONLY_TABLES: readonly string[] = ['ops_settings'];
+
+/** Every table of the Postgres schema but `POSTGRES_ONLY_TABLES`, in foreign-key order. */
 export const TABLES: readonly TableSpec[] = foreignKeyOrder(
   Object.values(pgSchema as Record<string, unknown>)
     .filter((value): value is PgTable => is(value, PgTable))
-    .map(specOf),
+    .map(specOf)
+    .filter((spec) => !POSTGRES_ONLY_TABLES.includes(spec.name)),
 );
 
 /** The tables by name. */

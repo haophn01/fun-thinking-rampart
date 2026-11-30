@@ -12,6 +12,7 @@ import { registerSessionRoutes } from '../auth/session-routes';
 import { registerEvidenceRoutes } from '../evidence/routes';
 import { registerPoamRoutes } from '../poam/routes';
 import { registerPolicyRoutes } from '../policies/routes';
+import { registerOpsRoutes } from '../ops/routes';
 import { markGuardedScope } from '../security/route-table';
 import type { DerivedKeys } from '../security/secrets';
 import { registerSettingsRoutes } from '../settings/routes';
@@ -58,5 +59,6 @@ export function registerApiRoutes(app: FastifyInstance, deps: ApiDeps): void {
     registerSystemProfileRoutes(api, deps);
     registerSspRoutes(api, deps);
     registerSspDataRoutes(api, deps);
+    registerOpsRoutes(api, deps);
   });
 }

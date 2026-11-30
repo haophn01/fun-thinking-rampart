@@ -12,18 +12,19 @@ import {
 import { Refusal } from './refusal';
 import type { TableResult } from './report';
 import { addRow, emptyDigest, sameRows, type Cell, type TableDigest } from './rows';
-import { TABLE_NAMES, TABLES, type TableSpec } from './tables';
+import { POSTGRES_ONLY_TABLES, TABLE_NAMES, TABLES, type TableSpec } from './tables';
 
 // The target (rules 4 and 9): it must be empty, its schema after the app's migrations must be
 // the copy's but for the pinned differences, its rows are read back and compared by digest, and
 // each identity is set past every id the source ever gave.
 
-const RAMPART_TABLES = new Set(TABLE_NAMES);
+/** Every table of Rampart's: the 25 the tool copies, and the ones only Postgres has. */
+const RAMPART_TABLES = new Set([...TABLE_NAMES, ...POSTGRES_ONLY_TABLES]);
 
 /**
- * Rule 9: why the target isn't empty: each of the 25 tables that holds rows, with its count, and
- * any other table (or view) in `public`. A schema with no rows, as an app start or a failed run
- * leaves it, has none.
+ * Rule 9: why the target isn't empty: each of Rampart's tables that holds rows (the Postgres-only
+ * ones included), with its count, and any other table (or view) in `public`. A schema with no
+ * rows, as an app start or a failed run leaves it, has none.
  */
 export async function targetProblems(q: Queryable): Promise<string[]> {
   const relations = await q.execute<{ name: string }>(sql`
