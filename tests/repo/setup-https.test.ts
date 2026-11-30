@@ -41,7 +41,16 @@ const ADMIN_PORT = 2019;
 
 const cleanup: (() => void | Promise<void>)[] = [];
 afterAll(async () => {
-  for (const step of cleanup.reverse()) await step();
+  // Every step runs, newest first (Caddy stops before its folder goes), even after one fails.
+  const failed: unknown[] = [];
+  for (const step of cleanup.reverse()) {
+    try {
+      await step();
+    } catch (error) {
+      failed.push(error);
+    }
+  }
+  if (failed.length > 0) throw failed[0];
 });
 
 function until<T>(what: string, ms: number, probe: () => T | null | Promise<T | null>): Promise<T> {
@@ -151,11 +160,67 @@ function listeningPorts(pid: number): number[] {
   return [...ports].sort((a, b) => a - b);
 }
 
+/**
+ * Stops `child` (the process this file started, by its own handle) and waits until it has
+ * exited, so nothing it holds open is still held. One that doesn't exit in time is a failure.
+ */
+function stopChild(child: ChildProcess, ms = 15_000): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+  return new Promise((done, fail) => {
+    const timer = setTimeout(() => {
+      fail(new Error(`process ${String(child.pid)} did not exit within ${String(ms)} ms`));
+    }, ms);
+    child.once('exit', () => {
+      clearTimeout(timer);
+      done();
+    });
+    child.kill();
+  });
+}
+
+/**
+ * Removes `folder` and everything in it, retrying for a few seconds while Windows still lets go
+ * of a file a stopped process held. A folder that still can't be removed then is a failure.
+ */
+function removeTree(folder: string): void {
+  rmSync(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+}
+
+describe.runIf(process.platform === 'win32')('the cleanup after a process', () => {
+  it('a folder a stopped process held is removed', { timeout: 60_000 }, async () => {
+    // A process whose working folder is inside the folder holds it open until it has exited, as
+    // Caddy holds its logs and storage.
+    const folder = mkdtempSync(join(tmpdir(), 'rampart-caddy-hold-'));
+    const inside = join(folder, 'held');
+    mkdirSync(inside);
+    writeFileSync(join(inside, 'file'), 'kept open');
+    const hold = "require('node:fs').writeFileSync('ready', ''); setInterval(() => {}, 1000);";
+    const child = spawn(process.execPath, ['-e', hold], {
+      cwd: inside,
+      stdio: 'ignore',
+      shell: false,
+      windowsHide: true,
+    });
+    try {
+      await until('the process to start', 10_000, () =>
+        existsSync(join(inside, 'ready')) ? true : null,
+      );
+      await stopChild(child);
+      expect(child.exitCode !== null || child.signalCode !== null).toBe(true);
+      removeTree(folder);
+      expect(existsSync(folder)).toBe(false);
+    } finally {
+      await stopChild(child);
+      removeTree(folder);
+    }
+  });
+});
+
 describe.skipIf(!runs)('Caddy from the app folder', () => {
   it('Caddy serves the app over HTTPS from its own root', { timeout: 120_000 }, async () => {
     const work = mkdtempSync(join(tmpdir(), 'rampart-caddy-'));
     cleanup.push(() => {
-      rmSync(work, { recursive: true, force: true });
+      removeTree(work);
     });
     const dataDir = join(work, 'data');
     mkdirSync(join(dataDir, 'config'), { recursive: true });
@@ -228,9 +293,7 @@ describe.skipIf(!runs)('Caddy from the app folder', () => {
     caddy.stderr?.on('data', (chunk: Buffer) => (output += chunk.toString()));
     let exited = false;
     caddy.once('exit', () => (exited = true));
-    cleanup.push(() => {
-      if (!exited) caddy.kill();
-    });
+    cleanup.push(() => stopChild(caddy));
     const pid = caddy.pid ?? 0;
     expect(pid).toBeGreaterThan(0);
 
