@@ -7,11 +7,11 @@ _From plan: pod-docs/plans/self-hosted-foundation.md · Slug: shop-mode · Statu
 
 | Wave | Slice | Title | Branch | PR | Status | Confidence | Depends on |
 |------|-------|-------|--------|----|--------|------------|------------|
-| 1 | C1 | Components pinned by SHA-256; the Postgres zip's tools and every licence checked | shop-mode-c1 | — | pending | — | — |
-| 1 | I1 | Installed mode: its settings, startup rules and HTTPS behaviour behind Caddy | shop-mode-i1 | — | pending | — | — |
-| 1 | K1 | The key file locked to the account that runs Rampart | shop-mode-k1 | — | pending | — | — |
-| 1 | D1 | The app's own limited database role: provisioning, grants and checks | shop-mode-d1 | — | pending | — | — |
-| 1 | T1 | Time limits: statements, idle transactions and the write queue | shop-mode-t1 | — | pending | — | — |
+| 1 | C1 | Components pinned by SHA-256; the Postgres zip's tools and every licence checked | shop-mode-c1 | https://github.com/haophn01/fun-thinking-rampart/pull/83 | pushed | medium | — |
+| 1 | I1 | Installed mode: its settings, startup rules and HTTPS behaviour behind Caddy | shop-mode-i1 | https://github.com/haophn01/fun-thinking-rampart/pull/83 | pushed | medium | — |
+| 1 | K1 | The key file locked to the account that runs Rampart | shop-mode-k1 | https://github.com/haophn01/fun-thinking-rampart/pull/83 | pushed | medium | — |
+| 1 | D1 | The app's own limited database role: provisioning, grants and checks | shop-mode-d1 | https://github.com/haophn01/fun-thinking-rampart/pull/83 | pushed | medium | — |
+| 1 | T1 | Time limits: statements, idle transactions and the write queue | shop-mode-t1 | https://github.com/haophn01/fun-thinking-rampart/pull/83 | pushed | medium | — |
 | 2 | S1 | The installed start: data folder, locked key, limited role, current schema | shop-mode-s1 | — | pending | — | I1, K1, D1 |
 | 2 | P1 | The app folder: bundled Node, Postgres, Caddy and WinSW, built from the pins | shop-mode-p1 | — | pending | — | C1, D1 |
 | 3 | N1 | Trial Setup.exe: install, upgrade over itself and uninstall, in CI on windows | shop-mode-n1 | — | pending | — | S1, P1 |
