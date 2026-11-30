@@ -16,6 +16,7 @@ import {
   startInstalled,
   startMode,
   type InstalledStartSteps,
+  type StartClock,
 } from './installed-start';
 
 // The installed start's runtime checks, with every probe swapped for a recorder: each step is
@@ -78,6 +79,8 @@ function recorder(config: Config) {
   /** The URLs the pool was opened on. */
   const opened: string[] = [];
   const logged: string[] = [];
+  /** Every info line, its fields and its message, as JSON. */
+  const lines: string[] = [];
   const handle = {
     sql: {},
     db: {},
@@ -126,11 +129,36 @@ function recorder(config: Config) {
     },
   };
   const log = {
-    info: (_fields: Record<string, unknown>, message: string) => {
+    info: (fields: Record<string, unknown>, message: string) => {
       logged.push(message);
+      lines.push(JSON.stringify({ ...fields, msg: message }));
     },
   };
-  return { calls, closed, opened, logged, handle, healthy, log };
+  return { calls, closed, opened, logged, lines, handle, healthy, log };
+}
+
+/** A clock that only moves when the start sleeps on it, and records each sleep. */
+function fakeClock(): StartClock & { sleeps: number[] } {
+  let now = 1_000_000;
+  const sleeps: number[] = [];
+  return {
+    sleeps,
+    now: () => now,
+    sleep: (ms) => {
+      sleeps.push(ms);
+      now += ms;
+      return Promise.resolve();
+    },
+  };
+}
+
+/** A connection error as postgres.js or Node gives one, wrapped as drizzle wraps it. */
+function connectionError(code: string): Error {
+  const cause = Object.assign(new Error(`connect ${code} 127.0.0.1:5999`), { code });
+  return Object.assign(new Error('Failed query: select 1'), {
+    name: 'DrizzleQueryError',
+    cause,
+  });
 }
 
 /** What `startInstalled` rejected with; fails the test when it resolved. */
@@ -179,7 +207,7 @@ describe('the installed start', () => {
     // Each step failing in turn: the start rejects with that step's failure, and no later step
     // runs. The pool, once open, is closed again.
     const boom = (step: Step) => new Error(`${step} failed`);
-    const failures: Record<Step, { breaks: Partial<InstalledStartSteps>; rule: string | null }> = {
+    const failures: Record<Step, { breaks: Partial<InstalledStartSteps>; rule: string }> = {
       readInstallFile: {
         breaks: { readInstallFile: () => JSON.stringify({ schema: 2, dataDir: config.dataDir }) },
         rule: 'installed-data-dir',
@@ -215,7 +243,10 @@ describe('the installed start', () => {
         breaks: { readPasswordFile: () => 'too short' },
         rule: 'installed-database-password',
       },
-      openPool: { breaks: { openPool: () => Promise.reject(boom('openPool')) }, rule: null },
+      openPool: {
+        breaks: { openPool: () => Promise.reject(connectionError('3D000')) },
+        rule: 'installed-database-unreachable',
+      },
       checkAppRole: {
         breaks: { checkAppRole: () => Promise.resolve(['rampart_owner is a superuser']) },
         rule: 'installed-limited-role',
@@ -227,6 +258,9 @@ describe('the installed start', () => {
         rule: 'installed-schema-not-current',
       },
     };
+    // Every step breaks a rule of its own, and the rules come in the contract's order.
+    const rulesInOrder = [...new Set(STEPS.map((step) => failures[step].rule))];
+    expect(rulesInOrder).toEqual([...INSTALLED_START_RULE_IDS]);
     for (const [at, step] of STEPS.entries()) {
       const run = recorder(config);
       const { breaks, rule } = failures[step];
@@ -247,15 +281,11 @@ describe('the installed start', () => {
         }),
       );
       expect(run.calls, step).toEqual(STEPS.slice(0, at + 1));
-      if (rule === null) {
-        expect(error.message, step).toBe(`${step} failed`);
-      } else {
-        expect(error, step).toBeInstanceOf(InstalledStartError);
-        expect(refused(error).rule, step).toBe(rule);
-        expect(error.message.startsWith(`${rule}: `), step).toBe(true);
-        // What to do comes last.
-        expect(error.message.endsWith(ADVICE), step).toBe(true);
-      }
+      expect(error, step).toBeInstanceOf(InstalledStartError);
+      expect(refused(error).rule, step).toBe(rule);
+      expect(error.message.startsWith(`${rule}: `), step).toBe(true);
+      // What to do comes last.
+      expect(error.message.endsWith(ADVICE), step).toBe(true);
       // The pool is closed exactly when it was opened before the failure.
       expect(run.closed, step).toEqual(at > STEPS.indexOf('openPool') ? ['pool'] : []);
       // `file store opened` only once the store is open.
@@ -453,6 +483,158 @@ describe('the installed start', () => {
     expect(run.opened).toEqual([]);
   });
 
+  it('the installed start waits up to 60 s for its database', async () => {
+    const config = installedConfig(tempDir());
+
+    // Refused for 3 s, then up: tried every second, one line said, and the start goes on.
+    const late = recorder(config);
+    const clock = fakeClock();
+    const startedAt = clock.now();
+    let tries = 0;
+    const started = await startInstalled(config, late.log, {
+      migrationsFolder: 'migrations',
+      clock,
+      steps: {
+        ...late.healthy,
+        openPool: (url) => {
+          tries += 1;
+          if (clock.now() - startedAt < 3_000) return Promise.reject(connectionError('ECONNREFUSED'));
+          return late.healthy.openPool(url);
+        },
+      },
+    });
+    expect(started.handle).toBe(late.handle);
+    expect(tries).toBe(4);
+    expect(clock.sleeps).toEqual([1_000, 1_000, 1_000]);
+    expect(late.logged.filter((message) => message === 'waiting for the database')).toHaveLength(1);
+    const waiting = late.lines.find((line) => line.includes('waiting for the database')) ?? '';
+    expect(waiting).toContain('127.0.0.1:5999');
+    expect(waiting).not.toContain(FILE_PASSWORD);
+    expect(late.calls.slice(-2)).toEqual(['checkAppRole', 'readSchemaLevel']);
+
+    // Each way a database that is still starting answers is waited for in the same way.
+    for (const code of [
+      'ECONNREFUSED',
+      'ECONNRESET',
+      'ETIMEDOUT',
+      'CONNECT_TIMEOUT',
+      'CONNECTION_CLOSED',
+      '57P03',
+    ]) {
+      const run = recorder(config);
+      const each = fakeClock();
+      let failed = false;
+      await startInstalled(config, run.log, {
+        migrationsFolder: 'migrations',
+        clock: each,
+        steps: {
+          ...run.healthy,
+          openPool: (url) => {
+            if (!failed) {
+              failed = true;
+              return Promise.reject(connectionError(code));
+            }
+            return run.healthy.openPool(url);
+          },
+        },
+      });
+      expect(each.sleeps, code).toEqual([1_000]);
+      expect(run.logged.filter((m) => m === 'waiting for the database'), code).toHaveLength(1);
+    }
+
+    // Never up: it gives up 60 s after the first try, naming the database's host and port.
+    const never = recorder(config);
+    const stuck = fakeClock();
+    const from = stuck.now();
+    let attempts = 0;
+    const error = refused(
+      await refusal(
+        startInstalled(config, never.log, {
+          migrationsFolder: 'migrations',
+          clock: stuck,
+          steps: {
+            ...never.healthy,
+            openPool: () => {
+              attempts += 1;
+              return Promise.reject(connectionError('ECONNREFUSED'));
+            },
+          },
+        }),
+      ),
+    );
+    expect(error.rule).toBe('installed-database-unreachable');
+    expect(error.message).toContain('127.0.0.1:5999');
+    expect(error.message).toContain('60 s');
+    expect(error.message).toContain('ECONNREFUSED');
+    expect(error.message.endsWith(ADVICE)).toBe(true);
+    expect(error.message).not.toContain(FILE_PASSWORD);
+    expect(stuck.now() - from).toBe(60_000);
+    expect(attempts).toBe(61);
+    expect(never.logged.filter((m) => m === 'waiting for the database')).toHaveLength(1);
+    expect(never.calls).not.toContain('checkAppRole');
+
+    // Any other answer stops the start at once, naming its code; so does an error with none.
+    for (const [label, failure, says] of [
+      ['no such database', connectionError('3D000'), '3D000'],
+      ['no code', new Error('something else'), 'unknown error'],
+    ] as const) {
+      const run = recorder(config);
+      const once = fakeClock();
+      const other = refused(
+        await refusal(
+          startInstalled(config, run.log, {
+            migrationsFolder: 'migrations',
+            clock: once,
+            steps: { ...run.healthy, openPool: () => Promise.reject(failure) },
+          }),
+        ),
+      );
+      expect(other.rule, label).toBe('installed-database-unreachable');
+      expect(other.message, label).toContain(says);
+      expect(other.message, label).toContain('127.0.0.1:5999');
+      expect(once.sleeps, label).toEqual([]);
+      expect(run.logged, label).not.toContain('waiting for the database');
+    }
+  });
+
+  it('a refused password is not retried', async () => {
+    const config = installedConfig(tempDir());
+    const cases: [string, Error[]][] = [
+      ['at once', [connectionError('28P01')]],
+      ['after a refused try', [connectionError('ECONNREFUSED'), connectionError('28P01')]],
+    ];
+    for (const [label, answers] of cases) {
+      const run = recorder(config);
+      const clock = fakeClock();
+      let tries = 0;
+      const error = refused(
+        await refusal(
+          startInstalled(config, run.log, {
+            migrationsFolder: 'migrations',
+            clock,
+            steps: {
+              ...run.healthy,
+              openPool: () => {
+                const answer = answers[Math.min(tries, answers.length - 1)];
+                tries += 1;
+                return Promise.reject(answer ?? new Error('no answer'));
+              },
+            },
+          }),
+        ),
+      );
+      expect(error.rule, label).toBe('installed-database-password');
+      expect(error.message, label).toContain('28P01');
+      expect(error.message, label).toContain(databasePasswordPath(config.dataDir ?? ''));
+      expect(error.message.endsWith(ADVICE), label).toBe(true);
+      expect(error.message, label).not.toContain(FILE_PASSWORD);
+      // Tried once more than it was refused, and never again after 28P01.
+      expect(tries, label).toBe(answers.length);
+      expect(clock.sleeps, label).toEqual(answers.slice(1).map(() => 1_000));
+      expect(run.calls, label).not.toContain('checkAppRole');
+    }
+  });
+
   it('the password file lives at <dataDir>/key/database-password', () => {
     const dataDir = tempDir();
     expect(databasePasswordPath(dataDir)).toBe(join(dataDir, 'key', 'database-password'));
@@ -465,6 +647,7 @@ describe('the installed start', () => {
       'installed-key-not-locked',
       'installed-file-store',
       'installed-database-password',
+      'installed-database-unreachable',
       'installed-limited-role',
       'installed-schema-not-current',
     ]);

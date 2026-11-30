@@ -409,6 +409,30 @@ describePg('the installed start', () => {
       // No log line holds the password, whole or URL-encoded.
       expect(output).not.toContain(install.options.appPassword);
       expect(output).not.toContain(encodeURIComponent(install.options.appPassword));
+
+      // A well-formed password the database refuses (28P01) stops the start at once, with no
+      // wait, wherever the test server checks passwords (a trust-only server can't refuse one).
+      const wrong = randomBytes(20).toString('hex');
+      const probe = postgres(roleUrl(install.options.database, install.options.app, wrong), {
+        max: 1,
+        onnotice: () => undefined,
+      });
+      const refusesWrongPassword = await probe`select 1`.then(
+        () => false,
+        (error: unknown) => (error as { code?: unknown }).code === '28P01',
+      );
+      await probe.end({ timeout: 5 });
+      if (refusesWrongPassword) {
+        const refusedDir = dataFolder(true, wrong);
+        const startedAt = Date.now();
+        const result = runToExit(installedEnv(refusedDir, PORT));
+        const { fatal } = expectRefusal(result, 'installed-database-password', refusedDir);
+        expect(fatal).toContain('28P01');
+        expect(fatal).toContain('run Setup again and choose Repair');
+        expect(result.output).not.toContain('waiting for the database');
+        expect(result.output).not.toContain(wrong);
+        expect(Date.now() - startedAt).toBeLessThan(30_000);
+      }
     },
   );
 

@@ -4,6 +4,7 @@ import { describeFileStore, openFileStore, type FileStore } from '../../storage'
 import { checkAppRole, readSchemaLevel, type SchemaLevel } from '../../db/pg/roles';
 import type { Config } from '../config';
 import { openPgDb, ping, type AppDb, type PgHandle } from '../db';
+import { readDatabaseUrl } from './database-url';
 import { checkKeyFileLocked, type KeyLockCheck } from './key-acl';
 import { loadSecretKey, SecretKeyFileError } from './secret-key';
 
@@ -18,7 +19,8 @@ import { loadSecretKey, SecretKeyFileError } from './secret-key';
 //  3. installed-key-not-locked      only this account and Administrators can open it
 //  4. installed-file-store          the folder under <dataDir>/files opens; `file store opened`
 //  5. installed-database-password   <dataDir>/key/database-password is locked and well formed
-//  6. the pool                      opened on DATABASE_URL with that password, and answering
+//  6. installed-database-unreachable  the pool opens on DATABASE_URL with that password and
+//                                   answers; a database still starting is waited for, up to 60 s
 //  7. installed-limited-role        DATABASE_URL is the app's limited role (`checkAppRole`)
 //  8. installed-schema-not-current  the database holds exactly this build's migrations
 //
@@ -33,6 +35,7 @@ export const INSTALLED_START_RULE_IDS = [
   'installed-key-not-locked',
   'installed-file-store',
   'installed-database-password',
+  'installed-database-unreachable',
   'installed-limited-role',
   'installed-schema-not-current',
 ] as const;
@@ -142,12 +145,48 @@ export interface InstalledStart {
   handle: PgHandle;
 }
 
+/** The time the installed start waits on: tests pass one that moves only when it sleeps. */
+export interface StartClock {
+  now: () => number;
+  sleep: (ms: number) => Promise<void>;
+}
+
+const REAL_CLOCK: StartClock = {
+  now: () => Date.now(),
+  sleep: (ms) =>
+    new Promise((done) => {
+      setTimeout(done, ms);
+    }),
+};
+
+/** How long the start waits for a database that is still starting, and how often it tries. */
+const DATABASE_WAIT_MS = 60_000;
+const DATABASE_RETRY_MS = 1_000;
+
+/**
+ * What a database that isn't up yet answers: the connection refused, reset or timed out (Node's
+ * codes and postgres.js's own), or the server's 57P03, "the database system is starting up".
+ */
+const NOT_UP_YET = new Set([
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ETIMEDOUT',
+  'CONNECT_TIMEOUT',
+  'CONNECTION_CLOSED',
+  '57P03',
+]);
+
+/** The server's answer to a wrong password (invalid_password): Repair, not waiting, fixes it. */
+const WRONG_PASSWORD = '28P01';
+
 export interface InstalledStartOptions {
   /** The build's migrations, which the database must match exactly. */
   migrationsFolder: string;
   steps?: Partial<InstalledStartSteps>;
   /** Decides whether folders compare without case; the running platform by default. */
   platform?: NodeJS.Platform;
+  /** What the wait for the database runs on; the real clock by default. */
+  clock?: StartClock;
 }
 
 function errorCode(error: unknown): string | undefined {
@@ -263,6 +302,81 @@ function withPassword(databaseUrl: string, password: string): string {
   return url.toString();
 }
 
+/**
+ * The error code a failed connection carries: its own, or the first of its causes' (drizzle's
+ * error holds postgres.js's as its cause), or an AggregateError's first error's.
+ */
+function connectionCode(error: unknown, seen = new Set<unknown>()): string | undefined {
+  if (!(error instanceof Error) || seen.has(error)) return undefined;
+  seen.add(error);
+  const own = errorCode(error);
+  if (own !== undefined) return own;
+  const inner = connectionCode(error.cause, seen);
+  if (inner !== undefined) return inner;
+  return error instanceof AggregateError ? connectionCode(error.errors[0], seen) : undefined;
+}
+
+/** `host:port` as a shop's helper types it, an IPv6 host in brackets. */
+function hostPort(databaseUrl: string): string {
+  const target = readDatabaseUrl(databaseUrl).target;
+  if (target === null) return 'an unreadable DATABASE_URL';
+  const host = target.host.includes(':') ? `[${target.host}]` : target.host;
+  return `${host}:${String(target.port)}`;
+}
+
+/**
+ * The pool on DATABASE_URL with the file's password, once the database answers. A database that
+ * isn't up yet (`NOT_UP_YET`) is tried again every second for up to 60 s, with one `waiting for
+ * the database` line; past that, `installed-database-unreachable` names its host and port. A
+ * wrong password (28P01) is `installed-database-password` at once, and any other failure is
+ * `installed-database-unreachable` at once, naming its code. Neither the line nor a refusal
+ * holds the password or the URL.
+ */
+async function openDatabase(
+  openPool: InstalledStartSteps['openPool'],
+  databaseUrl: string,
+  password: string,
+  passwordPath: string,
+  { log, clock }: { log: StartLog; clock: StartClock },
+): Promise<PgHandle> {
+  const url = withPassword(databaseUrl, password);
+  const where = hostPort(databaseUrl);
+  const startedAt = clock.now();
+  let waiting = false;
+  for (;;) {
+    let code: string;
+    try {
+      return await openPool(url);
+    } catch (error) {
+      code = connectionCode(error) ?? 'unknown error';
+    }
+    if (code === WRONG_PASSWORD) {
+      throw new InstalledStartError(
+        'installed-database-password',
+        `the database at ${where} refused the password in ${passwordPath} (${code}); ${ADVICE}`,
+      );
+    }
+    if (!NOT_UP_YET.has(code)) {
+      throw new InstalledStartError(
+        'installed-database-unreachable',
+        `the database at ${where} refused the connection (${code}); ${ADVICE}`,
+      );
+    }
+    if (clock.now() - startedAt + DATABASE_RETRY_MS > DATABASE_WAIT_MS) {
+      throw new InstalledStartError(
+        'installed-database-unreachable',
+        `the database at ${where} didn't answer within ${String(DATABASE_WAIT_MS / 1000)} s ` +
+          `(${code}); ${ADVICE}`,
+      );
+    }
+    if (!waiting) {
+      waiting = true;
+      log.info({ database: where, errorCode: code }, 'waiting for the database');
+    }
+    await clock.sleep(DATABASE_RETRY_MS);
+  }
+}
+
 /** The fewest owned objects the limited-role refusal lists before it counts the rest. */
 const OWNED_LISTED = 3;
 
@@ -305,7 +419,7 @@ function schemaDetail({ state, applied, expected }: SchemaLevel): string {
 
 /**
  * Runs the installed checks in order, stopping at the first failure: an `InstalledStartError`
- * for a broken rule, or the pool's own error. Nothing
+ * for a broken rule, or the database's own error from a check after the pool opened. Nothing
  * after a failed step runs, and a pool opened before it is closed again. Writes nothing but a
  * new key file (locked as it is made) and changes no database.
  */
@@ -365,7 +479,13 @@ export async function startInstalled(
 
   const password = databasePassword(steps, databasePasswordPath(dataDir));
   // The static rule database-url-required refused a config without one.
-  const handle = await steps.openPool(withPassword(config.databaseUrl ?? '', password));
+  const handle = await openDatabase(
+    steps.openPool,
+    config.databaseUrl ?? '',
+    password,
+    databasePasswordPath(dataDir),
+    { log, clock: options.clock ?? REAL_CLOCK },
+  );
   try {
     const role = await steps.checkAppRole(handle.db);
     if (role.length > 0) {
