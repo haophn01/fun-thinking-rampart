@@ -244,6 +244,17 @@ describe('the app role privilege matrix', () => {
     expect(unplaced).toEqual([]);
   });
 
+  it('ops_settings is granted select, insert and update only', () => {
+    expect(granted('ops_settings')).toEqual(['SELECT', 'INSERT', 'UPDATE']);
+    // Its one writer upserts (INSERT, then UPDATE on conflict) and never deletes: clearing the
+    // helper stores null.
+    const writes = scanApp().writes.filter((write) => write.table === 'ops_settings');
+    expect(writes.map((write) => `${write.file} ${write.privilege}`)).toEqual([
+      'src/ops/settings.ts INSERT',
+      'src/ops/settings.ts UPDATE',
+    ]);
+  });
+
   it('the scanner sees aliases, namespaces, upserts, locking reads and raw SQL', () => {
     const source = [
       "import { user as people, auditEvent } from '../db/tables';",

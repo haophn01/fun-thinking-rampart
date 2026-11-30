@@ -62,8 +62,8 @@ export const APP_ROLE_PRIVILEGES = {
     mfa_recovery_code: ['SELECT', 'INSERT', 'UPDATE', 'DELETE'],
     // An insert that updates on conflict (`saveSettings`) needs UPDATE too.
     settings: READ_WRITE,
-    // Read only until the ops api writes it.
-    ops_settings: ['SELECT'],
+    // The ops api upserts its settings, and clearing one stores null: never DELETE.
+    ops_settings: READ_WRITE,
   },
   drizzle: {
     __drizzle_migrations: ['SELECT'],
