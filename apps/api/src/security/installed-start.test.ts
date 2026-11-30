@@ -1,4 +1,12 @@
-import { closeSync, mkdirSync, mkdtempSync, openSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -235,7 +243,10 @@ describe('the installed start', () => {
       },
       checkPasswordFileLocked: {
         breaks: {
-          checkPasswordFileLocked: () => ({ ok: false, problems: ['inherits entries from its folder'] }),
+          checkPasswordFileLocked: () => ({
+            ok: false,
+            problems: ['inherits entries from its folder'],
+          }),
         },
         rule: 'installed-database-password',
       },
@@ -403,7 +414,13 @@ describe('the installed start', () => {
     const letters = (count: number) => 'aB3'.repeat(50).slice(0, count);
     const refusals: [string, ((path: string) => void) | null, string][] = [
       ['missing', null, 'does not exist'],
-      ['a folder in its place', (path) => mkdirSync(path), 'is not a file'],
+      [
+        'a folder in its place',
+        (path) => {
+          mkdirSync(path);
+        },
+        'is not a file',
+      ],
       [
         'not locked',
         (path) => {
@@ -431,7 +448,9 @@ describe('the installed start', () => {
       delete rest.checkPasswordFileLocked;
       delete rest.readPasswordFile;
       const error = refused(
-        await refusal(startInstalled(config, run.log, { migrationsFolder: 'migrations', steps: rest })),
+        await refusal(
+          startInstalled(config, run.log, { migrationsFolder: 'migrations', steps: rest }),
+        ),
       );
       expect(error.rule, label).toBe('installed-database-password');
       expect(error.message, label).toContain(path);
@@ -498,7 +517,8 @@ describe('the installed start', () => {
         ...late.healthy,
         openPool: (url) => {
           tries += 1;
-          if (clock.now() - startedAt < 3_000) return Promise.reject(connectionError('ECONNREFUSED'));
+          if (clock.now() - startedAt < 3_000)
+            return Promise.reject(connectionError('ECONNREFUSED'));
           return late.healthy.openPool(url);
         },
       },
@@ -539,7 +559,10 @@ describe('the installed start', () => {
         },
       });
       expect(each.sleeps, code).toEqual([1_000]);
-      expect(run.logged.filter((m) => m === 'waiting for the database'), code).toHaveLength(1);
+      expect(
+        run.logged.filter((m) => m === 'waiting for the database'),
+        code,
+      ).toHaveLength(1);
     }
 
     // Never up: it gives up 60 s after the first try, naming the database's host and port.

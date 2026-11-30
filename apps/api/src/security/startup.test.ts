@@ -544,10 +544,7 @@ describe('installed mode and the database host', () => {
     // Installed: with installed-database-loopback, which no sslmode lifts.
     expect(
       rulesOf({ ...safeInstalled, DATABASE_URL: withoutPassword(remote('db.internal')) }),
-    ).toEqual([
-      RULE,
-      'installed-database-loopback',
-    ]);
+    ).toEqual([RULE, 'installed-database-loopback']);
 
     // Loopback without TLS is fine outside hosted mode, for each of the three names.
     for (const host of ['127.0.0.1', '[::1]', 'localhost', 'LocalHost']) {
