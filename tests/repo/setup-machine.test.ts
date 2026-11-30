@@ -12,10 +12,16 @@ import {
 } from 'node:fs';
 import type { NetworkInterfaceInfo } from 'node:os';
 import { tmpdir } from 'node:os';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runInstallFile, serverNames, type Machine } from '../../installer/setup/install-file.ts';
-import type { Io } from '../../installer/setup/run.ts';
+import type { Io, RunTool, ToolResult } from '../../installer/setup/run.ts';
+import { runVcredist, VCREDIST_PIN } from '../../installer/setup/vcredist.ts';
+
+const root = join(import.meta.dirname, '..', '..');
+const WINDOWS_ENV = { SystemRoot: 'C:\\Windows' };
+const SYSTEM32 = 'C:\\Windows\\System32\\';
 
 let work: string;
 let dataDir: string;
@@ -38,6 +44,27 @@ function capture(): Io & { stdout: string[]; stderr: string[] } {
     stderr,
     out: (line) => stdout.push(line),
     err: (line) => stderr.push(line),
+  };
+}
+
+interface Call {
+  file: string;
+  args: readonly string[];
+}
+
+/** A RunTool that records each call and answers from `answer`, or exit 0 with no output. */
+function fakeTools(answer: (call: Call) => Partial<ToolResult> | undefined = () => undefined): {
+  calls: Call[];
+  run: RunTool;
+} {
+  const calls: Call[] = [];
+  return {
+    calls,
+    run: (file, args) => {
+      const call = { file, args: [...args] };
+      calls.push(call);
+      return { status: 0, stdout: '', stderr: '', ...answer(call) };
+    },
   };
 }
 
@@ -202,5 +229,165 @@ describe('install.json', () => {
     expect(none.code).toBe(1);
     expect(none.io.stderr[0]).toMatch(/^rampart-setup install-file write: .*name/);
     expect(existsSync(installFile())).toBe(false);
+  });
+});
+
+/**
+ * Setup may show a step's plain line to the shop, so it holds none of the contract's
+ * PLAIN_WORDS_BANNED (A1 adds the list to apps/api/src/contract/ops.ts; this is its copy).
+ */
+const BANNED = [
+  'certificate',
+  'SSL',
+  'TLS',
+  'HTTPS',
+  'port',
+  'database',
+  'Postgres',
+  'Caddy',
+  'service',
+  'firewall',
+  'DNS',
+  'IP address',
+  'root',
+  'CA',
+];
+
+function expectPlain(line: string | undefined): void {
+  const text = (line ?? '').replace(/^rampart-setup \S+ \S+: /, '');
+  expect(text.length, line).toBeGreaterThan(0);
+  for (const word of BANNED) {
+    expect(new RegExp(`\\b${word}\\b`, 'i').test(text), `${word} in: ${text}`).toBe(false);
+  }
+}
+
+const RUNTIME_KEY = 'HKLM\\SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\x64';
+
+/** What reg.exe prints for the runtime's key. */
+function runtimeKey(version: string, installed = '0x1'): string {
+  return [
+    '',
+    `HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\x64`,
+    `    Version    REG_SZ    ${version}`,
+    `    Installed    REG_DWORD    ${installed}`,
+    '    Major    REG_DWORD    0xe',
+    '    Minor    REG_DWORD    0x32',
+    '    Bld    REG_DWORD    0x8b87',
+    '    Rbld    REG_DWORD    0x0',
+    '',
+  ].join('\r\n');
+}
+
+const MISSING_KEY = {
+  status: 1,
+  stderr: 'ERROR: The system was unable to find the specified registry key or value.\r\n',
+};
+
+describe('the Visual C++ runtime', () => {
+  it('the Visual C++ runtime is installed only when missing', async () => {
+    // vcredist.ts carries the pin itself (components.json isn't installed), and they agree.
+    const pinned = (
+      JSON.parse(readFileSync(join(root, 'installer', 'components.json'), 'utf8')) as {
+        name: string;
+        version: string;
+        sha256: string;
+      }[]
+    ).find((c) => c.name === 'vcredist');
+    expect(VCREDIST_PIN).toEqual({ version: pinned?.version, sha256: pinned?.sha256 });
+
+    const bytes = Buffer.from('a stand-in for VC_redist.x64.exe');
+    const installer = join(work, 'VC_redist.x64.exe');
+    writeFileSync(installer, bytes);
+    const pin = {
+      version: '14.52.37029.0',
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+    };
+
+    async function ensure(
+      key: Partial<ToolResult>,
+      exit = 0,
+      options: { file?: string; usePin?: typeof pin } = {},
+    ) {
+      const io = capture();
+      const tools = fakeTools((call) =>
+        call.file === `${SYSTEM32}reg.exe` ? key : { status: exit, stdout: '' },
+      );
+      const code = await runVcredist(['ensure', '--installer', options.file ?? installer], {
+        io,
+        run: tools.run,
+        env: WINDOWS_ENV,
+        pin: options.usePin ?? pin,
+      });
+      return { code, io, calls: tools.calls };
+    }
+    const ranInstaller = (calls: Call[]) => calls.filter((call) => call.file === installer);
+
+    // The key is read from the 64-bit registry by System32's reg.exe.
+    const missing = await ensure(MISSING_KEY);
+    expect(missing.code, missing.io.stderr.join('\n')).toBe(0);
+    expect(missing.calls[0]).toEqual({
+      file: `${SYSTEM32}reg.exe`,
+      args: ['query', RUNTIME_KEY, '/reg:64'],
+    });
+    // Missing: installed quietly, with no restart.
+    expect(ranInstaller(missing.calls)).toEqual([
+      { file: installer, args: ['/install', '/quiet', '/norestart'] },
+    ]);
+
+    // Not installed, or older than the pin: installed. The same or newer: nothing runs.
+    for (const [key, runs] of [
+      [runtimeKey('v14.52.37029.00', '0x0'), true],
+      [runtimeKey('v14.50.35719.00'), true],
+      [runtimeKey('v14.52.37028.00'), true],
+      [runtimeKey('v13.99.99999.00'), true],
+      [runtimeKey('v14.52.37029.00'), false],
+      [runtimeKey('v14.52.37030.00'), false],
+      [runtimeKey('v14.60.10000.00'), false],
+      [runtimeKey('v15.0.0.0'), false],
+    ] as const) {
+      const result = await ensure({ status: 0, stdout: key });
+      expect(result.code, key).toBe(0);
+      expect(ranInstaller(result.calls).length, key).toBe(runs ? 1 : 0);
+    }
+    // A Version that can't be read falls back to Major, Minor, Bld and Rbld (14.50.35719.0).
+    const garbled = await ensure({ status: 0, stdout: runtimeKey('garbled') });
+    expect(ranInstaller(garbled.calls).length).toBe(1);
+
+    // 0, 1638 (a newer one is there) and 3010 (restart needed) succeed; 3010 says restart-later.
+    for (const exit of [0, 1638]) {
+      const result = await ensure(MISSING_KEY, exit);
+      expect(result.code, String(exit)).toBe(0);
+      expect(result.io.stdout, String(exit)).not.toContain('restart-later');
+    }
+    const restart = await ensure(MISSING_KEY, 3010);
+    expect(restart.code).toBe(0);
+    expect(restart.io.stdout).toContain('restart-later');
+
+    // Any other code exits 1 in plain words, with the code in the details.
+    const failed = await ensure(MISSING_KEY, 1603);
+    expect(failed.code).toBe(1);
+    expect(failed.io.stderr[0]).toMatch(/^rampart-setup vcredist ensure: /);
+    expectPlain(failed.io.stderr[0]);
+    expect(failed.io.stderr.slice(1).join('\n')).toContain('1603');
+
+    // A wrong SHA-256 refuses before anything runs.
+    const wrong = await ensure(MISSING_KEY, 0, { usePin: { ...pin, sha256: 'f'.repeat(64) } });
+    expect(wrong.code).toBe(1);
+    expectPlain(wrong.io.stderr[0]);
+    expect(wrong.io.stderr.join('\n')).toContain(pin.sha256);
+    expect(ranInstaller(wrong.calls)).toEqual([]);
+    // So do a missing installer and a relative path.
+    const gone = await ensure(MISSING_KEY, 0, { file: join(work, 'nope.exe') });
+    expect(gone.code).toBe(1);
+    expect(gone.calls.filter((call) => call.file !== `${SYSTEM32}reg.exe`)).toEqual([]);
+    const relative = await ensure(MISSING_KEY, 0, { file: 'VC_redist.x64.exe' });
+    expect(relative.code).toBe(1);
+    expect(relative.calls.filter((call) => call.file !== `${SYSTEM32}reg.exe`)).toEqual([]);
+    // Nothing is installed when the runtime is current, even with a damaged installer.
+    const current = await ensure({ status: 0, stdout: runtimeKey('v14.52.37029.00') }, 0, {
+      usePin: { ...pin, sha256: 'f'.repeat(64) },
+    });
+    expect(current.code).toBe(0);
+    expect(ranInstaller(current.calls)).toEqual([]);
   });
 });
