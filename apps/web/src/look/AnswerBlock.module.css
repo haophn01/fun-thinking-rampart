@@ -1,0 +1,89 @@
+/*
+ * The answer reads across the room: a solid block, white text, one sentence. Red for the one
+ * thing to do, blue for All OK. White on Signal Red and on Draft Blue both pass 4.5:1, so the
+ * 16 px text under the title keeps body contrast too.
+ */
+.block {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  width: 100%;
+  min-width: 0;
+  padding: 16px;
+  border-radius: 0;
+}
+
+.block[data-kind='todo'] {
+  background: var(--rp-red);
+  color: var(--rp-sheet);
+}
+
+.block[data-kind='ok'] {
+  background: var(--rp-blue);
+  color: var(--rp-sheet);
+}
+
+.word {
+  font-family: var(--rp-font-mono);
+  font-size: var(--rp-text-mono);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: inherit;
+}
+
+.title {
+  max-width: 100%;
+  color: inherit;
+  font-family: var(--rp-font-display);
+  font-size: var(--rp-text-answer);
+  font-weight: 700;
+  line-height: 1.1;
+  overflow-wrap: break-word;
+}
+
+.text {
+  max-width: 60ch;
+  color: inherit;
+  font-size: var(--rp-text-body);
+  line-height: 1.45;
+}
+
+/* The one button: Sheet on the block, full width on a phone. */
+.block .action {
+  width: 100%;
+  min-height: 48px;
+  margin-top: 4px;
+  border-color: var(--rp-sheet);
+  background: var(--rp-sheet);
+  color: var(--rp-ink);
+}
+
+.block .action:disabled {
+  border-color: var(--rp-graphite);
+  background: var(--rp-sheet);
+  color: var(--rp-graphite);
+}
+
+.block .action:focus-visible {
+  outline-color: var(--rp-sheet);
+}
+
+@media (min-width: 768px) {
+  .block {
+    gap: 10px;
+    padding: 24px 28px;
+  }
+
+  .title {
+    font-size: var(--rp-text-answer-lg);
+    line-height: 1.05;
+  }
+
+  .text {
+    font-size: var(--rp-text-body-lg);
+  }
+
+  .block .action {
+    width: auto;
+  }
+}

@@ -1,0 +1,76 @@
+/*
+ * A ruled grid, like a gauge panel: the grid draws the top and left rules and each tile its
+ * right and bottom, so every line is drawn once and a short last row still closes its tiles.
+ */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: var(--rp-rule) solid var(--rp-ink);
+  border-left: var(--rp-rule) solid var(--rp-ink);
+}
+
+.tile {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+  min-height: 96px;
+  padding: 12px;
+  border-right: var(--rp-rule) solid var(--rp-ink);
+  border-bottom: var(--rp-rule) solid var(--rp-ink);
+  background: var(--rp-sheet);
+  color: var(--rp-ink);
+}
+
+/* The plug: a solid block with its word in white; the word is never left out. */
+.plug {
+  display: block;
+  padding: 6px 4px;
+  border: var(--rp-rule) solid transparent;
+  font-family: var(--rp-font-mono);
+  font-size: var(--rp-text-body-lg);
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.tile[data-state='go'] .plug {
+  border-color: var(--rp-blue);
+  background: var(--rp-blue);
+  color: var(--rp-sheet);
+}
+
+.tile[data-state='nogo'] .plug {
+  border-color: var(--rp-red);
+  background: var(--rp-red);
+  color: var(--rp-sheet);
+}
+
+.tile[data-state='na'] .plug {
+  border-color: var(--rp-graphite);
+  border-style: dashed;
+  background: var(--rp-sheet);
+  color: var(--rp-graphite);
+}
+
+.line {
+  font-size: var(--rp-text-body);
+  line-height: 1.35;
+  overflow-wrap: break-word;
+}
+
+@media (min-width: 768px) {
+  .grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .tile {
+    min-height: 120px;
+    padding: 16px;
+  }
+}

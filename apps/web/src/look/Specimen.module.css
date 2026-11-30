@@ -102,7 +102,9 @@
 
 .display1,
 .display2,
-.display3 {
+.display3,
+.answer,
+.answerLg {
   font-family: var(--rp-font-display);
   font-weight: 700;
   line-height: 1.05;
@@ -118,6 +120,14 @@
 
 .display3 {
   font-size: var(--rp-text-display-3);
+}
+
+.answer {
+  font-size: var(--rp-text-answer);
+}
+
+.answerLg {
+  font-size: var(--rp-text-answer-lg);
 }
 
 .bodyLg {

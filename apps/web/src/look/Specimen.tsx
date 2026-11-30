@@ -3,23 +3,29 @@ import { scoreFloor, scoreMax, type ObjectiveStatus } from '@rampart/rules';
 import { REGULATION } from '@rampart/rules/poam';
 import { useState } from 'react';
 import { Alert } from './Alert';
+import { AnswerBlock } from './AnswerBlock';
 import { Button } from './Button';
 import { Checkbox } from './Checkbox';
+import { ChoiceList, type Choice } from './ChoiceList';
 import { DimensionRuler } from './DimensionRuler';
 import { FeatureControlFrame } from './FeatureControlFrame';
 import { BODY_TEXT_PAIRS, contrastRatio, LARGE_TEXT_PAIRS, type TextPair } from './contrast';
 import { FileField } from './FileField';
+import { GaugeGrid, GaugeTile, type GaugeState } from './GaugeTile';
 import { GraduatedBar } from './GraduatedBar';
 import { InspectionStamp, type StampVerdict } from './InspectionStamp';
 import { InspectionStrip } from './InspectionStrip';
+import { ITDetails } from './ITDetails';
 import { RadioGroup, type RadioOption } from './RadioGroup';
 import { SectionLabel } from './SectionLabel';
 import { Select } from './Select';
 import { StatusChip } from './StatusChip';
+import { StepsList } from './StepsList';
 import styles from './Specimen.module.css';
 import { TextArea } from './TextArea';
 import { TextField } from './TextField';
 import { COLORS, colorVar, FONT_FAMILIES, TEXT_SIZES_PX, type ColorToken } from './tokens';
+import { WizardFrame } from './WizardFrame';
 
 const STATUSES: readonly ObjectiveStatus[] = ['met', 'not_met', 'na', 'not_assessed'];
 const BARS = [
@@ -94,10 +100,173 @@ function Inspection() {
   );
 }
 
+// ---- Look B · Gauge panel -------------------------------------------------------------------
+
+const TODAY_CHECKS: readonly { state: GaugeState; line: string }[] = [
+  { state: 'go', line: 'Rampart is running' },
+  { state: 'nogo', line: 'Other computers can reach Rampart' },
+  { state: 'na', line: "Disk is encrypted: couldn't check" },
+];
+const DRAFT_CHECKS: readonly { state: GaugeState; line: string }[] = [
+  { state: 'go', line: 'Rampart is running' },
+  { state: 'nogo', line: 'Last good backup: 3 days ago' },
+  { state: 'go', line: 'Backup test passed Sunday' },
+  { state: 'go', line: 'Disk is encrypted' },
+  { state: 'go', line: 'Recovery Sheet checked in March' },
+  { state: 'na', line: 'Updates: checked by hand' },
+];
+const NETWORK_STEPS = [
+  'Open Start, then Settings.',
+  'Choose Network & internet, then the network you are on.',
+  'Under Network profile type, choose Private network.',
+  'Come back here and press "I did it. Check again".',
+];
+const HELPER_CHOICES: readonly Choice<'someone' | 'nobody'>[] = [
+  {
+    value: 'someone',
+    label: 'Someone helps us',
+    description: 'A person or company you call when a computer stops working.',
+    recommended: true,
+  },
+  { value: 'nobody', label: 'No one yet', description: 'You can add someone later.' },
+];
+const COMPUTER_CHOICES: readonly Choice[] = [
+  { value: 'windows', label: 'Windows', recommended: true },
+  { value: 'mac', label: 'Mac' },
+  { value: 'iphone', label: 'iPhone or iPad' },
+  { value: 'android', label: 'Android' },
+  { value: 'only-this', label: 'Only this computer' },
+];
+
+function LiveAnswer() {
+  const [busy, setBusy] = useState(false);
+  return (
+    <AnswerBlock
+      kind="todo"
+      title="Make this network private"
+      text="Other computers in the shop can't reach Rampart until this network is marked private."
+      action={{
+        label: busy ? 'Checking…' : 'I did it. Check again',
+        disabled: busy,
+        onClick: () => {
+          setBusy(true);
+          window.setTimeout(() => {
+            setBusy(false);
+          }, 1500);
+        },
+      }}
+    />
+  );
+}
+
+function LiveHelperStep() {
+  const [value, setValue] = useState<'someone' | 'nobody' | undefined>('someone');
+  const [sent, setSent] = useState('nothing yet');
+  return (
+    <WizardFrame
+      progress={{ step: 3, of: 4 }}
+      title="Does someone help you with your computers?"
+      headingLevel={2}
+      primary={{ label: 'Next' }}
+      onSubmit={() => {
+        setSent(value ?? 'none');
+      }}
+    >
+      <ChoiceList
+        legend="Does someone help you with your computers?"
+        legendHidden
+        choices={HELPER_CHOICES}
+        value={value}
+        onChange={setValue}
+      />
+      <p className={styles.meta}>onSubmit: {sent}</p>
+    </WizardFrame>
+  );
+}
+
+function LiveTrustStep() {
+  const [value, setValue] = useState<string | undefined>(undefined);
+  return (
+    <WizardFrame
+      title="Which other computers will use Rampart?"
+      headingLevel={2}
+      primary={{ label: 'Finish', tone: 'finish' }}
+      onSubmit={() => undefined}
+    >
+      <ChoiceList
+        legend="Which other computers will use Rampart?"
+        legendHidden
+        choices={COMPUTER_CHOICES}
+        value={value}
+        onChange={setValue}
+      />
+    </WizardFrame>
+  );
+}
+
+function GaugePanel() {
+  return (
+    <div className={styles.stack}>
+      <p className={styles.meta}>Answer · 1 thing to do (press it: busy, still one button)</p>
+      <LiveAnswer />
+      <p className={styles.meta}>Answer · all OK</p>
+      <AnswerBlock
+        kind="ok"
+        title="Rampart is looking after your data"
+        text="Nothing to do today."
+      />
+      <p className={styles.meta}>Gauge tiles · the three checks today</p>
+      <GaugeGrid label="Checks today">
+        {TODAY_CHECKS.map((check) => (
+          <GaugeTile key={check.line} state={check.state} line={check.line} />
+        ))}
+      </GaugeGrid>
+      <p className={styles.meta}>Gauge tiles · draft B&apos;s six</p>
+      <GaugeGrid label="Draft checks">
+        {DRAFT_CHECKS.map((check) => (
+          <GaugeTile key={check.line} state={check.state} line={check.line} />
+        ))}
+      </GaugeGrid>
+      <p className={styles.meta}>Show me how · numbered steps</p>
+      <StepsList label="How to make this network private" steps={NETWORK_STEPS} />
+      <ITDetails>
+        <ul>
+          <li>Version 1.0.0 · installed</li>
+          <li>HTTPS port 443 · app port 41080 · Postgres port 41180</li>
+          <li>Names SHOP-PC, shop-pc.local, 192.168.1.20</li>
+          <li>Data folder C:\ProgramData\Rampart</li>
+        </ul>
+      </ITDetails>
+      <p className={styles.meta}>Wizard · step 3 of 4, one question, one primary button</p>
+      <LiveHelperStep />
+      <p className={styles.meta}>Wizard · a step outside the wizard: no counter, blue Finish</p>
+      <LiveTrustStep />
+      <p className={styles.meta}>Choices · locked, and a busy primary</p>
+      <WizardFrame
+        progress={{ step: 4, of: 4 }}
+        title="Saving your answer"
+        headingLevel={2}
+        primary={{ label: 'Saving…', tone: 'finish', disabled: true }}
+        onSubmit={() => undefined}
+      >
+        <ChoiceList
+          legend="Who helps you?"
+          choices={HELPER_CHOICES}
+          value="someone"
+          onChange={() => undefined}
+          disabled
+        />
+      </WizardFrame>
+    </div>
+  );
+}
+
 const TEXT_CLASS: Record<keyof typeof TEXT_SIZES_PX, string | undefined> = {
   'display-1': styles.display1,
   'display-2': styles.display2,
   'display-3': styles.display3,
+  answer: styles.answer,
+  'answer-lg': styles.answerLg,
   'body-lg': styles.bodyLg,
   body: styles.body,
   label: styles.labelText,
@@ -337,7 +506,11 @@ export function Specimen() {
           {(Object.keys(TEXT_SIZES_PX) as (keyof typeof TEXT_SIZES_PX)[]).map((token) => (
             <div key={token} className={styles.typeRow}>
               <span className={TEXT_CLASS[token]}>
-                {token.startsWith('display') ? 'SPRS 72' : 'Readiness, measured like a part.'}
+                {token.startsWith('display')
+                  ? 'SPRS 72'
+                  : token.startsWith('answer')
+                    ? 'Plug in the backup drive'
+                    : 'Readiness, measured like a part.'}
               </span>
               <span className={styles.meta}>
                 --rp-text-{token} · {TEXT_SIZES_PX[token]} px
@@ -396,6 +569,13 @@ export function Specimen() {
           <SectionLabel number={7}>Inspection</SectionLabel>
         </h2>
         <Inspection />
+      </section>
+
+      <section className={styles.section}>
+        <h2 className={styles.sectionHead}>
+          <SectionLabel number={8}>Gauge panel</SectionLabel>
+        </h2>
+        <GaugePanel />
       </section>
     </main>
   );

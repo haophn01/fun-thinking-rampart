@@ -1,3 +1,6 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   BODY_TEXT_MIN,
@@ -7,7 +10,7 @@ import {
   LARGE_TEXT_PAIRS,
   type TextPair,
 } from './contrast';
-import { COLORS } from './tokens';
+import { COLORS, type ColorToken } from './tokens';
 
 const key = (pair: TextPair) => `${pair.fg} on ${pair.bg}`;
 const ratio = (pair: TextPair) => contrastRatio(COLORS[pair.fg], COLORS[pair.bg]);
@@ -61,5 +64,95 @@ describe('text pairs meet WCAG', () => {
     expect(ratio(redOnVellum)).toBeLessThan(4.5);
     expect(BODY_TEXT_PAIRS.map(key)).not.toContain(key(redOnVellum));
     expect(LARGE_TEXT_PAIRS.map(key)).toContain(key(redOnVellum));
+  });
+});
+
+// ---- the gauge panel (plan `## Look`, layout B) -----------------------------------------------
+
+const LOOK_DIR = dirname(fileURLToPath(import.meta.url));
+
+/** The stylesheets of look B's controls. */
+const GAUGE_CSS = [
+  'AnswerBlock.module.css',
+  'GaugeTile.module.css',
+  'WizardFrame.module.css',
+  'ChoiceList.module.css',
+  'gauge.module.css',
+];
+
+/** The pairs the gauge panel may set text in: white on its two solid blocks, and the page. */
+const GAUGE_PANEL_PAIRS: readonly TextPair[] = [
+  { fg: 'sheet', bg: 'red' },
+  { fg: 'sheet', bg: 'blue' },
+  { fg: 'ink', bg: 'sheet' },
+  { fg: 'graphite', bg: 'sheet' },
+  { fg: 'ink', bg: 'vellum' },
+  { fg: 'graphite', bg: 'vellum' },
+  { fg: 'red', bg: 'sheet' },
+];
+
+function tokenOf(value: string | undefined): ColorToken | undefined {
+  const name = /^var\(--rp-([a-z]+)\)$/.exec(value ?? '')?.[1];
+  return (Object.keys(COLORS) as ColorToken[]).find((token) => token === name);
+}
+
+/**
+ * Every text colour a stylesheet sets, with the background set in the same rule. A rule that
+ * sets a colour with no token background (or a colour that isn't a token) comes back as a
+ * problem, so every pair is known without guessing what sits behind it.
+ */
+function textPairs(css: string): { pairs: TextPair[]; problems: string[] } {
+  const pairs: TextPair[] = [];
+  const problems: string[] = [];
+  const text = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  for (const match of text.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const selector = (match[1] ?? '').trim();
+    const decls = new Map<string, string>();
+    for (const part of (match[2] ?? '').split(';')) {
+      const at = part.indexOf(':');
+      if (at > 0) decls.set(part.slice(0, at).trim(), part.slice(at + 1).trim());
+    }
+    const color = decls.get('color');
+    if (color === undefined || color === 'inherit' || color === 'currentColor') continue;
+    const fg = tokenOf(color);
+    const bg = tokenOf(decls.get('background') ?? decls.get('background-color'));
+    if (!fg || !bg) problems.push(`${selector}: color ${color} without a token background`);
+    else pairs.push({ fg, bg });
+  }
+  return { pairs, problems };
+}
+
+describe('the gauge panel keeps body-text contrast everywhere', () => {
+  it('finds each text pair a stylesheet sets, and flags a colour with no background', () => {
+    expect(
+      textPairs('.a { color: var(--rp-sheet); background: var(--rp-red); } .b { color: inherit; }'),
+    ).toEqual({ pairs: [{ fg: 'sheet', bg: 'red' }], problems: [] });
+    expect(textPairs('.a { color: var(--rp-ink); }').problems).toHaveLength(1);
+    expect(
+      textPairs('.a { color: var(--rp-ink); background: transparent; }').problems,
+    ).toHaveLength(1);
+  });
+
+  it('every pair the gauge panel uses is at least 4.5:1', () => {
+    // Even the 30 and 48 px answer keeps body contrast: red on Vellum is never one of them.
+    for (const pair of GAUGE_PANEL_PAIRS) {
+      expect(ratio(pair), key(pair)).toBeGreaterThanOrEqual(BODY_TEXT_MIN);
+    }
+    expect(GAUGE_PANEL_PAIRS.map(key)).not.toContain('red on vellum');
+
+    const present = GAUGE_CSS.filter((file) => existsSync(join(LOOK_DIR, file)));
+    expect(present).toEqual(GAUGE_CSS);
+    const used = new Set<string>();
+    for (const file of present) {
+      const { pairs, problems } = textPairs(readFileSync(join(LOOK_DIR, file), 'utf8'));
+      expect(problems, file).toEqual([]);
+      for (const pair of pairs) {
+        expect(GAUGE_PANEL_PAIRS.map(key), `${file}: ${key(pair)}`).toContain(key(pair));
+        used.add(key(pair));
+      }
+    }
+    // The two solid blocks really are white on red and white on blue.
+    expect(used).toContain('sheet on red');
+    expect(used).toContain('sheet on blue');
   });
 });

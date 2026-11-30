@@ -31,3 +31,22 @@ export {
   type InspectionEntry,
   type InspectionStripProps,
 } from './InspectionStrip';
+// Look B · Gauge panel: the status page and the first-run wizard.
+export { AnswerBlock, ANSWER_WORDS, type AnswerAction, type AnswerBlockProps } from './AnswerBlock';
+export {
+  GaugeGrid,
+  GaugeTile,
+  GAUGE_WORDS,
+  type GaugeGridProps,
+  type GaugeState,
+  type GaugeTileProps,
+} from './GaugeTile';
+export {
+  WizardFrame,
+  type WizardFrameProps,
+  type WizardPrimary,
+  type WizardProgress,
+} from './WizardFrame';
+export { ChoiceList, type Choice, type ChoiceListProps } from './ChoiceList';
+export { ITDetails, IT_DETAILS_LABEL, type ITDetailsProps } from './ITDetails';
+export { StepsList, type StepsListProps } from './StepsList';
