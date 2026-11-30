@@ -439,7 +439,24 @@ begin
     Log(Id + ' did not stop');
 end;
 
-{ Registers the service from its file, so its virtual account exists; on a Repair, refreshes it. }
+{
+  A Repair's service: Windows' own sc.exe sets again what WinSW's install set from the service
+  file (WinSW 2.12's refresh fails on a stopped service under a virtual account): it starts
+  with Windows, as its own account, Rampart after its database, and is restarted 10 s after a
+  failure, the count reset after an hour.
+}
+procedure ResetService(const Id: String);
+var
+  Depends: String;
+begin
+  Depends := '';
+  if Id = 'Rampart' then
+    Depends := ' depend= RampartPostgres';
+  MustRun(ScExe, 'config ' + Id + ' start= auto obj= "NT SERVICE\' + Id + '"' + Depends);
+  MustRun(ScExe, 'failure ' + Id + ' reset= 3600 actions= restart/10000');
+end;
+
+{ Registers the service from its file, so its virtual account exists; on a Repair, resets it. }
 procedure RegisterService(const Id: String);
 begin
   if ServiceState(Id) = 'missing' then
@@ -448,7 +465,7 @@ begin
     Registered[ServiceIndex(Id)] := True;
   end
   else
-    MustRun(ServiceExe(Id), 'refresh');
+    ResetService(Id);
   CheckAccount(Id);
 end;
 

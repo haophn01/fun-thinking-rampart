@@ -1298,11 +1298,24 @@ describe('the Setup script', () => {
     expect(routine(code, 'WaitHealth')).toContain(
       "RunStep('services.ts', 'wait-health ' + Quoted(Url));",
     );
-    // Registered (refreshed on a Repair), then checked to run as NT SERVICE\<id>.
+    // Registered by WinSW on a first install. On a Repair, Windows' own sc.exe sets the same
+    // settings again: WinSW 2.12's `refresh` exits -1 on a stopped service under a virtual
+    // account (CI run 46363756222). Then each is checked to run as NT SERVICE\<id>.
     const register = routine(code, 'RegisterService');
     expect(register).toContain("MustRun(ServiceExe(Id), 'install');");
-    expect(register).toContain("MustRun(ServiceExe(Id), 'refresh');");
+    expect(register).toContain('ResetService(Id);');
+    expect(register).not.toContain("'refresh'");
     expect(register).toContain('CheckAccount(Id);');
+    const reset = routine(code, 'ResetService');
+    // Started with Windows, as its own account; Rampart after its database; and restarted 10 s
+    // after a failure, the count reset after an hour, as the service files say.
+    expect(reset).toContain(
+      "MustRun(ScExe, 'config ' + Id + ' start= auto obj= \"NT SERVICE\\' + Id + '\"' + Depends);",
+    );
+    expect(reset).toMatch(/if Id = 'Rampart' then\s+Depends := ' depend= RampartPostgres'/);
+    expect(reset).toContain(
+      "MustRun(ScExe, 'failure ' + Id + ' reset= 3600 actions= restart/10000');",
+    );
     expect(routine(code, 'CheckAccount')).toContain("Wanted := 'NT SERVICE\\' + Id;");
     expect(
       [...routine(code, 'ServiceId').matchAll(/'(Rampart\w*)'/g)].map((match) => match[1]),
@@ -2010,8 +2023,14 @@ describe('Setup.exe on a CI runner', () => {
     // Its database's service dies with every process in it; Windows starts it again.
     const database = servicePid('RampartPostgres');
     expect(database).toBeGreaterThan(0);
+    // Postgres's own children may already be gone, or be closing, when taskkill reaches them, so
+    // its exit code isn't the measure: the service's own process is.
     const killed = tool(system32('taskkill.exe'), ['/F', '/T', '/PID', String(database)]);
-    expect(killed.status, killed.out).toBe(0);
+    expect(killed.out).toMatch(
+      new RegExp(
+        `SUCCESS: The process with PID ${String(database)} \\(child process of PID \\d+\\) has been terminated`,
+      ),
+    );
     const back = await waitFor(
       () => servicePid('RampartPostgres'),
       (pid) => pid > 0 && pid !== database,
