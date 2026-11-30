@@ -16,6 +16,7 @@ import { randomBytes } from 'node:crypto';
 import { join, win32 } from 'node:path';
 import { expect, test, type Download, type Page } from '@playwright/test';
 import { PRODUCT_NAME } from '../../apps/api/src/contract/index.ts';
+import { CHECK_LINES } from '../../apps/api/src/ops/probes.ts';
 import { manualKey, nextTotpCode } from '../../e2e/helpers/api.ts';
 
 const REFUSAL = 'refusing to install outside CI';
@@ -246,8 +247,10 @@ test.describe('the installed Rampart in a browser', () => {
     await expect(tiles).toHaveCount(3);
     await expect(tiles.nth(0)).toHaveAccessibleName('GO Rampart is running');
     // The network is read from this PC: GO or NO GO, never — ("couldn't check").
+    const network = (await tiles.nth(1).getAttribute('data-state')) ?? '';
+    expect(['go', 'nogo']).toContain(network);
     await expect(tiles.nth(1)).toHaveAccessibleName(
-      /^(GO|NO GO) Other computers can reach Rampart$/,
+      network === 'go' ? `GO ${CHECK_LINES.network.go}` : `NO GO ${CHECK_LINES.network.nogo}`,
     );
     // The disk: never a GO this runner can't back (it has no BitLocker), and a — says why.
     const disk = (await tiles.nth(2).getAttribute('data-state')) ?? '';
