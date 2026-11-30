@@ -1,0 +1,67 @@
+/* The wizard's own pieces, under L1's frame: fields, the download and the IT lines. */
+.page {
+  display: grid;
+  justify-items: start;
+  max-width: 640px;
+  min-width: 0;
+}
+
+.fields {
+  display: grid;
+  gap: 20px;
+}
+
+.note {
+  font-size: var(--rp-text-body-lg);
+}
+
+.kind {
+  display: grid;
+  gap: 20px;
+}
+
+/* A link that looks like a secondary button: Ink border, 44 px tall, full width on a phone. */
+.download {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  justify-self: start;
+  min-height: var(--rp-control-min);
+  padding: 0 20px;
+  border: var(--rp-rule) solid var(--rp-ink);
+  background: var(--rp-sheet);
+  color: var(--rp-ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.download:focus-visible {
+  outline: var(--rp-focus-width) solid var(--rp-ink);
+  outline-offset: var(--rp-focus-offset);
+}
+
+.inline {
+  justify-self: start;
+  margin-top: 12px;
+}
+
+.details {
+  display: grid;
+  gap: 8px;
+  font-family: var(--rp-font-mono);
+  font-size: var(--rp-text-mono);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 767px) {
+  .download {
+    justify-self: stretch;
+  }
+}
+
+.address {
+  font-family: var(--rp-font-mono);
+  font-size: var(--rp-text-mono);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}

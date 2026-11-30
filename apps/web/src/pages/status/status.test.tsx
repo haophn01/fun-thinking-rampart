@@ -8,6 +8,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AuthedApp } from '../../App';
 import { StatusPage } from './StatusPage';
 
 vi.setConfig({ testTimeout: 15_000 });
@@ -133,7 +134,7 @@ describe('Status page', () => {
     const todoAsked = stubStatus(todo('network-private'), OK);
     renderStatus();
     const red = await screen.findByRole('region', { name: /1 THING TO DO/ });
-    expect(within(red).getByRole('heading', { level: 1 })).toHaveTextContent(
+    expect(within(red).getByRole('heading', { level: 2 })).toHaveTextContent(
       'Make this network private',
     );
     expect(within(red).getAllByRole('button')).toHaveLength(1);
@@ -213,6 +214,60 @@ describe('Status page', () => {
       expect(text.length).toBeGreaterThan(50);
       expect(bannedWordsIn(text), text).toEqual([]);
       view.unmount();
+    }
+
+    // And the wizard's own screens: the helper question, and each kind of computer.
+    vi.stubGlobal('location', new URL('https://shop-pc/'));
+    const wizard = (done: boolean) => ({
+      required: true,
+      steps: [
+        { id: 'account', done: true },
+        { id: 'two-step', done: true },
+        { id: 'helper', done },
+        { id: 'trust', done: false },
+      ],
+      finishedAt: null,
+    });
+    const trust = {
+      available: true,
+      address: 'https://SHOP-PC',
+      names: ['SHOP-PC'],
+      rootSha256: 'a'.repeat(64),
+      windowsFile: 'Trust-Rampart-SHOP-PC.cmd',
+      otherFile: 'Rampart-SHOP-PC.crt',
+    };
+    for (const helperDone of [false, true]) {
+      const answers: Record<string, unknown> = {
+        '/api/session': {
+          setupRequired: false,
+          user: { id: 'u-1', email: 'a@example.com', displayName: 'Ada', role: 'admin' },
+          csrfToken: 'c',
+        },
+        '/api/ops/wizard': wizard(helperDone),
+        '/api/ops/trust': trust,
+      };
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((path: string) => Promise.resolve(json(answers[path] ?? {}))),
+      );
+      const screenView = render(
+        <MemoryRouter>
+          <AuthedApp />
+        </MemoryRouter>,
+      );
+      await screen.findByText(helperDone ? 'STEP 4 OF 4' : 'STEP 3 OF 4');
+      const kinds = helperDone
+        ? ['Windows', 'Mac', 'iPhone or iPad', 'Android', 'Only this computer']
+        : [];
+      for (const name of kinds) {
+        await userEvent.click(await screen.findByRole('radio', { name }));
+        const text = mainText(screenView.container);
+        expect(bannedWordsIn(text), text).toEqual([]);
+      }
+      const text = mainText(screenView.container);
+      expect(text).toMatch(/STEP/);
+      expect(bannedWordsIn(text), text).toEqual([]);
+      screenView.unmount();
     }
   });
 });

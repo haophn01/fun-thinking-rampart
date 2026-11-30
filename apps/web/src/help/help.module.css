@@ -9,7 +9,8 @@
   border: var(--rp-rule) solid var(--rp-ink);
   background: var(--rp-sheet);
   color: var(--rp-ink);
-  font: inherit;
+  font-family: var(--rp-font-body);
+  font-size: var(--rp-text-body);
   font-weight: 600;
   cursor: pointer;
 }

@@ -127,3 +127,12 @@
     max-width: none;
   }
 }
+
+/* The first-run wizard sits on the page itself: no ruled sheet, one question wide. */
+.wideSheet {
+  display: grid;
+  gap: 24px;
+  width: 100%;
+  max-width: 640px;
+  min-width: 0;
+}

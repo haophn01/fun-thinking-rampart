@@ -64,6 +64,8 @@ export function GetHelp() {
   useEffect(() => {
     if (!open) return;
     let current = true;
+    // Each opening asks again: the loading state is set as the request begins.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setLoaded({ state: 'loading' });
     apiGet('/api/ops/help', helpResponseSchema).then(
       (help) => {

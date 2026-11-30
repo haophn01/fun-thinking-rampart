@@ -6,11 +6,6 @@
   min-width: 0;
 }
 
-.plainTitle {
-  font-family: var(--rp-font-display);
-  font-size: var(--rp-text-display-3);
-}
-
 .retry {
   margin-top: 12px;
 }

@@ -76,6 +76,8 @@ export function StatusPage() {
   }, []);
 
   useEffect(() => {
+    // The first read starts as the page opens: the loading state is already set.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void read(false);
   }, [read]);
 
@@ -89,7 +91,7 @@ export function StatusPage() {
   if (load.phase !== 'ready') {
     return (
       <section className={styles.page}>
-        <h1 className={styles.plainTitle}>Status</h1>
+        <h1>Status</h1>
         {load.phase === 'loading' ? (
           <p role="status">Loading…</p>
         ) : (
@@ -116,17 +118,12 @@ export function StatusPage() {
 
   return (
     <section className={styles.page}>
+      <h1>Status</h1>
       {answer.kind === 'ok' ? (
-        <AnswerBlock
-          kind="ok"
-          headingLevel={1}
-          title="Everything is working"
-          text="Nothing needs your attention."
-        />
+        <AnswerBlock kind="ok" title="Everything is working" text="Nothing needs your attention." />
       ) : (
         <AnswerBlock
           kind="todo"
-          headingLevel={1}
           title={answer.title}
           text={answer.text}
           action={{
