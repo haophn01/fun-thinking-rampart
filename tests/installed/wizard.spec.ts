@@ -173,8 +173,9 @@ test.describe('the installed Rampart in a browser', () => {
     const opened = await page.goto(`${at}/`);
     expect(opened?.ok()).toBe(true);
     const security = await opened?.securityDetails();
-    expect(security?.subjectName).toBeTruthy();
+    // Caddy's own certificate (its subject is empty: the names are in the certificate's SANs).
     expect(security?.issuer ?? '').toMatch(/Caddy Local Authority/);
+    expect(security?.protocol ?? '').toMatch(/^TLS 1\.[23]$/);
 
     // First run: the admin.
     await expect(
