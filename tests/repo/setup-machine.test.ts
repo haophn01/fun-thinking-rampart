@@ -12,12 +12,19 @@ import {
 } from 'node:fs';
 import type { NetworkInterfaceInfo } from 'node:os';
 import { tmpdir } from 'node:os';
-import { createHash } from 'node:crypto';
+import { createHash, X509Certificate } from 'node:crypto';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runInstallFile, serverNames, type Machine } from '../../installer/setup/install-file.ts';
 import type { Io, RunTool, ToolResult } from '../../installer/setup/run.ts';
+import { selfSignedCertificate } from '../../e2e/helpers/tls.ts';
+import {
+  caddyRootPath,
+  renderCaddyfile,
+  ROOT_WAIT_MS,
+  runHttps,
+} from '../../installer/setup/https.ts';
 import { canBind, runPorts } from '../../installer/setup/ports.ts';
 import { runVcredist, VCREDIST_PIN } from '../../installer/setup/vcredist.ts';
 
@@ -535,5 +542,263 @@ describe('ports', () => {
       await new Promise((done) => taken.close(done));
     }
     expect(await canBind('127.0.0.1', 3232)).toBe(true);
+  });
+});
+
+/** A program folder ({app}) with the repo's Caddyfile template and an offline page. */
+function appFolder(): string {
+  const app = join(work, 'Program Files', 'Rampart');
+  mkdirSync(join(app, 'caddy', 'offline'), { recursive: true });
+  writeFileSync(
+    join(app, 'caddy', 'Caddyfile.template'),
+    readFileSync(join(root, 'installer', 'caddy', 'Caddyfile.template')),
+  );
+  writeFileSync(join(app, 'caddy', 'offline', 'index.html'), '<!doctype html><title>x</title>');
+  return app;
+}
+
+const SHOP_INSTALL = {
+  schema: 1,
+  ports: { https: 443, app: 41080, postgres: 41180 },
+  serverNames: ['SHOP-PC', 'shop-pc.local', '192.168.1.20'],
+};
+
+const slashes = (path: string) => path.replaceAll('\\', '/');
+
+function https(argv: string[], tools = fakeTools(), clock = { now: 0 }) {
+  const io = capture();
+  const code = runHttps(argv, {
+    io,
+    run: tools.run,
+    env: WINDOWS_ENV,
+    now: () => clock.now,
+    sleep: (ms) => {
+      clock.now += ms;
+      return Promise.resolve();
+    },
+  });
+  return code.then((exit) => ({ code: exit, io, calls: tools.calls }));
+}
+
+describe('the Caddyfile', () => {
+  it('the Caddyfile serves only HTTPS to the app on loopback', async () => {
+    const app = appFolder();
+    writeInstall(JSON.stringify({ ...SHOP_INSTALL, dataDir }));
+    const made = await https(['caddyfile', '--app-dir', app, '--data-dir', dataDir]);
+    expect(made.code, made.io.stderr.join('\n')).toBe(0);
+    const text = readFileSync(join(dataDir, 'config', 'Caddyfile'), 'utf8');
+    const lines = text.split('\n').map((line) => line.trim());
+
+    // Global options: no admin endpoint, no redirect server, no trust store change by Caddy, its
+    // storage under the data folder, and the https port.
+    for (const option of [
+      'admin off',
+      'auto_https disable_redirects',
+      'skip_install_trust',
+      `storage file_system "${slashes(dataDir)}/caddy"`,
+      'https_port 443',
+      `output file "${slashes(dataDir)}/logs/RampartCaddy/caddy.log" {`,
+      'roll_keep 3',
+    ]) {
+      expect(lines, option).toContain(option);
+    }
+    // One site for every name on the https port, from Caddy's own root, to the app on loopback.
+    expect(lines).toContain(
+      'https://SHOP-PC:443, https://shop-pc.local:443, https://192.168.1.20:443 {',
+    );
+    expect(lines).toContain('tls internal');
+    expect(lines).toContain('reverse_proxy 127.0.0.1:41080');
+    expect(text).not.toMatch(/localhost/);
+    // Nothing on port 80: no plain http site and no http_port.
+    expect(text).not.toMatch(/http:\/\//);
+    expect(text).not.toMatch(/http_port|:80\b/);
+    // The offline page answers 502, 503 and 504, keeping the status.
+    expect(lines).toContain('handle_errors 502 503 504 {');
+    expect(lines).toContain(`root * "${slashes(app)}/caddy/offline"`);
+    expect(lines).toContain('status {err.status_code}');
+    expect(text).not.toMatch(/@@/);
+    // Caddy's log folder exists for it.
+    expect(existsSync(join(dataDir, 'logs', 'RampartCaddy'))).toBe(true);
+
+    // A quote, brace or newline can't reach the file: not in a name, and not in a path.
+    const template = readFileSync(join(root, 'installer', 'caddy', 'Caddyfile.template'), 'utf8');
+    const good = { names: ['SHOP-PC'], httpsPort: 443, appPort: 41080, dataDir, appDir: app };
+    expect(renderCaddyfile(template, good)).toContain('https://SHOP-PC:443 {');
+    const bad: Partial<typeof good>[] = [
+      { names: ['SHOP-PC"'] },
+      { names: ['SHOP-PC {'] },
+      { names: ['shop}pc'] },
+      { names: ['SHOP-PC\n}'] },
+      { names: ['SHOP-PC:80'] },
+      { names: [] },
+      { dataDir: join(work, 'a"b') },
+      { dataDir: join(work, 'a{b}') },
+      { appDir: join(work, 'line\nbreak') },
+      { appDir: 'relative' },
+      { httpsPort: 0 },
+      { appPort: 70000 },
+    ];
+    for (const change of bad) {
+      expect(
+        () => renderCaddyfile(template, { ...good, ...change }),
+        JSON.stringify(change),
+      ).toThrow();
+    }
+    // A name in install.json that isn't valid refuses the whole file, which stays as it was.
+    for (const name of ['SHOP-PC"', 'a{b', 'x\ny', '127.0.0.1', '']) {
+      writeInstall(JSON.stringify({ ...SHOP_INSTALL, dataDir, serverNames: ['SHOP-PC', name] }));
+      const refused = await https(['caddyfile', '--app-dir', app, '--data-dir', dataDir]);
+      expect(refused.code, name).toBe(1);
+      expectPlain(refused.io.stderr[0]);
+      expect(readFileSync(join(dataDir, 'config', 'Caddyfile'), 'utf8'), name).toBe(text);
+    }
+    // So do missing ports and a missing offline page.
+    writeInstall(JSON.stringify({ ...SHOP_INSTALL, dataDir, ports: {} }));
+    expect((await https(['caddyfile', '--app-dir', app, '--data-dir', dataDir])).code).toBe(1);
+    writeInstall(JSON.stringify({ ...SHOP_INSTALL, dataDir }));
+    rmSync(join(app, 'caddy', 'offline', 'index.html'));
+    expect((await https(['caddyfile', '--app-dir', app, '--data-dir', dataDir])).code).toBe(1);
+  });
+});
+
+/** A certificate that is no CA (basicConstraints CA:FALSE), made once with openssl. */
+const NOT_A_CA = `-----BEGIN CERTIFICATE-----
+MIIBhDCCASqgAwIBAgIUCWri48ez33D3gLiSas5Nie366KgwCgYIKoZIzj0EAwIw
+GzEZMBcGA1UEAwwQbm90LWEtY2EuZXhhbXBsZTAeFw0yNjExMzAwMzE0MTFaFw0z
+NjExMjcwMzE0MTFaMBsxGTAXBgNVBAMMEG5vdC1hLWNhLmV4YW1wbGUwWTATBgcq
+hkjOPQIBBggqhkjOPQMBBwNCAAQmpX1XQUVusAvMJOnz5+5UAjeN4ZgiqXu7GKpS
+q5SfYMHWyuIpGvME6Z6515/oIB/xZsWAxxGk90Y+wB4AhNs6o0wwSjAMBgNVHRMB
+Af8EAjAAMBsGA1UdEQQUMBKCEG5vdC1hLWNhLmV4YW1wbGUwHQYDVR0OBBYEFHHL
+vulOGrnrfO+TWYY159Qr1OxzMAoGCCqGSM49BAMCA0gAMEUCIQDNCkatShxy6tW7
+85KAwEuUPLpZOKqVhHf18D2tuftTfgIgKxZu6/R8pk2x0sb0A/X4ACtkBAQ4Ccv2
+yPRhKG1rHLE=
+-----END CERTIFICATE-----
+`;
+
+function thumbprints(pem: string): { sha1: string; sha256: string } {
+  const raw = new X509Certificate(pem).raw;
+  return {
+    sha1: createHash('sha1').update(raw).digest('hex'),
+    sha256: createHash('sha256').update(raw).digest('hex'),
+  };
+}
+
+describe('trusting the root', () => {
+  it('the root is trusted once and removed by its thumbprint', async () => {
+    writeInstall(JSON.stringify({ ...SHOP_INSTALL, dataDir }));
+    const certutil = `${SYSTEM32}certutil.exe`;
+    const caddyRoot = caddyRootPath(dataDir);
+    const trustCopy = join(dataDir, 'config', 'trust', 'root.crt');
+    const putRoot = (pem: string) => {
+      mkdirSync(join(caddyRoot, '..'), { recursive: true });
+      writeFileSync(caddyRoot, pem);
+    };
+    const first = selfSignedCertificate().cert;
+    const firstPrints = thumbprints(first);
+
+    // Caddy makes its root a few seconds after it starts: trust waits for it.
+    const clock = { now: 0 };
+    const tools = fakeTools();
+    const waiting = fakeTools();
+    let polls = 0;
+    const waited = await (async () => {
+      const io = capture();
+      const code = await runHttps(['trust', '--data-dir', dataDir], {
+        io,
+        run: waiting.run,
+        env: WINDOWS_ENV,
+        now: () => clock.now,
+        sleep: (ms) => {
+          clock.now += ms;
+          polls += 1;
+          if (polls === 6) putRoot(first);
+          return Promise.resolve();
+        },
+      });
+      return { code, io };
+    })();
+    expect(waited.code, waited.io.stderr.join('\n')).toBe(0);
+    expect(clock.now).toBeGreaterThan(0);
+    expect(clock.now).toBeLessThan(ROOT_WAIT_MS);
+    // It copies the root for the app, adds it with System32's certutil to the machine's Root
+    // store, and records both hashes.
+    expect(readFileSync(trustCopy, 'utf8')).toBe(new X509Certificate(first).toString());
+    expect(waiting.calls).toEqual([
+      { file: certutil, args: ['-addstore', '-f', 'Root', trustCopy] },
+    ]);
+    expect(readInstall().root).toEqual(firstPrints);
+    expect(readInstall().serverNames).toEqual(SHOP_INSTALL.serverNames);
+
+    // The same root again runs no certutil.
+    const again = await https(['trust', '--data-dir', dataDir], tools);
+    expect(again.code).toBe(0);
+    expect(again.calls).toEqual([]);
+
+    // A changed root deletes the old one by its sha1 first, then adds the new one.
+    const second = selfSignedCertificate().cert;
+    putRoot(second);
+    const swapped = await https(['trust', '--data-dir', dataDir]);
+    expect(swapped.code, swapped.io.stderr.join('\n')).toBe(0);
+    expect(swapped.calls).toEqual([
+      { file: certutil, args: ['-delstore', 'Root', firstPrints.sha1] },
+      { file: certutil, args: ['-addstore', '-f', 'Root', trustCopy] },
+    ]);
+    expect(readInstall().root).toEqual(thumbprints(second));
+
+    // A failed add records nothing, so the next run tries again.
+    putRoot(first);
+    const refusedAdd = await https(
+      ['trust', '--data-dir', dataDir],
+      fakeTools((call) => (call.args[0] === '-addstore' ? { status: 5 } : undefined)),
+    );
+    expect(refusedAdd.code).toBe(1);
+    expectPlain(refusedAdd.io.stderr[0]);
+    expect(readInstall().root).toBeUndefined();
+
+    // Anything but a CA is refused, and nothing runs.
+    putRoot(NOT_A_CA);
+    const leaf = await https(['trust', '--data-dir', dataDir]);
+    expect(leaf.code).toBe(1);
+    expect(leaf.calls).toEqual([]);
+    expect(leaf.io.stderr.join('\n')).toMatch(/CA/);
+
+    // No root within 60 s: exit 1 in plain words.
+    rmSync(caddyRoot);
+    const late = { now: 0 };
+    const never = await https(['trust', '--data-dir', dataDir], fakeTools(), late);
+    expect(never.code).toBe(1);
+    expectPlain(never.io.stderr[0]);
+    expect(late.now).toBeGreaterThanOrEqual(ROOT_WAIT_MS);
+    expect(late.now).toBeLessThan(ROOT_WAIT_MS + 1000);
+    expect(never.calls).toEqual([]);
+    // A file that isn't a certificate yet (Caddy still writing it) is waited on, not refused.
+    putRoot('-----BEGIN CERTIFICATE-----\nMIIB');
+    expect((await https(['trust', '--data-dir', dataDir], fakeTools(), { now: 0 })).code).toBe(1);
+
+    // untrust deletes by the recorded sha1, and forgets it.
+    putRoot(second);
+    expect((await https(['trust', '--data-dir', dataDir])).code).toBe(0);
+    const removed = await https(['untrust', '--data-dir', dataDir]);
+    expect(removed.code).toBe(0);
+    expect(removed.calls).toEqual([
+      { file: certutil, args: ['-delstore', 'Root', thumbprints(second).sha1] },
+    ]);
+    expect(readInstall().root).toBeUndefined();
+    // With none recorded, it does nothing.
+    const nothing = await https(['untrust', '--data-dir', dataDir]);
+    expect(nothing.code).toBe(0);
+    expect(nothing.calls).toEqual([]);
+    // A root someone already removed by hand (CRYPT_E_NOT_FOUND) is fine; another failure isn't.
+    for (const [status, code] of [
+      [0x80092004, 0],
+      [5, 1],
+    ] as const) {
+      writeInstall(JSON.stringify({ ...SHOP_INSTALL, dataDir, root: thumbprints(second) }));
+      const result = await https(
+        ['untrust', '--data-dir', dataDir],
+        fakeTools(() => ({ status })),
+      );
+      expect(result.code, String(status)).toBe(code);
+    }
   });
 });
