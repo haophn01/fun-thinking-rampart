@@ -278,7 +278,13 @@ describe('another assessment stays out of reach', () => {
       (route) => route.method === 'GET' && !route.url.includes(':') && !route.public,
     );
     for (const route of reads) {
-      const response = await send(admin, route, entryOf(route));
+      const entry = entryOf(route);
+      const response = await send(admin, route, entry);
+      // A read that answers only on an installed Rampart refuses this local app with its error.
+      if (entry.onlyInstalled !== undefined) {
+        expect(outcome(response), routeKey(route)).toBe(`404 ${entry.onlyInstalled.code}`);
+        continue;
+      }
       expect(response.statusCode, `${routeKey(route)}: ${response.body}`).toBe(200);
       for (const id of seededIds) expect(response.body, routeKey(route)).not.toContain(id);
     }

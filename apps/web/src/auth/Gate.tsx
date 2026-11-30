@@ -1,7 +1,9 @@
 import { PRODUCT_NAME } from '@rampart/api/contract';
 import { useState, type ReactNode } from 'react';
 import { tooManyRequestsText } from '../api/too-many';
+import { GetHelp } from '../help/GetHelp';
 import { Alert, Button } from '../look';
+import { WizardGate } from '../pages/wizard/WizardGate';
 import { usePageTitle } from '../pages/usePageTitle';
 import { RegistrationMarks } from '../shell/RegistrationMarks';
 import styles from './auth.module.css';
@@ -16,7 +18,7 @@ import { SetupPage } from './SetupPage';
 import { SignInPage } from './SignInPage';
 
 /** The brand strip and one sheet, for the pages shown before anyone is signed in. */
-function AuthFrame({ children }: { children: ReactNode }) {
+function AuthFrame({ children, wide }: { children: ReactNode; wide?: boolean }) {
   return (
     <div className={styles.frame}>
       <header className={styles.head}>
@@ -25,9 +27,10 @@ function AuthFrame({ children }: { children: ReactNode }) {
           {PRODUCT_NAME}
           <span className={styles.tag}>CMMC L2</span>
         </span>
+        <GetHelp />
       </header>
       <main className={styles.body}>
-        <div className={styles.sheet}>{children}</div>
+        <div className={wide ? styles.wideSheet : styles.sheet}>{children}</div>
       </main>
     </div>
   );
@@ -96,7 +99,13 @@ export function Gate({ children }: { children: ReactNode }) {
   const holdApp = session.status === 'signed_in' || (session.status === 'locked' && appShown);
   if (holdApp !== appShown) setAppShown(holdApp);
 
-  if (holdApp) return <HeldApp locked={session.status === 'locked'}>{children}</HeldApp>;
+  if (holdApp) {
+    return (
+      <HeldApp locked={session.status === 'locked'}>
+        <WizardGate frame={AuthFrame}>{children}</WizardGate>
+      </HeldApp>
+    );
+  }
   switch (session.status) {
     case 'signed_in':
     case 'locked':

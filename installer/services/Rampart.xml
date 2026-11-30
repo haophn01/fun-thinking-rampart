@@ -1,0 +1,44 @@
+<!--
+  Rampart itself, for WinSW 2.12 (sprint installer, contract "Services"). Setup installs this
+  template as {app}\services\templates\Rampart.xml, and services.ts configure renders it on every
+  run to {app}\services\Rampart.xml, beside WinSW-x64.exe copied as Rampart.exe. It fills each
+  marker between double at signs with install.json's data folder and ports, validated first.
+  WinSW sets %BASE% to {app}\services.
+
+  It runs the program folder's node.exe on the built server in installed mode, under the virtual
+  account NT SERVICE\Rampart, which has no password to store. It starts after RampartPostgres. Its
+  settings hold no password and no key: the database password is the locked file
+  <dataDir>\key\database-password, and the master key is <dataDir>\key\rampart-secret.key.
+-->
+<service>
+  <id>Rampart</id>
+  <name>Rampart</name>
+  <description>Rampart, the shop's compliance workspace. Other computers reach it through RampartCaddy.</description>
+  <executable>%BASE%\..\node\node.exe</executable>
+  <arguments>"%BASE%\..\app\api\dist\server.js"</arguments>
+  <workingdirectory>%BASE%\..</workingdirectory>
+  <startmode>Automatic</startmode>
+  <depend>RampartPostgres</depend>
+  <serviceaccount>
+    <domain>NT SERVICE</domain>
+    <user>Rampart</user>
+  </serviceaccount>
+  <env name="INSTALLED" value="true" />
+  <env name="RAMPART_DATA_DIR" value="@@DATA_DIR@@" />
+  <env name="SERVE_WEB" value="true" />
+  <env name="API_PORT" value="@@APP_PORT@@" />
+  <env name="DATABASE_URL" value="postgres://rampart_app@127.0.0.1:@@POSTGRES_PORT@@/rampart" />
+  <env name="LOG_LEVEL" value="info" />
+  <!-- Node, and the key check's icacls /save, need a temp folder this account can write; the
+       system's own (%SystemRoot%\Temp) is not one. -->
+  <env name="TEMP" value="@@DATA_DIR@@\temp\Rampart" />
+  <env name="TMP" value="@@DATA_DIR@@\temp\Rampart" />
+  <logpath>@@DATA_DIR@@\logs\Rampart</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>3</keepFiles>
+  </log>
+  <stoptimeout>30 sec</stoptimeout>
+  <onfailure action="restart" delay="10 sec" />
+  <resetfailure>1 hour</resetfailure>
+</service>

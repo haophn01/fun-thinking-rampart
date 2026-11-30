@@ -15,6 +15,7 @@ import {
 } from '../contract';
 import { openPgDb, writeTx, type AppDb, type AppTx, type PgHandle } from '../db';
 import { auditEvent } from '../db/tables';
+import type { OpsMachine } from '../ops/status';
 import type { DerivedKeys } from '../security/secrets';
 import { ADMIN, HARNESS_SECRET_KEY, type Clock, type SeedFileVersion } from './fixtures';
 import { HARNESS_SCHEMA } from './pg/databases';
@@ -166,6 +167,11 @@ export interface HarnessOptions {
   env?: Record<string, string>;
   start?: Date;
   store?: MemoryFileStore;
+  /**
+   * The PC the status page checks, passed to `buildApp` (and kept by `reopen`). Omitted, a PC
+   * that isn't Windows, so no suite runs the real probe by accident.
+   */
+  machine?: OpsMachine;
 }
 
 /** The name header the upload protocol uses (K2's `FILE_NAME_HEADER`). */
@@ -194,6 +200,7 @@ function cookieFrom(
 /** What every harness on one database shares: `reopen` hands it to the next app. */
 interface Shared {
   base: HarnessDb;
+  machine: OpsMachine;
   /** Harnesses on this database not yet closed. */
   open: number;
 }
@@ -204,6 +211,12 @@ interface Shared {
  * helper outlives its harness, and closing one opens no connection of its own.
  */
 const HELPER_SCHEMA = HARNESS_SCHEMA;
+
+/** The harness's default PC: not Windows, so the status page never probes it. */
+const NO_PROBE: OpsMachine = {
+  platform: 'linux',
+  runProbe: () => Promise.reject(new Error('the harness PC has no probe')),
+};
 
 /** The harness's env defaults, `overrides` over them, then the leased database. */
 function harnessEnv(options: HarnessOptions): Record<string, string> {
@@ -228,7 +241,7 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
     ...(options.store === undefined ? {} : { store: options.store }),
     secretKeyHex,
   });
-  return harnessOn({ base, open: 0 }, base.handle, env);
+  return harnessOn({ base, open: 0, machine: options.machine ?? NO_PROBE }, base.handle, env);
 }
 
 /** A new app, with its own logs, on `handle` (a pool on the shared database). */
@@ -243,6 +256,7 @@ function harnessOn(shared: Shared, handle: PgHandle, env: Record<string, string>
   const app = buildApp({
     config,
     db: handle.db,
+    machine: shared.machine,
     now: () => clock.now(),
     secretKey: base.secretKey,
     store,

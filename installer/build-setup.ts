@@ -1,4 +1,4 @@
-// Builds the trial Setup.exe from the app folder with the pinned Inno Setup compiler
+// Builds Setup.exe from the app folder with the pinned Inno Setup compiler
 // (installer/README.md):
 //
 //   node installer/build-setup.ts --install-inno
@@ -7,11 +7,14 @@
 //     installer's SHA-256 is checked again before it runs.
 //
 //   node installer/build-setup.ts --version <version> [--default-data-dir <folder>]
+//       [--test-fail-at <step>]
 //     Compiles installer/inno/Rampart.iss over installer/out/Rampart (assemble.ts's folder) into
 //     installer/out/setup/Rampart-Setup-<version>.exe, and writes its SHA-256 beside it as
-//     Rampart-Setup-<version>.exe.sha256, in sha256sum's format.
+//     Rampart-Setup-<version>.exe.sha256, in sha256sum's format. With --test-fail-at, a test
+//     build for CI's install tests: Rampart-Setup-<version>-fail-<step>.exe fails at that step of
+//     SETUP_STEPS (ISCC /DTestFailAt=<step>). A release build has no such hook.
 //
-// It builds Setup.exe and never runs it: a built Setup.exe installs a Windows service, so only
+// It builds Setup.exe and never runs it: a built Setup.exe installs Windows services, so only
 // CI's package job runs one.
 // Node 24 runs this file directly (type stripping), so it uses `node:` imports only.
 import { spawnSync } from 'node:child_process';
@@ -24,8 +27,32 @@ import { fileURLToPath } from 'node:url';
 import { MARKER, MARKER_TEXT } from './assemble.ts';
 import { STAMP, downloadName, parseComponents } from './fetch.ts';
 
+/**
+ * Setup's steps, in the order installer/inno/Rampart.iss runs them (sprint installer, contract
+ * "The Setup.exe flow"); a --test-fail-at build fails at one of them.
+ */
+export const SETUP_STEPS = [
+  'vcredist',
+  'install-file',
+  'ports',
+  'configure',
+  'register',
+  'acl',
+  'init',
+  'postgres',
+  'provision',
+  'migrate',
+  'rampart',
+  'caddyfile',
+  'caddy',
+  'trust',
+  'firewall',
+  'health',
+] as const;
+export type SetupStep = (typeof SETUP_STEPS)[number];
+
 export const BUILD_SETUP_USAGE =
-  'usage: node installer/build-setup.ts --install-inno | --version <version> [--default-data-dir <folder>]';
+  'usage: node installer/build-setup.ts --install-inno | --version <version> [--default-data-dir <folder>] [--test-fail-at <step>]';
 
 export interface BuildSetupOptions {
   /** installer/inno/Rampart.iss. */
@@ -56,21 +83,30 @@ function isDataDir(value: string): boolean {
   return DATA_DIR.test(value);
 }
 
-type Command = { install: true } | { install: false; version: string; dataDir: string | null };
+function isSetupStep(value: string): value is SetupStep {
+  return (SETUP_STEPS as readonly string[]).includes(value);
+}
+
+type Command =
+  | { install: true }
+  | { install: false; version: string; dataDir: string | null; failAt: SetupStep | null };
 
 function parseArgs(args: readonly string[]): Command | null {
   if (args.length === 1 && args[0] === '--install-inno') return { install: true };
   let version: string | null = null;
   let dataDir: string | null = null;
+  let failAt: SetupStep | null = null;
   for (let at = 0; at < args.length; at += 2) {
     const [flag, value] = [args[at], args[at + 1]];
     if (value === undefined) return null;
     if (flag === '--version' && version === null && VERSION.test(value)) version = value;
     else if (flag === '--default-data-dir' && dataDir === null && isDataDir(value)) {
       dataDir = value;
+    } else if (flag === '--test-fail-at' && failAt === null && isSetupStep(value)) {
+      failAt = value;
     } else return null;
   }
-  return version === null ? null : { install: false, version, dataDir };
+  return version === null ? null : { install: false, version, dataDir, failAt };
 }
 
 async function sha256Of(path: string): Promise<string> {
@@ -133,11 +169,15 @@ async function installInno(options: BuildSetupOptions): Promise<void> {
   options.log(`Inno Setup ${inno.version}: ${target} ready`);
 }
 
-/** Compiles Rampart-Setup-<version>.exe and writes its .sha256. */
+/**
+ * Compiles Rampart-Setup-<version>.exe (or, for a test build, Rampart-Setup-<version>-fail-<step>.exe,
+ * the name the script gives it) and writes its .sha256.
+ */
 async function build(
   options: BuildSetupOptions,
   version: string,
   dataDir: string | null,
+  failAt: SetupStep | null,
 ): Promise<void> {
   const folder = join(options.outDir, 'Rampart');
   let marker = '';
@@ -154,7 +194,7 @@ async function build(
     throw new BuildError(`${iscc} is missing; run node installer/build-setup.ts --install-inno`);
   }
   const setupDir = join(options.outDir, 'setup');
-  const name = `Rampart-Setup-${version}.exe`;
+  const name = `Rampart-Setup-${version}${failAt === null ? '' : `-fail-${failAt}`}.exe`;
   const exe = join(setupDir, name);
   await mkdir(setupDir, { recursive: true });
   // A Setup.exe and a .sha256 from an earlier build never outlive a failed one.
@@ -168,6 +208,7 @@ async function build(
         '/Qp',
         `/DAppVersion=${version}`,
         ...(dataDir === null ? [] : [`/DDefaultDataDir=${dataDir}`]),
+        ...(failAt === null ? [] : [`/DTestFailAt=${failAt}`]),
         `/O${setupDir}`,
         options.scriptPath,
       ],
@@ -195,7 +236,7 @@ export async function runBuildSetup(
   }
   try {
     if (command.install) await installInno(options);
-    else await build(options, command.version, command.dataDir);
+    else await build(options, command.version, command.dataDir, command.failAt);
     return 0;
   } catch (error) {
     options.log(`build-setup failed: ${error instanceof Error ? error.message : String(error)}`);

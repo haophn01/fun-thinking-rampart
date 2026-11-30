@@ -36,8 +36,11 @@
   display: none;
 }
 
-.user {
+.help {
   margin-left: auto;
+}
+
+.user {
   min-width: 0;
 }
 
@@ -54,6 +57,10 @@
 
   .menu {
     display: inline-flex;
+  }
+
+  .help {
+    margin-top: 8px;
   }
 
   .user {

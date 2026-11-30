@@ -12,5 +12,6 @@ export const APP_ROUTES: readonly AppRoute[] = [
   { path: '/evidence', label: 'Evidence' },
   { path: '/policies', label: 'Policies' },
   { path: '/ssp', label: 'SSP' },
+  { path: '/status', label: 'Status' },
   { path: '/settings', label: 'Settings' },
 ];
