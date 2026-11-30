@@ -25,6 +25,7 @@ import {
   type RunTool,
   type ToolResult,
 } from '../../installer/setup/run.ts';
+import { COLORS, FONT_FAMILIES } from '../../apps/web/src/look/tokens.ts';
 import { selfSignedCertificate } from '../../e2e/helpers/tls.ts';
 import { runFirewall } from '../../installer/setup/firewall.ts';
 import {
@@ -1004,5 +1005,71 @@ describe('running tools', () => {
       );
       if (file !== 'run.ts') expect(source, file).not.toMatch(/node:child_process/);
     }
+  });
+});
+
+describe('the offline page', () => {
+  it('the offline page keeps the look with no script', () => {
+    const path = join(root, 'installer', 'caddy', 'offline', 'index.html');
+    expect(existsSync(path)).toBe(true);
+    const html = readFileSync(path, 'utf8');
+    const style = [...html.matchAll(/<style>([\s\S]*?)<\/style>/g)].map((m) => m[1]).join('\n');
+    expect(style.length).toBeGreaterThan(0);
+
+    // Nothing runs and nothing is loaded: no script, no handler, no URL beyond the page itself.
+    expect(html).not.toMatch(/<script|javascript:|\son[a-z]+\s*=/i);
+    expect(html).not.toMatch(/<(link|img|iframe|object|embed|video|audio|source|base)\b/i);
+    expect(html).not.toMatch(/\bsrc\s*=|@import|url\(|https?:|\/\/[a-z]/i);
+    expect(html).toContain(`content="default-src 'none'; style-src 'unsafe-inline'"`);
+
+    // Only the six token colours, by hex; no other colour of any kind.
+    const tokens = Object.values(COLORS).map((hex) => hex.toUpperCase());
+    const hexes = [...html.matchAll(/#[0-9a-f]{3,8}\b/gi)].map((m) => m[0].toUpperCase());
+    expect(hexes.length).toBeGreaterThanOrEqual(6);
+    for (const hex of hexes) expect(tokens, hex).toContain(hex);
+    expect(style).not.toMatch(/\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color-mix)\(/i);
+    // A named colour, outside the token names (--rp-red is Signal Red).
+    expect(style.replace(/--rp-[a-z]+/g, '')).not.toMatch(
+      /:\s*[^;{}]*\b(white|black|red|blue|green|gr[ae]y|silver|yellow|orange|purple|navy|maroon)\b/i,
+    );
+    // No shadows, gradients or rounded cards; only the step balloons are circles (50%).
+    expect(style).not.toMatch(/box-shadow|text-shadow|gradient|border-radius:\s*(?!50%)[1-9]/i);
+
+    // Text at 16 px or more: every size in px or rem, none smaller, and no shorthand that hides one.
+    expect(style).not.toMatch(/(^|[;{\s])font\s*:/);
+    const sizes = [...style.matchAll(/font-size\s*:\s*([^;}]+)/g)].map((m) => (m[1] ?? '').trim());
+    expect(sizes.length).toBeGreaterThan(0);
+    for (const size of sizes) {
+      const match = /^([\d.]+)(px|rem)$/.exec(size);
+      expect(match, size).not.toBeNull();
+      const px = Number(match?.[1]) * (match?.[2] === 'rem' ? 16 : 1);
+      expect(px, size).toBeGreaterThanOrEqual(16);
+    }
+    // The token font stacks, which fall back to the system's fonts while the app's are down.
+    const families = [...style.matchAll(/font-family\s*:\s*([^;}]+)/g)].map((m) =>
+      (m[1] ?? '').trim(),
+    );
+    expect(families.length).toBeGreaterThan(0);
+    for (const family of families) expect(Object.values(FONT_FAMILIES), family).toContain(family);
+
+    // What it says: Rampart isn't answering, restart its computer, then ask your helper, with
+    // details for the IT helper below. The shop's part uses no technical word.
+    const text = (part: string) =>
+      part
+        .replace(/<style>[\s\S]*?<\/style>/g, '')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/&rsquo;|&#39;/g, "'")
+        .replace(/\s+/g, ' ');
+    const page = text(html);
+    expect(page).toContain("Rampart isn't answering");
+    expect(page).toMatch(/Restart the computer Rampart is on/);
+    expect(page).toMatch(/Ask the person who helps you/);
+    expect(page).toContain('Details for your IT helper');
+    const shop = text(html.replace(/<details[\s\S]*?<\/details>/g, ''));
+    expectPlain(`rampart-setup offline page: ${shop}`);
+    expect(html).toMatch(/<html lang="en">/);
+    expect(html).toMatch(
+      /<meta name="viewport" content="width=device-width, initial-scale=1"\s*\/?>/,
+    );
   });
 });
