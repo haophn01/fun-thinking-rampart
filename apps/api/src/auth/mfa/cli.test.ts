@@ -197,6 +197,8 @@ describe('never creates or migrates a database', () => {
     expect(result.status, result.out).toBe(1);
     expect(result.out).toContain('Could not reach the database');
     expect(result.out).toContain(name);
+    // The server's message is dropped by the logger's rule; its code says it in plain words.
+    expect(result.out).toContain("database error 3D000: the database doesn't exist");
     expect(await databaseExists(name)).toBe(false);
   });
 

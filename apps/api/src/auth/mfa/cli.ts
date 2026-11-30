@@ -49,8 +49,19 @@ function databaseErrorText(logged: Record<string, unknown>): string | null {
   const names = (['constraint', 'table', 'column'] as const)
     .filter((name) => typeof logged[name] === 'string')
     .map((name) => `${name} ${String(logged[name])}`);
-  return `database error ${code}${names.length > 0 ? ` (${names.join(', ')})` : ''}`;
+  const words = typeof logged.errorCode === 'string' ? PLAIN_WORDS[logged.errorCode] : undefined;
+  return `database error ${code}${words === undefined ? '' : `: ${words}`}${names.length > 0 ? ` (${names.join(', ')})` : ''}`;
 }
+
+/** What the SQLSTATEs an IT person meets most often mean, since the server's message isn't shown. */
+const PLAIN_WORDS: Readonly<Record<string, string>> = {
+  '3D000': "the database doesn't exist",
+  '28P01': 'the password was refused',
+  '28000': "this role can't sign in",
+  '42501': "the database role doesn't have the right to do this",
+  '53300': 'the server has too many connections',
+  '57P03': 'the server is starting up or shutting down',
+};
 
 /**
  * What a failure prints: a database error, or an error holding one, by the logger's rule (its
