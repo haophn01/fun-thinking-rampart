@@ -2,9 +2,11 @@ import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import {
   chmodSync,
+  closeSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -30,13 +32,14 @@ import {
 import { describePg, pgTestUrl } from '../testing/pg/env';
 import { testDatabasePrefix, withDatabase } from '../testing/pg/scratch';
 import { samplePdf } from '../uploads/testing/samples';
-import { checkKeyFileLocked } from './key-acl';
+import { checkKeyFileLocked, lockKeyFile } from './key-acl';
 import { loadSecretKey } from './secret-key';
 
 // The installed start, end to end: a database provisioned with D1's functions on
 // TEST_DATABASE_URL and migrated by `db:migrate --app-role` as its owner, as the installer does;
-// an install.json in a temp data folder; and the real `src/server.ts` in installed mode on the
-// app's limited role, on ports 3251–3256 (S1's 3250–3259).
+// an install.json and the database password file in a temp data folder; and the real
+// `src/server.ts` in installed mode on the app's limited role, on ports 3222–3228 (sprint
+// installer's S2 range, 3220–3229).
 
 const apiRoot = resolve(import.meta.dirname, '..', '..');
 const adminUrl = (): string => pgTestUrl() ?? '';
@@ -60,12 +63,15 @@ interface Install {
   /** The admin's URL on the install's database. */
   adminDbUrl: string;
   ownerUrl: string;
-  appUrl: string;
+  /** A role with the test admin's powers (superuser, or CREATEDB), signing in by password. */
+  admin: { role: string; password: string; superuser: boolean };
 }
 
 let install: Install;
 /** Whether `install` was made, so the cleanup knows what to drop. */
 let provisioned = false;
+/** Whether `install.admin.role` was made, so the cleanup knows to drop it. */
+let adminRoleMade = false;
 let webDist = '';
 const dirs: string[] = [];
 
@@ -102,11 +108,32 @@ describePg('the installed start', () => {
     };
     await provisionDatabase(adminUrl(), options);
     provisioned = true;
+    // The test admin's own password may be anything (CI's is its user name), and an installed
+    // start takes only a password file of 32 to 128 letters and digits: a role of its own
+    // stands in for it.
+    const admin = {
+      role: `${prefix}_admin`,
+      password: randomBytes(20).toString('hex'),
+      superuser: false,
+    };
+    const adminSql = postgres(adminUrl(), { max: 1, onnotice: () => undefined });
+    try {
+      const [me] = await adminSql<{ rolsuper: boolean }[]>`select rolsuper from pg_roles
+        where rolname = current_user`;
+      admin.superuser = me?.rolsuper === true;
+      await adminSql.unsafe(
+        `CREATE ROLE "${admin.role}" LOGIN ${admin.superuser ? 'SUPERUSER' : 'CREATEDB'} ` +
+          `PASSWORD '${admin.password}'`,
+      );
+      adminRoleMade = true;
+    } finally {
+      await adminSql.end({ timeout: 5 });
+    }
     install = {
       options,
       adminDbUrl: withDatabase(adminUrl(), options.database),
       ownerUrl: roleUrl(options.database, options.owner, options.ownerPassword),
-      appUrl: roleUrl(options.database, options.app, options.appPassword),
+      admin,
     };
     // As the installer: migrate as the owner, then grant the app role its rights.
     const migrated = spawnSync(
@@ -133,7 +160,9 @@ describePg('the installed start', () => {
     const admin = postgres(adminUrl(), { max: 1, onnotice: () => undefined });
     try {
       await admin.unsafe(`DROP DATABASE IF EXISTS "${install.options.database}" WITH (FORCE)`);
-      for (const role of [install.options.app, install.options.owner]) {
+      const roles = [install.options.app, install.options.owner];
+      if (adminRoleMade) roles.push(install.admin.role);
+      for (const role of roles) {
         await admin.unsafe(`DROP ROLE IF EXISTS "${role}"`);
       }
     } finally {
@@ -163,8 +192,11 @@ describePg('the installed start', () => {
     }));
   }
 
-  /** A new data folder, with the install.json the installer writes unless `write` is false. */
-  function dataFolder(write = true): string {
+  /**
+   * A new data folder as the installer leaves it: install.json, and the database password file
+   * holding `password` (the app role's by default). Neither when `write` is false.
+   */
+  function dataFolder(write = true, password = install.options.appPassword): string {
     const dataDir = mkdtempSync(join(tmpdir(), 'rampart-installed-data-'));
     dirs.push(dataDir);
     if (write) {
@@ -173,12 +205,27 @@ describePg('the installed start', () => {
         join(dataDir, 'config', 'install.json'),
         JSON.stringify({ schema: 1, dataDir }, null, 2),
       );
+      writePasswordFile(dataDir, password);
     }
     return dataDir;
   }
 
-  /** What the installer's service sets: installed mode on the data folder, as the app role. */
-  function installedEnv(dataDir: string, port: number, databaseUrl = install.appUrl) {
+  /** `<dataDir>/key/database-password`, made as Setup makes it: empty, locked, then written. */
+  function writePasswordFile(dataDir: string, password: string): string {
+    const path = join(dataDir, 'key', 'database-password');
+    mkdirSync(join(dataDir, 'key'), { recursive: true });
+    rmSync(path, { force: true });
+    closeSync(openSync(path, 'wx'));
+    lockKeyFile(path);
+    writeFileSync(path, `${password}\n`);
+    return path;
+  }
+
+  /**
+   * What the installer's service sets: installed mode on the data folder, as `role` (the app
+   * role by default) with no password in DATABASE_URL.
+   */
+  function installedEnv(dataDir: string, port: number, role = install.options.app) {
     return {
       ...baseEnv(),
       INSTALLED: 'true',
@@ -186,7 +233,7 @@ describePg('the installed start', () => {
       SERVE_WEB: 'true',
       WEB_DIST_PATH: webDist,
       API_PORT: String(port),
-      DATABASE_URL: databaseUrl,
+      DATABASE_URL: roleUrl(install.options.database, role, ''),
     };
   }
 
@@ -260,7 +307,11 @@ describePg('the installed start', () => {
     expect(fatal, result.output).toHaveLength(1);
     expect(fatal[0]?.msg).toBe('api failed to start');
     expect(JSON.stringify(fatal[0])).toContain(`${rule}: `);
-    for (const secret of [install.options.appPassword, install.options.ownerPassword]) {
+    for (const secret of [
+      install.options.appPassword,
+      install.options.ownerPassword,
+      install.admin.password,
+    ]) {
       expect(result.output).not.toContain(secret);
     }
     expect(result.output).not.toContain('database ready');
@@ -268,7 +319,7 @@ describePg('the installed start', () => {
   }
 
   it('an installed server starts on its limited role', { timeout: 120_000 }, async () => {
-    const PORT = 3251;
+    const PORT = 3222;
     const before = await schemaSnapshot();
     const dataDir = dataFolder();
     const server = await startServer(installedEnv(dataDir, PORT));
@@ -313,9 +364,9 @@ describePg('the installed start', () => {
 
   it('every flow works on the limited role', { timeout: 120_000 }, async () => {
     const dataDir = dataFolder();
-    const server = await startServer(installedEnv(dataDir, 3252));
+    const server = await startServer(installedEnv(dataDir, 3223));
     try {
-      await everyFlow('http://127.0.0.1:3252');
+      await everyFlow('http://127.0.0.1:3223');
     } catch (error) {
       throw new Error(`${String(error)}\n--- server output ---\n${server.output()}`, {
         cause: error,
@@ -326,6 +377,64 @@ describePg('the installed start', () => {
     // The uploads went to the data folder.
     expect(readdirSync(join(dataDir, 'files')).length).toBeGreaterThan(0);
   });
+
+  it(
+    'an installed server starts with its password from the file',
+    { timeout: 120_000 },
+    async () => {
+      const PORT = 3228;
+      const dataDir = dataFolder();
+      const env = installedEnv(dataDir, PORT);
+      // The service's settings name the app role with no password, and nothing else hands it
+      // one: no PGPASSWORD, no password file of libpq's.
+      expect(new URL(env.DATABASE_URL).password).toBe('');
+      expect(Object.keys(env).filter((name) => name.startsWith('PG'))).toEqual([]);
+      const server = await startServer(env);
+      try {
+        const health = await fetch(`http://127.0.0.1:${String(PORT)}/api/health`);
+        expect(health.status).toBe(200);
+        const roles = await asAdmin(
+          (sql) => sql<{ role: string }[]>`select distinct usename::text as role
+            from pg_stat_activity
+            where datname = ${install.options.database} and pid <> pg_backend_pid()`,
+        );
+        expect(roles.map((row) => row.role)).toEqual([install.options.app]);
+      } finally {
+        await server.stop();
+      }
+      const output = server.output();
+      expect(logLines(output).find((line) => line.msg === 'database ready')).toMatchObject({
+        mode: 'installed',
+      });
+      // No log line holds the password, whole or URL-encoded.
+      expect(output).not.toContain(install.options.appPassword);
+      expect(output).not.toContain(encodeURIComponent(install.options.appPassword));
+
+      // A well-formed password the database refuses (28P01) stops the start at once, with no
+      // wait, wherever the test server checks passwords (a trust-only server can't refuse one).
+      const wrong = randomBytes(20).toString('hex');
+      const probe = postgres(roleUrl(install.options.database, install.options.app, wrong), {
+        max: 1,
+        onnotice: () => undefined,
+      });
+      const refusesWrongPassword = await probe`select 1`.then(
+        () => false,
+        (error: unknown) => (error as { code?: unknown }).code === '28P01',
+      );
+      await probe.end({ timeout: 5 });
+      if (refusesWrongPassword) {
+        const refusedDir = dataFolder(true, wrong);
+        const startedAt = Date.now();
+        const result = runToExit(installedEnv(refusedDir, PORT));
+        const { fatal } = expectRefusal(result, 'installed-database-password', refusedDir);
+        expect(fatal).toContain('28P01');
+        expect(fatal).toContain('run Setup again and choose Repair');
+        expect(result.output).not.toContain('waiting for the database');
+        expect(result.output).not.toContain(wrong);
+        expect(Date.now() - startedAt).toBeLessThan(30_000);
+      }
+    },
+  );
 
   it(
     'installed-data-dir refuses a folder Rampart wasn’t installed in',
@@ -364,7 +473,7 @@ describePg('the installed start', () => {
       for (const [label, prepare] of cases) {
         const dataDir = dataFolder(false);
         prepare(dataDir);
-        const result = runToExit(installedEnv(dataDir, 3253));
+        const result = runToExit(installedEnv(dataDir, 3224));
         const { fatal } = expectRefusal(result, 'installed-data-dir', dataDir);
         expect(fatal, label).toContain('run Setup again and choose Repair');
         // No key file, and nothing else, was made.
@@ -391,7 +500,7 @@ describePg('the installed start', () => {
     } else {
       chmodSync(keyPath, 0o644);
     }
-    const result = runToExit(installedEnv(dataDir, 3254));
+    const result = runToExit(installedEnv(dataDir, 3225));
     const { fatal } = expectRefusal(result, 'installed-key-not-locked', dataDir);
     expect(fatal).toContain(onWindows ? USERS_SID : 'mode 0644');
     expect(fatal).toContain(JSON.stringify(keyPath).slice(1, -1));
@@ -401,26 +510,23 @@ describePg('the installed start', () => {
     expect(checkKeyFileLocked(keyPath).ok).toBe(false);
   });
 
-  it('installed-limited-role refuses the owner and a superuser', { timeout: 120_000 }, async () => {
-    const superuser = await asAdmin(
-      async (sql) =>
-        (
-          await sql<{ rolsuper: boolean }[]>`select rolsuper from pg_roles
-          where rolname = current_user`
-        )[0]?.rolsuper === true,
-    );
-    const urls: [string, string, string][] = [
-      ['the owner', install.ownerUrl, `${install.options.owner} owns`],
-      ['the test admin', install.adminDbUrl, superuser ? 'is a superuser' : 'can create databases'],
+  it('installed-limited-role refuses the owner and a superuser', { timeout: 120_000 }, () => {
+    const { admin } = install;
+    const logins: [string, string, string, string][] = [
+      ['the owner', install.options.owner, install.options.ownerPassword, `owns`],
+      [
+        'an admin',
+        admin.role,
+        admin.password,
+        admin.superuser ? 'is a superuser' : 'can create databases',
+      ],
     ];
-    for (const [label, url, says] of urls) {
-      const dataDir = dataFolder();
-      const result = runToExit(installedEnv(dataDir, 3255, url));
+    for (const [label, role, password, says] of logins) {
+      const dataDir = dataFolder(true, password);
+      const result = runToExit(installedEnv(dataDir, 3226, role));
       const { fatal } = expectRefusal(result, 'installed-limited-role', dataDir);
-      expect(fatal, label).toContain(says);
+      expect(fatal, label).toContain(`${role} ${says}`);
       expect(result.output, label).toContain('file store opened');
-      // expectRefusal checked the owner's and the app's passwords never show; the test admin's
-      // is the test server's own (CI's is its user name), so it can't be told apart in a line.
       if (label === 'the owner') expect(fatal).toMatch(/and \d+ more objects it owns/);
     }
   });
@@ -470,7 +576,7 @@ describePg('the installed start', () => {
       try {
         const before = await schemaSnapshot();
         const dataDir = dataFolder();
-        const result = runToExit(installedEnv(dataDir, 3256));
+        const result = runToExit(installedEnv(dataDir, 3227));
         const { fatal } = expectRefusal(result, 'installed-schema-not-current', dataDir);
         expect(fatal, label).toContain(says);
         // Nothing migrated: the database is exactly as the start found it.
