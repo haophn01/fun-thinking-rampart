@@ -190,7 +190,7 @@ describe('the app role privilege matrix', () => {
     const publicTables = Object.keys(APP_ROLE_PRIVILEGES.public).sort();
     // Every table in the schema has an entry, and the matrix names no other table.
     expect(publicTables).toEqual([...TABLES.values()].sort());
-    expect(publicTables).toHaveLength(25);
+    expect(publicTables).toHaveLength(26);
     expect(Object.keys(APP_ROLE_PRIVILEGES).sort()).toEqual(['drizzle', 'public']);
     expect(APP_ROLE_PRIVILEGES.drizzle).toEqual({ __drizzle_migrations: ['SELECT'] });
     // The app reads every table, and audit_event is append-only.
@@ -242,6 +242,17 @@ describe('the app role privilege matrix', () => {
       .map((other) => `${other.file} ${other.call}`)
       .filter((call) => !NOT_THE_DATABASE.includes(call));
     expect(unplaced).toEqual([]);
+  });
+
+  it('ops_settings is granted select, insert and update only', () => {
+    expect(granted('ops_settings')).toEqual(['SELECT', 'INSERT', 'UPDATE']);
+    // Its one writer upserts (INSERT, then UPDATE on conflict) and never deletes: clearing the
+    // helper stores null.
+    const writes = scanApp().writes.filter((write) => write.table === 'ops_settings');
+    expect(writes.map((write) => `${write.file} ${write.privilege}`)).toEqual([
+      'src/ops/settings.ts INSERT',
+      'src/ops/settings.ts UPDATE',
+    ]);
   });
 
   it('the scanner sees aliases, namespaces, upserts, locking reads and raw SQL', () => {

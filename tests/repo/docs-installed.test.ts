@@ -110,7 +110,11 @@ describe('the installed-mode docs', () => {
     const { staticIds, runtimeIds } = definedInstalledRules();
     expect(runtimeIds).toEqual([
       'installed-data-dir',
+      'installed-key-unreadable',
       'installed-key-not-locked',
+      'installed-file-store',
+      'installed-database-password',
+      'installed-database-unreachable',
       'installed-limited-role',
       'installed-schema-not-current',
     ]);

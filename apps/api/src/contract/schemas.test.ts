@@ -102,10 +102,12 @@ describe('contract schemas', () => {
       invalid_mfa_code: 401,
       mfa_wrong_step: 409,
       file_refused: 415,
+      wizard_incomplete: 409,
+      trust_unavailable: 404,
     };
     expect(ERROR_CODES).toEqual(Object.keys(table));
     // sec-auth appends five codes, in this order, after the earlier ones.
-    expect(ERROR_CODES.slice(-10, -4)).toEqual([
+    expect(ERROR_CODES.slice(-12, -6)).toEqual([
       'provider_in_use',
       'password_too_common',
       'password_reused',
@@ -113,13 +115,15 @@ describe('contract schemas', () => {
       'session_locked',
       'notice_not_acknowledged',
     ]);
-    // sec-mfa appends three codes, in this order, then sec-integrity appends file_refused last.
-    expect(ERROR_CODES.slice(-4, -1)).toEqual([
+    // sec-mfa appends three codes, in this order, then sec-integrity appends file_refused.
+    expect(ERROR_CODES.slice(-6, -3)).toEqual([
       'mfa_required',
       'invalid_mfa_code',
       'mfa_wrong_step',
     ]);
-    expect(ERROR_CODES.at(-1)).toBe('file_refused');
+    expect(ERROR_CODES.at(-3)).toBe('file_refused');
+    // The installer's ops api appends two, last.
+    expect(ERROR_CODES.slice(-2)).toEqual(['wizard_incomplete', 'trust_unavailable']);
     expect(ERROR_STATUS.file_refused).toBe(415);
     expect([ERROR_STATUS.mfa_required, ERROR_STATUS.invalid_mfa_code]).toEqual([403, 401]);
     expect(ERROR_STATUS.mfa_wrong_step).toBe(409);
@@ -219,6 +223,9 @@ describe('contract schemas', () => {
       'auth.mfa_enrolled',
       'auth.mfa_verified',
       'user.mfa_reset',
+      'ops.helper_updated',
+      'ops.wizard_step_done',
+      'ops.wizard_finished',
     ]);
     expect(AUDIT_ENTITY_TYPES).toEqual([
       'user',
@@ -238,6 +245,7 @@ describe('contract schemas', () => {
       'ssp_revision',
       'ssp_approval',
       'settings',
+      'ops_settings',
     ]);
   });
 

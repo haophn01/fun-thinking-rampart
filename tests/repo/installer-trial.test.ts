@@ -476,7 +476,10 @@ describe.skipIf(process.platform !== 'win32')('the trial service program', () =>
   );
 });
 
-/** The installed start got past the data folder and the key, and stopped at the database. */
+/**
+ * The installed start got past the data folder, the key and the file store, and stopped at the
+ * database's password file: hold.mjs's scratch data folder has none (Setup's data step makes it).
+ */
 function expectStartedUpToTheDatabase(result: Record<string, unknown>): void {
   const report = JSON.stringify(result, null, 2);
   expect(result.exitCode, report).toBe(1);
@@ -485,8 +488,13 @@ function expectStartedUpToTheDatabase(result: Record<string, unknown>): void {
   // `file store opened` comes after the key is made, locked and checked (installed-start.ts).
   expect(messages, report).toContain('file store opened');
   expect(messages, report).toContain('api failed to start');
-  const fatal = lines.find((line) => line.msg === 'api failed to start');
-  expect(JSON.stringify(fatal)).not.toMatch(/installed-|SecretKeyFileError|KeyLockError/);
+  const fatal = JSON.stringify(lines.find((line) => line.msg === 'api failed to start'));
+  // Its one rule: the password file, missing, named by its path; no earlier rule broke.
+  expect(fatal, report).toContain('installed-database-password: the database password file ');
+  expect(fatal, report).toContain('database-password does not exist');
+  expect(fatal, report).not.toMatch(
+    /installed-(?:data-dir|key-unreadable|key-not-locked|file-store)|SecretKeyFileError|KeyLockError/,
+  );
   expect(result.keyExists, report).toBe(true);
 }
 

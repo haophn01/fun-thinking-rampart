@@ -34,6 +34,8 @@ export const ERROR_CODES = [
   'invalid_mfa_code',
   'mfa_wrong_step',
   'file_refused',
+  'wizard_incomplete',
+  'trust_unavailable',
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];
@@ -104,6 +106,10 @@ export const ERROR_STATUS = {
    * is `fileRefusedMessage(...)`; `details` follows `fileRefusedDetailsSchema`.
    */
   file_refused: 415,
+  /** Finishing the wizard before every step is done; `details.steps` lists the steps left. */
+  wizard_incomplete: 409,
+  /** A trust download while Rampart isn't installed, or its root isn't ready yet. */
+  trust_unavailable: 404,
 } as const satisfies Record<ErrorCode, number>;
 
 /** The fixed message the api sends, and the web may show as is, for these codes. */

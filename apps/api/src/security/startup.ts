@@ -20,6 +20,12 @@ function databaseOnThisComputer(databaseUrl: string): boolean {
   return target !== null && isLoopbackHost(target.host);
 }
 
+/** Whether a DATABASE_URL carries a password; an empty one is none. */
+function databaseUrlHasPassword(databaseUrl: string): boolean {
+  const { target } = readDatabaseUrl(databaseUrl);
+  return target !== null && target.password !== '';
+}
+
 /** A rule `assertSafeStartup` enforces, with what the operator reads when it breaks. */
 interface StartupRule {
   id: string;
@@ -136,6 +142,15 @@ const STARTUP_RULES: readonly StartupRule[] = [
     broken: (config) => config.installed && config.secretKeyHex !== null,
     explain:
       'INSTALLED=true refuses RAMPART_SECRET_KEY: the key lives in its locked file under RAMPART_DATA_DIR, never in a setting; unset RAMPART_SECRET_KEY',
+  },
+  {
+    // The same reason: the service's settings are readable beside the locked files. The installed
+    // start reads the password from `<dataDir>\key\database-password` (installed-start.ts).
+    id: 'installed-database-url-no-password',
+    broken: (config) =>
+      config.installed && config.databaseUrl !== null && databaseUrlHasPassword(config.databaseUrl),
+    explain:
+      'INSTALLED=true refuses a password in DATABASE_URL: the database password lives in its locked file, key\\database-password under RAMPART_DATA_DIR, never in a setting; remove the password from DATABASE_URL',
   },
   {
     id: 'installed-no-object-store',

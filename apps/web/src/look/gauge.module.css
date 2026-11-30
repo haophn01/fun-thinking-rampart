@@ -1,0 +1,106 @@
+/* Look B's small pieces with no stylesheet of their own: IT details and numbered steps. */
+
+/* ---- Details for your IT helper ---------------------------------------------------------- */
+
+.itDetails {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  min-width: 0;
+  width: 100%;
+}
+
+/* A plain underlined line, still a 44 px target. */
+.itToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--rp-control-min);
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  font-family: var(--rp-font-body);
+  font-size: var(--rp-text-body);
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-thickness: var(--rp-rule);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.itMark {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: var(--rp-rule) solid var(--rp-ink);
+  font-family: var(--rp-font-mono);
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* The details sit on Sheet in Space Mono, and long paths wrap instead of widening the page. */
+.itPanel {
+  width: 100%;
+  min-width: 0;
+  padding: 12px 16px;
+  border: var(--rp-rule) solid var(--rp-ink);
+  background: var(--rp-sheet);
+  color: var(--rp-ink);
+  font-family: var(--rp-font-mono);
+  font-size: var(--rp-text-mono);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.itPanel[hidden] {
+  display: none;
+}
+
+.itPanel ul,
+.itPanel ol {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* ---- Numbered steps ------------------------------------------------------------------------ */
+
+.steps {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+/* The balloon, as on an inspected drawing (SectionLabel's). */
+.balloon {
+  display: inline-grid;
+  place-items: center;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 6px;
+  border: var(--rp-rule) solid var(--rp-ink);
+  border-radius: 16px;
+  font-family: var(--rp-font-mono);
+  font-size: var(--rp-text-mono);
+  font-weight: 700;
+}
+
+.stepText {
+  padding-top: 4px;
+  font-size: var(--rp-text-body);
+  line-height: 1.45;
+  overflow-wrap: break-word;
+}

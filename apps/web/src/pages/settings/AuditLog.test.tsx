@@ -266,21 +266,39 @@ describe('AuditLog', () => {
       'auth.mfa_verified': 'Two-step sign-in verified',
       'user.mfa_reset': 'Two-step sign-in reset',
     };
-    expect(AUDIT_ACTIONS.slice(-Object.keys(secMfa).length)).toEqual(Object.keys(secMfa));
+    // The installer's ops api appends three actions after those, and one entity last.
+    const installer = {
+      'ops.helper_updated': 'Helper changed',
+      'ops.wizard_step_done': 'Setup step done',
+      'ops.wizard_finished': 'Setup finished',
+    };
+    const installerEntities = { ops_settings: 'Setup settings' };
+    expect(AUDIT_ACTIONS.slice(-Object.keys(installer).length)).toEqual(Object.keys(installer));
+    expect(ordered(AUDIT_ACTIONS, Object.keys(secMfa))).toEqual(Object.keys(secMfa));
+    expect(AUDIT_ACTIONS.indexOf('user.mfa_reset') + 1).toBe(
+      AUDIT_ACTIONS.indexOf('ops.helper_updated'),
+    );
     expect(ordered(AUDIT_ACTIONS, Object.keys(secAuth))).toEqual(Object.keys(secAuth));
     expect(AUDIT_ACTIONS.indexOf('settings.updated') + 1).toBe(
       AUDIT_ACTIONS.indexOf('auth.mfa_enrolled'),
     );
-    expect(AUDIT_ENTITY_TYPES.slice(-Object.keys(secAuthEntities).length)).toEqual(
-      Object.keys(secAuthEntities),
+    expect(AUDIT_ENTITY_TYPES.slice(-Object.keys(installerEntities).length)).toEqual(
+      Object.keys(installerEntities),
+    );
+    expect(AUDIT_ENTITY_TYPES.indexOf('settings') + 1).toBe(
+      AUDIT_ENTITY_TYPES.indexOf('ops_settings'),
     );
     expect(ordered(AUDIT_ACTIONS, Object.keys(added))).toEqual(Object.keys(added));
     expect(ordered(AUDIT_ENTITY_TYPES, Object.keys(addedEntities))).toEqual(
       Object.keys(addedEntities),
     );
-    for (const [action, label] of Object.entries({ ...added, ...secAuth, ...secMfa }))
+    for (const [action, label] of Object.entries({ ...added, ...secAuth, ...secMfa, ...installer }))
       expect(actions[action], action).toBe(label);
-    for (const [type, label] of Object.entries({ ...addedEntities, ...secAuthEntities })) {
+    for (const [type, label] of Object.entries({
+      ...addedEntities,
+      ...secAuthEntities,
+      ...installerEntities,
+    })) {
       expect(entities[type], type).toBe(label);
     }
     expect(actions['system_profile.updated']).toBe('System profile changed');

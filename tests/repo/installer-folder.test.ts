@@ -3,13 +3,16 @@
 // with RAMPART_PACKAGE_DIR set to the folder (installer/out/Rampart), and never installs a
 // service: WinSW is asked only for its version, from a copy in a temp folder. The local case runs
 // the server as the Postgres superuser; the installed case does what Setup will (provision.js,
-// then migrate.js --app-role, then install.json) and runs it in installed mode on the app role.
+// then migrate.js --app-role, then install.json and the locked database password file) and runs
+// it in installed mode on the app role, with no password in DATABASE_URL.
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import {
+  closeSync,
   copyFileSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   readdirSync,
   rmSync,
@@ -21,7 +24,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { base32Decode } from '../../apps/api/src/auth/mfa/base32.ts';
 import { totpAt } from '../../apps/api/src/auth/mfa/totp.ts';
 import { CSRF_HEADER } from '../../apps/api/src/contract/common.ts';
-import { checkKeyFileLocked } from '../../apps/api/src/security/key-acl.ts';
+import { checkKeyFileLocked, lockKeyFile } from '../../apps/api/src/security/key-acl.ts';
 import { parseComponents } from '../../installer/fetch.ts';
 
 const root = join(import.meta.dirname, '..', '..');
@@ -429,11 +432,19 @@ describe.skipIf(!runs)('the assembled app folder', () => {
         join(dataDir, 'config', 'install.json'),
         `${JSON.stringify({ schema: 1, dataDir })}\n`,
       );
+      // The app role's password in its file, as Setup makes it: empty, locked, then written.
+      // This account stands in for the service's.
+      const passwordFile = join(dataDir, 'key', 'database-password');
+      mkdirSync(join(dataDir, 'key'));
+      closeSync(openSync(passwordFile, 'wx'));
+      lockKeyFile(passwordFile);
+      writeFileSync(passwordFile, `${appPassword}\n`);
       const temp = join(work, 'temp');
       mkdirSync(temp);
 
-      // server.js in installed mode, as the app role. A service's environment has its own temp
-      // folder (the key's lock writes a scratch file there), and nothing else of this shell's.
+      // server.js in installed mode, as the app role, its password only in the file. A service's
+      // environment has its own temp folder (the key's lock writes a scratch file there), and
+      // nothing else of this shell's.
       const base = `http://127.0.0.1:${String(installedPort)}`;
       expect(await answers(`${base}/api/health`), `something already answers on ${base}`).toBe(
         false,
@@ -447,7 +458,7 @@ describe.skipIf(!runs)('the assembled app folder', () => {
           RAMPART_DATA_DIR: dataDir,
           SERVE_WEB: 'true',
           API_PORT: String(installedPort),
-          DATABASE_URL: url('rampart_app', appPassword, 'rampart'),
+          DATABASE_URL: `postgres://rampart_app@127.0.0.1:${String(pgPort)}/rampart`,
         },
         base,
         work,

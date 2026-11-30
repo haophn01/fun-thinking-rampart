@@ -1,0 +1,1095 @@
+// Setup's data steps (installer/setup/data-folder.ts and database.ts), run as Setup runs them:
+// `node <file>.ts <command> --data-dir <dir> …`, on folders this file makes in the temp folder,
+// never anything else. The ACL tests need Windows; the database tests also need the assembled app
+// folder (RAMPART_PACKAGE_DIR, from `node installer/assemble.ts`), whose initdb, pg_ctl, psql,
+// provision.js and migrate.js they run, with a cluster on 127.0.0.1:5463.
+//
+// Who stands in for whom: the service accounts are arguments, and here this account plays each
+// one that must really work (Postgres runs as this account), while the ACL test uses accounts
+// that exist on every Windows (TrustedInstaller, LOCAL SERVICE, NETWORK SERVICE) so the three are
+// told apart. Administrators is the real group when the run is elevated (always on CI's runner);
+// an unelevated run can't open an Administrators-only file, so there this account stands in for
+// it too (`--administrators`), and the ACLs are checked against that.
+import { spawnSync } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, win32 } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { checkKeyFileLocked } from '../../apps/api/src/security/key-acl.ts';
+import {
+  runDataFolder,
+  runTool,
+  virtualAccountSid,
+  type RunTool,
+} from '../../installer/setup/data-folder.ts';
+import { ensurePasswordFile, runDatabase } from '../../installer/setup/database.ts';
+
+const root = join(import.meta.dirname, '..', '..');
+const onWindows = process.platform === 'win32';
+const packageDir = process.env.RAMPART_PACKAGE_DIR ?? '';
+const withPackage = onWindows && packageDir !== '';
+const onCiWindows = process.env.CI === 'true' && process.env.RUNNER_OS === 'Windows';
+/** Q1's scratch Postgres port (the sprint's port table). */
+const PG_PORT = 5463;
+const SPAWNED = { timeout: 180_000 };
+
+const script = (name: string) => join(root, 'installer', 'setup', name);
+const sys = (name: string) => win32.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', name);
+const pg = (tool: string) => join(packageDir, 'pgsql', 'bin', `${tool}.exe`);
+
+const ADMINISTRATORS = 'S-1-5-32-544';
+const SYSTEM = 'S-1-5-18';
+const LOCAL_SERVICE = 'S-1-5-19';
+const NETWORK_SERVICE = 'S-1-5-20';
+const NEVER = ['S-1-1-0', 'S-1-5-11', 'S-1-5-32-545'];
+const MASK = { R: 0x120089, RX: 0x1200a9, M: 0x1301bf, F: 0x1f01ff } as const;
+const PASSWORD = /^[A-Za-z0-9]{48}$/;
+
+// ---------- this account ----------
+
+function whoami(args: string[]): string {
+  const result = spawnSync(sys('whoami.exe'), args, { encoding: 'latin1', windowsHide: true });
+  expect(result.status, result.stderr).toBe(0);
+  return result.stdout;
+}
+const me = onWindows
+  ? (/"(S-1-[\d-]+)"\s*$/.exec(whoami(['/user', '/fo', 'csv', '/nh']).trim())?.[1] ?? '')
+  : '';
+/** An elevated token carries the High (or System) mandatory level. */
+const elevated = onWindows && /S-1-16-(12288|16384)/.test(whoami(['/groups', '/fo', 'csv', '/nh']));
+const admins = elevated ? ADMINISTRATORS : me;
+const adminArgs = elevated ? [] : ['--administrators', me];
+
+// ---------- reading ACLs by SID ----------
+
+const ALIASES: Record<string, string> = {
+  BA: ADMINISTRATORS,
+  SY: SYSTEM,
+  LS: LOCAL_SERVICE,
+  NS: NETWORK_SERVICE,
+  BU: 'S-1-5-32-545',
+  WD: 'S-1-1-0',
+  AU: 'S-1-5-11',
+  CO: 'S-1-3-0',
+};
+const BITS: Record<string, number> = { FA: MASK.F, FR: MASK.R, FW: 0x120116, FX: 0x1200a0 };
+
+interface Entry {
+  type: string;
+  flags: string;
+  mask: number;
+  sid: string;
+}
+
+function sddlOf(path: string): string {
+  const folder = mkdtempSync(join(tmpdir(), 'rampart-q1-sddl-'));
+  try {
+    const out = join(folder, 'acl');
+    const result = spawnSync(sys('icacls.exe'), [path, '/save', out], { windowsHide: true });
+    expect(result.status, `icacls /save ${path}`).toBe(0);
+    return (
+      readFileSync(out)
+        .toString('utf16le')
+        .replace(/^\uFEFF/, '')
+        .split(/\r?\n/)[1] ?? ''
+    ).trim();
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+function dacl(path: string): { protected: boolean; entries: Entry[] } {
+  const sddl = sddlOf(path);
+  const head = /D:([A-Z]*)/.exec(sddl);
+  expect(head, sddl).not.toBeNull();
+  const entries = [
+    ...sddl.matchAll(/\(([^;()]*);([^;()]*);([^;()]*);[^;()]*;[^;()]*;([^;()]*)\)/g),
+  ].map(([, type = '', flags = '', rights = '', sid = '']) => {
+    const pairs = flags.match(/../g) ?? [];
+    const mask = /^0x/i.test(rights) ? Number.parseInt(rights, 16) : (BITS[rights] ?? -1);
+    let who = ALIASES[sid] ?? sid;
+    if (sid === 'LA') who = me.replace(/-\d+$/, '-500');
+    return { type, flags: pairs.sort().join(''), mask, sid: who };
+  });
+  return { protected: head?.[1]?.includes('P') ?? false, entries };
+}
+
+/** `sid flags mask` lines, sorted: how two ACLs are compared. */
+function described(entries: readonly Entry[]): string[] {
+  return entries.map((e) => `${e.type} ${e.sid} ${e.flags || '-'} 0x${e.mask.toString(16)}`).sort();
+}
+
+const all = (sid: string, rights: keyof typeof MASK): Entry => ({
+  type: 'A',
+  flags: 'CIOI',
+  mask: MASK[rights],
+  sid,
+});
+const here = (sid: string, rights: keyof typeof MASK): Entry => ({
+  type: 'A',
+  flags: '',
+  mask: MASK[rights],
+  sid,
+});
+
+/** The contract's table, for these stand-ins. */
+function contractAcls(rampart: string, postgres: string, caddy: string): Record<string, Entry[]> {
+  const base = [all(admins, 'F'), all(SYSTEM, 'F')];
+  const config = [...base, all(rampart, 'R'), all(caddy, 'R')];
+  const services = { Rampart: rampart, RampartPostgres: postgres, RampartCaddy: caddy };
+  const table: Record<string, Entry[]> = {
+    '.': [...base, here(rampart, 'RX'), here(postgres, 'RX'), here(caddy, 'RX')],
+    data: [...base, all(postgres, 'M')],
+    files: [...base, all(rampart, 'M')],
+    key: [...base, all(rampart, 'M')],
+    'key\\setup': [all(admins, 'F')],
+    config,
+    'config\\trust': config,
+    caddy: [...base, all(caddy, 'M')],
+    logs: base,
+    temp: base,
+  };
+  for (const [id, sid] of Object.entries(services)) {
+    table[`logs\\${id}`] = [...base, all(sid, 'M')];
+    table[`temp\\${id}`] = [...base, all(sid, 'M')];
+  }
+  return table;
+}
+
+// ---------- folders and runs ----------
+
+const cleanups: (() => void)[] = [];
+afterEach(() => {
+  // Every cleanup runs, newest first (a cluster stops before its folders go), even after one fails.
+  const failed: unknown[] = [];
+  for (const cleanup of cleanups.splice(0).reverse()) {
+    try {
+      cleanup();
+    } catch (error) {
+      failed.push(error);
+    }
+  }
+  if (failed.length > 0) throw failed[0];
+});
+
+function tempDir(label: string): string {
+  const dir = mkdtempSync(join(tmpdir(), `rampart-q1-${label}-`));
+  cleanups.push(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+  return dir;
+}
+
+function writeInstall(dataDir: string, record: Record<string, unknown>): string {
+  mkdirSync(join(dataDir, 'config'), { recursive: true });
+  const path = join(dataDir, 'config', 'install.json');
+  writeFileSync(path, `${JSON.stringify(record, null, 2)}\n`);
+  return path;
+}
+
+/** Windows' own folders on PATH and the temp folder, never a PG* or DATABASE_* variable. */
+function baseEnv(): NodeJS.ProcessEnv {
+  const windows = process.env.SystemRoot ?? 'C:\\Windows';
+  return {
+    SystemRoot: windows,
+    PATH: `${join(windows, 'System32')};${windows}`,
+    TEMP: tmpdir(),
+    TMP: tmpdir(),
+  };
+}
+
+/** `node <file> …` as Setup runs it: the folder's node.exe when there is one. */
+function step(file: string, args: string[]) {
+  const node = withPackage ? join(packageDir, 'node', 'node.exe') : process.execPath;
+  const result = spawnSync(node, [script(file), ...args], {
+    env: baseEnv(),
+    encoding: 'utf8',
+    timeout: 170_000,
+    windowsHide: true,
+  });
+  return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
+function sha256(path: string): string {
+  return createHash('sha256').update(readFileSync(path)).digest('hex');
+}
+
+/** Every file under `dir` and its SHA-256. */
+function tree(dir: string, at = ''): Record<string, string> {
+  const found: Record<string, string> = {};
+  for (const entry of readdirSync(join(dir, at), { withFileTypes: true })) {
+    const path = at === '' ? entry.name : `${at}/${entry.name}`;
+    if (entry.isDirectory()) Object.assign(found, tree(dir, path));
+    else found[path] = sha256(join(dir, path));
+  }
+  return found;
+}
+
+// ---------- the data folder ----------
+
+describe.runIf(onWindows)('data-folder.ts acl', () => {
+  // Accounts every Windows has, standing in for the three services, so each is told apart.
+  const rampartAccount = 'NT SERVICE\\TrustedInstaller';
+  const rampart = virtualAccountSid('TrustedInstaller');
+  const standIns = [
+    '--rampart',
+    rampartAccount,
+    '--postgres',
+    LOCAL_SERVICE,
+    '--caddy',
+    NETWORK_SERVICE,
+  ];
+
+  it("the data folder gets exactly the contract's ACLs", SPAWNED, () => {
+    if (onCiWindows) expect(elevated, "CI's runner runs elevated").toBe(true);
+    // The virtual account's SID is the one Windows itself gives the service.
+    const shown = spawnSync(sys('sc.exe'), ['showsid', 'TrustedInstaller'], { encoding: 'latin1' });
+    expect(shown.stdout).toContain(rampart);
+    expect(virtualAccountSid('Rampart')).toBe(
+      'S-1-5-80-1434577199-3492376752-224043170-21764410-2736751054',
+    );
+
+    const dataDir = tempDir('acl');
+    writeInstall(dataDir, { schema: 1, dataDir });
+    // Files that are there before: the cluster, a stored file, a log.
+    mkdirSync(join(dataDir, 'data', 'base'), { recursive: true });
+    mkdirSync(join(dataDir, 'files', 'ab'), { recursive: true });
+    mkdirSync(join(dataDir, 'logs', 'Rampart'), { recursive: true });
+    const sentinels = ['data/base/1', 'files/ab/cdef', 'logs/Rampart/rampart.out.log'];
+    for (const path of sentinels) writeFileSync(join(dataDir, path), randomBytes(64));
+    const before = Object.fromEntries(sentinels.map((path) => [path, sha256(join(dataDir, path))]));
+
+    const first = step('data-folder.ts', ['acl', '--data-dir', dataDir, ...standIns, ...adminArgs]);
+    expect(first.stderr).toBe('');
+    expect(first.status, first.stdout).toBe(0);
+
+    const table = contractAcls(rampart, LOCAL_SERVICE, NETWORK_SERVICE);
+    const sddls: Record<string, string> = {};
+    for (const [path, wanted] of Object.entries(table)) {
+      const full = path === '.' ? dataDir : join(dataDir, path);
+      const found = dacl(full);
+      expect(found.protected, `${path} is protected`).toBe(true);
+      expect(described(found.entries), path).toEqual(described(wanted));
+      for (const entry of found.entries)
+        expect(NEVER, `${path} ${entry.sid}`).not.toContain(entry.sid);
+      sddls[path] = sddlOf(full);
+    }
+    // The files there before keep their bytes, and only inherit: no Users, Everyone or AU.
+    for (const path of sentinels) {
+      expect(sha256(join(dataDir, path)), path).toBe(before[path]);
+      const found = dacl(join(dataDir, path));
+      expect(
+        found.entries.every((entry) => entry.flags.includes('ID')),
+        path,
+      ).toBe(true);
+      for (const entry of found.entries)
+        expect(NEVER, `${path} ${entry.sid}`).not.toContain(entry.sid);
+    }
+    expect(described(dacl(join(dataDir, 'data/base/1')).entries)).toContain(
+      `A ${LOCAL_SERVICE} ID 0x${MASK.M.toString(16)}`,
+    );
+
+    // A rerun gives the same SDDL everywhere and keeps every file.
+    const again = step('data-folder.ts', ['acl', '--data-dir', dataDir, ...standIns, ...adminArgs]);
+    expect(again.status, again.stderr).toBe(0);
+    for (const path of Object.keys(table)) {
+      expect(sddlOf(path === '.' ? dataDir : join(dataDir, path)), path).toBe(sddls[path]);
+    }
+    for (const path of sentinels) expect(sha256(join(dataDir, path)), path).toBe(before[path]);
+  });
+
+  it('acl changes nothing for a folder Setup did not record, or a link out of it', SPAWNED, () => {
+    const run = (dataDir: string) =>
+      step('data-folder.ts', ['acl', '--data-dir', dataDir, ...standIns, ...adminArgs]);
+    const expectRefused = (result: ReturnType<typeof run>, words: RegExp) => {
+      expect(result.status).toBe(1);
+      const [first = ''] = result.stderr.split(/\r?\n/);
+      expect(first).toMatch(/^rampart-setup data-folder\.ts acl: /);
+      expect(first).toMatch(words);
+      expect(result.stderr).toMatch(/\nDetails: /);
+    };
+
+    // No install.json, one that isn't JSON, and one naming another folder.
+    const bare = tempDir('acl-bare');
+    mkdirSync(join(bare, 'data'));
+    const bareSddl = sddlOf(join(bare, 'data'));
+    expectRefused(run(bare), /run Setup again/);
+    mkdirSync(join(bare, 'config'));
+    writeFileSync(join(bare, 'config', 'install.json'), '{ not json');
+    expectRefused(run(bare), /run Setup again/);
+    writeInstall(bare, { schema: 1, dataDir: 'C:\\ProgramData\\Rampart' });
+    expectRefused(run(bare), /isn't the one Setup recorded/);
+    expect(sddlOf(join(bare, 'data'))).toBe(bareSddl);
+    expect(existsSync(join(bare, 'files'))).toBe(false);
+
+    // A junction where a folder belongs would carry the ACL out of the data folder.
+    const outside = tempDir('acl-outside');
+    const outsideSddl = sddlOf(outside);
+    const linked = tempDir('acl-linked');
+    writeInstall(linked, { schema: 1, dataDir: linked });
+    symlinkSync(outside, join(linked, 'files'), 'junction');
+    cleanups.push(() => {
+      unlinkSync(join(linked, 'files'));
+    });
+    expectRefused(run(linked), /protect Rampart's data folder/);
+    expect(sddlOf(outside)).toBe(outsideSddl);
+    expect(sddlOf(linked)).not.toMatch(/^D:P/);
+
+    // Not a plain absolute path, a drive's root, or Everyone as an account.
+    for (const dir of ['data', 'C:\\', `${linked}\\..\\x`]) {
+      expectRefused(run(dir), /wrong way/);
+    }
+    const everyone = step('data-folder.ts', [
+      'acl',
+      '--data-dir',
+      linked,
+      '--rampart',
+      'S-1-1-0',
+      ...adminArgs,
+    ]);
+    expectRefused(everyone, /wrong way/);
+  });
+});
+
+// ---------- the data folder, against icacls as Windows behaves ----------
+
+/** An SDDL's entries, its aliases (and `LA`, `LG` in `account`'s domain) as SIDs. */
+function entriesOf(sddl: string, account: string): Entry[] {
+  const domain = account.replace(/-\d+$/, '');
+  const relative: Record<string, string> = { LA: `${domain}-500`, LG: `${domain}-501` };
+  return [...sddl.matchAll(/\(([^;()]*);([^;()]*);([^;()]*);;;([^;()]*)\)/g)].map(
+    ([, type = '', flags = '', rights = '', sid = '']) => ({
+      type,
+      flags: (flags.match(/../g) ?? []).sort().join(''),
+      mask: rights === 'FA' ? MASK.F : Number.parseInt(rights, 16),
+      sid: relative[sid] ?? ALIASES[sid] ?? sid,
+    }),
+  );
+}
+
+/**
+ * A machine's ACLs, kept by path, with a whoami and an icacls that read and change them as the
+ * real ones do: `/save` writes SDDL (the RID-500 account as `LA`), each option applies in the
+ * order given, and `/grant:r` replaces only the account's explicit entry of the same scope.
+ */
+function fakeWindows(account: string, fresh: (path: string) => string) {
+  const domain = account.replace(/-\d+$/, '');
+  const written = (sid: string) =>
+    sid === `${domain}-500` ? 'LA' : sid === `${domain}-501` ? 'LG' : sid;
+  const RIGHTS: Record<string, number> = { F: MASK.F, M: MASK.M, RX: MASK.RX, R: MASK.R };
+  const acls = new Map<string, { protected: boolean; entries: Entry[] }>();
+  const aclOf = (path: string) => {
+    const key = path.toLowerCase();
+    let acl = acls.get(key);
+    if (acl === undefined) {
+      const sddl = fresh(path);
+      acl = { protected: /^D:P/.test(sddl), entries: entriesOf(sddl, account) };
+      acls.set(key, acl);
+    }
+    return acl;
+  };
+  const sddlOfAcl = (acl: { protected: boolean; entries: Entry[] }) =>
+    `D:${acl.protected ? 'PAI' : 'AI'}${acl.entries
+      .map(({ type, flags, mask, sid }) => {
+        const rights = mask === MASK.F ? 'FA' : `0x${mask.toString(16)}`;
+        return `(${type};${flags};${rights};;;${written(sid)})`;
+      })
+      .join('')}`;
+  const calls: string[][] = [];
+  const run: RunTool = (file, args) => {
+    const ok = (stdout = '') => ({ status: 0, stdout, stderr: '' });
+    const tool = win32.basename(file).toLowerCase();
+    if (tool === 'whoami.exe') {
+      expect(args).toEqual(['/user', '/fo', 'csv', '/nh']);
+      return ok(`"shop\\administrator","${account}"\r\n`);
+    }
+    expect(tool).toBe('icacls.exe');
+    calls.push([...args]);
+    const [path = '', ...ops] = args;
+    const acl = aclOf(path);
+    if (ops[0] === '/save') {
+      const name = win32.basename(path);
+      writeFileSync(ops[1] ?? '', Buffer.from(`${name}\r\n${sddlOfAcl(acl)}\r\n`, 'utf16le'));
+      return ok();
+    }
+    let mode = '';
+    for (const op of ops) {
+      if (op.startsWith('/')) {
+        mode = op;
+        if (op === '/inheritance:r') {
+          acl.protected = true;
+          acl.entries = acl.entries.filter(({ flags }) => !flags.includes('ID'));
+        } else expect(['/grant:r', '/remove', '/remove:g', '/remove:d']).toContain(op);
+        continue;
+      }
+      if (mode === '/grant:r') {
+        const [, sid = '', inherit = '', rights = ''] =
+          /^\*(S-1-[\d-]+):((?:\(OI\)\(CI\))?)\(([A-Z]+)\)$/.exec(op) ?? [];
+        expect(RIGHTS[rights], op).toBeDefined();
+        const flags = inherit === '' ? '' : 'CIOI';
+        acl.entries = acl.entries.filter(
+          (e) => !(e.sid === sid && e.type === 'A' && e.flags === flags),
+        );
+        acl.entries.push({ type: 'A', flags, mask: RIGHTS[rights] ?? 0, sid });
+      } else {
+        const sid = /^\*(S-1-[\d-]+)$/.exec(op)?.[1];
+        expect(sid, op).toBeDefined();
+        const types = mode === '/remove:g' ? ['A'] : mode === '/remove:d' ? ['D'] : ['A', 'D'];
+        acl.entries = acl.entries.filter(
+          (e) => !(e.sid === sid && types.includes(e.type) && !e.flags.includes('ID')),
+        );
+      }
+    }
+    return ok('processed file\r\nSuccessfully processed 1 files; Failed processing 0 files');
+  };
+  return { run, calls, sddl: (path: string) => sddlOfAcl(aclOf(path)) };
+}
+
+describe.runIf(onWindows)('data-folder.ts acl, on any Windows', () => {
+  it("removes every entry outside the table, however it got there, and keeps the table's", () => {
+    // Setup runs as the built-in Administrator (RID 500, which SDDL writes `LA`), here also
+    // playing each service. Under a folder whose own ACL isn't auto-inherited (CI's temp folder
+    // is one), Windows gives each new folder explicit (OI)(CI) entries, not inherited ones; and
+    // the data folder also holds an explicit this-folder-only entry for Administrators.
+    const account = 'S-1-5-21-1111111111-2222222222-3333333333-500';
+    const dataDir = tempDir('acl-legacy');
+    writeInstall(dataDir, { schema: 1, dataDir });
+    const legacy = '(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;LA)';
+    const windows = fakeWindows(account, (path) =>
+      path === dataDir ? `D:${legacy}(A;;FA;;;BA)` : `D:${legacy}`,
+    );
+    const lines: string[] = [];
+    const io = {
+      run: windows.run,
+      out: (line: string) => lines.push(line),
+      err: (line: string) => lines.push(line),
+    };
+    const argv = ['acl', '--data-dir', dataDir, '--rampart', account, '--postgres', account];
+    argv.push('--caddy', account);
+    const code = runDataFolder(argv, io);
+    expect(lines.join('\n')).toMatch(/^rampart-setup data-folder\.ts acl: protected 16 folders/);
+    expect(code).toBe(0);
+
+    // Each folder holds exactly the table's entries for these accounts, protected, with the real
+    // Administrators group (the run is as Setup's, elevated).
+    const table = Object.entries(contractAcls(account, account, account));
+    const sddls: Record<string, string> = {};
+    for (const [path, wanted] of table) {
+      const sddl = windows.sddl(path === '.' ? dataDir : join(dataDir, path));
+      expect(sddl, path).toMatch(/^D:P/);
+      const want = wanted.map((e) => (e.sid === admins ? { ...e, sid: ADMINISTRATORS } : e));
+      // One account in three parts holds each entry once.
+      expect(described(entriesOf(sddl, account)), path).toEqual([...new Set(described(want))]);
+      sddls[path] = described(entriesOf(sddl, account)).join(' ');
+    }
+
+    // A rerun finds nothing more to change, and changes nothing.
+    const before = windows.calls.length;
+    expect(runDataFolder(argv, io)).toBe(0);
+    for (const [path] of table) {
+      const sddl = windows.sddl(path === '.' ? dataDir : join(dataDir, path));
+      expect(described(entriesOf(sddl, account)).join(' '), path).toBe(sddls[path]);
+    }
+    const changes = windows.calls.slice(before).filter((args) => args[1] !== '/save');
+    expect(changes.every((args) => args[1] === '/inheritance:r')).toBe(true);
+  });
+});
+
+// ---------- the password files ----------
+
+describe.runIf(onWindows)('password files', () => {
+  it('each password is written only into a locked file', SPAWNED, () => {
+    const folder = tempDir('pw');
+    // What the lock call saw: the file must still be empty when icacls locks it.
+    const seen: { path: string; size: number }[] = [];
+    const watching: RunTool = (file, args, options) => {
+      if (file.toLowerCase().endsWith('icacls.exe') && args.includes('/inheritance:r')) {
+        const path = args[0] ?? '';
+        seen.push({ path, size: statSync(path).size });
+      }
+      return runTool(file, args, options);
+    };
+
+    // The app's file: this account reads it (as the Rampart service will), with Administrators.
+    const appPath = join(folder, 'database-password');
+    const app = ensurePasswordFile(
+      appPath,
+      [
+        { sid: me, rights: 'R' },
+        { sid: admins, rights: 'F' },
+      ],
+      watching,
+      me,
+    );
+    expect(app.created).toBe(true);
+    expect(app.password).toMatch(PASSWORD);
+    expect(readFileSync(appPath, 'utf8')).toBe(app.password);
+    expect(checkKeyFileLocked(appPath)).toEqual({ ok: true });
+    const appAcl = dacl(appPath);
+    expect(appAcl.protected).toBe(true);
+    expect(
+      appAcl.entries.every(
+        (entry) => entry.type === 'A' && (entry.sid === me || entry.sid === admins),
+      ),
+    ).toBe(true);
+
+    // A setup file: Administrators only.
+    const setupPath = join(folder, 'database-owner-password');
+    const owner = ensurePasswordFile(setupPath, [{ sid: admins, rights: 'F' }], watching, me);
+    expect(owner.created).toBe(true);
+    expect(owner.password).toMatch(PASSWORD);
+    expect(owner.password).not.toBe(app.password);
+    const setupAcl = dacl(setupPath);
+    expect(setupAcl.protected).toBe(true);
+    expect(described(setupAcl.entries)).toEqual(described([here(admins, 'F')]));
+
+    // Each lock happened on an empty file, and no temp name is left behind.
+    expect(seen.length).toBeGreaterThanOrEqual(2);
+    for (const { path, size } of seen) expect(size, path).toBe(0);
+    expect(readdirSync(folder).sort()).toEqual(['database-owner-password', 'database-password']);
+
+    // An existing file is kept byte for byte, with its own ACL.
+    const appSddl = sddlOf(appPath);
+    const kept = ensurePasswordFile(
+      appPath,
+      [
+        { sid: me, rights: 'R' },
+        { sid: admins, rights: 'F' },
+      ],
+      watching,
+      me,
+    );
+    expect(kept).toEqual({ created: false, password: app.password });
+    expect(readFileSync(appPath, 'utf8')).toBe(app.password);
+    expect(sddlOf(appPath)).toBe(appSddl);
+
+    // A lock that fails leaves no file at all.
+    const failing: RunTool = (file, args, options) =>
+      file.toLowerCase().endsWith('icacls.exe') && args.includes('/inheritance:r')
+        ? { status: 5, stdout: '', stderr: 'Access is denied.' }
+        : runTool(file, args, options);
+    expect(() =>
+      ensurePasswordFile(
+        join(folder, 'database-admin-password'),
+        [{ sid: admins, rights: 'F' }],
+        failing,
+        me,
+      ),
+    ).toThrow();
+    expect(readdirSync(folder).sort()).toEqual(['database-owner-password', 'database-password']);
+  });
+});
+
+// ---------- the cluster, roles and password files, on the folder's Postgres ----------
+
+interface Install {
+  dataDir: string;
+  installPath: string;
+  stop: () => void;
+}
+
+/** A data folder Setup recorded, with the contract's ACLs (this account as every service). */
+function preparedFolder(label: string, record: Record<string, unknown> = {}): Install {
+  const dataDir = tempDir(label);
+  const installPath = writeInstall(dataDir, {
+    schema: 1,
+    dataDir,
+    version: '1.0.0',
+    ports: { https: 443, app: 41080, postgres: PG_PORT },
+    ...record,
+  });
+  const acl = step('data-folder.ts', [
+    'acl',
+    '--data-dir',
+    dataDir,
+    '--rampart',
+    me,
+    '--postgres',
+    me,
+    '--caddy',
+    me,
+    ...adminArgs,
+  ]);
+  expect(acl.status, acl.stderr).toBe(0);
+  const cluster = join(dataDir, 'data');
+  const stop = () => {
+    if (!existsSync(join(cluster, 'postmaster.pid'))) return;
+    spawnSync(pg('pg_ctl'), ['-D', cluster, '-m', 'fast', '-w', 'stop'], {
+      env: baseEnv(),
+      stdio: 'ignore',
+      timeout: 90_000,
+    });
+  };
+  cleanups.push(stop);
+  return { dataDir, installPath, stop };
+}
+
+function startCluster(install: Install, log: string): void {
+  const start = spawnSync(
+    pg('pg_ctl'),
+    ['-D', join(install.dataDir, 'data'), '-l', log, '-w', '-t', '60', 'start'],
+    // pg_ctl leaves the server running: it gets no pipe of this process to hold open.
+    { env: baseEnv(), stdio: 'ignore', timeout: 90_000 },
+  );
+  expect(start.status, existsSync(log) ? readFileSync(log, 'utf8') : '(no log)').toBe(0);
+}
+
+function readSecret(dataDir: string, name: string): string {
+  return readFileSync(join(dataDir, 'key', ...name.split('/')), 'utf8');
+}
+
+/** The folder's psql on the scratch cluster; the password goes only through PGPASSWORD. */
+function psql(role: string, password: string, database: string, command: string) {
+  const result = spawnSync(
+    pg('psql'),
+    [
+      '-X',
+      '-w',
+      '-h',
+      '127.0.0.1',
+      '-p',
+      String(PG_PORT),
+      '-U',
+      role,
+      '-d',
+      database,
+      '-At',
+      '-v',
+      'ON_ERROR_STOP=1',
+      '-c',
+      command,
+    ],
+    { env: { ...baseEnv(), PGPASSWORD: password }, encoding: 'utf8', timeout: 30_000 },
+  );
+  return { status: result.status, out: `${result.stdout}${result.stderr}`.trim() };
+}
+
+const pkgArgs = (dataDir: string) => ['--data-dir', dataDir, '--app-dir', packageDir];
+const ADMIN_FILE = 'setup/database-admin-password';
+const OWNER_FILE = 'setup/database-owner-password';
+const APP_FILE = 'database-password';
+
+describe.runIf(withPackage)("database.ts on the folder's Postgres", () => {
+  it('the cluster is made once and never over lost data', SPAWNED, () => {
+    const log = join(tempDir('cluster-log'), 'pg.log');
+    const install = preparedFolder('cluster');
+    const { dataDir } = install;
+    const cluster = join(dataDir, 'data');
+    const init = step('database.ts', [
+      'init',
+      '--data-dir',
+      dataDir,
+      '--pgsql',
+      join(packageDir, 'pgsql'),
+      ...adminArgs,
+    ]);
+    expect(init.stderr).toBe('');
+    expect(init.status, init.stdout).toBe(0);
+    expect(existsSync(join(cluster, 'PG_VERSION'))).toBe(true);
+
+    // The superuser's password file: Administrators only.
+    const admin = readSecret(dataDir, ADMIN_FILE);
+    expect(admin).toMatch(PASSWORD);
+    expect(
+      described(dacl(join(dataDir, 'key', 'setup', 'database-admin-password')).entries),
+    ).toEqual(described([here(admins, 'F')]));
+
+    // Only loopback, by SCRAM.
+    const hba = readFileSync(join(cluster, 'pg_hba.conf'), 'utf8')
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line !== '' && !line.startsWith('#'));
+    expect(hba.map((line) => line.split(/\s+/).join(' '))).toEqual([
+      'host all all 127.0.0.1/32 scram-sha-256',
+      'host all all ::1/128 scram-sha-256',
+    ]);
+
+    startCluster(install, log);
+    const ask = (sql: string) => psql('postgres', admin, 'postgres', sql);
+    expect(ask('show listen_addresses').out).toBe('127.0.0.1');
+    expect(ask('show port').out).toBe(String(PG_PORT));
+    expect(ask('show server_encoding').out).toBe('UTF8');
+    expect(
+      ask("select datcollate || ' ' || datctype from pg_database where datname = 'template1'").out,
+    ).toBe('C C');
+    expect(ask('show password_encryption').out).toBe('scram-sha-256');
+    expect(
+      ask("select rolpassword like 'SCRAM-SHA-256$%' from pg_authid where rolname = 'postgres'")
+        .out,
+    ).toBe('t');
+    expect(
+      ask(
+        "select string_agg(type || ' ' || address || ' ' || auth_method, ',' order by line_number) from pg_hba_file_rules",
+      ).out,
+    ).toBe('host 127.0.0.1 scram-sha-256,host ::1 scram-sha-256');
+    expect(psql('postgres', 'not-the-password', 'postgres', 'select 1').status).not.toBe(0);
+    install.stop();
+
+    // A rerun on the cluster touches nothing in it, nor the password file.
+    const before = tree(cluster);
+    const again = step('database.ts', [
+      'init',
+      '--data-dir',
+      dataDir,
+      '--pgsql',
+      join(packageDir, 'pgsql'),
+      ...adminArgs,
+    ]);
+    expect(again.status, again.stderr).toBe(0);
+    expect(tree(cluster)).toEqual(before);
+    expect(readSecret(dataDir, ADMIN_FILE)).toBe(admin);
+
+    // A recorded database whose cluster is gone: exit 1, and nothing made.
+    const lost = preparedFolder('lost', {
+      database: {
+        name: 'rampart',
+        owner: 'rampart_owner',
+        app: 'rampart_app',
+        createdAt: '2026-11-29T12:00:00.000Z',
+      },
+    });
+    const refused = step('database.ts', [
+      'init',
+      '--data-dir',
+      lost.dataDir,
+      '--pgsql',
+      join(packageDir, 'pgsql'),
+      ...adminArgs,
+    ]);
+    expect(refused.status).toBe(1);
+    expect(refused.stderr.split(/\r?\n/)[0]).toMatch(
+      /^rampart-setup database\.ts init: Rampart's data is missing/,
+    );
+    expect(readdirSync(join(lost.dataDir, 'data'))).toEqual([]);
+    expect(readdirSync(join(lost.dataDir, 'key', 'setup'))).toEqual([]);
+
+    // A cluster folder holding something else is left as it is.
+    const other = preparedFolder('other');
+    writeFileSync(join(other.dataDir, 'data', 'notes.txt'), 'keep me');
+    const notEmpty = step('database.ts', [
+      'init',
+      '--data-dir',
+      other.dataDir,
+      '--pgsql',
+      join(packageDir, 'pgsql'),
+      ...adminArgs,
+    ]);
+    expect(notEmpty.status).toBe(1);
+    expect(readdirSync(join(other.dataDir, 'data'))).toEqual(['notes.txt']);
+  });
+
+  it('provision and migrate rerun cleanly and repair a lost password', SPAWNED, () => {
+    const log = join(tempDir('roles-log'), 'pg.log');
+    const install = preparedFolder('roles');
+    const { dataDir, installPath } = install;
+    const init = step('database.ts', [
+      'init',
+      '--data-dir',
+      dataDir,
+      '--pgsql',
+      join(packageDir, 'pgsql'),
+      ...adminArgs,
+    ]);
+    expect(init.status, init.stderr).toBe(0);
+    startCluster(install, log);
+    const admin = readSecret(dataDir, ADMIN_FILE);
+    const ask = (sql: string, database = 'rampart') => psql('postgres', admin, database, sql).out;
+    const provision = () =>
+      step('database.ts', ['provision', ...pkgArgs(dataDir), '--rampart', me, ...adminArgs]);
+    const migrate = () => step('database.ts', ['migrate', ...pkgArgs(dataDir)]);
+
+    const made = provision();
+    expect(made.stderr).toBe('');
+    expect(made.status, made.stdout).toBe(0);
+    const migrated = migrate();
+    expect(migrated.status, migrated.stderr).toBe(0);
+
+    // The password files: the app's locked to its account, the owner's to Administrators.
+    const appPassword = readSecret(dataDir, APP_FILE);
+    const ownerPassword = readSecret(dataDir, OWNER_FILE);
+    expect(appPassword).toMatch(PASSWORD);
+    expect(ownerPassword).toMatch(PASSWORD);
+    expect(checkKeyFileLocked(join(dataDir, 'key', 'database-password'))).toEqual({ ok: true });
+    expect(
+      described(dacl(join(dataDir, 'key', 'setup', 'database-owner-password')).entries),
+    ).toEqual(described([here(admins, 'F')]));
+
+    // install.json records the database, keeping every other key.
+    const recorded = JSON.parse(readFileSync(installPath, 'utf8')) as Record<string, unknown>;
+    expect(recorded).toMatchObject({
+      schema: 1,
+      dataDir,
+      version: '1.0.0',
+      ports: { postgres: PG_PORT },
+    });
+    const database = recorded.database as Record<string, unknown>;
+    expect({ ...database, createdAt: undefined }).toEqual({
+      name: 'rampart',
+      owner: 'rampart_owner',
+      app: 'rampart_app',
+      createdAt: undefined,
+    });
+    expect(new Date(String(database.createdAt)).toISOString()).toBe(database.createdAt);
+    expect(readFileSync(installPath)[0]).not.toBe(0xef);
+
+    // The database, both roles and the matrix: the app role owns nothing and can't change the
+    // audit log, and reaches its tables with the file's password.
+    expect(
+      ask(
+        "select datname || ' ' || pg_get_userbyid(datdba) from pg_database where datname = 'rampart'",
+        'postgres',
+      ),
+    ).toBe('rampart rampart_owner');
+    expect(
+      ask(
+        "select count(*) from pg_tables where schemaname = 'public' and tableowner <> 'rampart_owner'",
+      ),
+    ).toBe('0');
+    expect(
+      ask(
+        "select has_table_privilege('rampart_app', 'audit_event', 'INSERT'), has_table_privilege('rampart_app', 'audit_event', 'UPDATE')",
+      ),
+    ).toBe('t|f');
+    expect(psql('rampart_app', appPassword, 'rampart', 'select count(*) from "user"').out).toBe(
+      '0',
+    );
+    expect(psql('rampart_owner', ownerPassword, 'rampart', 'select 1').out).toBe('1');
+
+    const snapshot = () => ({
+      roles: ask(
+        "select string_agg(rolname || ' ' || rolpassword, ',' order by rolname) from pg_authid where rolname like 'rampart%'",
+        'postgres',
+      ),
+      grants: ask(
+        "select string_agg(table_name || ' ' || privilege_type, ',' order by table_name, privilege_type) from information_schema.role_table_grants where grantee = 'rampart_app'",
+      ),
+      migrations: ask('select count(*) from drizzle.__drizzle_migrations'),
+      install: readFileSync(installPath, 'utf8'),
+      files: [APP_FILE, OWNER_FILE, ADMIN_FILE].map((name) => readSecret(dataDir, name)),
+    });
+    const first = snapshot();
+    expect(first.grants).not.toBe('');
+
+    // A rerun of both changes nothing.
+    expect(provision().status).toBe(0);
+    expect(migrate().status).toBe(0);
+    expect(snapshot()).toEqual(first);
+
+    // A lost app password file: a new password, which connects, and the old one doesn't.
+    rmSync(join(dataDir, 'key', 'database-password'));
+    const repaired = provision();
+    expect(repaired.status, repaired.stderr).toBe(0);
+    const newApp = readSecret(dataDir, APP_FILE);
+    expect(newApp).toMatch(PASSWORD);
+    expect(newApp).not.toBe(appPassword);
+    expect(checkKeyFileLocked(join(dataDir, 'key', 'database-password'))).toEqual({ ok: true });
+    expect(psql('rampart_app', newApp, 'rampart', 'select 1').out).toBe('1');
+    expect(psql('rampart_app', appPassword, 'rampart', 'select 1').status).not.toBe(0);
+    expect(readFileSync(installPath, 'utf8')).toBe(first.install);
+
+    // A lost owner password file: the same, and migrate runs on the new one.
+    rmSync(join(dataDir, 'key', 'setup', 'database-owner-password'));
+    expect(provision().status).toBe(0);
+    const newOwner = readSecret(dataDir, OWNER_FILE);
+    expect(newOwner).not.toBe(ownerPassword);
+    expect(migrate().status).toBe(0);
+    expect(psql('rampart_owner', newOwner, 'rampart', 'select 1').out).toBe('1');
+
+    // A lost admin password file: exit 1 in plain words, and nothing else changes.
+    rmSync(join(dataDir, 'key', 'setup', 'database-admin-password'));
+    const noAdmin = provision();
+    expect(noAdmin.status).toBe(1);
+    expect(noAdmin.stderr.split(/\r?\n/)[0]).toMatch(
+      /^rampart-setup database\.ts provision: .*ask your IT helper/,
+    );
+    expect(readSecret(dataDir, APP_FILE)).toBe(newApp);
+    expect(readSecret(dataDir, OWNER_FILE)).toBe(newOwner);
+  });
+
+  it('no password reaches an argument or an output', SPAWNED, async () => {
+    const log = join(tempDir('secrets-log'), 'pg.log');
+    const install = preparedFolder('secrets');
+    const { dataDir } = install;
+    const calls: {
+      file: string;
+      args: readonly string[];
+      env: string;
+      input: string;
+      output: string;
+    }[] = [];
+    const recording: RunTool = (file, args, options) => {
+      const result = runTool(file, args, options);
+      calls.push({
+        file,
+        args,
+        env: JSON.stringify(options?.env ?? {}),
+        input: options?.input ?? '',
+        output: `${result.stdout}\n${result.stderr}`,
+      });
+      return result;
+    };
+    const lines: string[] = [];
+    const io = {
+      run: recording,
+      out: (line: string) => lines.push(line),
+      err: (line: string) => lines.push(line),
+      now: () => new Date(),
+      sleep: (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+    };
+    expect(
+      await runDatabase(
+        ['init', '--data-dir', dataDir, '--pgsql', join(packageDir, 'pgsql'), ...adminArgs],
+        io,
+      ),
+    ).toBe(0);
+    startCluster(install, log);
+    const provision = ['provision', ...pkgArgs(dataDir), '--rampart', me, ...adminArgs];
+    expect(await runDatabase(provision, io), lines.join('\n')).toBe(0);
+    expect(await runDatabase(['migrate', ...pkgArgs(dataDir)], io), lines.join('\n')).toBe(0);
+    const firstApp = readSecret(dataDir, APP_FILE);
+    // The reset path too: a new app password set by the admin.
+    rmSync(join(dataDir, 'key', 'database-password'));
+    expect(await runDatabase(provision, io), lines.join('\n')).toBe(0);
+    install.stop();
+
+    const secrets = [
+      firstApp,
+      ...[APP_FILE, OWNER_FILE, ADMIN_FILE].map((name) => readSecret(dataDir, name)),
+    ];
+    for (const secret of secrets) expect(secret).toMatch(PASSWORD);
+    // The real tools ran: initdb, psql, the folder's node with provision.js and migrate.js.
+    const ran = calls.map(
+      ({ file, args }) => `${win32.basename(file)} ${win32.basename(args[0] ?? '')}`,
+    );
+    expect(ran).toContain('initdb.exe -D');
+    expect(ran.some((call) => call.startsWith('psql.exe'))).toBe(true);
+    expect(ran).toContain('node.exe provision.js');
+    expect(ran).toContain('node.exe migrate.js');
+    const outputs = [
+      ...calls.flatMap(({ args, input, output }) => [...args, input, output]),
+      ...lines,
+      readFileSync(log, 'utf8'),
+      readFileSync(join(dataDir, 'config', 'install.json'), 'utf8'),
+    ];
+    for (const secret of secrets) {
+      for (const text of outputs)
+        expect(text.includes(secret), `a password in: ${text.slice(0, 120)}`).toBe(false);
+    }
+    // They travelled, through the environment only.
+    const envs = calls.map(({ env }) => env).join('\n');
+    for (const secret of secrets.slice(1)) expect(envs.includes(secret)).toBe(true);
+  });
+
+  it.runIf(elevated)(
+    "init works when Setup's own account is not on the cluster folder",
+    SPAWNED,
+    () => {
+      // As on a shop PC: the cluster folder is Postgres's account's (NETWORK SERVICE standing in),
+      // and initdb drops Administrators from its own token, so Setup lends it this account and
+      // takes it back after.
+      const dataDir = tempDir('lend');
+      writeInstall(dataDir, { schema: 1, dataDir, ports: { postgres: PG_PORT } });
+      const acl = step('data-folder.ts', [
+        'acl',
+        '--data-dir',
+        dataDir,
+        '--rampart',
+        me,
+        '--postgres',
+        NETWORK_SERVICE,
+        '--caddy',
+        me,
+      ]);
+      expect(acl.status, acl.stderr).toBe(0);
+      const cluster = join(dataDir, 'data');
+      const before = sddlOf(cluster);
+      const init = step('database.ts', [
+        'init',
+        '--data-dir',
+        dataDir,
+        '--pgsql',
+        join(packageDir, 'pgsql'),
+      ]);
+      expect(init.status, init.stderr).toBe(0);
+      expect(existsSync(join(cluster, 'PG_VERSION'))).toBe(true);
+      expect(sddlOf(cluster)).toBe(before);
+      expect(
+        described(dacl(join(cluster, 'PG_VERSION')).entries).some((entry) => entry.includes(me)),
+      ).toBe(false);
+    },
+  );
+});
+
+describe.runIf(onWindows)('database.ts provision waits for Postgres', () => {
+  it('provision waits up to 60 s for Postgres, and a refused password stops it at once', async () => {
+    // A program folder with the files provision looks for, and a psql that never connects.
+    const appDir = tempDir('wait-app');
+    for (const path of [
+      'node/node.exe',
+      'pgsql/bin/psql.exe',
+      'app/api/dist/provision.js',
+      'app/api/dist/migrate.js',
+    ]) {
+      mkdirSync(join(appDir, ...path.split('/').slice(0, -1)), { recursive: true });
+      writeFileSync(join(appDir, ...path.split('/')), '');
+    }
+    const dataDir = tempDir('wait');
+    writeInstall(dataDir, { schema: 1, dataDir, ports: { postgres: PG_PORT } });
+    mkdirSync(join(dataDir, 'key', 'setup'), { recursive: true });
+    writeFileSync(join(dataDir, 'key', 'setup', 'database-admin-password'), 'A'.repeat(48));
+
+    const attempt = async (said: string) => {
+      let clock = Date.parse('2026-11-29T12:00:00Z');
+      let psqlCalls = 0;
+      const lines: string[] = [];
+      const code = await runDatabase(
+        ['provision', '--data-dir', dataDir, '--app-dir', appDir, '--rampart', me, ...adminArgs],
+        {
+          run: (file, args, options) => {
+            if (!file.endsWith('psql.exe')) return runTool(file, args, options);
+            psqlCalls++;
+            return { status: 2, stdout: '', stderr: said };
+          },
+          out: (line) => lines.push(line),
+          err: (line) => lines.push(line),
+          now: () => new Date(clock),
+          sleep: (ms) => {
+            clock += ms;
+            return Promise.resolve();
+          },
+        },
+      );
+      return { code, psqlCalls, lines, waited: clock - Date.parse('2026-11-29T12:00:00Z') };
+    };
+
+    const down = await attempt(
+      'psql: error: connection to server at "127.0.0.1", port 5463 failed: Connection refused',
+    );
+    expect(down.code).toBe(1);
+    expect(down.lines[0]).toMatch(
+      /^rampart-setup database\.ts provision: Rampart's data store didn't start/,
+    );
+    expect(down.waited).toBe(60_000);
+    expect(down.psqlCalls).toBe(61);
+
+    const refused = await attempt(
+      'psql: error: FATAL:  password authentication failed for user "postgres"',
+    );
+    expect(refused.code).toBe(1);
+    expect(refused.lines[0]).toMatch(/ask your IT helper/);
+    expect(refused.psqlCalls).toBe(1);
+    expect(refused.waited).toBe(0);
+  });
+});

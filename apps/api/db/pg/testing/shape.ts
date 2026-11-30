@@ -67,9 +67,11 @@ export interface SchemaShape {
 
 /**
  * The compare's allowed differences, and only these: the contract's intended Postgres changes. The
- * `boolean` type enforces what the three dropped CHECKs did, and SQLite has no TRUNCATE to guard.
+ * `boolean` type enforces what the three dropped CHECKs did, SQLite has no TRUNCATE to guard, and
+ * `ops_settings` came after SQLite was retired (the migration tool leaves it to the app).
  */
 export const PINNED_DIFFERENCES: readonly string[] = [
+  'ops_settings: table only in postgres',
   'evidence_item.evidence_item_contains_cui_check: check only in sqlite',
   'system_role.system_role_privileged_check: check only in sqlite',
   'user.user_active_check: check only in sqlite',

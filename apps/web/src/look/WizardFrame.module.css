@@ -1,0 +1,99 @@
+/* One question per screen, on the page itself: counter, scale, question, answer, one button. */
+.frame {
+  display: grid;
+  gap: 20px;
+  width: 100%;
+  max-width: 640px;
+  min-width: 0;
+}
+
+.progress {
+  display: grid;
+  gap: 6px;
+}
+
+.counter {
+  font-family: var(--rp-font-mono);
+  font-size: var(--rp-text-mono);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+/* A graduated scale like GraduatedBar's, with one division per step. */
+.scale {
+  position: relative;
+  width: 100%;
+  height: 14px;
+  background: var(--rp-sheet);
+  border-bottom: var(--rp-rule) solid var(--rp-ink);
+}
+
+.tick {
+  position: absolute;
+  top: 0;
+  width: 1.5px;
+  height: 8px;
+  background: var(--rp-ink);
+}
+
+.tick[data-edge='end'] {
+  transform: translateX(-1.5px);
+}
+
+.travel {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 6px;
+  background: var(--rp-ink);
+}
+
+.title {
+  font-family: var(--rp-font-display);
+  font-size: var(--rp-text-display-3);
+  font-weight: 700;
+  line-height: 1.15;
+  overflow-wrap: break-word;
+}
+
+.body {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.actions {
+  display: grid;
+}
+
+/* The one primary button: full width and 48 px tall on a phone. */
+.actions .next,
+.actions .finish {
+  width: 100%;
+  min-height: 48px;
+}
+
+.actions .finish {
+  border-color: var(--rp-blue);
+  background: var(--rp-blue);
+  color: var(--rp-sheet);
+}
+
+/* Button's own disabled rule ties with the one above, so the finish button states it again. */
+.actions .finish:disabled {
+  border-color: var(--rp-graphite);
+  background: var(--rp-vellum);
+  color: var(--rp-graphite);
+}
+
+@media (min-width: 768px) {
+  .actions {
+    justify-items: start;
+  }
+
+  .actions .next,
+  .actions .finish {
+    width: auto;
+    min-width: 200px;
+  }
+}

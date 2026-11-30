@@ -40,7 +40,7 @@ async function rowCounts(sql: postgres.Sql): Promise<Record<string, number>> {
 const allZero = (tables: readonly string[]) =>
   Object.fromEntries(tables.map((table) => [table, 0]));
 
-/** One valid row in every table of today's schema (25), audit events included. */
+/** One valid row in every table of today's schema (26), audit events included. */
 async function fillEveryTable(sql: postgres.Sql): Promise<void> {
   await sql.unsafe(`
     insert into "user" (id, email, display_name, role, password_hash)
@@ -50,6 +50,8 @@ async function fillEveryTable(sql: postgres.Sql): Promise<void> {
     insert into password_history (user_id, password_hash, created_at) values ('u1', 'x', '${AT}');
     insert into mfa_recovery_code (user_id, code_hash, created_at) values ('u1', 'h', '${AT}');
     insert into settings (id, updated_by, updated_at) values (1, 'u1', '${AT}');
+    insert into ops_settings (key, value, updated_by, updated_at)
+      values ('helper', 'null', 'u1', '${AT}');
     insert into assessment (id, catalog_version) values ('a1', 'r2');
     insert into audit_event (at, actor_user_id, assessment_id, action, entity_type, entity_id)
       values ('${AT}', 'u1', 'a1', 'user.created', 'user', 'u1');
@@ -167,7 +169,7 @@ describePg('leased test databases', () => {
     const first = await lease();
     await fillEveryTable(first.handle.sql);
     const tables = await publicTables(first.handle.sql);
-    expect(tables).toHaveLength(25);
+    expect(tables).toHaveLength(26);
     expect(Object.values(await rowCounts(first.handle.sql)).every((n) => n >= 1)).toBe(true);
     await first.release();
     await first.release();

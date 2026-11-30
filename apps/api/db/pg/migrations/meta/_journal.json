@@ -15,6 +15,13 @@
       "when": 1795916540988,
       "tag": "0001_audit_triggers",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796007900326,
+      "tag": "0002_ops_settings",
+      "breakpoints": true
     }
   ]
 }

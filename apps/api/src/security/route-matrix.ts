@@ -79,6 +79,7 @@ const FAKE_SHA = 'a'.repeat(64);
 const NO_URL_ID = { notApplicable: 'no row id in the url: it acts on the active assessment' };
 const SESSION_ROUTE = { notApplicable: 'the caller’s own session, not an assessment’s row' };
 const USERS_GLOBAL = { notApplicable: 'users are global, not per assessment' };
+const OPS_GLOBAL = { notApplicable: 'one install-wide ops setting, not an assessment’s row' };
 const CATALOG_ID = {
   notApplicable: 'catalog ids are the same for every assessment; the row is the active one’s',
 };
@@ -551,6 +552,28 @@ export const ROUTE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
     access: 'admin',
     sample: { url: `/api/ssp/approvals/${NO_ROW}` },
     idor: async (ctx) => `/api/ssp/approvals/${await seedApproval(ctx)}`,
+  },
+
+  // The ops api (installer): Get help for anyone, the helper and the wizard for admins.
+  'GET /api/ops/help': { access: 'public', sample: { url: '/api/ops/help' }, idor: OPS_GLOBAL },
+  'PUT /api/ops/helper': {
+    access: 'admin',
+    sample: {
+      url: '/api/ops/helper',
+      body: { name: 'Matrix Helper', phone: '555 0100', email: 'matrix.helper@example.com' },
+    },
+    idor: OPS_GLOBAL,
+  },
+  'GET /api/ops/wizard': { access: 'admin', sample: { url: '/api/ops/wizard' }, idor: OPS_GLOBAL },
+  'POST /api/ops/wizard/steps/:step': {
+    access: 'admin',
+    sample: { url: '/api/ops/wizard/steps/helper' },
+    idor: { notApplicable: 'the step is a wizard step’s name, the same for the whole install' },
+  },
+  'POST /api/ops/wizard/finish': {
+    access: 'admin',
+    sample: { url: '/api/ops/wizard/finish' },
+    idor: OPS_GLOBAL,
   },
 };
 

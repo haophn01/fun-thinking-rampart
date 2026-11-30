@@ -51,6 +51,9 @@ export const AUDIT_ACTIONS = [
   'auth.mfa_enrolled',
   'auth.mfa_verified',
   'user.mfa_reset',
+  'ops.helper_updated',
+  'ops.wizard_step_done',
+  'ops.wizard_finished',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -78,6 +81,8 @@ export const AUDIT_ENTITY_TYPES = [
   'ssp_approval',
   /** The entity ID names the setting: `sign_in_notice`. */
   'settings',
+  /** The entity ID is the `ops_settings` key: `helper` or `wizard`. */
+  'ops_settings',
 ] as const;
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];
 
