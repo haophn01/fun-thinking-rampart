@@ -7,8 +7,19 @@
 // RUNNER_OS=Windows) with RAMPART_SETUP_DIR set to the folder build-setup.ts wrote the Setup.exe
 // files into (pod-ci.yml's package job). With RAMPART_SETUP_DIR set anywhere else they fail
 // before anything runs: nothing installs on a developer's machine.
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer as createHttpServer, type Server } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
+import { tmpdir } from 'node:os';
+import { join, win32 } from 'node:path';
 import { getCACertificates } from 'node:tls';
 import { afterEach, describe, expect, it } from 'vitest';
 import { bannedWordsIn } from '../../apps/api/src/contract/ops.ts';
@@ -16,10 +27,21 @@ import { loopbackInterceptor, selfSignedCertificate } from '../../e2e/helpers/tl
 import type { ToolResult } from '../../installer/setup/run.ts';
 import { runServices, SERVICE_IDS, type ServicesDeps } from '../../installer/setup/services.ts';
 
+const root = join(import.meta.dirname, '..', '..');
+const servicesDir = join(root, 'installer', 'services');
+
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
+
+function tempDir(label: string): string {
+  const dir = mkdtempSync(join(tmpdir(), `rampart-setup-${label}-`));
+  cleanups.push(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+  return dir;
+}
 
 // ---------------------------------------------------------------------------------------------
 // services.ts, with a stand-in for sc.exe and a clock that moves only when the step sleeps.
@@ -304,4 +326,395 @@ describe.skipIf(process.platform !== 'win32')('services.ts', () => {
       expect(getCACertificates('system').length).toBeGreaterThan(0);
     },
   );
+});
+
+// ---------------------------------------------------------------------------------------------
+// The three service files (installer/services/), as services.ts configure renders them.
+
+interface ServiceFile {
+  text: string;
+  /** Every `<name>text</name>` element, at any depth, by name. */
+  leaves: Map<string, string[]>;
+  envNames: string[];
+  env: Map<string, string>;
+  /** Each `<onfailure>` as `<action> <delay>`. */
+  onfailure: string[];
+  logMode: string | null;
+}
+
+function unescapeXml(value: string): string {
+  return value
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+}
+
+function parseService(xml: string): ServiceFile {
+  const text = xml.replace(/<!--[^]*?-->/g, '');
+  const leaves = new Map<string, string[]>();
+  for (const match of text.matchAll(/<(\w+)>([^<]*)<\/\1>/g)) {
+    const name = match[1] ?? '';
+    leaves.set(name, [...(leaves.get(name) ?? []), unescapeXml((match[2] ?? '').trim())]);
+  }
+  const envNames: string[] = [];
+  const env = new Map<string, string>();
+  for (const match of text.matchAll(/<env\s+name="([^"]*)"\s+value="([^"]*)"\s*\/>/g)) {
+    envNames.push(match[1] ?? '');
+    env.set(match[1] ?? '', unescapeXml(match[2] ?? ''));
+  }
+  const onfailure = [...text.matchAll(/<onfailure\s+action="(\w+)"\s+delay="([^"]*)"\s*\/>/g)].map(
+    (match) => `${match[1] ?? ''} ${match[2] ?? ''}`,
+  );
+  const logMode = /<log\s+mode="([^"]*)"\s*>/.exec(text)?.[1] ?? null;
+  return { text, leaves, envNames, env, onfailure, logMode };
+}
+
+function one(file: ServiceFile, name: string): string {
+  const values = file.leaves.get(name) ?? [];
+  expect(values, `<${name}>`).toHaveLength(1);
+  return values[0] ?? '';
+}
+
+interface Fixture {
+  appDir: string;
+  dataDir: string;
+  installFile: string;
+}
+
+const SHOP = {
+  ports: { https: HTTPS_PORT, app: APP_PORT, postgres: 41182 },
+  serverNames: ['SHOP-PC', 'shop-pc.local', '192.168.1.20'],
+};
+
+/** A program folder with the three templates, and a data folder whose install.json is `record`. */
+function configureFixture(record: Record<string, unknown>): Fixture {
+  const appDir = tempDir('app');
+  mkdirSync(join(appDir, 'services', 'templates'), { recursive: true });
+  for (const id of SERVICE_IDS) {
+    cpSync(join(servicesDir, `${id}.xml`), join(appDir, 'services', 'templates', `${id}.xml`));
+  }
+  const dataDir = tempDir('data');
+  mkdirSync(join(dataDir, 'config'));
+  const installFile = join(dataDir, 'config', 'install.json');
+  writeInstallFile(installFile, { schema: 1, dataDir, ...record });
+  return { appDir, dataDir, installFile };
+}
+
+function writeInstallFile(path: string, record: Record<string, unknown>): void {
+  writeFileSync(path, `${JSON.stringify(record, null, 2)}\n`);
+}
+
+async function configure(fixture: Fixture, dataDir = fixture.dataDir, appDir = fixture.appDir) {
+  const run = harness(noTool);
+  const code = await runServices(
+    ['configure', '--data-dir', dataDir, '--app-dir', appDir],
+    run.deps,
+  );
+  return { code, out: run.out, err: run.err };
+}
+
+function serviceFile(fixture: Fixture, id: string): string {
+  return join(fixture.appDir, 'services', `${id}.xml`);
+}
+
+/** A cluster folder as database.ts init leaves it: PG_VERSION, and its port at the end. */
+function makeCluster(dataDir: string, conf: string): string {
+  const cluster = join(dataDir, 'data');
+  mkdirSync(cluster);
+  writeFileSync(join(cluster, 'PG_VERSION'), '17\n');
+  writeFileSync(join(cluster, 'postgresql.conf'), conf);
+  return cluster;
+}
+
+function initConf(port: number): string {
+  return [
+    '#port = 5432\t\t\t\t# (change requires restart)',
+    'max_connections = 100',
+    '',
+    "# Rampart Setup: only this computer, on Rampart's own port.",
+    "listen_addresses = '127.0.0.1'",
+    `port = ${String(port)}`,
+    '',
+  ].join('\r\n');
+}
+
+const configurePlain = (line: string) =>
+  line.replace(/^rampart-setup services\.ts configure: /, '');
+
+describe.skipIf(process.platform !== 'win32')('the service files', () => {
+  it('each service runs as its own account with its own folders', async () => {
+    const shop = configureFixture(SHOP);
+    const result = await configure(shop);
+    expect(result.code, result.err.join('\n')).toBe(0);
+    expect(result.out).toEqual([
+      `rampart-setup services.ts configure: wrote Rampart's service files for ${shop.dataDir}`,
+      `address https://SHOP-PC:${String(HTTPS_PORT)}`,
+      `health https://SHOP-PC:${String(HTTPS_PORT)}/api/health`,
+      `app-health ${loopbackHealth}`,
+    ]);
+    const at = (...parts: string[]) => win32.join(shop.dataDir, ...parts);
+    const files = new Map<string, ServiceFile>(
+      SERVICE_IDS.map((id) => [id, parseService(readFileSync(serviceFile(shop, id), 'utf8'))]),
+    );
+    const file = (id: string): ServiceFile => {
+      const found = files.get(id);
+      expect(found, id).toBeDefined();
+      return found as ServiceFile;
+    };
+    for (const id of SERVICE_IDS) {
+      const service = file(id);
+      expect(one(service, 'id')).toBe(id);
+      // Its own virtual account, NT SERVICE\<id>, with no password stored anywhere.
+      expect(one(service, 'domain')).toBe('NT SERVICE');
+      expect(one(service, 'user')).toBe(id);
+      expect(service.text).not.toMatch(/<password|<allowservicelogon|<prestart|<poststart/i);
+      expect(one(service, 'startmode')).toBe('Automatic');
+      expect(service.leaves.has('delayedAutoStart')).toBe(false);
+      // Its own temp folder (Node and icacls /save need one it can write) and its own logs,
+      // rolled by size with 3 files kept.
+      expect(service.env.get('TEMP'), id).toBe(at('temp', id));
+      expect(service.env.get('TMP'), id).toBe(at('temp', id));
+      expect(one(service, 'logpath')).toBe(at('logs', id));
+      expect(service.logMode).toBe('roll-by-size');
+      expect(one(service, 'keepFiles')).toBe('3');
+      expect(Number(one(service, 'sizeThreshold'))).toBeGreaterThan(0);
+      // Windows starts it again 10 s after a failure, every time, the count reset after an hour.
+      expect(service.onfailure).toEqual(['restart 10 sec']);
+      expect(one(service, 'resetfailure')).toBe('1 hour');
+      // Every marker filled, and only the program folder's own programs.
+      expect(service.text).not.toContain('@@');
+      expect(one(service, 'executable')).toMatch(/^%BASE%\\\.\.\\/);
+    }
+
+    // Rampart: the folder's node.exe on the built server, after its database, in installed mode
+    // with no password and no key in its settings (the password is the locked file's).
+    const rampart = file('Rampart');
+    expect(one(rampart, 'executable')).toBe('%BASE%\\..\\node\\node.exe');
+    expect(one(rampart, 'arguments')).toBe('"%BASE%\\..\\app\\api\\dist\\server.js"');
+    expect(rampart.leaves.get('depend')).toEqual(['RampartPostgres']);
+    expect([...rampart.envNames].sort()).toEqual([
+      'API_PORT',
+      'DATABASE_URL',
+      'INSTALLED',
+      'LOG_LEVEL',
+      'RAMPART_DATA_DIR',
+      'SERVE_WEB',
+      'TEMP',
+      'TMP',
+    ]);
+    expect(Object.fromEntries(rampart.env)).toMatchObject({
+      INSTALLED: 'true',
+      RAMPART_DATA_DIR: shop.dataDir,
+      SERVE_WEB: 'true',
+      API_PORT: String(APP_PORT),
+      LOG_LEVEL: 'info',
+      DATABASE_URL: 'postgres://rampart_app@127.0.0.1:41182/rampart',
+    });
+    expect(new URL(rampart.env.get('DATABASE_URL') ?? '').password).toBe('');
+    expect(rampart.text).not.toMatch(/RAMPART_SECRET_KEY|PGPASSWORD|password/i);
+
+    // RampartPostgres: postgres.exe on the cluster, stopped by pg_ctl's fast shutdown within 60 s.
+    // WinSW adds <arguments> to the stop command, so the start has <startarguments> instead.
+    const postgres = file('RampartPostgres');
+    const cluster = at('data');
+    expect(one(postgres, 'executable')).toBe('%BASE%\\..\\pgsql\\bin\\postgres.exe');
+    expect(one(postgres, 'startarguments')).toBe(`-D "${cluster}"`);
+    expect(postgres.leaves.has('arguments')).toBe(false);
+    expect(one(postgres, 'stopexecutable')).toBe('%BASE%\\..\\pgsql\\bin\\pg_ctl.exe');
+    expect(one(postgres, 'stoparguments')).toBe(`stop -D "${cluster}" -m fast -w -t 60`);
+    expect(one(postgres, 'stoptimeout')).toBe('60 sec');
+    expect(postgres.leaves.has('depend')).toBe(false);
+    expect([...postgres.envNames].sort()).toEqual(['TEMP', 'TMP']);
+
+    // RampartCaddy: caddy.exe on the rendered Caddyfile, its own data and config under caddy\.
+    const caddy = file('RampartCaddy');
+    expect(one(caddy, 'executable')).toBe('%BASE%\\..\\caddy\\caddy.exe');
+    expect(one(caddy, 'arguments')).toBe(
+      `run --config "${at('config', 'Caddyfile')}" --adapter caddyfile`,
+    );
+    expect(caddy.leaves.has('depend')).toBe(false);
+    expect([...caddy.envNames].sort()).toEqual(['TEMP', 'TMP', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME']);
+    expect(caddy.env.get('XDG_DATA_HOME')).toBe(at('caddy', 'data'));
+    expect(caddy.env.get('XDG_CONFIG_HOME')).toBe(at('caddy', 'config'));
+
+    // The templates name no folder and no port: Setup fills them in on every run.
+    for (const id of SERVICE_IDS) {
+      const template = readFileSync(join(servicesDir, `${id}.xml`), 'utf8');
+      expect(template, id).toContain('@@DATA_DIR@@');
+      expect(template, id).not.toMatch(/[A-Za-z]:\\|\b4\d{4}\b/);
+    }
+
+    // Port 443 is left out of the address the shop sees, never out of the health address.
+    const usual = configureFixture({ ...SHOP, ports: { ...SHOP.ports, https: 443 } });
+    const usualResult = await configure(usual);
+    expect(usualResult.out.slice(1, 3)).toEqual([
+      'address https://SHOP-PC',
+      'health https://SHOP-PC:443/api/health',
+    ]);
+  });
+
+  it('a Repair never moves the Postgres port of an existing cluster', async () => {
+    // The cluster was made on 41180; a later ports pick found 41180 busy and moved install.json.
+    const moved = configureFixture({ ...SHOP, ports: { ...SHOP.ports, postgres: 41181 } });
+    const cluster = makeCluster(moved.dataDir, initConf(41180));
+    const result = await configure(moved);
+    expect(result.code).toBe(1);
+    const [plain = '', ...details] = result.err;
+    expect(plain).toMatch(/^rampart-setup services\.ts configure: \S/);
+    expect(bannedWordsIn(configurePlain(plain))).toEqual([]);
+    expect(details.join('\n')).toMatch(/41181[^]*41180/);
+    // install.json names the cluster's own port again, everything else as it was, and no service
+    // file was written with the moved port.
+    expect(JSON.parse(readFileSync(moved.installFile, 'utf8'))).toEqual({
+      schema: 1,
+      dataDir: moved.dataDir,
+      ...SHOP,
+      ports: { ...SHOP.ports, postgres: 41180 },
+    });
+    for (const id of SERVICE_IDS) expect(existsSync(serviceFile(moved, id)), id).toBe(false);
+    // So the next run, on the cluster's port, goes on, and Rampart is pointed at that port.
+    const again = await configure(moved);
+    expect(again.code, again.err.join('\n')).toBe(0);
+    const url = parseService(readFileSync(serviceFile(moved, 'Rampart'), 'utf8')).env.get(
+      'DATABASE_URL',
+    );
+    expect(url).toBe('postgres://rampart_app@127.0.0.1:41180/rampart');
+
+    // postgresql.auto.conf wins over postgresql.conf, as it does for Postgres, and a quoted
+    // value, or one without `=`, is read the same way.
+    writeFileSync(
+      join(cluster, 'postgresql.auto.conf'),
+      "# Do not edit this file manually!\nport '41185' # set by hand\n",
+    );
+    expect((await configure(moved)).code).toBe(1);
+    const recorded = JSON.parse(readFileSync(moved.installFile, 'utf8')) as typeof SHOP;
+    expect(recorded.ports.postgres).toBe(41185);
+
+    // A cluster that names no port: nothing is guessed, and install.json is left as it is.
+    const unknown = configureFixture(SHOP);
+    makeCluster(unknown.dataDir, '#port = 5432\r\nmax_connections = 100\r\n');
+    const before = readFileSync(unknown.installFile);
+    const unknownResult = await configure(unknown);
+    expect(unknownResult.code).toBe(1);
+    expect(unknownResult.err.join('\n')).toContain('names no port');
+    expect(readFileSync(unknown.installFile)).toEqual(before);
+    for (const id of SERVICE_IDS) expect(existsSync(serviceFile(unknown, id)), id).toBe(false);
+  });
+
+  it('configure writes only plain values into the service files', async () => {
+    const record = (fixture: Fixture, change: Record<string, unknown>) => {
+      writeInstallFile(fixture.installFile, {
+        schema: 1,
+        dataDir: fixture.dataDir,
+        ...SHOP,
+        ...change,
+      });
+    };
+    const templates = (fixture: Fixture) => join(fixture.appDir, 'services', 'templates');
+    const broken: [string, (fixture: Fixture) => void][] = [
+      [
+        'no ports',
+        (f) => {
+          record(f, { ports: undefined });
+        },
+      ],
+      [
+        'a port that is not one',
+        (f) => {
+          record(f, { ports: { ...SHOP.ports, app: 70000 } });
+        },
+      ],
+      [
+        'a port as text',
+        (f) => {
+          record(f, { ports: { ...SHOP.ports, postgres: '41182' } });
+        },
+      ],
+      [
+        'no server names',
+        (f) => {
+          record(f, { serverNames: [] });
+        },
+      ],
+      [
+        'a name that is not a DNS name',
+        (f) => {
+          record(f, { serverNames: ['shop_pc'] });
+        },
+      ],
+      [
+        'another data folder',
+        (f) => {
+          record(f, { dataDir: 'C:\\Elsewhere' });
+        },
+      ],
+      [
+        'not JSON',
+        (f) => {
+          writeFileSync(f.installFile, 'not json');
+        },
+      ],
+      [
+        'no install.json',
+        (f) => {
+          rmSync(f.installFile);
+        },
+      ],
+      [
+        'no template',
+        (f) => {
+          rmSync(join(templates(f), 'RampartCaddy.xml'));
+        },
+      ],
+      [
+        'a marker Setup does not fill',
+        (f) => {
+          writeFileSync(
+            join(templates(f), 'Rampart.xml'),
+            '<service><id>Rampart</id><env name="X" value="@@SECRET@@" /></service>',
+          );
+        },
+      ],
+    ];
+    for (const [what, breakIt] of broken) {
+      const fixture = configureFixture(SHOP);
+      breakIt(fixture);
+      const result = await configure(fixture);
+      expect(result.code, what).toBe(1);
+      expect(result.err[0], what).toMatch(/^rampart-setup services\.ts configure: \S/);
+      for (const id of SERVICE_IDS) {
+        expect(existsSync(serviceFile(fixture, id)), `${what}: ${id}`).toBe(false);
+      }
+    }
+
+    // A folder whose name would change a service file's meaning: WinSW expands %…%, and XML
+    // reads & and quotes. Refused before anything is read or written.
+    for (const name of ['data%TEMP%', 'a&b', "it's"]) {
+      const fixture = configureFixture(SHOP);
+      const odd = join(tempDir('odd'), name);
+      mkdirSync(join(odd, 'config'), { recursive: true });
+      writeInstallFile(join(odd, 'config', 'install.json'), { schema: 1, dataDir: odd, ...SHOP });
+      const result = await configure(fixture, odd);
+      expect(result.code, name).toBe(1);
+      expect(result.err.join('\n'), name).toContain('--data-dir');
+      const oddApp = join(tempDir('oddapp'), name);
+      mkdirSync(oddApp);
+      const appResult = await configure(fixture, fixture.dataDir, oddApp);
+      expect(appResult.code, name).toBe(1);
+      expect(appResult.err.join('\n'), name).toContain('--app-dir');
+      for (const id of SERVICE_IDS) expect(existsSync(serviceFile(fixture, id)), name).toBe(false);
+    }
+    for (const argv of [
+      ['configure'],
+      ['configure', '--data-dir', 'relative\\data', '--app-dir', 'C:\\Program Files\\Rampart'],
+      ['configure', '--data-dir', 'C:\\ProgramData\\Rampart'],
+      ['configure', '--data-dir', 'C:\\a', '--data-dir', 'C:\\b', '--app-dir', 'C:\\c'],
+      ['configure', '--data-dir', 'C:\\a', '--app-dir', 'C:\\c', '--extra', 'x'],
+    ]) {
+      const run = harness(noTool);
+      expect(await runServices(argv, run.deps), argv.join(' ')).toBe(1);
+    }
+  });
 });
