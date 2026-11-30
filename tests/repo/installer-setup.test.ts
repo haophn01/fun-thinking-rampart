@@ -1218,17 +1218,20 @@ describe('the Setup script', () => {
       /#define VcRedist AddBackslash\(SourcePath\) \+ "\.\.\\\.cache\\vcredist\\VC_redist\.x64\.exe"/,
     );
 
-    // The steps run from the last file's AfterInstall, inside the install, so a failure rolls
-    // Setup back. Nothing else runs code at install, and nothing runs at ssPostInstall.
-    expect(files.map((entry) => entry.get('afterinstall') ?? null)).toEqual([
-      ...files.slice(0, -1).map(() => null),
-      'SetUpRampart',
-    ]);
-    for (const name of ['Dirs', 'Registry', 'Icons', 'Run']) {
+    // The steps run from the DataDir [Registry] entry's AfterInstall, after every file, so a
+    // failure rolls Setup back. (Inno reports a [Files] AfterInstall's failure as an
+    // "Expression error" and carries on installing: CI run 46358713824.) Nothing else runs
+    // code at install, and nothing runs at ssPostInstall.
+    const registry = entries(text, 'Registry');
+    expect(registry.map((entry) => entry.get('afterinstall') ?? null)).toEqual(['SetUpRampart']);
+    expect(registry[0]?.get('valuename')).toBe('DataDir');
+    for (const name of ['Dirs', 'Files', 'Icons', 'Run']) {
       for (const entry of entries(text, name)) {
         expect(entry.has('afterinstall') || entry.has('beforeinstall'), name).toBe(false);
       }
     }
+    // [Icons] would be made before the steps know the address: the shortcuts are the steps' own.
+    expect(sections(text).has('icons')).toBe(false);
     const code = section(text, 'Code').join('\n');
     expect(code).not.toMatch(/ssPostInstall|CurStepChanged/);
     // A [Code] line never starts with a bracket: Inno would read a section header.
@@ -1302,10 +1305,12 @@ describe('the Setup script', () => {
 
     // On failure: a first install takes back the services it registered, the rule and the
     // root; a Repair starts again what was running; then Setup rolls back.
+    // The shop is told in the step's own plain words before Setup fails.
     expect(routine(code, 'SetUpRampart')).toMatch(
-      /try\s+RunSteps;\s+except\s+Failure := GetExceptionMessage;[^]*?if IsRepair then\s+RestartStopped\s+else\s+UndoFirstInstall;\s+RaiseException\(Failure\);\s+end;/,
+      /try\s+RunSteps;\s+CreateShortcuts;\s+except\s+Failure := GetExceptionMessage;[^]*?if IsRepair then\s+RestartStopped\s+else\s+UndoFirstInstall;\s+SuppressibleMsgBox\(Failure, mbCriticalError, MB_OK, IDOK\);\s+RaiseException\(Failure\);\s+end;/,
     );
     const undo = routine(code, 'UndoFirstInstall');
+    expect(undo).toContain('DeleteShortcuts;');
     expect(undo).toMatch(/if Registered\[I\] then\s+RemoveService\(ServiceId\(I\)\);/);
     expect(undo).toContain("RunStepQuietly('firewall.ts', 'remove' + DataDirArg);");
     expect(undo).toContain("RunStepQuietly('https.ts', 'untrust' + DataDirArg);");
@@ -1337,13 +1342,22 @@ describe('the Setup script', () => {
       dataDirCode.search(/RegQueryStringValue\(HKLM64,\s*RampartKey,\s*'DataDir'/),
     ).toBeGreaterThan(0);
 
-    // The shortcuts and the finish page: "Open Rampart", at its address.
+    // The shortcuts and the finish page: "Open Rampart", at its address. The Start menu and
+    // desktop shortcut "Rampart" is an Internet shortcut written once every step has passed,
+    // taken back by a failed first install and removed by uninstall.
+    const shortcutFiles = ['{autoprograms}\\Rampart.url', '{autodesktop}\\Rampart.url'];
+    const create = routine(code, 'CreateShortcuts');
+    for (const file of shortcutFiles) {
+      expect(create).toContain(`SaveStringsToFile(ExpandConstant('${file}'), Lines, False)`);
+      expect(routine(code, 'DeleteShortcuts')).toContain(`DeleteFile(ExpandConstant('${file}'))`);
+    }
+    expect(create).toContain("Lines[0] := '[InternetShortcut]';");
+    expect(create).toContain("Lines[1] := 'URL=' + Address;");
     expect(
-      entries(text, 'Icons').map((entry) => [entry.get('name'), entry.get('filename')]),
-    ).toEqual([
-      ['{autoprograms}\\Rampart', '{code:RampartAddress}'],
-      ['{autodesktop}\\Rampart', '{code:RampartAddress}'],
-    ]);
+      entries(text, 'UninstallDelete')
+        .filter((entry) => entry.get('name')?.endsWith('.url'))
+        .map((entry) => [entry.get('type'), entry.get('name')]),
+    ).toEqual(shortcutFiles.map((file) => ['files', file]));
     const run = entries(text, 'Run');
     expect(run).toHaveLength(1);
     expect(run[0]?.get('filename')).toBe('{code:RampartAddress}');

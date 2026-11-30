@@ -42,7 +42,7 @@ Setup needs an administrator and x64 Windows 10 1809 (build 17763) or later. Its
 - **The program folder:** the app folder goes to `C:\Program Files\Rampart`, with Setup's steps in `setup\`, Caddy's template and offline page in `caddy\`, and the services in `services\` (WinSW copied as `RampartPostgres.exe`, `Rampart.exe` and `RampartCaddy.exe`, the templates in `services\templates\`).
 - **One AppId:** `{0EF8D47F-2113-40E7-B2A4-0D0F1CD968CF}`, the same in every build, so Windows lists one Rampart. Never change it.
 - **The data folder:** a first install uses `C:\ProgramData\Rampart` (`{commonappdata}\Rampart`). It records the folder as `HKLM\SOFTWARE\Rampart\DataDir`, and every later Setup uses the recorded folder, whatever its own default is.
-- **The steps**, from the last `[Files]` entry's `AfterInstall`, so a failure rolls Setup back:
+- **The steps**, from the `DataDir` `[Registry]` entry's `AfterInstall`, after every file, so a failure rolls Setup back (Inno reports a `[Files]` entry's `AfterInstall` failure as an "Expression error" and goes on installing):
   1. `vcredist ensure`, `install-file write`, `ports pick`, then `services configure` (the service files and the address).
   2. The three services are registered, so their virtual accounts exist.
   3. `data-folder acl` and `database init`.
@@ -50,7 +50,7 @@ Setup needs an administrator and x64 Windows 10 1809 (build 17763) or later. Its
   5. Rampart starts, and Setup waits for its health on loopback.
   6. `https caddyfile`, RampartCaddy starts, then `https trust`.
   7. `firewall allow`, then Setup waits for `https://<first name>:<port>/api/health`, trusting the system store alone.
-  8. The Start menu and desktop shortcut "Rampart" open the address.
+  8. Setup writes the Start menu and desktop shortcut "Rampart" (`Rampart.url`), which open the address.
 - **Another installed version:** Setup stops before anything changes and says so. The same version is a **Repair**: Setup stops RampartCaddy, Rampart and RampartPostgres before it replaces any file, so the ports Rampart's own services held are free and kept, then runs every step again. Once the cluster exists, its Postgres port never changes: if `ports pick` moved it, `configure` puts the cluster's port back in `install.json` and Setup stops.
 - **On failure:** a failed first install removes the services, the firewall rule and the root it added, and keeps the data folder, so a retry succeeds. A failed Repair starts every service that was running before.
 - **Uninstall:** stops and removes the three services, then removes the firewall rule and the root. It removes the program folder and the shortcuts, and keeps the data folder and the `DataDir` value, so a reinstall finds the data again.

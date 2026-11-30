@@ -6,8 +6,8 @@
 ; It installs the app folder into Program Files and sets Rampart up as three Windows services
 ; (installer/services/): RampartPostgres, Rampart and RampartCaddy, each under its own virtual
 ; account. Its steps are the Node scripts in installer/setup/, run by the folder's own node.exe in
-; the order of sprint installer's contract ("The Setup.exe flow"), from the last [Files] entry's
-; AfterInstall, so a failure rolls Setup back:
+; the order of sprint installer's contract ("The Setup.exe flow"), from the DataDir [Registry]
+; entry's AfterInstall, after every file, so a failure rolls Setup back:
 ;  - a failed first install removes the services, the firewall rule and the root it added, and
 ;    keeps the data folder, so a retry succeeds;
 ;  - a failed Repair (the same version again) starts every service that was running before.
@@ -115,16 +115,14 @@ Source: "..\services\RampartCaddy.xml"; DestDir: "{app}\services\templates"; Fla
 Source: "{#AppFolder}\winsw\WinSW-x64.exe"; DestDir: "{app}\services"; DestName: "RampartPostgres.exe"; Flags: ignoreversion
 Source: "{#AppFolder}\winsw\WinSW-x64.exe"; DestDir: "{app}\services"; DestName: "Rampart.exe"; Flags: ignoreversion
 Source: "{#AppFolder}\winsw\WinSW-x64.exe"; DestDir: "{app}\services"; DestName: "RampartCaddy.exe"; Flags: ignoreversion
-; Last: once every file is in place, Setup's steps run (SetUpRampart).
-Source: "{#VcRedist}"; DestDir: "{tmp}"; AfterInstall: SetUpRampart
-
-[Icons]
-Name: "{autoprograms}\Rampart"; Filename: "{code:RampartAddress}"
-Name: "{autodesktop}\Rampart"; Filename: "{code:RampartAddress}"
+Source: "{#VcRedist}"; DestDir: "{tmp}"
 
 [Registry]
 ; No uninsdelete flag: the value outlives an uninstall, so a reinstall finds the data.
-Root: HKLM64; Subkey: "SOFTWARE\Rampart"; ValueType: string; ValueName: "DataDir"; ValueData: "{code:DataDir}"
+; Once every file is in place and the value is written, Setup's steps run (SetUpRampart). They
+; run here, not from a [Files] entry: Inno reports a [Files] AfterInstall's failure as an
+; "Expression error" and goes on installing, but a [Registry] one's rolls Setup back.
+Root: HKLM64; Subkey: "SOFTWARE\Rampart"; ValueType: string; ValueName: "DataDir"; ValueData: "{code:DataDir}"; AfterInstall: SetUpRampart
 
 [Run]
 Filename: "{code:RampartAddress}"; Description: "{cm:OpenRampart}"; Flags: postinstall shellexec nowait skipifsilent
@@ -133,6 +131,9 @@ Filename: "{code:RampartAddress}"; Description: "{cm:OpenRampart}"; Flags: posti
 ; The service files services.ts configure renders, and any it left half-written.
 Type: files; Name: "{app}\services\*.xml"
 Type: files; Name: "{app}\services\*.tmp"
+; The Start menu and desktop shortcut "Rampart", which Setup writes once its steps have passed.
+Type: files; Name: "{autoprograms}\Rampart.url"
+Type: files; Name: "{autodesktop}\Rampart.url"
 
 [Code]
 const
@@ -588,12 +589,39 @@ begin
     end;
 end;
 
+{
+  The Start menu and desktop shortcut "Rampart": an Internet shortcut to the address, written
+  once every step has passed (an [Icons] entry would be made before the address is known).
+}
+procedure CreateShortcuts;
+var
+  Lines: TArrayOfString;
+begin
+  SetArrayLength(Lines, 2);
+  Lines[0] := '[InternetShortcut]';
+  Lines[1] := 'URL=' + Address;
+  if not (SaveStringsToFile(ExpandConstant('{autoprograms}\Rampart.url'), Lines, False) and
+    SaveStringsToFile(ExpandConstant('{autodesktop}\Rampart.url'), Lines, False)) then
+  begin
+    Log('The shortcuts could not be written');
+    RaiseException(CustomMessage('StepFailed'));
+  end;
+  Log('Wrote the shortcuts to ' + Address);
+end;
+
+procedure DeleteShortcuts;
+begin
+  DeleteFile(ExpandConstant('{autoprograms}\Rampart.url'));
+  DeleteFile(ExpandConstant('{autodesktop}\Rampart.url'));
+end;
+
 { A failed first install: the services it registered, the rule and the root go; the data stays. }
 procedure UndoFirstInstall;
 var
   I: Integer;
 begin
   Log('Undoing the first install: its services, its firewall rule and its root');
+  DeleteShortcuts;
   for I := ServiceCount - 1 downto 0 do
     if Registered[I] then
       RemoveService(ServiceId(I));
@@ -605,8 +633,9 @@ begin
 end;
 
 {
-  After every file is in place (the last [Files] entry's AfterInstall): Setup's steps. A failure
-  undoes this run's changes, then fails Setup, which rolls its files back.
+  After every file is in place (the DataDir [Registry] entry's AfterInstall): Setup's steps,
+  then the shortcuts. A failure undoes this run's changes, tells the shop in the step's own plain
+  words, then fails Setup, which rolls its files back.
 }
 procedure SetUpRampart;
 var
@@ -614,6 +643,7 @@ var
 begin
   try
     RunSteps;
+    CreateShortcuts;
   except
     Failure := GetExceptionMessage;
     Log('Setup failed: ' + Failure);
@@ -621,6 +651,7 @@ begin
       RestartStopped
     else
       UndoFirstInstall;
+    SuppressibleMsgBox(Failure, mbCriticalError, MB_OK, IDOK);
     RaiseException(Failure);
   end;
 end;
