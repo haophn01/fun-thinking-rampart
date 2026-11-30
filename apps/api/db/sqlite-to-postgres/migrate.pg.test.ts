@@ -583,6 +583,47 @@ describePg('the SQLite-to-Postgres copy', () => {
     expect((await run(install, schemaOnly)).lines.at(-1)).toBe('RESULT: OK');
   });
 
+  it('the tool leaves ops_settings to the app', async () => {
+    const install = await fixture();
+    const nothingWritten = 'Nothing was written to Postgres; the source is unchanged.';
+    const opsSettingsRows = (db: ScratchDatabase) =>
+      onTarget(db, async (sql) => {
+        const [row] = await sql<{ present: boolean }[]>`
+          select to_regclass('public.ops_settings') is not null as present`;
+        if (row?.present !== true) return null;
+        const [count] = await sql<{ n: number }[]>`select count(*)::int as n from ops_settings`;
+        return count?.n ?? 0;
+      });
+
+    // A full install copies, and the Postgres-only table is there, empty, and in no line.
+    const db = await target('m1ops');
+    const copied = await run(install, db);
+    expect(copied.lines.at(-1)).toBe('RESULT: OK');
+    expect(await opsSettingsRows(db)).toBe(0);
+    expect(copied.lines.filter((line) => line.includes('ops_settings'))).toEqual([]);
+    expect(TABLE_NAMES).toHaveLength(25);
+    expect(TABLE_NAMES).not.toContain('ops_settings');
+
+    // A target where the app already saved a setting isn't empty: refused, naming the table.
+    const saved = await target('m1opsrow');
+    await runPgMigrations(saved.url);
+    await onTarget(
+      saved,
+      (sql) => sql`insert into ops_settings (key, value, updated_by, updated_at)
+        values ('helper', 'null', null, '2026-11-30T00:00:00.000Z')`,
+    );
+    const refused = await run(install, saved);
+    expect(refused.ok).toBe(false);
+    expect(refused.lines.slice(-3)).toEqual([
+      '  table ops_settings holds 1 row',
+      `RESULT: FAILED: the target database ${describeUrl(saved.url)} isn't empty: give the tool a new, empty database (one an app start has migrated is fine)`,
+      nothingWritten,
+    ]);
+    expect(await opsSettingsRows(saved)).toBe(1);
+    expect(await targetCounts(saved)).toEqual(allEmpty());
+    noWorkFolder(refused);
+  });
+
   it('a failed run leaves the target empty and re-runnable', { timeout: 120_000 }, async () => {
     const install = await fixture();
     const db = await target('m1failed');

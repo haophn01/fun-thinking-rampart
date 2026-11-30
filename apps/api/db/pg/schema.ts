@@ -24,7 +24,8 @@ import {
 } from '../schema';
 
 // The Postgres twin of `db/schema.ts`: the same 25 tables, column names, order, nullability,
-// CHECK names, keys and indexes (pod-docs/sprints/pg-foundation.md, "Postgres schema"). The
+// CHECK names, keys and indexes (pod-docs/sprints/pg-foundation.md, "Postgres schema"), plus
+// `ops_settings`, the one table only Postgres has (it came after SQLite was retired). The
 // comments on each column live in `db/schema.ts`; this file notes only where Postgres differs.
 // The enum lists are the SQLite schema's own, re-exported so both modules export the same names.
 export {
@@ -616,3 +617,16 @@ export const settings = pgTable(
   },
   (table) => [check('settings_single_row_check', sql`${table.id} = 1`)],
 );
+
+/**
+ * Postgres only (installer sprint, migration 0002): the ops api's settings, one row per key
+ * (`helper`, `wizard`), each value JSON text checked against `opsSettingSchemas` when it is read.
+ * The SQLite schema has no twin, so the migration tool skips it. Written only by
+ * `src/ops/settings.ts`, inside `writeTx`, with an audit event.
+ */
+export const opsSettings = pgTable('ops_settings', {
+  key: text('key').primaryKey(),
+  value: text('value').notNull(),
+  updatedBy: text('updated_by').references(() => user.id),
+  updatedAt: text('updated_at').notNull(),
+});

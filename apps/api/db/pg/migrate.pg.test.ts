@@ -18,6 +18,12 @@ const SQLITE_TABLES = (Object.values(sqliteSchema) as unknown[])
   .map((table) => getTableName(table))
   .sort();
 
+/** What the migrations make: every SQLite table, plus the one only Postgres has. */
+const MIGRATED_TABLES = [...SQLITE_TABLES, 'ops_settings'].sort();
+
+/** The migrations the journal holds: 0000_baseline, 0001_audit_triggers, 0002_ops_settings. */
+const MIGRATION_COUNT = 3;
+
 const scratches: ScratchDatabase[] = [];
 const dirs: string[] = [];
 
@@ -89,7 +95,7 @@ describePg('runPgMigrations', () => {
     expect(await publicTables(url)).toEqual([]);
     await runPgMigrations(url);
     expect(SQLITE_TABLES).toHaveLength(25);
-    expect(await publicTables(url)).toEqual(SQLITE_TABLES);
+    expect(await publicTables(url)).toEqual(MIGRATED_TABLES);
     const extensions = await query<{ name: string }>(
       url,
       'select extname as name from pg_extension',
@@ -101,11 +107,11 @@ describePg('runPgMigrations', () => {
     );
     expect(version?.num).toBeGreaterThanOrEqual(170000);
     const first = await recorded(url);
-    expect(first).toHaveLength(2);
+    expect(first).toHaveLength(MIGRATION_COUNT);
 
     await runPgMigrations(url);
     expect(await recorded(url)).toEqual(first);
-    expect(await publicTables(url)).toEqual(SQLITE_TABLES);
+    expect(await publicTables(url)).toEqual(MIGRATED_TABLES);
   });
 
   it('concurrent starts migrate once', { timeout: 60_000 }, async () => {
@@ -114,9 +120,9 @@ describePg('runPgMigrations', () => {
       Promise.all([runPgMigrations(url), runPgMigrations(url), runPgMigrations(url)]),
     ).resolves.toEqual([undefined, undefined, undefined]);
     const rows = await recorded(url);
-    expect(rows).toHaveLength(2);
-    expect(rows.map((row) => row.times)).toEqual([1, 1]);
-    expect(await publicTables(url)).toEqual(SQLITE_TABLES);
+    expect(rows).toHaveLength(MIGRATION_COUNT);
+    expect(rows.map((row) => row.times)).toEqual([1, 1, 1]);
+    expect(await publicTables(url)).toEqual(MIGRATED_TABLES);
   });
 
   it('a failed migration rolls back and frees the lock', { timeout: 60_000 }, async () => {
@@ -154,8 +160,8 @@ describePg('runPgMigrations', () => {
     expect(locks).toEqual([{ held: 0 }]);
 
     await runPgMigrations(url);
-    expect(await publicTables(url)).toEqual(SQLITE_TABLES);
-    expect(await recorded(url)).toHaveLength(2);
+    expect(await publicTables(url)).toEqual(MIGRATED_TABLES);
+    expect(await recorded(url)).toHaveLength(MIGRATION_COUNT);
   });
 
   it(
@@ -185,8 +191,8 @@ describePg('runPgMigrations', () => {
           else process.env[key] = value;
         }
       }
-      expect(await publicTables(url)).toEqual(SQLITE_TABLES);
-      expect(await recorded(url)).toHaveLength(2);
+      expect(await publicTables(url)).toEqual(MIGRATED_TABLES);
+      expect(await recorded(url)).toHaveLength(MIGRATION_COUNT);
     },
   );
 
@@ -205,7 +211,7 @@ describePg('runPgMigrations', () => {
       await holder`select pg_advisory_unlock(${MIGRATION_LOCK_KEY})`;
       await run;
       expect(done).toBe(true);
-      expect(await publicTables(url)).toEqual(SQLITE_TABLES);
+      expect(await publicTables(url)).toEqual(MIGRATED_TABLES);
     } finally {
       await holder.end();
     }
