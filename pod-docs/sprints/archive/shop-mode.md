@@ -1,7 +1,6 @@
 # Sprint: Shop mode: installed mode, the limited role, the locked key, and a trial Setup.exe
 
-_From plan: pod-docs/plans/self-hosted-foundation.md · Slug: shop-mode · Status: active · Generated: 2026-11-30_
-<!-- autopilot-run: started=2026-11-29T14:38:34-08:00 sprints=0 waves=3 -->
+_From plan: pod-docs/plans/self-hosted-foundation.md · Slug: shop-mode · Status: archived · Generated: 2026-11-30 · Completed: 2026-11-30_
 
 ## Status board
 
@@ -14,8 +13,8 @@ _From plan: pod-docs/plans/self-hosted-foundation.md · Slug: shop-mode · Statu
 | 1 | T1 | Time limits: statements, idle transactions and the write queue | shop-mode-t1 | merged | done | medium | — |
 | 2 | S1 | The installed start: data folder, locked key, limited role, current schema | shop-mode-s1 | merged | done | medium | I1, K1, D1 |
 | 2 | P1 | The app folder: bundled Node, Postgres, Caddy and WinSW, built from the pins | shop-mode-p1 | merged | done | medium | C1, D1 |
-| 3 | N1 | Trial Setup.exe: install, upgrade over itself and uninstall, in CI on windows | shop-mode-n1 | — | pushed | medium | S1, P1 |
-| 3 | X1 | Docs: the brief, feature details, SECURITY.md, README | shop-mode-x1 | — | pushed | medium | S1, P1, T1 |
+| 3 | N1 | Trial Setup.exe: install, upgrade over itself and uninstall, in CI on windows | shop-mode-n1 | merged | done | medium | S1, P1 |
+| 3 | X1 | Docs: the brief, feature details, SECURITY.md, README | shop-mode-x1 | merged | done | medium | S1, P1, T1 |
 
 ## Shared contract
 
@@ -375,3 +374,38 @@ caddy\caddy.exe   winsw\WinSW-x64.exe   licenses\<component>\…   VERSION   MAN
 - **Depends on:** S1, P1, T1
 - **One-way door:** none
 - **Model:** sonnet
+
+## Sprint summary
+
+- **Synced with merge-target:** up to date (`main` didn't move during the sprint; still bbdd13d).
+- **Slices shipped:** C1, I1, K1, D1, T1 (wave 1, PR #83, merged by the human at gate 6 for K1's one-way door, 443e651), S1, P1 (wave 2, PR #84, auto-merged, c8f4f26), N1, X1 (wave 3, PR #86, auto-merged, cc01feb).
+- **Queue entries:** resolved 4, deferred 10.
+  - **Resolved:**
+    - K1's one-way door, accepted when PR #83 merged
+    - gate 6 for PR #83
+    - S1's BLOCKED, `startup-log.test.ts` given to S1 under the gate-1 exception
+    - T1's pooler and limits docs, done by X1
+  - **Deferred** (each in `pod-docs/handoff-queue.md`):
+    - the LGPL source offer (sprint cui-and-open)
+    - the WinSW version (human; 2.12.0 in use)
+    - D1's loopback set copy (someday)
+    - S1's unreachable-database advice and Postgres dependency (sprint installer)
+    - P1's Visual C++ runtime (sprint installer)
+    - the `5999` timestamp flake in `startup.test.ts` (fix next)
+    - `describeDatabaseError` (someday)
+    - N1's failed upgrade leaving the service stopped (sprint installer)
+    - N1's service lessons (sprint installer)
+    - the docs' "arrives with N1" lines (sprint installer's docs slice)
+- **Slice log:**
+  - C1: opus · medium · test-first yes · runtime: real fetch of all five pins, unpack checked against Python's zipfile, the six Postgres tools at 17.12 · 4 NOTEs · time lost: none
+  - I1: opus · medium · test-first yes · runtime: built server refusals, an installed start with HSTS and CSP, browser setup and sign-in, per-PC limits over X-Forwarded-For · 7 NOTEs · time lost: ~40 min of full-suite reruns to settle the pre-existing `web-app.test.ts` timeout
+  - K1: opus · medium · test-first yes (one test green first, proven with a mutant) · runtime: built server key creation and restart, POSIX on WSL · 6 NOTEs · time lost: a few minutes (pnpm shim, WSL)
+  - D1: opus · medium, then high for its fix · test-first partly (five pg tests went red on missing roles, not their own assertion) · runtime: `db:provision`, `db:migrate --app-role`, psql attacks on the app role · 8 NOTEs · time lost: ~8 min
+  - T1: opus · medium · test-first yes · runtime: a 30 s statement limit on the built app under a held lock, browser sign-in, e2e · 8 NOTEs · time lost: ~12 min
+  - S1: opus · medium · test-first yes · runtime: an installed start on the limited role, the owner refused · 3 NOTEs · time lost: one BLOCKED round trip (`startup-log.test.ts`), one semgrep fix round (`react-insecure-request` on a test URL)
+  - P1: opus · medium · test-first yes · runtime: the folder's Postgres and `node.exe` serving Rampart, browser setup and MFA, `reset-mfa` · 9 NOTEs · time lost: ~8 min waiting out the `5999` clock window
+  - N1: opus · medium · test-first partly (two tests passed first; the script was drafted before its tests) · runtime: CI's windows runner (install, upgrade, reinstall, uninstall as `NT SERVICE\RampartTrial`), local compile only · 6 NOTEs · time lost: one CI round (START_PENDING race)
+  - X1: sonnet · medium · test-first yes · runtime: the new smoke-recipe steps run for real · 6 NOTEs · time lost: a few minutes (a hung `pg_ctl` pipe, a heredoc); it tried to stop the human's own Postgres service wrapper by mistake, without effect (`pod-docs/known-issues/human-postgres-service.md`)
+  - Wave 1 fix (opus · medium): CI found that the key lock refused the RID-500 built-in Administrator (SDDL alias `LA`), and that `db:provision`'s leak check matched the repo path. Both were fixed test-first.
+  - Stalls: none.
+- **Agent context at hand-back:** about 2.71 M tokens, the sum of each agent's reported `subagent_tokens` (sprint planner 238,870; C1 202,150; I1 278,632; K1 187,867; D1 264,203; T1 262,404; wave fix 151,162; S1 267,925; P1 340,883; N1 341,162; X1 179,305). *These are each agent's final context size, not tokens billed.*

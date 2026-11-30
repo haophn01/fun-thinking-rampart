@@ -3,6 +3,7 @@
 _Generated: 2026-11-30 · Status: active · Grilled-with: pod (fast)_
 
 Port base: 3200
+<!-- autopilot-run: started=2026-11-29T14:38:34-08:00 sprints=1 waves=3 -->
 
 ## Goal
 A small machine shop with no IT person installs Rampart on its own Windows PC by double-clicking `Setup.exe`. Every PC on the shop's network then uses it in a browser over HTTPS. The shop's data stays on its own network, backups run daily and are proven restorable, and updates back up first and can roll back. Every status is readable by a non-technical person from the screen alone.
@@ -182,7 +183,7 @@ erDiagram
 
 | Sprint | Goal | Status | Depends on |
 |--------|------|--------|------------|
-| shop-mode | Installed mode, limited DB role, locked key file, and a CI-built app folder with Node, Postgres and Caddy, plus a trial Inno Setup build | active | — |
+| shop-mode | Installed mode, limited DB role, locked key file, and a CI-built app folder with Node, Postgres and Caddy, plus a trial Inno Setup build | done | — |
 | installer | `Setup.exe` with services, firewall, local HTTPS and trust; first-run wizard; status page (look B); Get help | planned | shop-mode |
 | backup-update | Envelope-encrypted backups with the Recovery Sheet, restore test, restore, re-lock, yearly check; updates with rollback; Check for updates; uninstall | planned | installer |
 | cui-and-open | Encrypted CUI files, hardening guide and SSP/ESP texts, licence and 7(b) credit, DCO, trademark draft, notices, history audit; the human's install moved | planned | backup-update |
