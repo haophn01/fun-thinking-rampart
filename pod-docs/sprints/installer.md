@@ -2,17 +2,17 @@
 
 _From plan: pod-docs/plans/self-hosted-foundation.md · Slug: installer · Status: active · Generated: 2026-11-30_
 
-<!-- autopilot-run: started=2026-11-29T14:38:34-08:00 sprints=1 waves=4 -->
+<!-- autopilot-run: started=2026-11-29T14:38:34-08:00 sprints=1 waves=5 -->
 
 ## Status board
 
 | Wave | Slice | Title | Branch | PR | Status | Confidence | Depends on |
 |------|-------|-------|--------|----|--------|------------|------------|
-| 1 | L1 | Look: the answer block, gauge tiles, wizard frame, choices and IT details | installer-l1 | https://github.com/haophn01/fun-thinking-rampart/pull/87 | pushed | high | — |
-| 1 | A1 | Ops api: the contract, `ops_settings`, the helper, Get help and wizard progress | installer-a1 | https://github.com/haophn01/fun-thinking-rampart/pull/87 | pushed | high | — |
-| 1 | S2 | Installed start: the database password file, plain rule ids, waiting for the database | installer-s2 | https://github.com/haophn01/fun-thinking-rampart/pull/87 | pushed | medium | — |
-| 1 | M1 | Setup's machine steps: install.json, ports, the Visual C++ runtime, Caddy and its root, the firewall rule | installer-m1 | https://github.com/haophn01/fun-thinking-rampart/pull/87 | pushed | medium | — |
-| 1 | Q1 | Setup's data steps: the data folder's ACLs, the Postgres cluster, roles and password files | installer-q1 | https://github.com/haophn01/fun-thinking-rampart/pull/87 | pushed | medium | — |
+| 1 | L1 | Look: the answer block, gauge tiles, wizard frame, choices and IT details | installer-l1 | merged | done | high | — |
+| 1 | A1 | Ops api: the contract, `ops_settings`, the helper, Get help and wizard progress | installer-a1 | merged | done | high | — |
+| 1 | S2 | Installed start: the database password file, plain rule ids, waiting for the database | installer-s2 | merged | done | medium | — |
+| 1 | M1 | Setup's machine steps: install.json, ports, the Visual C++ runtime, Caddy and its root, the firewall rule | installer-m1 | merged | done | medium | — |
+| 1 | Q1 | Setup's data steps: the data folder's ACLs, the Postgres cluster, roles and password files | installer-q1 | merged | done | medium | — |
 | 2 | N2 | Setup.exe: three services, first install, Repair and uninstall, tested on CI | installer-n2 | — | pending | — | S2, M1, Q1 |
 | 2 | A2 | Ops api: the status checks and the trust downloads | installer-a2 | — | pending | — | A1 |
 | 2 | U1 | Screens: the wizard, the status page, Get help and the trust page | installer-u1 | — | pending | — | L1, A1 |
