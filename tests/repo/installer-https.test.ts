@@ -142,6 +142,16 @@ const dataDir = win32.join(process.env.ProgramData ?? 'C:\\ProgramData', 'Rampar
 const system32 = (tool: string) =>
   win32.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', tool);
 
+/**
+ * The environment for Windows PowerShell, on its own modules: a PSModulePath from PowerShell 7
+ * (the job's shell) makes its built-in ones (the Cert: drive, CIM) fail to load.
+ */
+function windowsPowerShellEnv(): NodeJS.ProcessEnv {
+  return Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => name.toLowerCase() !== 'psmodulepath'),
+  );
+}
+
 interface InstallFile {
   ports: { https: number };
   serverNames: string[];
@@ -263,10 +273,12 @@ describe('the trust downloads on an installed Rampart', () => {
   );
 
   // The `.cmd` itself, as a shop runs it: opened from Windows (a double-click), carrying the
-  // internet zone's mark an emailed or downloaded file gets. A watcher on this runner's desktop
+  // internet zone's mark an emailed or downloaded file gets, on a runner that first stops trusting
+  // Rampart for the whole machine (as another shop PC doesn't). A watcher on the runner's desktop
   // reports every window Windows shows, takes a screenshot of each, and answers the two questions
   // a shop answers: "Run" on the open-file warning, "Yes" on Windows' own question. The root must
-  // then be in this user's Root store, and nowhere else changed.
+  // then be in this user's Root store only, and Windows must trust Rampart again. It runs last:
+  // the machine's store keeps the root removed.
   it(
     'the Windows file makes this user trust Rampart once Windows asks',
     { timeout: 300_000 },
@@ -278,13 +290,36 @@ describe('the trust downloads on an installed Rampart', () => {
       ) as InstallFile;
       const sha1 = record.root?.sha1 ?? '';
       expect(sha1).toMatch(/^[0-9a-f]{40}$/);
-      const userRoot = () =>
-        spawnSync(system32('certutil.exe'), ['-user', '-store', 'Root', sha1], {
+      const certutil = (args: string[]) =>
+        spawnSync(system32('certutil.exe'), args, {
           encoding: 'utf8',
           windowsHide: true,
           timeout: 60_000,
         }).status;
+      const userRoot = () => certutil(['-user', '-store', 'Root', sha1]);
+      // Rampart's health by its address, as Windows itself judges it for this user (Windows
+      // PowerShell's web client, on Windows' own certificate checks).
+      const address = `${saved.address}/api/health`;
+      const bySystemStore = () => {
+        const asked = spawnSync(
+          system32('WindowsPowerShell\\v1.0\\powershell.exe'),
+          [
+            '-NoProfile',
+            '-NonInteractive',
+            '-Command',
+            `try { 'status ' + (Invoke-WebRequest -UseBasicParsing -TimeoutSec 30 -Uri '${address}').StatusCode } catch { 'refused ' + $_.Exception.Message }`,
+          ],
+          { encoding: 'utf8', windowsHide: true, timeout: 90_000, env: windowsPowerShellEnv() },
+        );
+        return asked.stdout.trim();
+      };
+
+      // This runner becomes "another computer": Setup trusted the root for the whole machine,
+      // so that is removed first, and Windows no longer trusts Rampart here.
+      expect(certutil(['-store', 'Root', sha1]), 'Setup trusted it for the machine').toBe(0);
+      expect(certutil(['-delstore', 'Root', sha1])).toBe(0);
       expect(userRoot(), 'not yet trusted for this user').not.toBe(0);
+      expect(bySystemStore()).toMatch(/^refused /);
 
       // A copy of the download with the internet zone's mark, as an emailed file has.
       const work = mkdtempSync(join(tmpdir(), 'rampart-trust-run-'));
@@ -314,16 +349,7 @@ describe('the trust downloads on an installed Rampart', () => {
           '-Sha1',
           sha1,
         ],
-        // Windows PowerShell with its own modules: a PSModulePath from PowerShell 7 (the job's
-        // shell) makes its built-in ones fail to load.
-        {
-          encoding: 'utf8',
-          windowsHide: true,
-          timeout: 240_000,
-          env: Object.fromEntries(
-            Object.entries(process.env).filter(([name]) => name.toLowerCase() !== 'psmodulepath'),
-          ),
-        },
+        { encoding: 'utf8', windowsHide: true, timeout: 240_000, env: windowsPowerShellEnv() },
       );
       const said = `${ran.stdout}${ran.stderr}`;
       console.log(`what Windows showed when the file was opened:\n${said}`);
@@ -331,6 +357,9 @@ describe('the trust downloads on an installed Rampart', () => {
       // Windows asked once, and the shop's Yes added the root for this user.
       expect(said.match(/^asked: Security Warning$/gm), said).toHaveLength(1);
       expect(userRoot(), said).toBe(0);
+      // For this user only: the machine's store is untouched, and Windows now trusts Rampart.
+      expect(certutil(['-store', 'Root', sha1])).not.toBe(0);
+      expect(bySystemStore()).toBe('status 200');
     },
   );
 });
@@ -384,10 +413,10 @@ function Shot([string]$name) {
   $bmp.Save((Join-Path $Shots ($name + '.png')))
   $g.Dispose(); $bmp.Dispose()
 }
+# This user's own Root store (certutil -user reads it alone; .NET's view adds the machine's).
 function Trusted {
-  $store = New-Object System.Security.Cryptography.X509Certificates.X509Store('Root', 'CurrentUser')
-  $store.Open('ReadOnly')
-  try { $store.Certificates.Find('FindByThumbprint', $Sha1, $false).Count -gt 0 } finally { $store.Close() }
+  & "$env:SystemRoot\System32\certutil.exe" -user -store Root $Sha1 | Out-Null
+  $LASTEXITCODE -eq 0
 }
 $before = @{}; foreach ($h in [Desk]::Windows()) { $before[[string]$h] = $true }
 # Opened from another process, as Explorer would: a warning Windows shows while opening it blocks
