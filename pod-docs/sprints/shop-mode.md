@@ -1,7 +1,7 @@
 # Sprint: Shop mode: installed mode, the limited role, the locked key, and a trial Setup.exe
 
 _From plan: pod-docs/plans/self-hosted-foundation.md · Slug: shop-mode · Status: active · Generated: 2026-11-30_
-<!-- autopilot-run: started=2026-11-29T14:38:34-08:00 sprints=0 waves=2 -->
+<!-- autopilot-run: started=2026-11-29T14:38:34-08:00 sprints=0 waves=3 -->
 
 ## Status board
 
@@ -12,8 +12,8 @@ _From plan: pod-docs/plans/self-hosted-foundation.md · Slug: shop-mode · Statu
 | 1 | K1 | The key file locked to the account that runs Rampart | shop-mode-k1 | merged | done | medium | — |
 | 1 | D1 | The app's own limited database role: provisioning, grants and checks | shop-mode-d1 | merged | done | medium | — |
 | 1 | T1 | Time limits: statements, idle transactions and the write queue | shop-mode-t1 | merged | done | medium | — |
-| 2 | S1 | The installed start: data folder, locked key, limited role, current schema | shop-mode-s1 | — | pushed | medium | I1, K1, D1 |
-| 2 | P1 | The app folder: bundled Node, Postgres, Caddy and WinSW, built from the pins | shop-mode-p1 | — | pushed | medium | C1, D1 |
+| 2 | S1 | The installed start: data folder, locked key, limited role, current schema | shop-mode-s1 | merged | done | medium | I1, K1, D1 |
+| 2 | P1 | The app folder: bundled Node, Postgres, Caddy and WinSW, built from the pins | shop-mode-p1 | merged | done | medium | C1, D1 |
 | 3 | N1 | Trial Setup.exe: install, upgrade over itself and uninstall, in CI on windows | shop-mode-n1 | — | pending | — | S1, P1 |
 | 3 | X1 | Docs: the brief, feature details, SECURITY.md, README | shop-mode-x1 | — | pending | — | S1, P1, T1 |
 
