@@ -147,7 +147,7 @@ export function probeCommand(drive: string, part: ProbePart, env: NodeJS.Process
     file: win32.join(powershellHome, 'powershell.exe'),
     args: ['-NoProfile', '-NonInteractive', '-Command', PROBE_SCRIPT],
     env: {
-      ...Object.fromEntries(passed.values()),
+      ...Object.fromEntries(Array.from(passed, ([, entry]) => entry)),
       PATH: [system32, systemRoot, powershellHome].join(';'),
       PSModulePath: win32.join(powershellHome, 'Modules'),
       [PROBE_DRIVE_ENV]: drive.toUpperCase(),
