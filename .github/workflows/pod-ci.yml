@@ -168,7 +168,7 @@ jobs:
   package:
     name: package (windows)
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
@@ -196,16 +196,23 @@ jobs:
       # Inno Setup in portable mode, from the verified installer in the cache, into installer\out.
       - run: node installer/build-setup.ts --install-inno
       - run: node installer/build-setup.ts --version 1
-      # Version 2 has another default data folder, so the upgrade shows the recorded one is kept.
-      - run: node installer/build-setup.ts --version 2 --default-data-dir "{commonappdata}\RampartTrialOther"
-      - run: pnpm exec vitest run --project repo tests/repo/installer-trial.test.ts
+      # Version 2 is only ever refused over version 1.
+      - run: node installer/build-setup.ts --version 2
+      # Test builds of version 1: a first install that fails at its last step, and a Repair that
+      # fails after it stopped Rampart. Never uploaded.
+      - run: node installer/build-setup.ts --version 1 --test-fail-at health
+      - run: node installer/build-setup.ts --version 1 --test-fail-at acl
+      # Setup.exe for real on this throwaway runner: install, crashes, Repair, another version,
+      # failures and uninstall (tests/repo/installer-setup.test.ts).
+      - run: pnpm exec vitest run --project repo tests/repo/installer-setup.test.ts
         env:
-          RAMPART_TRIAL_SETUP: ${{ github.workspace }}\installer\out\setup
+          RAMPART_SETUP_DIR: ${{ github.workspace }}\installer\out\setup
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: rampart-setup
           path: |
             installer/out/setup/*.exe
             installer/out/setup/*.sha256
+            !installer/out/setup/*-fail-*
           retention-days: 7
           if-no-files-found: error

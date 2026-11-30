@@ -7,7 +7,8 @@
 // RUNNER_OS=Windows) with RAMPART_SETUP_DIR set to the folder build-setup.ts wrote the Setup.exe
 // files into (pod-ci.yml's package job). With RAMPART_SETUP_DIR set anywhere else they fail
 // before anything runs: nothing installs on a developer's machine.
-import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { createHash, randomBytes, X509Certificate } from 'node:crypto';
 import {
   cpSync,
   existsSync,
@@ -20,11 +21,12 @@ import {
 } from 'node:fs';
 import { createServer as createHttpServer, type Server } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { join, win32 } from 'node:path';
 import { getCACertificates } from 'node:tls';
 import { afterEach, describe, expect, it } from 'vitest';
 import { bannedWordsIn } from '../../apps/api/src/contract/ops.ts';
+import { checkKeyFileLocked } from '../../apps/api/src/security/key-acl.ts';
 import { loopbackInterceptor, selfSignedCertificate } from '../../e2e/helpers/tls.ts';
 import { MARKER, MARKER_TEXT } from '../../installer/assemble.ts';
 import {
@@ -33,11 +35,26 @@ import {
   SETUP_STEPS,
   type BuildSetupOptions,
 } from '../../installer/build-setup.ts';
+import {
+  ADMINISTRATORS,
+  aclProblems,
+  folderAcls,
+  parseDacl,
+  readSddl,
+  runTool as runAclTool,
+  virtualAccountSid,
+} from '../../installer/setup/data-folder.ts';
+import { isServerName } from '../../installer/setup/install-file.ts';
 import type { ToolResult } from '../../installer/setup/run.ts';
 import { runServices, SERVICE_IDS, type ServicesDeps } from '../../installer/setup/services.ts';
 
 const root = join(import.meta.dirname, '..', '..');
 const servicesDir = join(root, 'installer', 'services');
+const scriptPath = join(root, 'installer', 'inno', 'Rampart.iss');
+
+/** Every Rampart Setup carries this AppId; a new one would install beside, not upgrade. */
+const APP_ID = '0EF8D47F-2113-40E7-B2A4-0D0F1CD968CF';
+const REFUSAL = 'refusing to install outside CI';
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -963,5 +980,1124 @@ describe('build-setup.ts', () => {
     ).toBe(1);
     expect(failing.lines.join('\n')).toContain('exit code 2');
     expect(readdirSync(failing.at('installer', 'out', 'setup'))).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// The script, read as Inno Setup reads it.
+
+/** Each `[Section]`'s lines, without blank lines, `;` comments and preprocessor lines. */
+function sections(text: string): Map<string, string[]> {
+  const found = new Map<string, string[]>();
+  let current = '';
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    const header = /^\[(\w+)\]$/.exec(line);
+    if (header !== null) {
+      current = header[1]?.toLowerCase() ?? '';
+      found.set(current, []);
+      continue;
+    }
+    if (current === 'code') {
+      found.get(current)?.push(raw);
+      continue;
+    }
+    if (line === '' || line.startsWith(';') || line.startsWith('#')) continue;
+    found.get(current)?.push(line);
+  }
+  return found;
+}
+
+function section(text: string, name: string): string[] {
+  const lines = sections(text).get(name.toLowerCase());
+  expect(lines, `[${name}]`).toBeDefined();
+  return lines ?? [];
+}
+
+/** `[Setup]`'s directives by lowercase name. */
+function directives(text: string): Map<string, string> {
+  return new Map(
+    section(text, 'Setup').map((line) => {
+      const at = line.indexOf('=');
+      return [line.slice(0, at).trim().toLowerCase(), line.slice(at + 1).trim()];
+    }),
+  );
+}
+
+/** `[Messages]` or `[CustomMessages]`: each `Name=Text`. */
+function messagesOf(text: string, name: string): Map<string, string> {
+  return new Map(
+    (sections(text).get(name.toLowerCase()) ?? []).map((line) => {
+      const at = line.indexOf('=');
+      return [line.slice(0, at).trim(), line.slice(at + 1)];
+    }),
+  );
+}
+
+/** One entry line's parameters (`Name: "a"; Flags: b c`), by lowercase name, unquoted. */
+function parameters(line: string): Map<string, string> {
+  const found = new Map<string, string>();
+  let at = 0;
+  while (at < line.length) {
+    const colon = line.indexOf(':', at);
+    if (colon < 0) break;
+    const name = line.slice(at, colon).trim().toLowerCase();
+    let rest = colon + 1;
+    while (line[rest] === ' ') rest++;
+    let value = '';
+    if (line[rest] === '"') {
+      rest++;
+      for (; rest < line.length; rest++) {
+        if (line[rest] === '"' && line[rest + 1] === '"') {
+          value += '"';
+          rest++;
+        } else if (line[rest] === '"') {
+          rest++;
+          break;
+        } else value += line.charAt(rest);
+      }
+      const semi = line.indexOf(';', rest);
+      at = semi < 0 ? line.length : semi + 1;
+    } else {
+      const semi = line.indexOf(';', rest);
+      value = line.slice(rest, semi < 0 ? line.length : semi).trim();
+      at = semi < 0 ? line.length : semi + 1;
+    }
+    found.set(name, value);
+  }
+  return found;
+}
+
+function entries(text: string, name: string): Map<string, string>[] {
+  return (sections(text).get(name.toLowerCase()) ?? []).map(parameters);
+}
+
+const flags = (entry: Map<string, string> | undefined) =>
+  (entry?.get('flags') ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+
+/** A Pascal routine's text, from its header to the next routine. */
+function routine(code: string, name: string): string {
+  const start = new RegExp(`^(?:procedure|function)\\s+${name}\\b`, 'im').exec(code);
+  expect(start, `routine ${name}`).not.toBeNull();
+  const from = start?.index ?? 0;
+  const next = /^(?:procedure|function)\s+\w+/im.exec(code.slice(from + 1));
+  return code.slice(from, next === null ? code.length : from + 1 + next.index);
+}
+
+/**
+ * Each `{ … }` comment in Pascal `code` that holds a `{`: Pascal ends a brace comment at its
+ * first `}`, so a constant such as {app} inside one cuts it short and the rest is read as code.
+ * Strings and `//` comments are skipped.
+ */
+function bracesInBraceComments(code: string): string[] {
+  const found: string[] = [];
+  for (let at = 0; at < code.length; at++) {
+    const char = code[at];
+    if (char === "'") {
+      at = code.indexOf("'", at + 1);
+      if (at < 0) break;
+    } else if (char === '/' && code[at + 1] === '/') {
+      at = code.indexOf('\n', at);
+      if (at < 0) break;
+    } else if (char === '{') {
+      const end = code.indexOf('}', at + 1);
+      const comment = code.slice(at + 1, end < 0 ? code.length : end);
+      if (comment.includes('{')) found.push(comment.trim().slice(0, 80));
+      if (end < 0) break;
+      at = end;
+    }
+  }
+  return found;
+}
+
+/** The lines that name `symbol` outside an `#ifdef <symbol>` branch, comments left out. */
+function outsideIfdef(text: string, symbol: string): string[] {
+  const outside: string[] = [];
+  // One entry per open #if: true while in `#ifdef <symbol>`'s own branch.
+  const open: boolean[] = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (new RegExp(`^#ifdef\\s+${symbol}\\b`).test(line)) open.push(true);
+    else if (/^#if/.test(line)) open.push(false);
+    else if (/^#else\b/.test(line)) open.splice(-1, 1, false);
+    else if (/^#endif\b/.test(line)) open.pop();
+    else if (line.startsWith(';') || line.startsWith('//') || line.startsWith('{')) continue;
+    else if (!open.includes(true) && line.includes(symbol)) outside.push(line);
+  }
+  return outside;
+}
+
+/** Each step's calls, as RunSteps makes them (contract "The Setup.exe flow" › Order). */
+const STEP_CALLS: Record<string, string[]> = {
+  vcredist: [
+    "RunStep('vcredist.ts', 'ensure --installer ' + Quoted(ExpandConstant('{tmp}\\VC_redist.x64.exe')) + DataDirArg)",
+  ],
+  'install-file': ["RunStep('install-file.ts', 'write --version {#AppVersion}' + DataDirArg)"],
+  ports: ["RunStep('ports.ts', 'pick' + DataDirArg)"],
+  configure: [
+    "ReadAddresses(RunStep('services.ts', 'configure' + DataDirArg + ' --app-dir ' + Quoted(AppDir)))",
+  ],
+  register: [
+    "RegisterService('RampartPostgres')",
+    "RegisterService('Rampart')",
+    "RegisterService('RampartCaddy')",
+  ],
+  acl: ["RunStep('data-folder.ts', 'acl' + DataDirArg)"],
+  init: ["RunStep('database.ts', 'init' + DataDirArg + ' --pgsql ' + Quoted(AppDir + '\\pgsql'))"],
+  postgres: ["StartService('RampartPostgres')"],
+  provision: ["RunStep('database.ts', 'provision' + DataDirArg + ' --app-dir ' + Quoted(AppDir))"],
+  migrate: ["RunStep('database.ts', 'migrate' + DataDirArg + ' --app-dir ' + Quoted(AppDir))"],
+  rampart: ["StartService('Rampart')", 'WaitHealth(AppHealthUrl)'],
+  caddyfile: ["RunStep('https.ts', 'caddyfile --app-dir ' + Quoted(AppDir) + DataDirArg)"],
+  caddy: ["StartService('RampartCaddy')"],
+  trust: ["RunStep('https.ts', 'trust' + DataDirArg)"],
+  firewall: [
+    "RunStep('firewall.ts', 'allow --caddy ' + Quoted(AppDir + '\\caddy\\caddy.exe') + DataDirArg)",
+  ],
+  health: ['WaitHealth(HealthUrl)'],
+};
+
+/** What may reach a page: a message from the script's own lists, or a step's own plain words. */
+const SHOWN = /^(?:FmtMessage\()?CustomMessage\(|^(?:Plain|Failure)$/;
+
+describe('the Setup script', () => {
+  it('the script installs by its steps and rolls back on failure', () => {
+    const text = readFileSync(scriptPath, 'utf8');
+    const setup = directives(text);
+    // `{{` is a literal brace: the AppId is the GUID itself, the same in every build, unchanged
+    // since the trial, so Windows keeps knowing the install by it.
+    expect(setup.get('appid')).toBe(`{{${APP_ID}}`);
+    expect(setup.get('appversion')).toBe('{#AppVersion}');
+    expect(setup.get('privilegesrequired')).toBe('admin');
+    expect(setup.has('privilegesrequiredoverridesallowed')).toBe(false);
+    expect(setup.get('architecturesallowed')).toBe('x64os');
+    expect(setup.get('architecturesinstallin64bitmode')).toBe('x64os');
+    expect(setup.get('minversion')).toBe('10.0.17763');
+    expect(setup.get('defaultdirname')).toBe('{autopf}\\Rampart');
+    for (const name of ['usepreviousappdir', 'uninstallable', 'createuninstallregkey']) {
+      expect(setup.get(name) ?? 'yes', name).toBe('yes');
+    }
+    // Setup's own pages are plain: welcome, then working, then finish with the address.
+    expect(setup.get('disablewelcomepage')).toBe('no');
+    for (const page of ['disabledirpage', 'disableprogramgrouppage', 'disablereadypage']) {
+      expect(setup.get(page), page).toBe('yes');
+    }
+    expect(setup.get('disablefinishedpage') ?? 'no').toBe('no');
+    expect(text).toMatch(/^#ifndef AppVersion\r?\n\s*#error /m);
+    expect(text).toMatch(
+      /^#ifndef DefaultDataDir\r?\n\s*#define DefaultDataDir "\{commonappdata\}\\Rampart"\r?\n#endif/m,
+    );
+
+    // What it installs: the app folder, Setup's steps, Caddy's template and offline page, each
+    // service's template and WinSW under the service's name, and the runtime's installer in
+    // Setup's own temp folder.
+    const files = entries(text, 'Files');
+    expect(
+      files.map((entry) => [
+        entry.get('source'),
+        entry.get('destdir'),
+        entry.get('destname') ?? null,
+      ]),
+    ).toEqual([
+      ['{#AppFolder}\\*', '{app}', null],
+      ['..\\setup\\*.ts', '{app}\\setup', null],
+      ['..\\caddy\\Caddyfile.template', '{app}\\caddy', null],
+      ['..\\caddy\\offline\\index.html', '{app}\\caddy\\offline', null],
+      ...SERVICE_IDS.map((id) => [`..\\services\\${id}.xml`, '{app}\\services\\templates', null]),
+      ...SERVICE_IDS.map((id) => [
+        '{#AppFolder}\\winsw\\WinSW-x64.exe',
+        '{app}\\services',
+        `${id}.exe`,
+      ]),
+      ['{#VcRedist}', '{tmp}', null],
+    ]);
+    for (const entry of files.slice(0, -1)) expect(flags(entry)).toContain('ignoreversion');
+    expect(text).toMatch(/#define AppFolder AddBackslash\(SourcePath\) \+ "\.\.\\out\\Rampart"/);
+    // fetch.ts's download of the pinned runtime (installer/.cache/vcredist/<its file name>).
+    expect(text).toMatch(
+      /#define VcRedist AddBackslash\(SourcePath\) \+ "\.\.\\\.cache\\vcredist\\VC_redist\.x64\.exe"/,
+    );
+
+    // The steps run from the last file's AfterInstall, inside the install, so a failure rolls
+    // Setup back. Nothing else runs code at install, and nothing runs at ssPostInstall.
+    expect(files.map((entry) => entry.get('afterinstall') ?? null)).toEqual([
+      ...files.slice(0, -1).map(() => null),
+      'SetUpRampart',
+    ]);
+    for (const name of ['Dirs', 'Registry', 'Icons', 'Run']) {
+      for (const entry of entries(text, name)) {
+        expect(entry.has('afterinstall') || entry.has('beforeinstall'), name).toBe(false);
+      }
+    }
+    const code = section(text, 'Code').join('\n');
+    expect(code).not.toMatch(/ssPostInstall|CurStepChanged/);
+    // A [Code] line never starts with a bracket: Inno would read a section header.
+    expect(section(text, 'Code').filter((line) => line.startsWith('['))).toEqual([]);
+    // And no brace comment holds a brace: the first `}` would end it, and Inno would compile the
+    // rest of it as code.
+    expect(bracesInBraceComments(code)).toEqual([]);
+
+    // The steps, in the contract's order, each as Setup runs it.
+    const steps = routine(code, 'RunSteps');
+    expect([...steps.matchAll(/BeginStep\('([a-z-]+)'\);/g)].map((match) => match[1])).toEqual([
+      ...SETUP_STEPS,
+    ]);
+    expect(Object.keys(STEP_CALLS)).toEqual([...SETUP_STEPS]);
+    for (const [at, name] of SETUP_STEPS.entries()) {
+      const next = SETUP_STEPS[at + 1];
+      const segment = steps.slice(
+        steps.indexOf(`BeginStep('${name}');`),
+        next === undefined ? steps.length : steps.indexOf(`BeginStep('${next}');`),
+      );
+      for (const call of STEP_CALLS[name] ?? []) expect(segment, name).toContain(call);
+    }
+    for (const match of steps.matchAll(/RunStep\('([\w-]+\.ts)'/g)) {
+      expect(existsSync(join(root, 'installer', 'setup', match[1] ?? '')), match[1]).toBe(true);
+    }
+    // A step is {app}\node\node.exe {app}\setup\<file> <command> …, and when it fails the shop
+    // sees its own plain words.
+    const runNode = routine(code, 'RunNode');
+    expect(runNode).toContain("ExpandConstant('{app}\\node\\node.exe')");
+    expect(runNode).toContain("Quoted(ExpandConstant('{app}\\setup\\') + FileName)");
+    expect(routine(code, 'RunStep')).toMatch(
+      /if not RunNode\(FileName, Args, Result, Plain\) then\s+RaiseException\(Plain\);/,
+    );
+    // A service starts, and Setup waits past START_PENDING; health is services.ts's wait.
+    expect(routine(code, 'StartService')).toMatch(
+      /MustRun\(ServiceExe\(Id\), 'start'\);\s+RunStep\('services\.ts', 'wait-running ' \+ Id\);/,
+    );
+    expect(routine(code, 'WaitHealth')).toContain(
+      "RunStep('services.ts', 'wait-health ' + Quoted(Url));",
+    );
+    // Registered (refreshed on a Repair), then checked to run as NT SERVICE\<id>.
+    const register = routine(code, 'RegisterService');
+    expect(register).toContain("MustRun(ServiceExe(Id), 'install');");
+    expect(register).toContain("MustRun(ServiceExe(Id), 'refresh');");
+    expect(register).toContain('CheckAccount(Id);');
+    expect(routine(code, 'CheckAccount')).toContain("Wanted := 'NT SERVICE\\' + Id;");
+    expect(
+      [...routine(code, 'ServiceId').matchAll(/'(Rampart\w*)'/g)].map((match) => match[1]),
+    ).toEqual([...SERVICE_IDS]);
+
+    // Before anything changes: another installed version refuses and changes nothing, the same
+    // one is a Repair, and a Repair stops every service, dependents first, before any file is
+    // replaced and before ports pick runs (so Rampart's own ports are free and kept).
+    expect(code).toContain(
+      `UninstallKey = 'SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{${APP_ID}}_is1';`,
+    );
+    const init = routine(code, 'InitializeSetup');
+    expect(init).toContain(
+      "RegQueryStringValue(HKLM64, UninstallKey, 'DisplayVersion', Installed)",
+    );
+    expect(init).toMatch(/if Installed = '\{#AppVersion\}' then\s+begin\s+IsRepair := True;/);
+    expect(init).toMatch(/SuppressibleMsgBox\([^]*Result := False;/);
+    const prepare = routine(code, 'PrepareToInstall');
+    expect([...prepare.matchAll(/StopService\('(\w+)'\)/g)].map((match) => match[1])).toEqual([
+      'RampartCaddy',
+      'Rampart',
+      'RampartPostgres',
+    ]);
+    expect(prepare.indexOf('WasRunning[')).toBeGreaterThan(-1);
+    expect(prepare.indexOf('WasRunning[')).toBeLessThan(prepare.indexOf('StopService('));
+
+    // On failure: a first install takes back the services it registered, the rule and the
+    // root; a Repair starts again what was running; then Setup rolls back.
+    expect(routine(code, 'SetUpRampart')).toMatch(
+      /try\s+RunSteps;\s+except\s+Failure := GetExceptionMessage;[^]*?if IsRepair then\s+RestartStopped\s+else\s+UndoFirstInstall;\s+RaiseException\(Failure\);\s+end;/,
+    );
+    const undo = routine(code, 'UndoFirstInstall');
+    expect(undo).toMatch(/if Registered\[I\] then\s+RemoveService\(ServiceId\(I\)\);/);
+    expect(undo).toContain("RunStepQuietly('firewall.ts', 'remove' + DataDirArg);");
+    expect(undo).toContain("RunStepQuietly('https.ts', 'untrust' + DataDirArg);");
+    expect(routine(code, 'RestartStopped')).toMatch(/if WasRunning\[I\]/);
+
+    // Uninstall: the services go, then the rule and the root. The data folder and DataDir stay.
+    expect(routine(code, 'CurUninstallStepChanged')).toMatch(
+      /RemoveService\(ServiceId\(I\)\);[^]*UninstallStep\('firewall\.ts', 'remove' \+ DataDirArg\);[^]*UninstallStep\('https\.ts', 'untrust' \+ DataDirArg\);/,
+    );
+    const recorded = entries(text, 'Registry').filter(
+      (entry) => entry.get('valuename') === 'DataDir',
+    );
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]?.get('root')).toBe('HKLM64');
+    expect(recorded[0]?.get('subkey')).toBe('SOFTWARE\\Rampart');
+    expect(recorded[0]?.get('valuedata')).toBe('{code:DataDir}');
+    expect(flags(recorded[0]).filter((flag) => flag.startsWith('uninsdelete'))).toEqual([]);
+    const dirs = entries(text, 'Dirs').filter((entry) =>
+      entry.get('name')?.startsWith('{code:DataDir}'),
+    );
+    expect(dirs.map((entry) => entry.get('name'))).toContain('{code:DataDir}');
+    for (const entry of dirs)
+      expect(flags(entry), entry.get('name')).toContain('uninsneveruninstall');
+    for (const entry of [...entries(text, 'UninstallDelete'), ...entries(text, 'InstallDelete')]) {
+      expect(entry.get('name'), 'deletes nothing in the data folder').not.toMatch(/DataDir/i);
+    }
+    const dataDirCode = routine(code, 'DataDir');
+    expect(
+      dataDirCode.search(/RegQueryStringValue\(HKLM64,\s*RampartKey,\s*'DataDir'/),
+    ).toBeGreaterThan(0);
+
+    // The shortcuts and the finish page: "Open Rampart", at its address.
+    expect(
+      entries(text, 'Icons').map((entry) => [entry.get('name'), entry.get('filename')]),
+    ).toEqual([
+      ['{autoprograms}\\Rampart', '{code:RampartAddress}'],
+      ['{autodesktop}\\Rampart', '{code:RampartAddress}'],
+    ]);
+    const run = entries(text, 'Run');
+    expect(run).toHaveLength(1);
+    expect(run[0]?.get('filename')).toBe('{code:RampartAddress}');
+    expect(run[0]?.get('description')).toBe('{cm:OpenRampart}');
+    expect(flags(run[0])).toEqual(
+      expect.arrayContaining(['postinstall', 'shellexec', 'nowait', 'skipifsilent']),
+    );
+    const custom = messagesOf(text, 'CustomMessages');
+    expect(custom.get('OpenRampart')).toBe('Open Rampart');
+    expect(routine(code, 'CurPageChanged')).toContain(
+      "FmtMessage(CustomMessage('FinishedText'), [Address])",
+    );
+    expect(custom.get('FinishedText')).toContain('%1');
+
+    // The CI-only failure hook: only a build with /DTestFailAt has it, and it fails at its step.
+    expect(outsideIfdef(text, 'TestFailAt')).toEqual([]);
+    expect(routine(code, 'BeginStep')).toMatch(
+      /#ifdef TestFailAt\s+if Name = '\{#TestFailAt\}' then\s+RaiseException\(/,
+    );
+    expect(text).toMatch(
+      /#ifdef TestFailAt\r?\nOutputBaseFilename=Rampart-Setup-\{#AppVersion\}-fail-\{#TestFailAt\}\r?\n#else\r?\nOutputBaseFilename=Rampart-Setup-\{#AppVersion\}\r?\n#endif/,
+    );
+
+    // No word from PLAIN_WORDS_BANNED on Setup's pages. Everything it shows is one of its own
+    // messages, each checked here, or a step's own plain words.
+    const messages = new Map([...messagesOf(text, 'Messages'), ...custom]);
+    for (const [name, value] of messages) expect(bannedWordsIn(value), name).toEqual([]);
+    for (const name of [
+      'WelcomeLabel1',
+      'WelcomeLabel2',
+      'FinishedHeadingLabel',
+      'FinishedLabel',
+      'FinishedLabelNoIcons',
+      'SetupAborted',
+    ]) {
+      expect(messages.has(name), name).toBe(true);
+    }
+    for (const match of code.matchAll(/CustomMessage\('(\w+)'\)/g)) {
+      expect(messages.has(match[1] ?? ''), match[1]).toBe(true);
+    }
+    for (const match of code.matchAll(
+      /\b(?:RaiseException|SuppressibleMsgBox|MsgBox)\(\s*([^,;]+?)\s*[,)]/g,
+    )) {
+      expect(match[1], match[0]).toMatch(SHOWN);
+    }
+    for (const match of code.matchAll(/\.Caption\s*:=\s*([^;]+);/g)) {
+      expect(match[1], match[0]).toMatch(/^(?:FmtMessage\()?CustomMessage\(|^''$/);
+    }
+    for (const match of prepare.matchAll(/Result\s*:=\s*([^;]+);/g)) {
+      expect(match[1], match[0]).toMatch(/^(?:CustomMessage\(|''$)/);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// The guard.
+
+/**
+ * The folder of Setup.exe files to install, or null to skip: only a CI windows runner may
+ * install. RAMPART_SETUP_DIR set anywhere else is an error, not a skip.
+ */
+function setupDirFor(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string | null {
+  const dir = env.RAMPART_SETUP_DIR ?? '';
+  if (dir === '') return null;
+  if (env.CI !== 'true' || env.RUNNER_OS !== 'Windows' || platform !== 'win32') {
+    throw new Error(
+      `RAMPART_SETUP_DIR is set, but this isn't a CI windows runner (CI=true and ` +
+        `RUNNER_OS=Windows): ${REFUSAL}, since Setup.exe installs Windows services`,
+    );
+  }
+  return dir;
+}
+
+describe('the install guard', () => {
+  it('the install checks refuse to run outside CI', { timeout: 120_000 }, () => {
+    const ci = { CI: 'true', RUNNER_OS: 'Windows' };
+    expect(setupDirFor({}, 'win32')).toBeNull();
+    expect(setupDirFor(ci, 'win32')).toBeNull();
+    expect(setupDirFor({ ...ci, RAMPART_SETUP_DIR: 'C:\\s' }, 'win32')).toBe('C:\\s');
+    for (const [env, platform] of [
+      [{ RAMPART_SETUP_DIR: 'C:\\s' }, 'win32'],
+      [{ RAMPART_SETUP_DIR: 'C:\\s', CI: 'true' }, 'win32'],
+      [{ RAMPART_SETUP_DIR: 'C:\\s', RUNNER_OS: 'Windows' }, 'win32'],
+      [{ RAMPART_SETUP_DIR: 'C:\\s', CI: '1', RUNNER_OS: 'Windows' }, 'win32'],
+      [{ RAMPART_SETUP_DIR: 'C:\\s', CI: 'true', RUNNER_OS: 'Linux' }, 'win32'],
+      [{ RAMPART_SETUP_DIR: 'C:\\s', ...ci }, 'linux'],
+    ] as const) {
+      expect(() => setupDirFor(env, platform), JSON.stringify(env)).toThrow(REFUSAL);
+    }
+
+    // And as vitest runs this file: with RAMPART_SETUP_DIR set and no CI, the install checks
+    // fail before any of them runs. The folder holds no Setup.exe, so one that ran would fail
+    // another way.
+    const fake = mkdtempSync(join(tmpdir(), 'rampart-setup-guard-'));
+    try {
+      const env = Object.fromEntries(
+        Object.entries(process.env).filter(
+          ([name]) => !/^(CI|RUNNER_OS|GITHUB_ACTIONS)$/i.test(name) && !/^VITEST/i.test(name),
+        ),
+      );
+      const child = spawnSync(
+        process.execPath,
+        [
+          join(root, 'node_modules', 'vitest', 'vitest.mjs'),
+          'run',
+          '--project',
+          'repo',
+          'tests/repo/installer-setup.test.ts',
+          '-t',
+          'Setup.exe on a CI runner',
+        ],
+        {
+          cwd: root,
+          env: { ...env, RAMPART_SETUP_DIR: fake, NO_COLOR: '1' },
+          encoding: 'utf8',
+          timeout: 110_000,
+        },
+      );
+      const output = `${child.stdout}${child.stderr}`;
+      expect(child.status, output).not.toBe(0);
+      expect(output).toContain(REFUSAL);
+      expect(output).not.toMatch(/ENOENT|Rampart-Setup-1\.exe/);
+      expect(readdirSync(fake)).toEqual([]);
+    } finally {
+      rmSync(fake, { recursive: true, force: true });
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// The install checks: Setup.exe for real, on a CI windows runner only, one after another on the
+// same runner (each starts from the state the one before left).
+
+const system32 = (tool: string) =>
+  win32.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', tool);
+const programDir = win32.join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Rampart');
+const programData = process.env.ProgramData ?? 'C:\\ProgramData';
+const dataDir = win32.join(programData, 'Rampart');
+const installFile = win32.join(dataDir, 'config', 'install.json');
+const uninstallRoot = 'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall';
+const uninstallKey = `${uninstallRoot}\\{${APP_ID}}_is1`;
+const rampartKey = 'HKLM\\SOFTWARE\\Rampart';
+const RULE = 'Rampart HTTPS';
+const PASSWORD_FILES = [
+  ['key', 'database-password'],
+  ['key', 'setup', 'database-admin-password'],
+  ['key', 'setup', 'database-owner-password'],
+].map((parts) => win32.join(dataDir, ...parts));
+const shortcuts = [
+  win32.join(programData, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Rampart.url'),
+  win32.join(process.env.PUBLIC ?? 'C:\\Users\\Public', 'Desktop', 'Rampart.url'),
+];
+
+function tool(file: string, args: string[], timeout = 60_000) {
+  const result = spawnSync(file, args, { encoding: 'utf8', timeout, windowsHide: true });
+  return { status: result.status, out: `${result.stdout}${result.stderr}`, error: result.error };
+}
+
+function powershell(script: string): string {
+  const result = tool(
+    system32('WindowsPowerShell\\v1.0\\powershell.exe'),
+    ['-NoProfile', '-NonInteractive', '-Command', script],
+    120_000,
+  );
+  expect(result.status, result.out).toBe(0);
+  return result.out;
+}
+
+/** A registry value from the 64-bit view, or null. */
+function regValue(key: string, name: string): string | null {
+  const result = tool(system32('reg.exe'), ['query', key, '/v', name, '/reg:64']);
+  if (result.status !== 0) return null;
+  const line = result.out.split(/\r?\n/).find((each) => each.trim().startsWith(`${name} `));
+  return /REG_\w+\s+(.*)$/.exec(line?.trim() ?? '')?.[1] ?? null;
+}
+
+/** Every uninstall entry named Rampart, in both registry views. */
+function rampartUninstallEntries(): string[] {
+  const found: string[] = [];
+  for (const view of ['/reg:64', '/reg:32']) {
+    const result = tool(system32('reg.exe'), [
+      'query',
+      uninstallRoot,
+      '/s',
+      '/v',
+      'DisplayName',
+      view,
+    ]);
+    let key = '';
+    for (const line of result.out.split(/\r?\n/)) {
+      if (line.startsWith('HKEY_')) key = line.trim();
+      else if (/^\s+DisplayName\s+REG_SZ\s+Rampart\b/.test(line)) found.push(`${view} ${key}`);
+    }
+  }
+  return found;
+}
+
+function expectOneUninstallEntry(version: string) {
+  expect(rampartUninstallEntries()).toEqual([
+    `/reg:64 ${uninstallKey.replace(/^HKLM/, 'HKEY_LOCAL_MACHINE')}`,
+  ]);
+  expect(regValue(uninstallKey, 'DisplayVersion')).toBe(version);
+}
+
+/** `missing`, `running`, `stopped`, or what sc said otherwise. */
+function serviceState(id: string): string {
+  const result = tool(system32('sc.exe'), ['query', id]);
+  if (result.status === 1060) return 'missing';
+  const state = /STATE\s*:\s*(\d+)/.exec(result.out)?.[1];
+  return state === '4' ? 'running' : state === '1' ? 'stopped' : `state ${String(state)}`;
+}
+
+const allStates = () => SERVICE_IDS.map(serviceState);
+
+/** The service's WinSW process id, or 0 when it isn't running. */
+function servicePid(id: string): number {
+  return Number(/PID\s*:\s*(\d+)/.exec(tool(system32('sc.exe'), ['queryex', id]).out)?.[1] ?? 0);
+}
+
+/** `sc qc`: how Windows starts the service, as whom, and after what. */
+function serviceConfig(id: string) {
+  const out = tool(system32('sc.exe'), ['qc', id]).out;
+  const field = (name: string) => new RegExp(`${name}\\s*:\\s*(.*)`).exec(out)?.[1]?.trim() ?? '';
+  return {
+    start: field('START_TYPE'),
+    account: field('SERVICE_START_NAME'),
+    depends: field('DEPENDENCIES'),
+  };
+}
+
+/** Each process's id and program, by PowerShell's CIM: the ones a parent started, or all. */
+function processes(parent?: number): { pid: number; path: string }[] {
+  const filter = parent === undefined ? '' : ` -Filter "ParentProcessId = ${String(parent)}"`;
+  const out = powershell(
+    `Get-CimInstance Win32_Process${filter} | ForEach-Object { '{0}|{1}' -f $_.ProcessId, $_.ExecutablePath }`,
+  );
+  return out
+    .split(/\r?\n/)
+    .map((line) => /^(\d+)\|(.*)$/.exec(line.trim()))
+    .filter((match) => match !== null)
+    .map((match) => ({ pid: Number(match[1]), path: match[2] ?? '' }));
+}
+
+/** Every TCP listener, IPv4 and IPv6: its local address, port and process. */
+function listeners(): { local: string; port: number; pid: number }[] {
+  const found: { local: string; port: number; pid: number }[] = [];
+  for (const protocol of ['TCP', 'TCPv6']) {
+    for (const line of tool(system32('NETSTAT.EXE'), ['-a', '-n', '-o', '-p', protocol]).out.split(
+      /\r?\n/,
+    )) {
+      const match = /^\s*TCP\s+(\S+):(\d+)\s+(?:0\.0\.0\.0:0|\[::\]:0)\s+\S+\s+(\d+)\s*$/i.exec(
+        line,
+      );
+      if (match !== null) {
+        found.push({ local: match[1] ?? '', port: Number(match[2]), pid: Number(match[3]) });
+      }
+    }
+  }
+  return found;
+}
+
+function firewallRule(): string | null {
+  const result = tool(system32('netsh.exe'), [
+    'advfirewall',
+    'firewall',
+    'show',
+    'rule',
+    `name=${RULE}`,
+    'verbose',
+  ]);
+  return result.status === 0 ? result.out : null;
+}
+
+function inRootStore(sha1: string): boolean {
+  return tool(system32('certutil.exe'), ['-store', 'Root', sha1]).status === 0;
+}
+
+function sha1Of(pemFile: string): string {
+  return new X509Certificate(readFileSync(pemFile)).fingerprint.replace(/:/g, '').toLowerCase();
+}
+
+interface Installed {
+  schema: number;
+  dataDir: string;
+  version: string;
+  ports: { https: number; app: number; postgres: number };
+  serverNames: string[];
+  root?: { sha1: string; sha256: string };
+  database: { name: string; owner: string; app: string; createdAt: string };
+}
+
+function installRecord(): Installed {
+  return JSON.parse(readFileSync(installFile, 'utf8')) as Installed;
+}
+
+/** A query as Postgres's superuser, through the folder's psql: its rows, unaligned. */
+function psql(sql: string): string {
+  const password = readFileSync(PASSWORD_FILES[1] ?? '', 'utf8').trim();
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !/^PG|^DATABASE_URL$/i.test(name)),
+  );
+  const result = spawnSync(
+    win32.join(programDir, 'pgsql', 'bin', 'psql.exe'),
+    [
+      '-X',
+      '-w',
+      '-A',
+      '-t',
+      '-h',
+      '127.0.0.1',
+      '-p',
+      String(installRecord().ports.postgres),
+    ].concat(['-U', 'postgres', '-d', 'rampart', '-v', 'ON_ERROR_STOP=1', '-c', sql]),
+    { env: { ...env, PGPASSWORD: password }, encoding: 'utf8', timeout: 60_000, windowsHide: true },
+  );
+  expect(result.status, `${result.stdout}${result.stderr}`).toBe(0);
+  return result.stdout.trim();
+}
+
+/**
+ * Rampart's health over HTTPS by its first server name, as Setup checks it: the installed
+ * services.ts in a fresh node, trusting the system store alone. Its exit code and output.
+ */
+function httpsHealth(): { status: number | null; out: string } {
+  const record = installRecord();
+  const url = `https://${record.serverNames[0] ?? ''}:${String(record.ports.https)}/api/health`;
+  const result = tool(
+    win32.join(programDir, 'node', 'node.exe'),
+    [win32.join(programDir, 'setup', 'services.ts'), 'wait-health', url],
+    120_000,
+  );
+  return { status: result.status, out: result.out };
+}
+
+/** Waits for `check` to hold, up to `ms`; its last answer. */
+async function waitFor<T>(check: () => T | Promise<T>, ok: (value: T) => boolean, ms: number) {
+  const until = Date.now() + ms;
+  let value = await check();
+  while (!ok(value) && Date.now() < until) {
+    await new Promise((done) => setTimeout(done, 1_000));
+    value = await check();
+  }
+  return value;
+}
+
+/** The services' own logs, for a failure's message. */
+function serviceLogs(): string {
+  const lines: string[] = [];
+  for (const id of SERVICE_IDS) {
+    const dir = win32.join(dataDir, 'logs', id);
+    if (!existsSync(dir)) {
+      lines.push(`--- ${id}: no logs`);
+      continue;
+    }
+    for (const name of readdirSync(dir)) {
+      try {
+        lines.push(`--- ${id}\\${name}`, readFileSync(win32.join(dir, name), 'utf8').slice(-3_000));
+      } catch (error) {
+        lines.push(`--- ${id}\\${name}: ${String(error)}`);
+      }
+    }
+  }
+  return lines.join('\n');
+}
+
+describe('Setup.exe on a CI runner', () => {
+  // Throws outside a CI windows runner when RAMPART_SETUP_DIR is set: the file fails here,
+  // before any check below has run anything.
+  const setupDir = setupDirFor(process.env, process.platform);
+  if (setupDir === null) {
+    it.skip('needs RAMPART_SETUP_DIR on a CI windows runner', () => undefined);
+    return;
+  }
+  const logDir = mkdtempSync(join(tmpdir(), 'rampart-setup-logs-'));
+  const RELEASE = 'Rampart-Setup-1';
+  const OTHER = 'Rampart-Setup-2';
+  const failAt = (step: string) => `Rampart-Setup-1-fail-${step}`;
+  const sentinelFile = win32.join(dataDir, 'files', 'n2-sentinel.txt');
+  let runs = 0;
+  /** The sentinel the Repair test writes, which the uninstall test finds again. */
+  let sentinel = '';
+
+  /** Runs a Setup.exe silently; its exit code and its log. */
+  function runSetup(name: string) {
+    runs += 1;
+    const log = win32.join(logDir, `setup-${String(runs)}-${name}.log`);
+    const result = tool(
+      win32.join(setupDir ?? '', `${name}.exe`),
+      ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', `/LOG=${log}`],
+      900_000,
+    );
+    const text = existsSync(log) ? readFileSync(log, 'utf8') : '(no log)';
+    return { status: result.status, error: result.error, log: text };
+  }
+
+  function expectSetupOk(result: ReturnType<typeof runSetup>) {
+    expect(result.error).toBeUndefined();
+    expect(result.status, `${result.log.slice(-8_000)}\n${serviceLogs()}`).toBe(0);
+  }
+
+  async function expectServing() {
+    const states = await waitFor(
+      allStates,
+      (value) => value.every((state) => state === 'running'),
+      120_000,
+    );
+    expect(states, serviceLogs()).toEqual(['running', 'running', 'running']);
+    const health = httpsHealth();
+    expect(health.status, `${health.out}\n${serviceLogs()}`).toBe(0);
+  }
+
+  async function uninstall() {
+    runs += 1;
+    const log = win32.join(logDir, `uninstall-${String(runs)}.log`);
+    const result = tool(
+      win32.join(programDir, 'unins000.exe'),
+      ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', `/LOG=${log}`],
+      900_000,
+    );
+    expect(result.status, result.out).toBe(0);
+    // The uninstaller hands over to a copy of itself in the temp folder and may return first.
+    await waitFor(
+      () => existsSync(programDir) || regValue(uninstallKey, 'DisplayName') !== null,
+      (left) => !left,
+      300_000,
+    );
+    return existsSync(log) ? readFileSync(log, 'utf8') : '(no log)';
+  }
+
+  it('Setup.exe ships with its SHA-256', () => {
+    const names = readdirSync(setupDir).sort();
+    const builds = [failAt('acl'), failAt('health'), RELEASE, OTHER];
+    expect(names).toEqual(builds.flatMap((name) => [`${name}.exe`, `${name}.exe.sha256`]).sort());
+    for (const name of builds) {
+      const exe = win32.join(setupDir, `${name}.exe`);
+      const sum = createHash('sha256').update(readFileSync(exe)).digest('hex');
+      // sha256sum's format, so `sha256sum -c` and Get-FileHash both check it.
+      expect(readFileSync(`${exe}.sha256`, 'utf8')).toBe(`${sum}  ${name}.exe\n`);
+    }
+  });
+
+  it('a failed Setup leaves Rampart as it found it', { timeout: 1_800_000 }, async () => {
+    // A clean runner: nothing of Rampart's yet.
+    expect(allStates()).toEqual(['missing', 'missing', 'missing']);
+    expect(rampartUninstallEntries()).toEqual([]);
+    expect(existsSync(dataDir)).toBe(false);
+    expect(firewallRule()).toBeNull();
+
+    // A first install that fails at its last step, after the rule and the root were added.
+    const failed = runSetup(failAt('health'));
+    expect(failed.status, failed.log.slice(-8_000)).not.toBe(0);
+    expect(failed.log).toContain('Step: firewall');
+    expect(failed.log).toContain('Test build: Setup stops at health');
+    // No service, no rule, no root and no program folder; the data folder stays.
+    expect(await waitFor(allStates, (s) => s.every((x) => x === 'missing'), 120_000)).toEqual([
+      'missing',
+      'missing',
+      'missing',
+    ]);
+    expect(firewallRule()).toBeNull();
+    const caddyRoot = win32.join(dataDir, 'caddy', 'pki', 'authorities', 'local', 'root.crt');
+    expect(existsSync(caddyRoot), 'Caddy made its root before the failure').toBe(true);
+    expect(inRootStore(sha1Of(caddyRoot))).toBe(false);
+    expect(installRecord().root).toBeUndefined();
+    expect(existsSync(programDir), failed.log.slice(-4_000)).toBe(false);
+    expect(rampartUninstallEntries()).toEqual([]);
+    for (const path of shortcuts) expect(existsSync(path), path).toBe(false);
+    expect(existsSync(win32.join(dataDir, 'data', 'PG_VERSION'))).toBe(true);
+
+    // A retry succeeds, on the data the failed install left.
+    expectSetupOk(runSetup(RELEASE));
+    await expectServing();
+    expectOneUninstallEntry('1');
+
+    // A Repair that fails after it stopped every service starts each one again.
+    const before = installRecord();
+    const repair = runSetup(failAt('acl'));
+    expect(repair.status, repair.log.slice(-8_000)).not.toBe(0);
+    expect(repair.log).toContain('Test build: Setup stops at acl');
+    expect(repair.log.indexOf('Stopping RampartCaddy')).toBeGreaterThan(-1);
+    expect(repair.log.indexOf('Stopping RampartCaddy')).toBeLessThan(
+      repair.log.indexOf('Step: vcredist'),
+    );
+    await expectServing();
+    expectOneUninstallEntry('1');
+    expect(installRecord().ports).toEqual(before.ports);
+  });
+
+  it('install: three services, HTTPS, firewall, trust', { timeout: 600_000 }, async () => {
+    await expectServing();
+    // Three services that start with Windows, each as its own virtual account; Rampart after
+    // its database.
+    for (const id of SERVICE_IDS) {
+      const config = serviceConfig(id);
+      expect(config.start, id).toMatch(/^2\s+AUTO_START$/);
+      expect(config.account.toLowerCase(), id).toBe(`nt service\\${id.toLowerCase()}`);
+    }
+    expect(serviceConfig('Rampart').depends).toBe('RampartPostgres');
+
+    // install.json, as the contract has it.
+    const record = installRecord();
+    expect(Object.keys(record).sort()).toEqual([
+      'dataDir',
+      'database',
+      'ports',
+      'root',
+      'schema',
+      'serverNames',
+      'version',
+    ]);
+    expect(record).toMatchObject({
+      schema: 1,
+      dataDir,
+      version: '1',
+      database: { name: 'rampart', owner: 'rampart_owner', app: 'rampart_app' },
+    });
+    expect(Number.isNaN(Date.parse(record.database.createdAt))).toBe(false);
+    expect([443, 8443, 9443, 10443]).toContain(record.ports.https);
+    expect(record.ports.app).toBeGreaterThanOrEqual(41080);
+    expect(record.ports.app).toBeLessThanOrEqual(41099);
+    expect(record.ports.postgres).toBeGreaterThanOrEqual(41180);
+    expect(record.ports.postgres).toBeLessThanOrEqual(41199);
+    expect(record.serverNames[0]?.toLowerCase()).toBe(hostname().toLowerCase());
+    for (const name of record.serverNames) expect(isServerName(name), name).toBe(true);
+
+    // The root: in LocalMachine's Root store, the same one Caddy serves and config\trust holds.
+    const trusted = win32.join(dataDir, 'config', 'trust', 'root.crt');
+    expect(sha1Of(trusted)).toBe(record.root?.sha1);
+    expect(inRootStore(record.root?.sha1 ?? '')).toBe(true);
+
+    // The rule: inbound, TCP on the HTTPS port only, private networks only, caddy.exe only.
+    const rule = firewallRule() ?? '';
+    const ruleField = (name: string) =>
+      new RegExp(`^${name}:\\s*(.*)$`, 'm').exec(rule)?.[1]?.trim();
+    expect(ruleField('Enabled')).toBe('Yes');
+    expect(ruleField('Direction')).toBe('In');
+    expect(ruleField('Profiles')).toBe('Private');
+    expect(ruleField('Protocol')).toBe('TCP');
+    expect(ruleField('LocalPort')).toBe(String(record.ports.https));
+    expect(ruleField('Action')).toBe('Allow');
+    expect(ruleField('Program')?.toLowerCase()).toBe(
+      win32.join(programDir, 'caddy', 'caddy.exe').toLowerCase(),
+    );
+
+    // Only Caddy listens beyond this computer, on the HTTPS port alone; Rampart and its
+    // database listen on loopback.
+    const paths = new Map(processes().map(({ pid, path }) => [pid, path.toLowerCase()]));
+    const ours = listeners().filter(({ pid }) =>
+      (paths.get(pid) ?? '').startsWith(programDir.toLowerCase()),
+    );
+    const caddyExe = win32.join(programDir, 'caddy', 'caddy.exe').toLowerCase();
+    const loopback = (local: string) => local === '127.0.0.1' || local === '[::1]';
+    for (const listener of ours) {
+      const program = paths.get(listener.pid) ?? '';
+      if (program === caddyExe) expect(listener.port, program).toBe(record.ports.https);
+      else expect(loopback(listener.local), `${program} on ${listener.local}`).toBe(true);
+    }
+    const listening = (program: string) =>
+      ours.filter(({ pid }) => (paths.get(pid) ?? '').endsWith(program)).map(({ port }) => port);
+    expect(new Set(listening('caddy\\caddy.exe'))).toEqual(new Set([record.ports.https]));
+    expect(listening('node\\node.exe')).toContain(record.ports.app);
+    expect(listening('pgsql\\bin\\postgres.exe')).toContain(record.ports.postgres);
+
+    // The data folder's ACLs are exactly the contract's, for the three real accounts.
+    const me = /"(S-1-[\d-]+)"\s*$/.exec(
+      tool(system32('whoami.exe'), ['/user', '/fo', 'csv', '/nh']).out.trim(),
+    )?.[1];
+    const accounts = {
+      administrators: ADMINISTRATORS,
+      rampart: virtualAccountSid('Rampart'),
+      postgres: virtualAccountSid('RampartPostgres'),
+      caddy: virtualAccountSid('RampartCaddy'),
+    };
+    for (const { path, grants } of folderAcls(accounts)) {
+      const full = path === '.' ? dataDir : win32.join(dataDir, path);
+      const dacl = parseDacl(readSddl(full, runAclTool), me ?? '');
+      expect(dacl, path).not.toBeNull();
+      if (dacl !== null) expect(aclProblems(dacl, grants), path).toEqual([]);
+    }
+    // The key and the database password are locked to Rampart's own account: what
+    // checkKeyFileLocked says when that account asks (whoami is all it asks about the account).
+    const rampartSid = virtualAccountSid('Rampart');
+    const asRampart = {
+      run: (file: string, args: readonly string[]) => {
+        if (file.toLowerCase().endsWith('whoami.exe')) {
+          return { status: 0, stdout: `"nt service\\rampart","${rampartSid}"\r\n` };
+        }
+        const ran = spawnSync(file, [...args], {
+          shell: false,
+          windowsHide: true,
+          timeout: 30_000,
+        });
+        return { status: ran.status, stdout: ran.stdout.toString('latin1'), error: ran.error };
+      },
+    };
+    for (const file of [
+      win32.join(dataDir, 'key', 'rampart-secret.key'),
+      PASSWORD_FILES[0] ?? '',
+    ]) {
+      expect(checkKeyFileLocked(file, asRampart), file).toEqual({ ok: true });
+    }
+
+    // The Start menu and desktop shortcuts open Rampart's address.
+    const address = `https://${record.serverNames[0] ?? ''}${record.ports.https === 443 ? '' : `:${String(record.ports.https)}`}`;
+    for (const path of shortcuts) {
+      expect(existsSync(path), path).toBe(true);
+      expect(readFileSync(path, 'utf8'), path).toMatch(
+        new RegExp(`^URL=${address.replace(/[.]/g, '\\.')}/?\\r?$`, 'mi'),
+      );
+    }
+  });
+
+  it('Rampart comes back after its database and after a crash', { timeout: 900_000 }, async () => {
+    await expectServing();
+    // Its database's service dies with every process in it; Windows starts it again.
+    const database = servicePid('RampartPostgres');
+    expect(database).toBeGreaterThan(0);
+    const killed = tool(system32('taskkill.exe'), ['/F', '/T', '/PID', String(database)]);
+    expect(killed.status, killed.out).toBe(0);
+    const back = await waitFor(
+      () => servicePid('RampartPostgres'),
+      (pid) => pid > 0 && pid !== database,
+      180_000,
+    );
+    expect(back, serviceLogs()).not.toBe(database);
+    expect(
+      (await waitFor(httpsHealth, (result) => result.status === 0, 300_000)).status,
+      serviceLogs(),
+    ).toBe(0);
+
+    // Rampart's own node process is killed; WinSW exits with it, and Windows starts it again.
+    const wrapper = servicePid('Rampart');
+    const node = processes(wrapper).find(({ path }) => path.toLowerCase().endsWith('node.exe'));
+    expect(node, `no node.exe under ${String(wrapper)}`).toBeDefined();
+    const crashed = tool(system32('taskkill.exe'), ['/F', '/PID', String(node?.pid)]);
+    expect(crashed.status, crashed.out).toBe(0);
+    const again = await waitFor(
+      () => servicePid('Rampart'),
+      (pid) => pid > 0 && pid !== wrapper,
+      180_000,
+    );
+    expect(again, serviceLogs()).not.toBe(wrapper);
+    expect(
+      (await waitFor(httpsHealth, (result) => result.status === 0, 300_000)).status,
+      serviceLogs(),
+    ).toBe(0);
+  });
+
+  it('Repair changes no data and restarts everything', { timeout: 1_800_000 }, async () => {
+    await expectServing();
+    // A row in Rampart's database and a file in its folder.
+    sentinel = randomBytes(16).toString('hex');
+    psql(
+      `insert into ops_settings (key, value, updated_at) values ('n2-sentinel', '"${sentinel}"', '2026-01-01T00:00:00.000Z')`,
+    );
+    writeFileSync(sentinelFile, sentinel);
+    const before = {
+      record: installRecord(),
+      passwords: PASSWORD_FILES.map((file) => readFileSync(file)),
+      root: readFileSync(win32.join(dataDir, 'config', 'trust', 'root.crt')),
+      pids: SERVICE_IDS.map(servicePid),
+    };
+
+    // A Repair over the running install: every service stopped first, dependents first, before
+    // any step (so ports pick finds Rampart's own ports free), and every port kept.
+    const repair = runSetup(RELEASE);
+    expectSetupOk(repair);
+    const at = (line: string) => repair.log.indexOf(line);
+    expect(at('Stopping RampartCaddy')).toBeGreaterThan(-1);
+    expect(at('Stopping RampartCaddy')).toBeLessThan(at('Stopping Rampart\r'));
+    expect(at('Stopping RampartPostgres')).toBeGreaterThan(at('Stopping Rampart\r'));
+    expect(at('Stopping RampartPostgres')).toBeLessThan(at('Step: ports'));
+    await expectServing();
+    const after = installRecord();
+    expect(after.ports).toEqual(before.record.ports);
+    expect(after).toEqual(before.record);
+    expect(PASSWORD_FILES.map((file) => readFileSync(file))).toEqual(before.passwords);
+    expect(readFileSync(win32.join(dataDir, 'config', 'trust', 'root.crt'))).toEqual(before.root);
+    expect(inRootStore(after.root?.sha1 ?? '')).toBe(true);
+    expect(psql("select value from ops_settings where key = 'n2-sentinel'")).toBe(`"${sentinel}"`);
+    expect(readFileSync(sentinelFile, 'utf8')).toBe(sentinel);
+    // Restarted: each service is a new process.
+    const pids = SERVICE_IDS.map(servicePid);
+    for (const [index, pid] of pids.entries())
+      expect(pid, SERVICE_IDS[index]).not.toBe(before.pids[index]);
+    expectOneUninstallEntry('1');
+
+    // A deleted app password file is made again, locked, and Rampart starts on it.
+    const appPassword = PASSWORD_FILES[0] ?? '';
+    rmSync(appPassword);
+    expectSetupOk(runSetup(RELEASE));
+    expect(existsSync(appPassword)).toBe(true);
+    expect(readFileSync(appPassword)).not.toEqual(before.passwords[0]);
+    await expectServing();
+    expect(PASSWORD_FILES.slice(1).map((file) => readFileSync(file))).toEqual(
+      before.passwords.slice(1),
+    );
+    expect(psql("select value from ops_settings where key = 'n2-sentinel'")).toBe(`"${sentinel}"`);
+    expect(installRecord().ports).toEqual(before.record.ports);
+  });
+
+  it('another version refuses and changes nothing', { timeout: 900_000 }, async () => {
+    await expectServing();
+    const before = {
+      pids: SERVICE_IDS.map(servicePid),
+      record: readFileSync(installFile),
+      version: readFileSync(win32.join(programDir, 'VERSION')),
+    };
+    const result = runSetup(OTHER);
+    expect(result.status, result.log.slice(-4_000)).not.toBe(0);
+    expect(result.log).toContain('Rampart 1 is installed, and this Setup is 2');
+    // Nothing was stopped, replaced or written; version 1 still serves.
+    expect(SERVICE_IDS.map(servicePid)).toEqual(before.pids);
+    expect(readFileSync(installFile)).toEqual(before.record);
+    expect(readFileSync(win32.join(programDir, 'VERSION'))).toEqual(before.version);
+    expectOneUninstallEntry('1');
+    await expectServing();
+  });
+
+  it('uninstall keeps the data and a reinstall finds it', { timeout: 1_800_000 }, async () => {
+    await expectServing();
+    const record = installRecord();
+    const sha1 = record.root?.sha1 ?? '';
+    const passwords = PASSWORD_FILES.map((file) => readFileSync(file));
+    expect(inRootStore(sha1)).toBe(true);
+
+    const log = await uninstall();
+    // The services, the rule, the root, the program folder and the shortcuts go.
+    expect(await waitFor(allStates, (s) => s.every((x) => x === 'missing'), 120_000), log).toEqual([
+      'missing',
+      'missing',
+      'missing',
+    ]);
+    expect(firewallRule(), log).toBeNull();
+    expect(inRootStore(sha1), log).toBe(false);
+    expect(existsSync(programDir), log).toBe(false);
+    for (const path of shortcuts) expect(existsSync(path), path).toBe(false);
+    expect(rampartUninstallEntries()).toEqual([]);
+    // The data folder and its record stay.
+    expect(regValue(rampartKey, 'DataDir')).toBe(dataDir);
+    expect(PASSWORD_FILES.map((file) => readFileSync(file))).toEqual(passwords);
+    expect(readFileSync(sentinelFile, 'utf8')).toBe(sentinel);
+    expect(existsSync(win32.join(dataDir, 'data', 'PG_VERSION'))).toBe(true);
+    expect(installRecord().database).toEqual(record.database);
+
+    // A reinstall serves the same data, on the same ports, trusting the same root again.
+    expectSetupOk(runSetup(RELEASE));
+    await expectServing();
+    expect(psql("select value from ops_settings where key = 'n2-sentinel'")).toBe(`"${sentinel}"`);
+    const again = installRecord();
+    expect(again.ports).toEqual(record.ports);
+    expect(again.database).toEqual(record.database);
+    expect(again.root?.sha1).toBe(sha1);
+    expect(inRootStore(sha1)).toBe(true);
+    expect(PASSWORD_FILES.map((file) => readFileSync(file))).toEqual(passwords);
   });
 });
