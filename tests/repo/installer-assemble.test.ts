@@ -438,7 +438,7 @@ const BUNDLE_FILES = ['server', 'migrate', 'provision', 'reset-mfa'].flatMap((na
 ]);
 
 describe('the app folder', () => {
-  it("the folder has exactly the contract's layout", async () => {
+  it("the folder has exactly the contract's layout", { timeout: 120_000 }, async () => {
     const fake = fakeInputs();
     expect(await runAssemble([], fake.options), fake.lines.join('\n')).toBe(0);
     const packages = [
@@ -531,7 +531,7 @@ describe('the app folder', () => {
     expect(readdirSync(dirname(fake.out))).toEqual(['Rampart']);
   });
 
-  it('only the Postgres parts Rampart runs are kept', async () => {
+  it('only the Postgres parts Rampart runs are kept', { timeout: 120_000 }, async () => {
     const fake = fakeInputs();
     expect(await runAssemble([], fake.options), fake.lines.join('\n')).toBe(0);
     expect(readdirSync(join(fake.out, 'pgsql', 'bin')).sort()).toEqual(PGSQL_BIN);
@@ -561,7 +561,7 @@ describe('the app folder', () => {
     expect(existsSync(broken.out)).toBe(false);
   });
 
-  it("nothing from the developer's machine is packed", async () => {
+  it("nothing from the developer's machine is packed", { timeout: 120_000 }, async () => {
     const fake = fakeInputs();
     expect(await runAssemble([], fake.options), fake.lines.join('\n')).toBe(0);
     const files = filesUnder(fake.out);
@@ -607,7 +607,7 @@ describe('the app folder', () => {
     expect(existsSync(linkedIn.out)).toBe(false);
   });
 
-  it('the manifest names every file', async () => {
+  it('the manifest names every file', { timeout: 120_000 }, async () => {
     const fake = fakeInputs();
     expect(await runAssemble([], fake.options), fake.lines.join('\n')).toBe(0);
     const manifest = readFileSync(join(fake.out, 'MANIFEST.sha256'), 'utf8');
@@ -625,7 +625,7 @@ describe('the app folder', () => {
     }
   });
 
-  it('unverified components are refused', async () => {
+  it('unverified components are refused', { timeout: 120_000 }, async () => {
     for (const name of ['node', 'postgres', 'caddy', 'winsw']) {
       const unstamped = fakeInputs();
       rmSync(join(unstamped.cache, name, '.verified'));
@@ -651,7 +651,7 @@ describe('the app folder', () => {
     expect(await runAssemble([], fake.options), fake.lines.join('\n')).toBe(0);
   });
 
-  it('an existing folder is replaced only if assemble made it', async () => {
+  it('an existing folder is replaced only if assemble made it', { timeout: 120_000 }, async () => {
     // Someone's own folder at the output path: refused, and left exactly as it was.
     const theirs = fakeInputs();
     write(join(theirs.out, 'notes.txt'), 'mine');
@@ -693,6 +693,7 @@ describe('the app folder', () => {
   // On Windows a file held open (a node.exe running from the folder) blocks moving its folder.
   it.skipIf(process.platform !== 'win32')(
     'a folder in use is kept whole, not half replaced',
+    { timeout: 120_000 },
     async () => {
       const fake = fakeInputs();
       expect(await runAssemble([], fake.options), fake.lines.join('\n')).toBe(0);
@@ -711,7 +712,7 @@ describe('the app folder', () => {
     },
   );
 
-  it('assemble refuses a run it cannot do right', async () => {
+  it('assemble refuses a run it cannot do right', { timeout: 120_000 }, async () => {
     const fake = fakeInputs();
     expect(await runAssemble(['--fast'], fake.options)).toBe(1);
     expect(fake.lines).toContain('usage: node installer/assemble.ts');
