@@ -263,49 +263,67 @@ describe('the bundled Postgres in a clean Windows container', () => {
         '--locale=C',
       ]);
       expect(initdb.status, initdb.out).toBe(0);
-      const start = exec(inApp('pgsql', 'bin', 'pg_ctl.exe'), [
-        '-D',
-        PG_DATA,
-        '-l',
-        PG_LOG,
-        '-o',
-        `-p ${String(PG_PORT)} -h 127.0.0.1`,
-        '-w',
-        '-t',
-        '120',
-        'start',
-      ]);
-      expect(
-        start.status,
-        `${start.out}\n${exec('cmd.exe', ['/d', '/c', 'type', PG_LOG]).out}`,
-      ).toBe(0);
-      const query = exec(inApp('pgsql', 'bin', 'psql.exe'), [
-        '-X',
-        '-A',
-        '-t',
-        '-h',
-        '127.0.0.1',
-        '-p',
-        String(PG_PORT),
-        '-U',
-        'postgres',
-        '-d',
-        'postgres',
-        '-c',
-        'select 1',
+      // Start, query and stop in one session of the container: a server started by one
+      // `docker exec` outlives that session, and its later backends then fail to start
+      // (0xC0000142), which a real service never meets. The folder's node runs the three.
+      const bin = (tool: string) => inApp('pgsql', 'bin', tool);
+      const steps: [string, string[]][] = [
+        [
+          bin('pg_ctl.exe'),
+          [
+            '-D',
+            PG_DATA,
+            '-l',
+            PG_LOG,
+            '-o',
+            `-p ${String(PG_PORT)} -h 127.0.0.1`,
+            '-w',
+            '-t',
+            '120',
+            'start',
+          ],
+        ],
+        [
+          bin('psql.exe'),
+          [
+            '-X',
+            '-A',
+            '-t',
+            '-h',
+            '127.0.0.1',
+            '-p',
+            String(PG_PORT),
+            '-U',
+            'postgres',
+            '-d',
+            'postgres',
+            '-c',
+            'select 1',
+          ],
+        ],
+        [bin('pg_ctl.exe'), ['-D', PG_DATA, '-m', 'fast', '-w', 'stop']],
+      ];
+      const session = exec(inApp('node', 'node.exe'), [
+        '-e',
+        `const { spawnSync } = require('node:child_process');
+        const out = [];
+        for (const [at, [file, args]] of ${JSON.stringify(steps)}.entries()) {
+          // The server inherits what it is given, so the start gets no pipe to hold open.
+          const stdio = at === 0 ? 'ignore' : 'pipe';
+          const r = spawnSync(file, args, { encoding: 'utf8', timeout: 180000, stdio });
+          out.push({ status: r.status, out: String(r.stdout) + String(r.stderr) });
+          if (r.status !== 0) break;
+        }
+        console.log(JSON.stringify(out));`,
       ]);
       const serverLog = () => exec('cmd.exe', ['/d', '/c', 'type', PG_LOG]).out;
-      expect(query.status, `${query.out}\n${serverLog()}`).toBe(0);
-      expect(query.out.trim()).toBe('1');
-      const stop = exec(inApp('pgsql', 'bin', 'pg_ctl.exe'), [
-        '-D',
-        PG_DATA,
-        '-m',
-        'fast',
-        '-w',
-        'stop',
-      ]);
-      expect(stop.status, stop.out).toBe(0);
+      expect(session.status, session.out).toBe(0);
+      const lastLine = session.out.trim().split('\n').at(-1) ?? '[]';
+      const [start, query, stop] = JSON.parse(lastLine) as { status: number | null; out: string }[];
+      expect(start?.status, `${String(start?.out)}\n${serverLog()}`).toBe(0);
+      expect(query?.status, `${String(query?.out)}\n${serverLog()}`).toBe(0);
+      expect(query?.out.trim()).toBe('1');
+      expect(stop?.status, `${String(stop?.out)}\n${serverLog()}`).toBe(0);
     },
   );
 });
