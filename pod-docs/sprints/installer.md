@@ -1,8 +1,8 @@
-# Sprint: Installer: Setup.exe with three services and local HTTPS, the first-run wizard, the status page and Get help
+merged | done |merged | done |merged | done |# Sprint: Installer: Setup.exe with three services and local HTTPS, the first-run wizard, the status page and Get help
 
 _From plan: pod-docs/plans/self-hosted-foundation.md · Slug: installer · Status: active · Generated: 2026-11-30_
 
-<!-- autopilot-run: started=2026-11-29T14:38:34-08:00 sprints=1 waves=5 -->
+<!-- autopilot-run: started=2026-11-29T14:38:34-08:00 sprints=1 waves=6 -->
 
 ## Status board
 
