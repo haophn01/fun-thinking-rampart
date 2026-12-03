@@ -14,10 +14,12 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  BACKUP_FILE_NAME,
   BACKUP_MAGIC,
   BackupError,
   CHUNK_BYTES,
   HEADER_BYTES,
+  backupFileName,
   backupPasswordId,
   deriveSlotKey,
   encodeHeader,
@@ -624,6 +626,51 @@ describe('the header is checked before any slow step', () => {
       ['a 15-byte salt', headerBlock(withKdf({ salt: '00'.repeat(15) })), 'backup_damaged'],
       ['over 256 MiB', headerBlock(withKdf({ N: 2 ** 20, r: 32 })), 'backup_damaged'],
       ['another KDF', headerBlock(withKdf({ name: 'argon2id' } as never)), 'backup_damaged'],
+      ['format 0', headerBlock(JSON.stringify({ ...good, format: 0 })), 'backup_damaged'],
+      ['no format', headerBlock(JSON.stringify({ ...good, format: undefined })), 'backup_damaged'],
+      [
+        'two password slots',
+        headerBlock(JSON.stringify({ ...good, slots: [good.slots[1], good.slots[1]] })),
+        'backup_damaged',
+      ],
+      [
+        'a sheet slot with a password id',
+        headerBlock(
+          JSON.stringify({
+            ...good,
+            slots: [{ ...good.slots[0], id: keys.password.id }, good.slots[1]],
+          }),
+        ),
+        'backup_damaged',
+      ],
+      [
+        'another chunk size',
+        headerBlock(JSON.stringify({ ...good, fixed: { ...good.fixed, chunkBytes: 65536 } })),
+        'backup_damaged',
+      ],
+      [
+        'an unknown field',
+        headerBlock(JSON.stringify({ ...good, fixed: { ...good.fixed, extra: 1 } })),
+        'backup_damaged',
+      ],
+      [
+        'bytes after the JSON',
+        (() => {
+          const block = headerBlock(JSON.stringify(good));
+          block[HEADER_BYTES - 1] = 1;
+          return block;
+        })(),
+        'backup_damaged',
+      ],
+      [
+        'not UTF-8',
+        (() => {
+          const block = headerBlock(JSON.stringify(good));
+          block[16 + 5] = 0xff;
+          return block;
+        })(),
+        'backup_damaged',
+      ],
     ];
     const runs: KdfParams[] = [];
     const deriveKey = async (secret: string, kdf: KdfParams) => {
@@ -639,6 +686,51 @@ describe('the header is checked before any slow step', () => {
     // The control: the same file unchanged runs scrypt once, at the slot's settings.
     await openBackup(path, passwordUnlock, { deriveKey });
     expect(runs).toEqual([keys.password.kdf]);
+  });
+});
+
+describe('a backup is written whole or not at all', () => {
+  it('never overwrites a file, and stops when a file changes while it is read', async () => {
+    const { path, fixed, plain } = await writeSample('once.rampart');
+    const before = readFileSync(path);
+    await expect(
+      writeBackupFile(path, { fixed, keys: [keys.sheet, keys.password], content: content(plain) }),
+    ).rejects.toMatchObject({ code: 'EEXIST' });
+    expect(readFileSync(path).equals(before)).toBe(true);
+
+    const changed = makePlain(fixed.backupId);
+    const [first] = changed.manifest.files;
+    if (first === undefined) throw new Error('no file');
+    changed.files.set(first.sha256, Buffer.from('changed on disk since it was counted'));
+    await expect(
+      writeBackupFile(join(folder, 'changed.rampart'), {
+        fixed,
+        keys: [keys.sheet, keys.password],
+        content: content(changed),
+      }),
+    ).rejects.toThrow(/changed while it was backed up/);
+
+    await expect(
+      writeBackupFile(join(folder, 'other-manifest.rampart'), {
+        fixed: { ...fixed, backupId: randomUUID() },
+        keys: [keys.sheet, keys.password],
+        content: content(plain),
+      }),
+    ).rejects.toThrow(/another backup/);
+  });
+
+  it('names a backup by its UTC time', () => {
+    expect(backupFileName(new Date('2026-12-03T04:05:06.789Z'))).toBe(
+      'Rampart-backup-20261203T040506Z.rampart',
+    );
+    expect(BACKUP_FILE_NAME.test('Rampart-backup-20261203T040506Z.rampart')).toBe(true);
+    for (const name of [
+      'Rampart-backup-20261203T040506Z.rampart.partial',
+      'Rampart-backup-20261203T040506Z.rampart.relock',
+      'rampart-backup-20261203T040506Z.rampart',
+    ]) {
+      expect(BACKUP_FILE_NAME.test(name)).toBe(false);
+    }
   });
 });
 
@@ -980,6 +1072,25 @@ describe('re-locking changes only the header', () => {
     await expect(
       verifyBackup(path, { method: 'password', password: OTHER_PASSWORD }),
     ).resolves.toBeDefined();
+    await expect(verifyBackup(path, sheetUnlock)).resolves.toBeDefined();
+  });
+
+  it('keeps the sheet slot as it is when this computer has no sheet', async () => {
+    const { path } = await writeSample('relock-no-sheet.rampart');
+    const newPassword = await slotKey(
+      'password',
+      backupPasswordId(OTHER_PASSWORD),
+      OTHER_PASSWORD,
+      newKdf(FAST),
+    );
+    // With no sheet, only the password's slot is made current; a password key that opens
+    // nothing leaves the file as it was, and the sheet's slot is never touched.
+    const lock = { password: stored(keys.password), sheet: null };
+    expect(await relockBackup(path, lock)).toBe('current');
+    await expectRefused(
+      relockBackup(path, { password: stored(newPassword), sheet: null }),
+      'unlock_failed',
+    );
     await expect(verifyBackup(path, sheetUnlock)).resolves.toBeDefined();
   });
 

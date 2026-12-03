@@ -292,6 +292,21 @@ describe("re-locking a folder takes seconds and touches only this install's back
       damaged: true,
     });
 
+    // A backup from a newer Rampart is listed, its details unknown, and not called damaged.
+    const newer = 'Rampart-backup-20261203T120600Z.rampart';
+    const block = Buffer.alloc(HEADER_BYTES);
+    block.write('RAMPARTBKUP1', 0, 'ascii');
+    const json = Buffer.from('{"format":2}');
+    block.writeUInt32BE(json.length, 12);
+    json.copy(block, 16);
+    writeFileSync(join(folder, newer), Buffer.concat([block, Buffer.alloc(100)]));
+    expect((await listBackups(folder, newLock))[0]).toMatchObject({
+      fileName: newer,
+      backupId: null,
+      opensHere: false,
+      damaged: false,
+    });
+
     // With the lock the backups were made under, the sheet is current; with none, nothing opens.
     expect(
       (await listBackups(folder, lock)).find(({ fileName }) => fileName === first),
@@ -305,6 +320,15 @@ describe("re-locking a folder takes seconds and touches only this install's back
       sheetCurrent: false,
       opensHere: false,
       damaged: false,
+    });
+  });
+
+  it('says a missing folder is missing', async () => {
+    await expect(listBackups(join(root, 'not-there'), lock)).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+    await expect(relockAll(join(root, 'not-there'), lock)).rejects.toMatchObject({
+      code: 'ENOENT',
     });
   });
 });
