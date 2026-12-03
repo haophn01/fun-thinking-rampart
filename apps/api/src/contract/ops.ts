@@ -537,12 +537,37 @@ export type OpsSettingValue<K extends OpsSettingKey> = z.infer<(typeof opsSettin
 // ---------- the status page ----------
 
 /** The checks, in the order they are shown and the answer is chosen. */
-export const STATUS_CHECKS = ['running', 'network', 'disk-encrypted'] as const;
+export const STATUS_CHECKS = [
+  'running',
+  'backup',
+  'backup-test',
+  'recovery-sheet',
+  'network',
+  'disk-encrypted',
+  'updates',
+] as const;
 export type StatusCheckId = (typeof STATUS_CHECKS)[number];
 
 /** The "Show me how" steps a todo can point to; the web holds their words. */
-export const STEPS_IDS = ['network-private', 'bitlocker-on'] as const;
+export const STEPS_IDS = [
+  'network-private',
+  'bitlocker-on',
+  'backup-drive',
+  'update-install',
+  'update-failed',
+] as const;
 export type StepsId = (typeof STEPS_IDS)[number];
+
+/** The pages a todo can link to. */
+export const STATUS_LINKS = ['/backups', '/backups/recovery-sheet', '/backups/check'] as const;
+export type StatusLink = (typeof STATUS_LINKS)[number];
+
+/** What a todo's button does: show "Show me how" steps, or open one of Rampart's pages. */
+export const statusActionSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('steps'), steps: z.enum(STEPS_IDS), label: z.string().min(1) }),
+  z.object({ kind: z.literal('link'), to: z.enum(STATUS_LINKS), label: z.string().min(1) }),
+]);
+export type StatusAction = z.infer<typeof statusActionSchema>;
 
 /** GO, NO GO, or — (couldn't tell, or doesn't apply here). */
 export const checkStateSchema = z.enum(['go', 'nogo', 'na']);
@@ -565,11 +590,7 @@ export const statusAnswerSchema = z.discriminatedUnion('kind', [
     check: z.enum(STATUS_CHECKS),
     title: z.string().min(1),
     text: z.string().min(1),
-    action: z.object({
-      kind: z.literal('steps'),
-      steps: z.enum(STEPS_IDS),
-      label: z.string().min(1),
-    }),
+    action: statusActionSchema,
   }),
 ]);
 export type StatusAnswer = z.infer<typeof statusAnswerSchema>;

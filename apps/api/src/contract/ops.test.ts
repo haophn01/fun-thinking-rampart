@@ -11,6 +11,7 @@ import {
   PLAIN_WORDS_BANNED,
   PROJECT_HELP_LINKS,
   STATUS_CHECKS,
+  STATUS_LINKS,
   STEPS_IDS,
   TRUST_ROOT_URL,
   TRUST_WINDOWS_URL,
@@ -46,6 +47,7 @@ import {
   saveBackupPlaceRequestSchema,
   setupRestoreResponseSchema,
   stagedRestoreSchema,
+  statusActionSchema,
   updateCheckResponseSchema,
   updateDismissResponseSchema,
   updateResultFileSchema,
@@ -93,8 +95,11 @@ describe('the ops contract', () => {
     ]);
     expect(WIZARD_STEPS).toEqual(['account', 'two-step', 'helper', 'trust']);
     expect(WIZARD_MARKABLE_STEPS).toEqual(['helper', 'trust']);
-    expect(STATUS_CHECKS).toEqual(['running', 'network', 'disk-encrypted']);
-    expect(STEPS_IDS).toEqual(['network-private', 'bitlocker-on']);
+    // The installer's checks and steps keep their order among the backup sprint's.
+    expect(
+      STATUS_CHECKS.filter((id) => ['running', 'network', 'disk-encrypted'].includes(id)),
+    ).toEqual(['running', 'network', 'disk-encrypted']);
+    expect(STEPS_IDS.slice(0, 2)).toEqual(['network-private', 'bitlocker-on']);
     expect(PROJECT_HELP_LINKS).toEqual([]);
     expect([TRUST_WINDOWS_URL, TRUST_ROOT_URL]).toEqual([
       '/api/ops/trust/windows',
@@ -182,7 +187,7 @@ describe('the ops contract', () => {
     };
     expect(statusCheckSchema.parse(network)).toEqual(network);
     expect(statusCheckSchema.safeParse({ ...network, state: 'maybe' }).success).toBe(false);
-    expect(statusCheckSchema.safeParse({ ...network, id: 'backup' }).success).toBe(false);
+    expect(statusCheckSchema.safeParse({ ...network, id: 'printer' }).success).toBe(false);
     const todo = {
       kind: 'todo',
       check: 'network',
@@ -689,6 +694,50 @@ describe('the ops contract', () => {
       at: AT,
       resultAt: null,
     });
+  });
+
+  it('the status checks and actions for backups and updates', () => {
+    expect(STATUS_CHECKS).toEqual([
+      'running',
+      'backup',
+      'backup-test',
+      'recovery-sheet',
+      'network',
+      'disk-encrypted',
+      'updates',
+    ]);
+    expect(STEPS_IDS).toEqual([
+      'network-private',
+      'bitlocker-on',
+      'backup-drive',
+      'update-install',
+      'update-failed',
+    ]);
+    expect(STATUS_LINKS).toEqual(['/backups', '/backups/recovery-sheet', '/backups/check']);
+    // The wizard keeps its four steps until its screens for the other two exist.
+    expect(WIZARD_STEPS).toEqual(['account', 'two-step', 'helper', 'trust']);
+
+    // Both kinds of action, on any check.
+    const steps = { kind: 'steps', steps: 'backup-drive', label: 'Show me how' };
+    const link = { kind: 'link', to: '/backups/check', label: 'Check your Recovery Sheet' };
+    for (const action of [steps, link]) {
+      expect(statusActionSchema.parse(action)).toEqual(action);
+      const todo = { kind: 'todo', check: 'backup', title: 'Back up', text: 'Now.', action };
+      expect(statusAnswerSchema.parse(todo)).toEqual(todo);
+    }
+    for (const bad of [
+      { ...link, to: '/settings' },
+      { ...link, to: 'https://example.com/backups' },
+      { ...steps, steps: 'reboot' },
+      { kind: 'button', label: 'Go' },
+    ]) {
+      expect(statusActionSchema.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+    }
+    for (const id of STATUS_CHECKS) {
+      expect(statusCheckSchema.safeParse({ id, state: 'na', line: 'x', details: [] }).success).toBe(
+        true,
+      );
+    }
   });
 
   it('banned words are found as whole words, in any case', () => {

@@ -21,6 +21,10 @@ export const SHOW_ME_HOW: Readonly<Record<StepsId, readonly string[]>> = {
     'Let it finish. You can keep working while it does.',
     'Come back here and press “I did it. Check again”.',
   ],
+  // stand-in for U3: placeholder steps until the status page's backup and update screens exist.
+  'backup-drive': ['Ask the person who helps you with Rampart to look at backups.'],
+  'update-install': ['Ask the person who helps you with Rampart to install the new version.'],
+  'update-failed': ['Ask the person who helps you with Rampart to look at the last update.'],
 };
 
 /** What the answer block's one button says once the steps are showing. */
