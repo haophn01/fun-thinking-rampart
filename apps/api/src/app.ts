@@ -8,6 +8,7 @@ import { ping, type AppDb } from './db';
 import { AppError, registerEarlyNotFound, registerErrorHandling } from './errors';
 import { createLogger } from './logger';
 import { respond } from './respond';
+import { realOpsRunners, type OpsRunners } from './ops/runners';
 import { REAL_MACHINE, type OpsMachine } from './ops/status';
 import { registerApiRoutes } from './routes';
 import type { SecurityContext } from './security/context';
@@ -47,6 +48,11 @@ export interface BuildAppOptions {
    * for real. Tests pass a fake one.
    */
   machine?: OpsMachine;
+  /**
+   * The backup engine, the restore task, the update feed and whether the backup schedule runs.
+   * Omitted, the real ones for `config` (nothing runs until a route calls it). Tests pass fakes.
+   */
+  ops?: OpsRunners;
 }
 
 /** Reuses a well-formed incoming `x-request-id`; anything else gets a fresh UUID. */
@@ -67,6 +73,7 @@ export function buildApp({
   secretKey,
   store = createFileStore(config),
   machine = REAL_MACHINE,
+  ops = realOpsRunners(config.installed ? config.dataDir : null, config.installed),
 }: BuildAppOptions): FastifyInstance {
   const keys = deriveKeys(resolveMasterKey(secretKey, config));
   const app = Fastify({
@@ -110,7 +117,7 @@ export function buildApp({
   });
 
   // Everything else under /api needs a session unless the route says it is public.
-  registerApiRoutes(app, { config, db, keys, now, store, machine });
+  registerApiRoutes(app, { config, db, keys, now, store, machine, ops });
 
   // Last, so the api routes always win over the web app's fallback.
   registerWebApp(app, ctx);

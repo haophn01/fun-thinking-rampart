@@ -524,3 +524,61 @@ describe('the backup settings', () => {
     expect(finished.steps.every((one) => one.done)).toBe(true);
   });
 });
+
+describe('what the ops api runs outside itself', () => {
+  it('the harness runs nothing outside the app, and records what the app asks for', async () => {
+    const h = await harness();
+    const { runners } = h.ops;
+    expect(runners.scheduler).toBe(false);
+
+    // The engine: not set up by default, one command at a time, each recorded.
+    expect(await runners.engine.run({ command: 'run', reason: 'manual' })).toMatchObject({
+      ok: false,
+      command: 'run',
+      code: 'not_set_up',
+    });
+    let release = () => {};
+    h.ops.answerEngine(
+      (request) =>
+        new Promise((resolve) => {
+          release = () => {
+            resolve({
+              ok: true,
+              command: request.command,
+              result: { relocked: 0, current: 1, pending: 0 },
+            });
+          };
+        }),
+    );
+    const held = runners.engine.run({ command: 'relock' });
+    expect(runners.engine.running()).toBe('relock');
+    expect(await runners.engine.run({ command: 'test' })).toMatchObject({
+      ok: false,
+      code: 'busy',
+    });
+    release();
+    expect(await held).toMatchObject({ ok: true, command: 'relock' });
+    expect(runners.engine.running()).toBeNull();
+    expect(h.ops.engineCalls).toEqual([
+      { command: 'run', reason: 'manual' },
+      { command: 'relock' },
+    ]);
+
+    // The restore task starts by default, and can be told to fail; the feed is unavailable.
+    expect(await runners.restoreTask.start()).toEqual({ ok: true });
+    h.ops.answerRestoreTask({ ok: false, code: 'restore_task_failed', message: 'No.' });
+    expect(await runners.restoreTask.start()).toMatchObject({ ok: false });
+    expect(h.ops.restoreTaskStarts).toBe(2);
+    expect(await runners.updateFeed.check('1.0.0')).toEqual({
+      state: 'unavailable',
+      latest: null,
+      url: null,
+    });
+    expect(h.ops.feedChecks).toEqual(['1.0.0']);
+
+    // A restart keeps the same fakes.
+    const restarted = await h.reopen();
+    harnesses.push(restarted);
+    expect(restarted.ops).toBe(h.ops);
+  });
+});

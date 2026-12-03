@@ -13,6 +13,7 @@ import { registerEvidenceRoutes } from '../evidence/routes';
 import { registerPoamRoutes } from '../poam/routes';
 import { registerPolicyRoutes } from '../policies/routes';
 import { registerOpsRoutes } from '../ops/routes';
+import type { OpsRunners } from '../ops/runners';
 import type { OpsMachine } from '../ops/status';
 import { markGuardedScope } from '../security/route-table';
 import type { DerivedKeys } from '../security/secrets';
@@ -35,6 +36,11 @@ export interface ApiDeps {
   store: FileStore;
   /** The PC the status page checks (its OS and its probe); tests pass a fake one. */
   machine: OpsMachine;
+  /**
+   * What the ops api runs outside itself: the backup engine, the restore task and the update
+   * feed, and whether the app runs the backup schedule. Tests pass fakes that record calls.
+   */
+  ops: OpsRunners;
 }
 
 /**
