@@ -6,10 +6,13 @@ import { describe, expect, it } from 'vitest';
 import {
   APP_ROLE_PRIVILEGES,
   DEFAULT_APP_ROLE,
+  DEFAULT_BACKUP_ROLE,
   DEFAULT_DATABASE,
   DEFAULT_OWNER_ROLE,
   RoleSetupError,
   UsageError,
+  backupRoleProblems,
+  backupSettingsFrom,
   parseMigrateArgs,
   parseProvisionArgs,
   provisionProblems,
@@ -389,5 +392,69 @@ describe('provisioning rules', () => {
     expect(() => provisionSettingsFrom({ ...env, RAMPART_DB_APP_PASSWORD: '' })).toThrow(
       'not set: RAMPART_DB_APP_PASSWORD',
     );
+  });
+});
+
+const BACKUP_PASSWORD = 'C3'.repeat(16); // gitleaks:allow
+
+describe('the backup role rules', () => {
+  it('db:provision takes --backup-role, and only with a name', () => {
+    expect(DEFAULT_BACKUP_ROLE).toBe('rampart_backup');
+    expect(parseProvisionArgs(['--backup-role', 'rampart_backup'])).toEqual({
+      database: DEFAULT_DATABASE,
+      owner: DEFAULT_OWNER_ROLE,
+      app: DEFAULT_APP_ROLE,
+      backup: 'rampart_backup',
+    });
+    expect(parseProvisionArgs([])).not.toHaveProperty('backup');
+    for (const argv of [['--backup-role'], ['--backup', 'x'], ['--backup-role', 'a', 'b']]) {
+      expect(() => parseProvisionArgs(argv), argv.join(' ')).toThrow(UsageError);
+    }
+  });
+
+  it('a backup role is named apart from the others, and its password follows the rule', () => {
+    const good = {
+      database: 'rampart',
+      backup: 'rampart_backup',
+      backupPassword: BACKUP_PASSWORD,
+      owner: 'rampart_owner',
+      app: 'rampart_app',
+    };
+    expect(backupRoleProblems(LOCAL, good)).toEqual([]);
+    const cases: [string, Partial<typeof good>, RegExp][] = [
+      ['name', { backup: 'Backup' }, /backup role name/],
+      ['pg_', { backup: 'pg_read_all_data' }, /backup role name must not start with pg_/],
+      ['postgres', { backup: 'postgres' }, /backup role name/],
+      ['owner', { backup: 'rampart_owner' }, /backup role must differ/],
+      ['app', { backup: 'rampart_app' }, /backup role must differ/],
+      ['database', { database: 'template0' }, /database name/],
+      ['short', { backupPassword: 'A'.repeat(31) }, /backup role's password/],
+      ['symbol', { backupPassword: `${'A'.repeat(31)}'` }, /backup role's password/],
+    ];
+    for (const [label, change, expected] of cases) {
+      const problems = backupRoleProblems(LOCAL, { ...good, ...change }).join('; ');
+      expect(problems, label).toMatch(expected);
+      if (change.backupPassword !== undefined) {
+        expect(problems, label).not.toContain(change.backupPassword);
+      }
+    }
+    const remote = backupRoleProblems('postgres://p:secretpw@10.0.0.5:5432/postgres', good);
+    expect(remote.join('; ')).toMatch(/must name this computer/);
+    expect(remote.join('; ')).not.toContain('secretpw');
+  });
+
+  it('the backup role needs the admin URL and its own password, named when missing', () => {
+    expect(
+      backupSettingsFrom({
+        DATABASE_ADMIN_URL: LOCAL,
+        RAMPART_DB_BACKUP_PASSWORD: BACKUP_PASSWORD,
+      }),
+    ).toEqual({ adminUrl: LOCAL, backupPassword: BACKUP_PASSWORD });
+    expect(() => backupSettingsFrom({})).toThrow(
+      new RoleSetupError('not set: DATABASE_ADMIN_URL, RAMPART_DB_BACKUP_PASSWORD'),
+    );
+    expect(() =>
+      backupSettingsFrom({ DATABASE_ADMIN_URL: LOCAL, RAMPART_DB_BACKUP_PASSWORD: '' }),
+    ).toThrow('not set: RAMPART_DB_BACKUP_PASSWORD');
   });
 });
