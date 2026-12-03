@@ -690,7 +690,7 @@ describe('the header is checked before any slow step', () => {
 });
 
 describe('a backup is written whole or not at all', () => {
-  it('never overwrites a file, and stops when a file changes while it is read', async () => {
+  it('never overwrites a file, and stops and cleans up when a file changes while it is read', async () => {
     const { path, fixed, plain } = await writeSample('once.rampart');
     const before = readFileSync(path);
     await expect(
@@ -709,6 +709,8 @@ describe('a backup is written whole or not at all', () => {
         content: content(changed),
       }),
     ).rejects.toThrow(/changed while it was backed up/);
+    // What it had written is gone, so the same name can be tried again.
+    expect(existsSync(join(folder, 'changed.rampart'))).toBe(false);
 
     await expect(
       writeBackupFile(join(folder, 'other-manifest.rampart'), {
@@ -717,6 +719,7 @@ describe('a backup is written whole or not at all', () => {
         content: content(plain),
       }),
     ).rejects.toThrow(/another backup/);
+    expect(existsSync(join(folder, 'other-manifest.rampart'))).toBe(false);
   });
 
   it('names a backup by its UTC time', () => {

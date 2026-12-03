@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { open } from 'node:fs/promises';
+import { open, rm } from 'node:fs/promises';
 import {
   BACKUP_FORMAT,
   BackupError,
@@ -212,9 +212,9 @@ export async function* backupBytes(input: WriteBackupInput): AsyncIterable<Buffe
 }
 
 /**
- * Writes a backup to `path`, which must not exist yet, and syncs it. A failure leaves a partial
- * file for the caller to remove (the engine writes to `<name>.partial` and renames only after
- * `verifyBackup`). Returns the file's size.
+ * Writes a backup to `path`, which must not exist yet, and syncs it. A failure removes what it
+ * wrote, so the name can be tried again; a file already at `path` is never touched (`EEXIST`). The
+ * engine writes to `<name>.partial` and renames it only after `verifyBackup`. Returns the size.
  */
 export async function writeBackupFile(
   path: string,
@@ -222,14 +222,17 @@ export async function writeBackupFile(
 ): Promise<{ bytes: number }> {
   const handle = await open(path, 'wx', 0o600);
   let bytes = 0;
+  let written = false;
   try {
     for await (const part of backupBytes(input)) {
       await handle.write(part);
       bytes += part.length;
     }
     await handle.sync();
+    written = true;
   } finally {
     await handle.close();
+    if (!written) await rm(path, { force: true });
   }
   return { bytes };
 }
