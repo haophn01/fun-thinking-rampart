@@ -1,4 +1,4 @@
-import { createHash, randomInt } from 'node:crypto';
+import { createHash, createHmac, hkdfSync, randomInt, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 /**
@@ -152,4 +152,51 @@ export function backupPasswordId(password: string): string {
     .update(`rampart-backup-password-id-v1:${password}`, 'utf8')
     .digest('hex')
     .slice(0, 16);
+}
+
+/** HKDF `info` for the key that checks a sheet's words. */
+const CHECK_INFO = 'rampart recovery-sheet check v1';
+
+function checkKey(masterKey: Buffer): Buffer {
+  return Buffer.from(hkdfSync('sha256', masterKey, Buffer.alloc(0), CHECK_INFO, 32));
+}
+
+function wordCheck(key: Buffer, sheetId: string, position: number, word: string): Buffer {
+  return createHmac('sha256', key)
+    .update(`${sheetId}:${String(position)}:${word}`, 'utf8')
+    .digest();
+}
+
+/**
+ * The sheet's word checks: `checks[i]` = HMAC-SHA-256(HKDF-SHA-256(master key, info
+ * "rampart recovery-sheet check v1"), `<sheetId>:<i+1>:<word>`), as hex. They let one typed word
+ * be checked later while the words themselves are never kept.
+ */
+export function sheetWordChecks(
+  masterKey: Buffer,
+  sheetId: string,
+  words: readonly string[],
+): string[] {
+  const key = checkKey(masterKey);
+  return words.map((word, index) => wordCheck(key, sheetId, index + 1, word).toString('hex'));
+}
+
+/**
+ * Whether `typed` is the sheet's word at `position` (1–6), compared in constant time. The typed
+ * word is read as the sheet's words are: case, spaces, commas and numbering are ignored.
+ */
+export function sheetWordMatches(
+  masterKey: Buffer,
+  sheetId: string,
+  checks: readonly string[],
+  position: number,
+  typed: string,
+): boolean {
+  if (!Number.isInteger(position) || position < 1 || position > SHEET_WORD_COUNT) return false;
+  const tokens = typedTokens(typed);
+  const stored = checks[position - 1];
+  if (tokens.length !== 1 || stored === undefined) return false;
+  const expected = Buffer.from(stored, 'hex');
+  const actual = wordCheck(checkKey(masterKey), sheetId, position, tokens[0] ?? '');
+  return expected.length === actual.length && timingSafeEqual(expected, actual);
 }

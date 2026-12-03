@@ -8,3 +8,4 @@ export * from './entries';
 export * from './stream';
 export * from './relock';
 export * from './sheet';
+export * from './lock-file';

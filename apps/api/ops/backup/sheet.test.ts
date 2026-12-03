@@ -1,6 +1,16 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import {
+  checkSheetWord,
+  confirmSheet,
+  newBackupLock,
+  readLockFile,
+  startSheet,
+  writeLockFile,
+} from './lock-file';
 import {
   BACKUP_PASSWORD_ALPHABET,
   WORDLIST_SHA256,
@@ -12,6 +22,8 @@ import {
   normalizeBackupPassword,
   parseSheetWords,
   sheetSecret,
+  sheetWordChecks,
+  sheetWordMatches,
 } from './sheet';
 
 const WORDLIST = new URL('./wordlist/eff-large.txt', import.meta.url);
@@ -156,5 +168,114 @@ describe("the backup password reads back however it's typed", () => {
     expect(typed).not.toBeNull();
     expect(backupPasswordId(typed ?? '')).toBe('4bd27bcb8b7e988e');
     expect(backupPasswordId(newBackupPassword())).toMatch(/^[0-9a-f]{16}$/);
+  });
+});
+
+/** Made up for the tests: never a real master key. */
+const MASTER = Buffer.alloc(32, 0x11);
+const SHEET_ID = '33333333-3333-4333-8333-333333333333';
+const PASSWORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'; // gitleaks:allow (a made-up test value)
+const FAST = { N: 2 ** 14 };
+
+describe('one word can be checked without keeping the words', () => {
+  it('keeps an HMAC per word, keyed from the master key by HKDF', () => {
+    // From Python: HKDF-SHA-256(master, salt empty, info "rampart recovery-sheet check v1", 32),
+    // then HMAC-SHA-256 of "<sheetId>:<position>:<word>".
+    expect(sheetWordChecks(MASTER, SHEET_ID, WORDS)).toEqual([
+      'cb254562133c05853a6179e1fb2c3359888f0ee064406cd05cdab663bdb0447c',
+      'd552778225677211f18735e922684e2721b3a02fdba9e8fbfa9275889a655d51',
+      '6b5cdcd04db25cd7c728637cda374460b4c8555ae56c53e0c8c708b126d0956e',
+      'ed0de6981c17c8e31efd87216d43d24939f312dfca56cbc163cbd6dbcf60349a',
+      'ca563d25f85a2f5a083b7a049589f9e882c7a0dfc6ca4bf7e44b11bfed9ef09c',
+      'dcce56095f155d13d307709d055a04e0d407cc5527534ec49d0f5c48d8dcd72b',
+    ]);
+  });
+
+  it('passes the right word at its position and nothing else', () => {
+    const checks = sheetWordChecks(MASTER, SHEET_ID, WORDS);
+    WORDS.forEach((word, index) => {
+      expect(sheetWordMatches(MASTER, SHEET_ID, checks, index + 1, word)).toBe(true);
+    });
+    expect(sheetWordMatches(MASTER, SHEET_ID, checks, 1, '  WIZARD, ')).toBe(true);
+    expect(sheetWordMatches(MASTER, SHEET_ID, checks, 1, '1. Wizard')).toBe(true);
+    // The same word at another position, another sheet, another key, or not one word.
+    expect(sheetWordMatches(MASTER, SHEET_ID, checks, 2, 'wizard')).toBe(false);
+    expect(
+      sheetWordMatches(MASTER, '44444444-4444-4444-8444-444444444444', checks, 1, 'wizard'),
+    ).toBe(false);
+    expect(sheetWordMatches(Buffer.alloc(32, 0x22), SHEET_ID, checks, 1, 'wizard')).toBe(false);
+    expect(sheetWordMatches(MASTER, SHEET_ID, checks, 1, 'wizard oxygen')).toBe(false);
+    expect(sheetWordMatches(MASTER, SHEET_ID, checks, 1, '')).toBe(false);
+    for (const position of [0, 7, 1.5, Number.NaN]) {
+      expect(sheetWordMatches(MASTER, SHEET_ID, checks, position, 'wizard')).toBe(false);
+    }
+  });
+
+  it('starts, confirms and checks a sheet with no word in the lock file or any answer', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'rampart-sheet-'));
+    try {
+      const path = join(folder, 'backup-lock.json');
+      const installId = '22222222-2222-4222-8222-222222222222';
+      const base = await newBackupLock({ installId, password: PASSWORD }, FAST);
+      const said: unknown[] = [];
+
+      const started = await startSheet(base, MASTER, WORDS, { cost: FAST });
+      said.push(started.sheetId, started.confirm);
+      expect(started.lock.sheet).toBeNull();
+      expect(started.lock.pending?.id).toBe(started.sheetId);
+      expect(started.confirm).toHaveLength(2);
+      const [a, b] = started.confirm;
+      expect(a).toBeLessThan(b);
+      expect(a).toBeGreaterThanOrEqual(1);
+      expect(b).toBeLessThanOrEqual(6);
+      await writeLockFile(path, started.lock);
+
+      // Wrong: the positions are named, the words are not, and nothing changes.
+      const wrong = confirmSheet(started.lock, MASTER, started.sheetId, {
+        [String(a)]: WORDS[a - 1] ?? '',
+        [String(b)]: 'zoom',
+      });
+      said.push(wrong);
+      expect(wrong).toEqual({ ok: false, reason: 'words_wrong', positions: [b] });
+      expect(
+        confirmSheet(started.lock, MASTER, started.sheetId, { [String(a)]: WORDS[a - 1] ?? '' }),
+      ).toEqual({ ok: false, reason: 'words_wrong', positions: [b] });
+      expect(confirmSheet(started.lock, MASTER, SHEET_ID, {})).toEqual({
+        ok: false,
+        reason: 'not_pending',
+      });
+
+      const confirmed = confirmSheet(started.lock, MASTER, started.sheetId, {
+        [String(a)]: (WORDS[a - 1] ?? '').toUpperCase(),
+        [String(b)]: ` ${WORDS[b - 1] ?? ''} `,
+      });
+      said.push(confirmed);
+      if (!confirmed.ok) throw new Error('the right words were refused');
+      expect(confirmed.lock.pending).toBeNull();
+      expect(confirmed.lock.sheet?.id).toBe(started.sheetId);
+      expect(confirmed.lock.password).toEqual(base.password);
+      await writeLockFile(path, confirmed.lock);
+      const back = await readLockFile(path);
+      expect(back).toEqual(confirmed.lock);
+
+      WORDS.forEach((word, index) => {
+        expect(checkSheetWord(confirmed.lock, MASTER, index + 1, word)).toBe(true);
+        expect(checkSheetWord(confirmed.lock, MASTER, ((index + 1) % 6) + 1, word)).toBe(false);
+      });
+      expect(checkSheetWord(base, MASTER, 1, 'wizard')).toBe(false);
+
+      // A second sheet replaces the active one only once it is confirmed.
+      const next = await startSheet(confirmed.lock, MASTER, [...WORDS].reverse(), { cost: FAST });
+      expect(next.lock.sheet?.id).toBe(started.sheetId);
+      const again = await startSheet(next.lock, MASTER, WORDS, { cost: FAST });
+      expect(again.lock.pending?.id).not.toBe(next.sheetId);
+      expect(again.lock.sheet?.id).toBe(started.sheetId);
+
+      const text = readFileSync(path, 'utf8');
+      const everything = `${text} ${JSON.stringify(said)} ${JSON.stringify(next)}`;
+      for (const word of WORDS) expect(everything).not.toContain(word);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 });
