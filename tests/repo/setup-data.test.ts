@@ -507,6 +507,38 @@ describe.runIf(onWindows)('data-folder.ts acl, on any Windows', () => {
   });
 });
 
+// ---------- how Setup's tools run ----------
+
+describe("Setup's tools", () => {
+  it('Setup’s tools run only by absolute path', () => {
+    // Each of these names a program PATH or the current folder could supply; none may start one.
+    // The program would leave a marker file, so a refusal that came after the start would show.
+    const folder = tempDir('relative');
+    const marker = join(folder, 'ran');
+    const script = `require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'x')`;
+    for (const file of [
+      'node',
+      'node.exe',
+      '.\\node.exe',
+      './node',
+      'bin\\node.exe',
+      '\\Program Files\\nodejs\\node.exe',
+      'C:node.exe',
+      '',
+    ]) {
+      const result = runTool(file, ['-e', script], { cwd: folder });
+      expect(result.status, file).toBeNull();
+      expect(result.error?.message, file).toMatch(/not an absolute path/);
+      expect(result.stdout + result.stderr, file).toBe('');
+      expect(existsSync(marker), file).toBe(false);
+    }
+    // The same program by its absolute path runs.
+    const ran = runTool(process.execPath, ['-e', script], { cwd: folder });
+    expect(ran.status, ran.stderr).toBe(0);
+    expect(existsSync(marker)).toBe(true);
+  });
+});
+
 // ---------- the password files ----------
 
 describe.runIf(onWindows)('password files', () => {

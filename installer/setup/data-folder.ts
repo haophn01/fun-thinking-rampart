@@ -20,7 +20,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve, win32 } from 'node:path';
+import { isAbsolute, join, resolve, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
@@ -328,7 +328,27 @@ export interface RunOptions {
 /** Runs `file` with `args`, never through a shell. Tests pass their own to see each call. */
 export type RunTool = (file: string, args: readonly string[], options?: RunOptions) => ToolResult;
 
+/**
+ * A program path Setup may start: on Windows one that starts at a drive (`C:\…`; never a bare
+ * `\folder` or `C:file`, which depend on the current drive or folder), elsewhere an absolute one.
+ * Anything else would be found through PATH or the current folder, where a planted program waits.
+ */
+export function isProgramPath(file: string): boolean {
+  return process.platform === 'win32'
+    ? /^[A-Za-z]:\\/.test(file) && win32.isAbsolute(file)
+    : isAbsolute(file);
+}
+
+/** The default RunTool. A file that isn't an absolute path is refused, never searched or started. */
 export const runTool: RunTool = (file, args, options = {}) => {
+  if (!isProgramPath(file)) {
+    return {
+      status: null,
+      stdout: '',
+      stderr: '',
+      error: new Error(`refused to run ${file}: not an absolute path`),
+    };
+  }
   const result = spawnSync(file, args, {
     shell: false,
     windowsHide: true,
