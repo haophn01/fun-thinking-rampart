@@ -11,6 +11,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   BACKUP_MAGIC,
@@ -862,6 +863,48 @@ describe('the file is laid out exactly as format 1 says', () => {
     const length = file.readUInt32BE(12);
     expect(file.subarray(16, 16 + length).toString()).toBe(GOLDEN_HEADER_JSON);
     expect(sha256(file)).toBe(GOLDEN_FILE_SHA256);
+  });
+});
+
+const SAMPLE = new URL('./testing/format-1-sample.rampart', import.meta.url);
+const SAMPLE_RECORD = new URL('./testing/format-1-sample.json', import.meta.url);
+
+interface SampleRecord {
+  bytes: number;
+  sha256: string;
+  words: string[];
+  passwordGroups: string[];
+  fixed: BackupFixedInput;
+  entries: { kind: string; name: string; bytes: number; sha256: string }[];
+}
+
+describe('the format 1 sample still opens', () => {
+  it('opens with its words and with its password and gives its recorded entries', async () => {
+    const record = JSON.parse(readFileSync(SAMPLE_RECORD, 'utf8')) as SampleRecord;
+    const path = fileURLToPath(SAMPLE);
+    const file = readFileSync(path);
+    expect(file.length).toBe(record.bytes);
+    expect(sha256(file)).toBe(record.sha256);
+    expect(record.entries.length).toBeGreaterThanOrEqual(5);
+
+    const { header } = await readBackupHeader(path);
+    expect(header.fixed).toMatchObject(record.fixed);
+    // The product's scrypt settings, as a shop's backups have.
+    for (const slot of header.slots) expect(slot.kdf).toMatchObject({ N: 131072, r: 8, p: 1 });
+
+    for (const unlock of [
+      { method: 'sheet', words: record.words },
+      { method: 'password', password: record.passwordGroups.join('-') },
+    ] satisfies BackupUnlock[]) {
+      const summary = await verifyBackup(path, unlock);
+      expect(summary.slot.method).toBe(unlock.method);
+      expect(summary.entries).toEqual(record.entries);
+    }
+  });
+
+  it('is what the writer still makes from its inputs, byte for byte', async () => {
+    const { buildSample } = await import('./testing/make-sample');
+    expect(sha256(await buildSample())).toBe(sha256(readFileSync(SAMPLE)));
   });
 });
 

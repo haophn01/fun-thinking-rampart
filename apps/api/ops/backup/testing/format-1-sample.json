@@ -1,0 +1,57 @@
+{
+  "about": "Backup file format 1's pinned sample, made by make-sample.ts. Every later Rampart must open it. Its words and password are made up for it and open nothing else.",
+  "file": "format-1-sample.rampart",
+  "bytes": 1063053,
+  "sha256": "6af43908810fd50c0afdedeb1b51fa98662539e7502765a94872564c279cd702",
+  "words": ["harbor", "pelican", "sprinkler", "outback", "velvet", "quarry"],
+  "passwordGroups": ["8NSK", "5FCF", "340P", "JBA2", "C177", "2GMT", "N88R", "2B3G"],
+  "fixed": {
+    "backupId": "a0a0a0a0-0000-4000-8000-000000000002",
+    "installId": "a0a0a0a0-0000-4000-8000-000000000003",
+    "createdAt": "2026-12-03T00:00:00.000Z",
+    "kind": "manual",
+    "rampartVersion": "1.0.0",
+    "schema": {
+      "applied": 3,
+      "hash": "88e5a0bd84166191d0e012c411bbf480e248a66f0d971e78c7765c03dd773230"
+    }
+  },
+  "entries": [
+    {
+      "kind": "manifest",
+      "name": "manifest.json",
+      "bytes": 487,
+      "sha256": "ff001281ea20d3c3d043244899da2c65a3da6753f5218f02c51e17266902fa83"
+    },
+    {
+      "kind": "database",
+      "name": "database.dump",
+      "bytes": 1052902,
+      "sha256": "e1cdb1b5a98e2365eb668259a06c053f1e8f7bb9c208dd5392ecca090c2eba30"
+    },
+    {
+      "kind": "file",
+      "name": "b33ca7e8d02157de78e1cf2b9ed3cc4bf847230452349fca944a6b8f730bc616",
+      "bytes": 21,
+      "sha256": "b33ca7e8d02157de78e1cf2b9ed3cc4bf847230452349fca944a6b8f730bc616"
+    },
+    {
+      "kind": "file",
+      "name": "195d5252d677a626643fce1c5f2005a73348711823ecc0453af503ddbe7e335d",
+      "bytes": 5000,
+      "sha256": "195d5252d677a626643fce1c5f2005a73348711823ecc0453af503ddbe7e335d"
+    },
+    {
+      "kind": "key",
+      "name": "rampart-secret.key",
+      "bytes": 65,
+      "sha256": "441cb24aaf7771c78a567f981db37ef9322d568d4f89f3a2a2657cf729ddb0cd"
+    },
+    {
+      "kind": "end",
+      "name": "end",
+      "bytes": 13,
+      "sha256": "50cf08187b5fa21d87d460784ac833cf739dbbfd76cd9393e2b5beb44348e1b9"
+    }
+  ]
+}
