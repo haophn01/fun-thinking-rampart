@@ -484,18 +484,22 @@ describe('the ops contract', () => {
     ).toBe(false);
 
     // The staged restore, and the two result files the app reads after a restart.
+    // `schema` is the backup's migrations, as in its manifest: the file has no version key.
     const staged = {
-      schema: 1,
       backupId: BACKUP_ID,
       createdAt: AT,
       rampartVersion: '1.0.0',
-      dbSchema: { applied: 3, hash: SHA256 },
-      tables: { assessment: 1, audit_event: 40 },
+      schema: { applied: 3, hash: SHA256 },
+      tables: { assessment: 1, audit_event: 40, 'public.policy': 2 },
       files: [{ sha256: SHA256, bytes: 12 }],
       stagedAt: AT,
       unlockedWith: 'sheet',
     };
     expect(stagedRestoreSchema.parse(staged)).toEqual(staged);
+    expect(stagedRestoreSchema.safeParse({ ...staged, schema: 1 }).success).toBe(false);
+    expect(stagedRestoreSchema.safeParse({ ...staged, tables: { 'a.b.c': 1 } }).success).toBe(
+      false,
+    );
     expect(stagedRestoreSchema.safeParse({ ...staged, unlockedWith: 'guess' }).success).toBe(false);
     expect(stagedRestoreSchema.safeParse({ ...staged, tables: { x: -1 } }).success).toBe(false);
     for (const outcome of ['restored', 'rolled-back', 'refused']) {

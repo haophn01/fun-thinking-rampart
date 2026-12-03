@@ -433,15 +433,18 @@ export const UNLOCK_METHODS = ['sheet', 'password', 'this-computer'] as const;
 
 /**
  * `<dataDir>\restore\staged\staged.json`, written by `stage-restore` and read by the restore
- * task. `schema` is this file's own version; `dbSchema` is the backup's migrations.
+ * task. `schema` is the backup's migrations, as in its manifest (the file has no version key of
+ * its own); a table is named `<table>` or `<schema>.<table>`.
  */
 export const stagedRestoreSchema = z.object({
-  schema: z.literal(1),
   backupId: z.uuid(),
   createdAt: z.iso.datetime(),
   rampartVersion: rampartVersionSchema,
-  dbSchema: databaseSchemaStampSchema,
-  tables: z.record(z.string().regex(/^[a-z_][a-z0-9_]{0,62}$/), countSchema),
+  schema: databaseSchemaStampSchema,
+  tables: z.record(
+    z.string().regex(/^(?:[a-z_][a-z0-9_]{0,62}\.)?[a-z_][a-z0-9_]{0,62}$/),
+    countSchema,
+  ),
   files: z.array(z.object({ sha256: sha256Schema, bytes: countSchema })),
   stagedAt: z.iso.datetime(),
   unlockedWith: z.enum(UNLOCK_METHODS),
