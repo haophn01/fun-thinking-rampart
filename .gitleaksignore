@@ -7,3 +7,6 @@ f1cf325f37fe25b7ba056ea0e9d43d24594e03f7:tests/repo/e2e-databases.test.ts:generi
 # The harness's fixed test key and RFC 6238 fixture secret, moved into fixtures.ts by pg-port X1 (the lines now also carry gitleaks:allow).
 f7a5c05735f9be9b836b1362cf3395c450832e8f:apps/api/src/testing/fixtures.ts:generic-api-key:12
 f7a5c05735f9be9b836b1362cf3395c450832e8f:apps/api/src/testing/fixtures.ts:generic-api-key:19
+# E1: the Crockford alphabet constant and a made-up dashed backup password in a test (the lines now carry gitleaks:allow).
+5ecda612d64b9bf954256b66f5a7a2400ba1873d:apps/api/ops/backup/sheet.ts:generic-api-key:118
+5f1842ceb2632d86a2ec75a30d225034fc3061a2:apps/api/ops/backup/format.test.ts:generic-api-key:231
