@@ -11,10 +11,12 @@ import {
   helpResponseSchema,
   helperResponseSchema,
   wizardResponseSchema,
+  type OpsSettingKey,
   type WizardResponse,
 } from '../contract';
-import { first } from '../db';
+import { first, writeTx } from '../db';
 import { auditEvent, opsSettings } from '../db/tables';
+import { markWizardStep, readOpsSetting, writeOpsSetting } from './settings';
 import {
   ADMIN,
   createHarness,
@@ -433,5 +435,92 @@ describe('the wizard', () => {
     harnesses.push(restarted);
     const again = await restarted.signIn(ADMIN.email, ADMIN.password);
     expect(wizardOf(await again.get(WIZARD))).toMatchObject({ required: false, finishedAt });
+  });
+});
+
+describe('the backup settings', () => {
+  it('the backup settings read safely and the wizard keeps its four steps', async () => {
+    const { h, admin } = await world(installed());
+    const warned: { key: string }[] = [];
+    const log = { warn: (fields: { key: OpsSettingKey }) => warned.push(fields) };
+    const context = () => ({
+      actorUserId: admin.user?.id ?? '',
+      at: h.clock.now(),
+      requestId: 'req-backup-settings',
+      log,
+    });
+    const plant = async (key: string, value: string) => {
+      await h.db
+        .insert(opsSettings)
+        .values({ key, value, updatedBy: null, updatedAt: h.clock.now().toISOString() })
+        .onConflictDoUpdate({ target: opsSettings.key, set: { value } });
+    };
+    const place = {
+      kind: 'usb' as const,
+      path: 'E:\\Rampart backups',
+      savedAt: h.clock.now().toISOString(),
+    };
+
+    // Unset reads as null, and so does a stored value that fails its schema, naming only the key.
+    expect(await readOpsSetting(h.db, 'backupPlace', log)).toBeNull();
+    const secret = 'Z:\\Secret Folder Name';
+    await plant('backupPlace', JSON.stringify({ kind: 'cloud', path: secret, savedAt: 'today' }));
+    expect(await readOpsSetting(h.db, 'backupPlace', log)).toBeNull();
+    await plant('recoverySheet', '{"sheetId": "not json');
+    expect(await readOpsSetting(h.db, 'recoverySheet', log)).toBeNull();
+    await plant('recoverySheet', JSON.stringify({ sheetId: 'x', confirmedAt: null }));
+    expect(await readOpsSetting(h.db, 'recoverySheet', log)).toBeNull();
+    expect(warned).toEqual([
+      { key: 'backupPlace' },
+      { key: 'recoverySheet' },
+      { key: 'recoverySheet' },
+    ]);
+    expect(JSON.stringify(warned)).not.toContain('Secret');
+
+    // A good value is written with its audit event once, and reads back.
+    expect(
+      await writeTx(h.db, (tx) =>
+        writeOpsSetting(tx, 'backupPlace', place, 'ops.backup_place_changed', context()),
+      ),
+    ).toBe(true);
+    expect(
+      await writeTx(h.db, (tx) =>
+        writeOpsSetting(tx, 'backupPlace', place, 'ops.backup_place_changed', context()),
+      ),
+    ).toBe(false);
+    expect(await readOpsSetting(h.db, 'backupPlace', log)).toEqual(place);
+    expect(await opsEvents(h)).toMatchObject([
+      {
+        action: 'ops.backup_place_changed',
+        entityType: 'ops_settings',
+        entityId: 'backupPlace',
+        before: null,
+        after: place,
+      },
+    ]);
+
+    // The backup steps can be marked done, and are stored in wizard order.
+    await writeTx(h.db, (tx) => markWizardStep(tx, 'recovery-sheet', context()));
+    await writeTx(h.db, (tx) => markWizardStep(tx, 'backup-place', context()));
+    await admin.post(step('helper'));
+    const row = first(await h.db.select().from(opsSettings).where(eq(opsSettings.key, 'wizard')));
+    expect(JSON.parse(row?.value ?? '')).toEqual({
+      done: ['helper', 'backup-place', 'recovery-sheet'],
+      finishedAt: null,
+    });
+    // Only by their own routes: the wizard's step route still refuses them.
+    for (const id of ['backup-place', 'recovery-sheet']) {
+      expect((await admin.post(step(id))).statusCode, id).toBe(400);
+    }
+
+    // The wizard still shows its four steps, and finishes once those are done.
+    const wizard = wizardOf(await admin.get(WIZARD));
+    expect(wizard.steps.map((one) => one.id)).toEqual([...WIZARD_STEPS]);
+    expect(WIZARD_STEPS).toHaveLength(4);
+    expect(errorOf(await admin.post(FINISH)).details).toEqual({ steps: ['trust'] });
+    await admin.post(step('trust'));
+    const finished = wizardOf(await admin.post(FINISH));
+    expect(finished.required).toBe(false);
+    expect(finished.steps.every((one) => one.done)).toBe(true);
   });
 });
