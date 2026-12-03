@@ -161,9 +161,10 @@ jobs:
           --severity ERROR --error --metrics off
 
   # The Windows package, from the pinned components (installer/README.md): the app folder and its
-  # own tests, then a trial Setup.exe built at two versions, installed, upgraded over itself,
-  # reinstalled and uninstalled. The install tests register a Windows service, which is safe only
-  # on a throwaway runner like this one; they refuse to run anywhere CI=true and RUNNER_OS=Windows
+  # own tests, then Setup.exe built at two versions and its test builds, installed, repaired,
+  # refused, failed, uninstalled and reinstalled, then walked in a browser. The install tests
+  # register Windows services, add a firewall rule and trust a root, which is safe only on a
+  # throwaway runner like this one; they refuse to run anywhere CI=true and RUNNER_OS=Windows
   # aren't both set. Reading the code is all the job needs.
   package:
     name: package (windows)
@@ -207,6 +208,18 @@ jobs:
       - run: pnpm exec vitest run --project repo tests/repo/installer-setup.test.ts
         env:
           RAMPART_SETUP_DIR: ${{ github.workspace }}\installer\out\setup
+      # A shop's first run in a browser: Rampart installed again from nothing, then Setup, two-step
+      # sign-in and the wizard to the status page in Chromium, which trusts only Windows' own store
+      # (tests/installed/wizard.spec.ts). It saves the wizard's trust downloads for the next step,
+      # which reaches Rampart by every name trusting only the root they carry.
+      - run: pnpm exec playwright install chromium
+      - run: pnpm exec playwright test --config playwright.installed.config.ts
+        env:
+          RAMPART_SETUP_DIR: ${{ github.workspace }}\installer\out\setup
+          RAMPART_TRUST_DOWNLOADS: ${{ runner.temp }}\rampart-trust
+      - run: pnpm exec vitest run --project repo tests/repo/installer-https.test.ts
+        env:
+          RAMPART_TRUST_DOWNLOADS: ${{ runner.temp }}\rampart-trust
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: rampart-setup
@@ -216,3 +229,46 @@ jobs:
             !installer/out/setup/*-fail-*
           retention-days: 7
           if-no-files-found: error
+      # The browser's screenshots at 375 px and 1280 px, and its traces after a failure.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: installed-screens
+          path: test-results/installed/
+          retention-days: 7
+
+  # The Visual C++ runtime step on a Windows that has never had it. The runner has the runtime,
+  # so the check runs in a Windows Server Core container of the runner's own build (process
+  # isolation), pinned by digest, which lacks it (tests/repo/installer-clean.test.ts). The app
+  # folder is built as the package job builds it; nothing installs on the runner itself.
+  clean-windows:
+    name: clean-windows (runtime)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          # Same as verify: the default cache would call pnpm before corepack enable.
+          package-manager-cache: false
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: installer/.cache
+          key: installer-cache-${{ hashFiles('installer/components.json') }}
+      - run: node installer/fetch.ts
+      - run: node installer/assemble.ts
+      # Docker's engine can still be starting when a job begins; this waits for it.
+      - run: Start-Service docker
+        shell: pwsh
+      # Windows Server 2025 (build 26100), the runner's own build; about 5.6 GB, a few minutes.
+      - run: docker pull mcr.microsoft.com/windows/servercore:ltsc2025@sha256:a43c2d41a3d6e940dec865731e2f5db5c3e03f705f5300ef0b5817d3e01ecfb1
+      - run: pnpm exec vitest run --project repo tests/repo/installer-clean.test.ts
+        env:
+          RAMPART_PACKAGE_DIR: ${{ github.workspace }}\installer\out\Rampart
+          RAMPART_CLEAN_IMAGE: mcr.microsoft.com/windows/servercore:ltsc2025@sha256:a43c2d41a3d6e940dec865731e2f5db5c3e03f705f5300ef0b5817d3e01ecfb1
