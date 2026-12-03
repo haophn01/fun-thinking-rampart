@@ -232,7 +232,7 @@ describe('a backup opens with either unlock method', () => {
         words: ['1. WIZARD', 'Oxygen,', ' unwrapped', 'tulip', 'jockey', 'yo-yo'],
       },
       passwordUnlock,
-      { method: 'password', password: 'O123-4567-89ab-cdef-ghjk-mnpq-rstv-wxyz' },
+      { method: 'password', password: 'O123-4567-89ab-cdef-ghjk-mnpq-rstv-wxyz' }, // gitleaks:allow (made up)
     ] satisfies BackupUnlock[]) {
       const entries = await readAll(path, unlock);
       expect(entries.map(({ kind, name }) => ({ kind, name }))).toEqual(

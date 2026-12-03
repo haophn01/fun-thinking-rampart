@@ -115,7 +115,7 @@ export function sheetSecret(words: readonly string[]): string {
 }
 
 /** Crockford's base32: no I, L, O or U. */
-export const BACKUP_PASSWORD_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+export const BACKUP_PASSWORD_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'; // gitleaks:allow (an alphabet, not a secret)
 
 const BACKUP_PASSWORD_LENGTH = 32;
 const BACKUP_PASSWORD = /^[0-9ABCDEFGHJKMNPQRSTVWXYZ]{32}$/;
