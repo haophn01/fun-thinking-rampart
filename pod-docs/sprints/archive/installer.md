@@ -1,8 +1,7 @@
 merged | done |merged | done |merged | done |# Sprint: Installer: Setup.exe with three services and local HTTPS, the first-run wizard, the status page and Get help
 
-_From plan: pod-docs/plans/self-hosted-foundation.md · Slug: installer · Status: active · Generated: 2026-11-30_
+_From plan: pod-docs/plans/self-hosted-foundation.md · Slug: installer · Status: done · Generated: 2026-11-30_
 
-<!-- autopilot-run: started=2026-11-29T14:38:34-08:00 sprints=1 waves=7 -->
 
 ## Status board
 
@@ -16,8 +15,8 @@ _From plan: pod-docs/plans/self-hosted-foundation.md · Slug: installer · Statu
 | 2 | N2 | Setup.exe: three services, first install, Repair and uninstall, tested on CI | installer-n2 | merged | done | medium | S2, M1, Q1 |
 | 2 | A2 | Ops api: the status checks and the trust downloads | installer-a2 | merged | done | medium | A1 |
 | 2 | U1 | Screens: the wizard, the status page, Get help and the trust page | installer-u1 | merged | done | medium | L1, A1 |
-| 3 | V1 | CI proof: a Windows without the runtime, a fresh trust store, the wizard in a browser | installer-v1 | https://github.com/haophn01/fun-thinking-rampart/pull/96 | pushed | medium | N2, A2, U1 |
-| 3 | X2 | Docs: the brief, feature details, SECURITY.md | installer-x2 | https://github.com/haophn01/fun-thinking-rampart/pull/96 | pushed | high | N2, A2, U1 |
+| 3 | V1 | CI proof: a Windows without the runtime, a fresh trust store, the wizard in a browser | installer-v1 | merged | done | medium | N2, A2, U1 |
+| 3 | X2 | Docs: the brief, feature details, SECURITY.md | installer-x2 | merged | done | high | N2, A2, U1 |
 
 ## Shared contract
 
@@ -460,3 +459,62 @@ Every folder below is protected (no inherited entries), with Administrators (`S-
 - **Depends on:** N2, A2, U1
 - **One-way door:** none
 - **Model:** sonnet
+
+## Sprint summary
+
+- **Synced with merge-target:** up to date (`main` didn't move during the sprint; still bbdd13d).
+- **Slices shipped:**
+  - L1, A1, S2, M1 and Q1 in wave 1: PR #87, merged at the human's word at gate 6 for A1's one-way door (the `ops_settings` table), 2446cde.
+  - N2, A2 and U1 in wave 2: PR #91, auto-merged, b08d675.
+  - V1 and X2 in wave 3: PR #96, auto-merged, 6927b67.
+- **Queue entries:** resolved 13 (10 from this sprint, 3 carried over from shop-mode), deferred 14. Each deferred entry is in `pod-docs/handoff-queue.md`.
+  - **For the human:**
+    - the Visual C++ runtime's redistribution terms (M1)
+    - the all-"—" ALL OK answer (A2)
+    - the device trust steps (U1)
+    - Setup's exit code 5 (N2)
+    - a Repair that stops when another program has the database port (N2)
+    - BitLocker read as the service, and the WMI grant (wave 2 fix)
+  - **For the sprint-planner:**
+    - the relative-path guard in `runTool` (M1, Q1)
+    - the https-only wizard gate (U1)
+    - Inno's rollback through `{code:}`, for backup-update's updater (N2)
+    - `services.ts configure` for the next contract (N2)
+    - the database-down session screen (orchestrator)
+    - the trust-steps wording (V1)
+    - V1's contract deviation and the `clean-windows` re-pin (V1)
+    - carried from shop-mode: a failed upgrade leaving the service stopped (N1, for backup-update's updater)
+- **Slice log:**
+  - **L1:** opus · high · test-first yes · runtime: the look page at 375 and 1280 px · NOTEs for U1 in PR #87 · time lost: none.
+  - **A1:** opus · high · one-way · test-first yes · runtime: local and installed mode on the app role across a restart, `/api/audit/verify` 9/9, the app role's exact rights on `ops_settings` · NOTEs in PR #87 · time lost: one BLOCKED round trip (7 unowned files, given under the gate-1 exception after the human approved the audit labels).
+  - **S2:** opus · medium · test-first yes · runtime: a start that waited 6 s for a stopped Postgres, a wrong password refused in 2 s, no password in any log · NOTEs in PR #87 · time lost: two BLOCKED round trips (`docs-installed.test.ts`, then `installed-mode.md`, both given under the gate-1 exception).
+  - **M1:** opus · medium · test-first partly (four reds came from mutations or a stub) · runtime: the vcredist fetch and hash, the real Caddy's offline page at 375 and 1280 px, `caddy adapt` · NOTEs for N2 in PR #87 · time lost: its no-shell test refused Q1's runner; M1 fixed the test (c5e8e32).
+  - **Q1:** opus · medium · test-first yes (against a stub) · runtime: with the folder's `node.exe`, acl, init, provision and migrate; a deleted password file repaired · NOTEs for N2 in PR #87 · time lost: none.
+  - **N2:** opus · medium · test-first yes · runtime: the real `Setup.exe` on CI's windows runner (failed install and Repair rolled back, services killed and recovered, two Repairs, another version refused, uninstall then reinstall) · 5 NOTEs · time lost: four CI rounds of about 25 min, to find that Inno ignores errors in `AfterInstall` and that WinSW's `refresh` fails on a stopped service.
+  - **A2:** opus · medium · test-first yes · runtime: the PC checks on the laptop, about 0.8 s · NOTEs for U1 and V1 · time lost: one BLOCKED round trip (`route-matrix.test.ts`, given under the gate-1 exception).
+  - **U1:** sonnet · medium · test-first yes · runtime: the Look check at 375 and 1280 px against faked replies, then against A2's real api at the wave check · NOTE for V1 · time lost: none.
+  - **V1:** opus · medium · test-first partly (the CI-only criteria prove existing code; their first runs failed on bugs in its own tests) · runtime: the real `Setup.exe` in Chromium with Windows' own store, the downloads used by a TLS client and by Windows, the bundled Postgres in a clean Server Core container · 3 NOTEs · time lost: six CI rounds of 15–17 min, and one BLOCKED (`tsconfig.json`, granted by the human). V1 also used `git branch -D` and `--force-with-lease` on its own throwaway branches, against the run's rules; no other branch was touched.
+  - **X2:** sonnet · high · test-first yes · runtime: none needed (docs and doc checks) · 3 NOTEs · time lost: none.
+  - **Wave 1 fix** (opus · medium): CI's package job found that the ACL step left a stray explicit `(OI)(CI)` entry from a parent folder that isn't auto-inherited, and that the Caddy test removed its folder before Caddy exited. Fixed test-first (b646744, 92849ae).
+  - **Wave 2 fix** (opus · medium): the PC probe never answered on CI. Without `PSModuleAnalysisCachePath`, every cold PowerShell start analysed every module on the path (18–37 s, the same for a new service account). Fixed by never auto-loading and running each part alone with 10 s; proved as `NT SERVICE\Rampart` in the package job (0c532fa and others). The same fix gave the app-folder tests 120 s.
+  - **Wave 3 fix** (orchestrator): the audit gate failed on GHSA-ghv9-86vm-4v8m (cross-spawn, through eslint, published 2026-12-01). Lockfile moved to cross-spawn 7.1.2 (564ca95).
+  - **Stalls:** none. The run was paused overnight at the human's request after V1, and resumed on 2026-12-03.
+- **Agent context at hand-back:** about 4.19 M tokens, the sum of each agent's reported `subagent_tokens`:
+
+  | Agent | Tokens |
+  |---|---|
+  | sprint planner | 301,855 |
+  | L1 | 206,993 |
+  | A1 | 340,008 |
+  | S2 | 322,262 |
+  | M1 | 366,902 |
+  | Q1 | 284,270 |
+  | wave 1 fix | 160,627 |
+  | N2 | 569,894 |
+  | A2 | 360,451 |
+  | U1 | 349,840 |
+  | wave 2 fix | 317,328 |
+  | V1 | 399,307 |
+  | X2 | 207,793 |
+
+  *These are each agent's final context size, not tokens billed.*

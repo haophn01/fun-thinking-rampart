@@ -179,11 +179,12 @@ erDiagram
 ```
 
 ## Sprint sequence
+<!-- autopilot-run: started=2026-11-29T14:38:34-08:00 sprints=2 waves=7 -->
 
 | Sprint | Goal | Status | Depends on |
 |--------|------|--------|------------|
 | shop-mode | Installed mode, limited DB role, locked key file, and a CI-built app folder with Node, Postgres and Caddy, plus a trial Inno Setup build | done | — |
-| installer | `Setup.exe` with services, firewall, local HTTPS and trust; first-run wizard; status page (look B); Get help | active | shop-mode |
+| installer | `Setup.exe` with services, firewall, local HTTPS and trust; first-run wizard; status page (look B); Get help | done | shop-mode |
 | backup-update | Envelope-encrypted backups with the Recovery Sheet, restore test, restore, re-lock, yearly check; updates with rollback; Check for updates; uninstall | planned | installer |
 | cui-and-open | Encrypted CUI files, hardening guide and SSP/ESP texts, licence and 7(b) credit, DCO, trademark draft, notices, history audit; the human's install moved | planned | backup-update |
 
