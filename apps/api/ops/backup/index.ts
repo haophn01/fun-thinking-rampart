@@ -9,3 +9,4 @@ export * from './stream';
 export * from './relock';
 export * from './sheet';
 export * from './lock-file';
+export * from './folder';
