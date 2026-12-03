@@ -1,7 +1,7 @@
 # Sprint: Backup and update: envelope-encrypted backups with the Recovery Sheet, restore, re-lock and the yearly check; updates with rollback; Check for updates; uninstall
 
 _From plan: pod-docs/plans/self-hosted-foundation.md · Slug: backup-update · Status: active · Generated: 2026-12-03_
-<!-- autopilot-run: started=2026-11-29T14:38:34-08:00 sprints=2 waves=7 -->
+<!-- autopilot-run: started=2026-11-29T14:38:34-08:00 sprints=2 waves=8 -->
 
 ## Status board
 
