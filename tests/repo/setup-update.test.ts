@@ -346,7 +346,7 @@ function world(): World {
         if (w.failStop === id) return Promise.reject(new Error(`${id} would not stop`));
         if (id === 'RampartPostgres') {
           w.atPostgresStop = {
-            copy: databaseExists(COPY_DATABASE),
+            copy: pgRunning() ? databaseExists(COPY_DATABASE) : null,
             previous: existsSync(w.previousDir) ? tree(w.previousDir) : null,
             configBefore: existsSync(w.configBefore) ? tree(w.configBefore) : null,
             state: (readJson(updateFilePath(dataDir)) as { state: string }).state,
@@ -806,6 +806,30 @@ describe.runIf(withPackage)('update.ts recover and finish', () => {
     const errors = w.err.length;
     expect(await w.update('finish', ...dirs(w))).toBe(1);
     expect(w.err[errors]).toMatch(/^rampart-setup update\.ts finish: /);
+  });
+
+  it('a finish that cannot reach the data leaves the update for recover', SPAWNED, async () => {
+    const w = world();
+    expect(await prepare(w), w.err.join('\n')).toBe(0);
+    // Postgres is still stopped: finish waits its 60 s on a clock of its own, then refuses.
+    // Each refused try takes Windows about 2 s, so each wait here counts as 10 s.
+    let clock = Date.now();
+    w.deps.now = () => new Date(clock);
+    w.deps.sleep = () => {
+      clock += 10_000;
+      return Promise.resolve();
+    };
+    expect(await w.update('finish', ...dirs(w))).toBe(1);
+    expect(w.err[0]).toMatch(/^rampart-setup update\.ts finish: /);
+    expect(readJson(updateFilePath(dataDir))).toMatchObject({
+      state: 'prepared',
+      dbCopy: COPY_DATABASE,
+    });
+    expect(existsSync(resultFilePath(dataDir))).toBe(false);
+
+    // Setup then rolls back, as for any failed update.
+    expect(await w.update('recover', ...dirs(w)), w.err.join('\n')).toBe(0);
+    expect(readJson(resultFilePath(dataDir))).toMatchObject({ outcome: 'rolled-back' });
   });
 });
 
