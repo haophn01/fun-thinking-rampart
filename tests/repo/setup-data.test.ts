@@ -548,6 +548,158 @@ describe("Setup's tools", () => {
   });
 });
 
+// ---------- "delete my data" ----------
+
+const REGISTRY_KEY = 'HKLM\\SOFTWARE\\Rampart';
+
+/**
+ * The tools `remove` may use: reg.exe reads the DataDir Setup recorded (`recorded`, or none),
+ * and any other tool is a failure. Each call is kept.
+ */
+function registry(recorded: string | null) {
+  const calls: string[][] = [];
+  const run: RunTool = (file, args) => {
+    calls.push([win32.basename(file).toLowerCase(), ...args]);
+    expect(file.toLowerCase()).toBe(sys('reg.exe').toLowerCase());
+    expect(args).toEqual(['query', REGISTRY_KEY, '/v', 'DataDir', '/reg:64']);
+    if (recorded === null) {
+      return {
+        status: 1,
+        stdout: '',
+        stderr: 'ERROR: The system was unable to find the specified registry key or value.\r\n',
+      };
+    }
+    return {
+      status: 0,
+      stdout: `\r\n${REGISTRY_KEY.replace('HKLM', 'HKEY_LOCAL_MACHINE')}\r\n    DataDir    REG_SZ    ${recorded}\r\n\r\n`,
+      stderr: '',
+    };
+  };
+  return { run, calls };
+}
+
+function removeData(dataDir: string, run: RunTool) {
+  const lines: string[] = [];
+  const code = runDataFolder(['remove', '--data-dir', dataDir], {
+    run,
+    out: (line) => lines.push(line),
+    err: (line) => lines.push(line),
+  });
+  return { code, lines, text: lines.join('\n') };
+}
+
+describe.runIf(onWindows)('data-folder.ts remove', () => {
+  it("delete my data removes only Rampart's data folder", SPAWNED, () => {
+    // A data folder as Setup leaves it: protected, with a locked password file, the cluster's
+    // files, and a junction to a folder outside it whose files must stay.
+    const parent = tempDir('remove');
+    const dataDir = join(parent, 'Rampart');
+    mkdirSync(dataDir);
+    writeInstall(dataDir, { schema: 1, dataDir, version: '1.0.0' });
+    const acl = step('data-folder.ts', [
+      'acl',
+      '--data-dir',
+      dataDir,
+      '--rampart',
+      me,
+      '--postgres',
+      me,
+      '--caddy',
+      me,
+      ...adminArgs,
+    ]);
+    expect(acl.status, acl.stderr).toBe(0);
+    ensurePasswordFile(
+      join(dataDir, 'key', 'database-password'),
+      [
+        { sid: me, rights: 'R' },
+        { sid: admins, rights: 'F' },
+      ],
+      runTool,
+      me,
+    );
+    mkdirSync(join(dataDir, 'data', 'base', '1'), { recursive: true });
+    writeFileSync(join(dataDir, 'data', 'base', '1', '1259'), randomBytes(256));
+    const outside = tempDir('remove-outside');
+    writeFileSync(join(outside, 'keep.txt'), 'keep me');
+    symlinkSync(outside, join(dataDir, 'files', 'elsewhere'), 'junction');
+    // Folders beside it, one sharing its name's start.
+    const sibling = `${dataDir}-old`;
+    mkdirSync(sibling);
+    writeFileSync(join(sibling, 'keep.txt'), 'keep me');
+
+    // Refused, and nothing deleted: no DataDir recorded, another one recorded, install.json
+    // naming another folder, and no install.json.
+    const refused = (result: ReturnType<typeof removeData>, words: RegExp) => {
+      expect(result.code, result.text).toBe(1);
+      expect(result.lines[0]).toMatch(/^rampart-setup data-folder\.ts remove: /);
+      expect(result.lines[0]).toMatch(words);
+      expect(result.text).toMatch(/\nDetails: /);
+      expect(existsSync(join(dataDir, 'key', 'database-password'))).toBe(true);
+      expect(existsSync(join(dataDir, 'config', 'install.json'))).toBe(true);
+    };
+    refused(removeData(dataDir, registry(null).run), /recorded/);
+    refused(removeData(dataDir, registry(`${parent}\\Other`).run), /recorded/);
+    const installPath = join(dataDir, 'config', 'install.json');
+    const install = readFileSync(installPath);
+    writeInstall(dataDir, { schema: 1, dataDir: sibling });
+    refused(removeData(dataDir, registry(dataDir).run), /recorded/);
+    writeFileSync(installPath, '{ not json');
+    refused(removeData(dataDir, registry(dataDir).run), /recorded/);
+    writeFileSync(installPath, install);
+
+    // As recorded: the folder and everything in it go, the junction without what it points at.
+    const done = removeData(dataDir, registry(`${dataDir.toUpperCase()}\\`).run);
+    expect(done.text).toMatch(/^rampart-setup data-folder\.ts remove: deleted /);
+    expect(done.code).toBe(0);
+    expect(existsSync(dataDir)).toBe(false);
+    expect(readFileSync(join(outside, 'keep.txt'), 'utf8')).toBe('keep me');
+    expect(readFileSync(join(sibling, 'keep.txt'), 'utf8')).toBe('keep me');
+    expect(readdirSync(parent).sort()).toEqual(['Rampart-old']);
+
+    // Gone already: nothing to do, exit 0.
+    const again = removeData(dataDir, registry(dataDir).run);
+    expect(again.text).toMatch(/nothing to delete/);
+    expect(again.code).toBe(0);
+  });
+
+  it('remove refuses a drive, Windows, Program Files or a link before reading anything', () => {
+    const windows = process.env.SystemRoot ?? 'C:\\Windows';
+    const programFiles = process.env.ProgramFiles ?? 'C:\\Program Files';
+    const programData = process.env.ProgramData ?? 'C:\\ProgramData';
+    const linkParent = tempDir('remove-link');
+    const target = tempDir('remove-target');
+    writeInstall(target, { schema: 1, dataDir: join(linkParent, 'Rampart') });
+    symlinkSync(target, join(linkParent, 'Rampart'), 'junction');
+    cleanups.push(() => {
+      unlinkSync(join(linkParent, 'Rampart'));
+    });
+    for (const dir of [
+      'C:\\',
+      'D:\\',
+      windows,
+      join(windows, 'System32'),
+      programFiles,
+      join(programFiles, 'Rampart'),
+      'C:\\Program Files (x86)',
+      programData,
+      'Rampart',
+      `${linkParent}\\..\\x`,
+      join(linkParent, 'Rampart'),
+    ]) {
+      // reg.exe would name this very folder: only the refusal itself stops it.
+      const { run, calls } = registry(dir);
+      const result = removeData(dir, run);
+      expect(result.code, `${dir}: ${result.text}`).toBe(1);
+      expect(result.lines[0], dir).toMatch(
+        /^rampart-setup data-folder\.ts remove: Setup won't delete/,
+      );
+      expect(calls, dir).toEqual([]);
+    }
+    expect(readFileSync(join(target, 'config', 'install.json'), 'utf8')).toContain('schema');
+  });
+});
+
 // ---------- the password files ----------
 
 describe.runIf(onWindows)('password files', () => {

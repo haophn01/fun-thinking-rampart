@@ -6,6 +6,12 @@
 // service account only where it works. A rerun gives the same ACLs, and files already in the
 // folders are kept (they inherit the new entries).
 //
+// `node data-folder.ts remove --data-dir <dir>` is uninstall's "Also delete my data": it deletes
+// exactly that folder, and only when it holds a `config\install.json` naming it and it is the
+// `DataDir` Setup recorded (HKLM\SOFTWARE\Rampart, 64-bit view). It never deletes a drive's root,
+// %SystemRoot%, Program Files or ProgramData, never follows a link or junction out of the folder,
+// and a folder that is already gone is done (exit 0).
+//
 // An account is a SID (`S-1-…`) or a virtual service account `NT SERVICE\<name>`, whose SID is
 // computed (it is what `sc.exe showsid <name>` prints). Its service must be registered before this
 // step, or icacls can't place it. The accounts default to `NT SERVICE\Rampart`,
@@ -19,7 +25,18 @@
 // exit 1 prints `rampart-setup data-folder.ts acl: <plain words>` on stderr, then `Details:` lines.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  rmdirSync,
+  unlinkSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, resolve, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -591,6 +608,134 @@ function checkFolders(dataDir: string, paths: readonly string[]): void {
   }
 }
 
+// ---------- "delete my data" ----------
+
+/** Where Setup records the data folder: the `DataDir` value, in the registry's 64-bit view. */
+export const DATA_DIR_KEY = 'HKLM\\SOFTWARE\\Rampart';
+
+const KEEP_OUT =
+  "Setup won't delete this folder: Rampart's data can't be there; ask your IT helper";
+const NOT_RECORDED =
+  "Rampart's data was not deleted: the folder isn't the one Setup recorded; ask your IT helper";
+const NOT_DELETED = "Setup couldn't delete all of Rampart's data; ask your IT helper";
+
+/** `C:\…` as written in `value`, resolved; null when it isn't one. */
+function plainFolder(value: string | undefined): string | null {
+  return value !== undefined && /^[A-Za-z]:\\/.test(value) ? win32.resolve(value) : null;
+}
+
+function sameOrInside(dir: string, folder: string): boolean {
+  const a = dir.toLowerCase();
+  const b = folder.toLowerCase().replace(/\\+$/, '');
+  return a === b || a.startsWith(`${b}\\`);
+}
+
+/**
+ * Why `dir` is a folder Rampart's data can't be in, so `remove` never deletes it; null when it can
+ * be. Windows (%SystemRoot%) and the Program Files folders, and anything in them; ProgramData
+ * itself. Each is read from the environment and also taken at its usual place.
+ */
+export function protectedFolderProblem(
+  dir: string,
+  env: NodeJS.ProcessEnv = process.env,
+): string | null {
+  const within = [
+    env.SystemRoot,
+    env.windir,
+    env.ProgramFiles,
+    env['ProgramFiles(x86)'],
+    env.ProgramW6432,
+    'C:\\Windows',
+    'C:\\Program Files',
+    'C:\\Program Files (x86)',
+  ];
+  for (const folder of within.map(plainFolder)) {
+    if (folder !== null && sameOrInside(dir, folder)) return `${dir} is in ${folder}`;
+  }
+  for (const folder of [env.ProgramData, env.ALLUSERSPROFILE, 'C:\\ProgramData'].map(plainFolder)) {
+    if (folder !== null && dir.toLowerCase() === folder.toLowerCase())
+      return `${dir} is ProgramData`;
+  }
+  return null;
+}
+
+/** The `DataDir` Setup recorded, read with reg.exe; null when there is none. */
+export function recordedDataDir(run: RunTool): { dir: string | null; details: string[] } {
+  const result = run(systemTool('reg.exe'), ['query', DATA_DIR_KEY, '/v', 'DataDir', '/reg:64']);
+  if (result.status !== 0) return { dir: null, details: [toolFailure('reg.exe', result)] };
+  for (const line of result.stdout.split(/\r?\n/)) {
+    const value = /^ {4}DataDir {4}REG_SZ {4}(.*)$/i.exec(line)?.[1]?.trim();
+    if (value !== undefined && value !== '') return { dir: value, details: [] };
+  }
+  return { dir: null, details: [`${DATA_DIR_KEY} has no DataDir text`] };
+}
+
+/** Deletes `path`'s file, leaving a read-only one writable first. */
+function deleteFile(path: string): void {
+  try {
+    unlinkSync(path);
+  } catch (error) {
+    if (codeOf(error) !== 'EPERM') throw error;
+    chmodSync(path, 0o666);
+    unlinkSync(path);
+  }
+}
+
+/**
+ * Deletes `path` and all it holds, never following a link: a symbolic link or junction is removed
+ * itself, and what it points at stays.
+ */
+function deleteTree(path: string): void {
+  const stat = lstatSync(path);
+  if (stat.isSymbolicLink()) unlinkSync(path);
+  else if (stat.isDirectory()) {
+    for (const name of readdirSync(path)) deleteTree(win32.join(path, name));
+    rmdirSync(path);
+  } else deleteFile(path);
+}
+
+/** `remove`: "Also delete my data", for exactly the recorded data folder. */
+function removeDataFolder(dataDir: string, io: Io): void {
+  const problem = dataDirProblem(dataDir) ?? protectedFolderProblem(dataDir);
+  if (problem !== null) throw new StepError(KEEP_OUT, [problem]);
+  let stat;
+  try {
+    stat = lstatSync(dataDir);
+  } catch (error) {
+    if (codeOf(error) !== 'ENOENT') {
+      throw new StepError(NOT_DELETED, [`${dataDir} can't be read (${codeOf(error)})`]);
+    }
+    io.out(`rampart-setup ${FILE} remove: nothing to delete, ${dataDir} is already gone`);
+    return;
+  }
+  if (stat.isSymbolicLink() || !stat.isDirectory()) {
+    throw new StepError(KEEP_OUT, [
+      `${dataDir} is not a plain folder (a link, a junction or a file)`,
+    ]);
+  }
+  const recorded = recordedDataDir(io.run);
+  if (recorded.dir === null) {
+    throw new StepError(NOT_RECORDED, [`Setup recorded no data folder`, ...recorded.details]);
+  }
+  if (plainFolder(recorded.dir)?.toLowerCase() !== dataDir.toLowerCase()) {
+    throw new StepError(NOT_RECORDED, [`Setup recorded ${recorded.dir}, not ${dataDir}`]);
+  }
+  try {
+    readInstallFile(dataDir);
+  } catch (error) {
+    if (error instanceof StepError) throw new StepError(NOT_RECORDED, error.details);
+    throw error;
+  }
+  try {
+    deleteTree(dataDir);
+  } catch (error) {
+    throw new StepError(NOT_DELETED, [
+      `deleting ${dataDir} stopped (${codeOf(error)}); what is left is still there`,
+    ]);
+  }
+  io.out(`rampart-setup ${FILE} remove: deleted ${dataDir}`);
+}
+
 // ---------- the command ----------
 
 export interface Io {
@@ -601,7 +746,7 @@ export interface Io {
 
 export const USAGE =
   'usage: node data-folder.ts acl --data-dir <dir> [--rampart <account>] [--postgres <account>] ' +
-  '[--caddy <account>] [--administrators <SID>]';
+  '[--caddy <account>] [--administrators <SID>] | remove --data-dir <dir>';
 
 function fail(io: Io, command: string, error: unknown): number {
   if (error instanceof StepError) {
@@ -635,59 +780,72 @@ function parse(argv: readonly string[]) {
   }
 }
 
-/** `acl`: the whole table, applied and checked. Returns the exit code. */
+const WRONG = 'Setup ran this step the wrong way; ask your IT helper';
+
+/** `acl` or `remove`, by the first argument. Returns the exit code. */
 export function runDataFolder(argv: readonly string[], io: Io): number {
   const command = argv[0] ?? '';
-  const wrong = 'Setup ran this step the wrong way; ask your IT helper';
   try {
     const parsed = parse(argv);
-    if (parsed === null || command !== 'acl' || parsed.positionals.length !== 1) {
-      throw new StepError(wrong, [USAGE]);
+    if (
+      parsed === null ||
+      !['acl', 'remove'].includes(command) ||
+      parsed.positionals.length !== 1
+    ) {
+      throw new StepError(WRONG, [USAGE]);
     }
     if (process.platform !== 'win32') throw new StepError('This step runs only on Windows');
-    const dataDir = parsed.values['data-dir'] ?? '';
-    const dirProblem = dataDirProblem(dataDir);
-    if (dirProblem !== null) throw new StepError(wrong, [dirProblem]);
-
-    const pick = (given: string | undefined, fallback: string, flag: string): string => {
-      const found = accountSid(given ?? fallback);
-      if ('problem' in found) throw new StepError(wrong, [`--${flag}: ${found.problem}`]);
-      return found.sid;
-    };
-    const admins = parsed.values.administrators;
-    if (admins !== undefined && !SID.test(admins)) {
-      throw new StepError(wrong, ['--administrators must be a SID']);
-    }
-    const accounts: Accounts = {
-      administrators:
-        admins === undefined ? ADMINISTRATORS : pick(admins, admins, 'administrators'),
-      rampart: pick(parsed.values.rampart, 'NT SERVICE\\Rampart', 'rampart'),
-      postgres: pick(parsed.values.postgres, 'NT SERVICE\\RampartPostgres', 'postgres'),
-      caddy: pick(parsed.values.caddy, 'NT SERVICE\\RampartCaddy', 'caddy'),
-    };
-
-    readInstallFile(dataDir);
-    const table = folderAcls(accounts);
-    checkFolders(
-      dataDir,
-      table.map(({ path }) => path),
-    );
-    for (const { path } of table) {
-      mkdirSync(path === '.' ? dataDir : win32.join(dataDir, path), { recursive: true });
-    }
-    checkFolders(
-      dataDir,
-      table.map(({ path }) => path),
-    );
-    const me = currentSid(io.run);
-    for (const { path, grants } of table) {
-      applyAcl(path === '.' ? dataDir : win32.join(dataDir, path), grants, io.run, me);
-    }
-    io.out(`rampart-setup ${FILE} acl: protected ${String(table.length)} folders in ${dataDir}`);
+    if (command === 'remove') {
+      const { 'data-dir': dataDir, ...others } = parsed.values;
+      if (Object.keys(others).length > 0) throw new StepError(WRONG, [USAGE]);
+      removeDataFolder(dataDir ?? '', io);
+    } else acl(parsed.values, io);
     return 0;
   } catch (error) {
     return fail(io, command === '' ? 'acl' : command, error);
   }
+}
+
+/** `acl`: the whole table, applied and checked. */
+function acl(values: Record<string, string | undefined>, io: Io): void {
+  const dataDir = values['data-dir'] ?? '';
+  const dirProblem = dataDirProblem(dataDir);
+  if (dirProblem !== null) throw new StepError(WRONG, [dirProblem]);
+
+  const pick = (given: string | undefined, fallback: string, flag: string): string => {
+    const found = accountSid(given ?? fallback);
+    if ('problem' in found) throw new StepError(WRONG, [`--${flag}: ${found.problem}`]);
+    return found.sid;
+  };
+  const admins = values.administrators;
+  if (admins !== undefined && !SID.test(admins)) {
+    throw new StepError(WRONG, ['--administrators must be a SID']);
+  }
+  const accounts: Accounts = {
+    administrators: admins === undefined ? ADMINISTRATORS : pick(admins, admins, 'administrators'),
+    rampart: pick(values.rampart, 'NT SERVICE\\Rampart', 'rampart'),
+    postgres: pick(values.postgres, 'NT SERVICE\\RampartPostgres', 'postgres'),
+    caddy: pick(values.caddy, 'NT SERVICE\\RampartCaddy', 'caddy'),
+  };
+
+  readInstallFile(dataDir);
+  const table = folderAcls(accounts);
+  checkFolders(
+    dataDir,
+    table.map(({ path }) => path),
+  );
+  for (const { path } of table) {
+    mkdirSync(path === '.' ? dataDir : win32.join(dataDir, path), { recursive: true });
+  }
+  checkFolders(
+    dataDir,
+    table.map(({ path }) => path),
+  );
+  const me = currentSid(io.run);
+  for (const { path, grants } of table) {
+    applyAcl(path === '.' ? dataDir : win32.join(dataDir, path), grants, io.run, me);
+  }
+  io.out(`rampart-setup ${FILE} acl: protected ${String(table.length)} folders in ${dataDir}`);
 }
 
 const isMain =
