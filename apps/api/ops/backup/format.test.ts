@@ -1,6 +1,7 @@
 import { createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
 import {
   appendFileSync,
+  existsSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -34,7 +35,7 @@ import {
   type KdfParams,
   type SlotKey,
 } from './index';
-import { openBackup, readBackupHeader } from './index';
+import { openBackup, readBackupHeader, relockBackup, type StoredSlotKey } from './index';
 
 const WORDS = ['wizard', 'oxygen', 'unwrapped', 'tulip', 'jockey', 'yo-yo'];
 const OTHER_WORDS = ['wizard', 'oxygen', 'unwrapped', 'tulip', 'jockey', 'zoom'];
@@ -861,6 +862,190 @@ describe('the file is laid out exactly as format 1 says', () => {
     const length = file.readUInt32BE(12);
     expect(file.subarray(16, 16 + length).toString()).toBe(GOLDEN_HEADER_JSON);
     expect(sha256(file)).toBe(GOLDEN_FILE_SHA256);
+  });
+});
+
+function stored(key: SlotKey): StoredSlotKey {
+  return { id: key.id, kdf: key.kdf, kek: key.kek.toString('hex') };
+}
+
+const NEW_WORDS = ['oxygen', 'wizard', 'tulip', 'unwrapped', 'yo-yo', 'jockey'];
+
+/** A fresh backup and the lock of a new sheet: the same password, the new words. */
+async function relockCase(name: string): Promise<{
+  path: string;
+  lock: { password: StoredSlotKey; sheet: StoredSlotKey };
+}> {
+  const { path } = await writeSample(`${name}.rampart`);
+  const newSheet = await slotKey('sheet', randomUUID(), sheetSecret(NEW_WORDS), newKdf(FAST));
+  return { path, lock: { password: stored(keys.password), sheet: stored(newSheet) } };
+}
+
+const newSheetUnlock: BackupUnlock = { method: 'sheet', words: NEW_WORDS };
+
+describe('re-locking changes only the header', () => {
+  it('moves the backup to the new sheet and keeps every payload byte', async () => {
+    const { path, lock } = await relockCase('relock');
+    const before = readFileSync(path);
+    expect(await relockBackup(path, lock)).toBe('relocked');
+    const after = readFileSync(path);
+
+    expect(after.length).toBe(before.length);
+    expect(sha256(after.subarray(HEADER_BYTES))).toBe(sha256(before.subarray(HEADER_BYTES)));
+    expect(after.subarray(0, HEADER_BYTES).equals(before.subarray(0, HEADER_BYTES))).toBe(false);
+    expect(existsSync(`${path}.relock`)).toBe(false);
+    expect(existsSync(`${path}.relock.tmp`)).toBe(false);
+
+    await expectRefused(openBackup(path, sheetUnlock), 'unlock_failed');
+    await expect(verifyBackup(path, newSheetUnlock)).resolves.toMatchObject({
+      slot: { method: 'sheet', id: lock.sheet.id },
+    });
+    await expect(verifyBackup(path, passwordUnlock)).resolves.toMatchObject({
+      slot: { method: 'password' },
+    });
+
+    // The password's slot was current, so it is kept as it was, byte for byte.
+    const { header } = await readBackupHeader(path);
+    const beforeHeader = JSON.parse(
+      before.subarray(16, 16 + before.readUInt32BE(12)).toString(),
+    ) as BackupHeader;
+    expect(header.fixed).toEqual(beforeHeader.fixed);
+    expect(header.slots[1]).toEqual(beforeHeader.slots[1]);
+    expect(header.slots[0]?.id).toBe(lock.sheet.id);
+    expect(header.slots[0]?.kdf).toEqual(lock.sheet.kdf);
+  });
+
+  it('leaves a current backup untouched', async () => {
+    const { path, lock } = await relockCase('relock-twice');
+    expect(await relockBackup(path, lock)).toBe('relocked');
+    const once = readFileSync(path);
+    expect(await relockBackup(path, lock)).toBe('current');
+    expect(readFileSync(path).equals(once)).toBe(true);
+  });
+
+  it('opens through the sheet when the password changed, and moves the password', async () => {
+    const { path } = await writeSample('relock-password.rampart');
+    const newPassword = await slotKey(
+      'password',
+      backupPasswordId(OTHER_PASSWORD),
+      OTHER_PASSWORD,
+      newKdf(FAST),
+    );
+    const lock = { password: stored(newPassword), sheet: stored(keys.sheet) };
+    expect(await relockBackup(path, lock)).toBe('relocked');
+    await expectRefused(openBackup(path, passwordUnlock), 'unlock_failed');
+    await expect(
+      verifyBackup(path, { method: 'password', password: OTHER_PASSWORD }),
+    ).resolves.toBeDefined();
+    await expect(verifyBackup(path, sheetUnlock)).resolves.toBeDefined();
+  });
+
+  it('refuses a backup none of its keys open, and changes nothing', async () => {
+    const { path } = await writeSample('relock-stranger.rampart');
+    const before = readFileSync(path);
+    const stranger = await slotKey('password', 'ffffffffffffffff', OTHER_PASSWORD, newKdf(FAST));
+    const otherSheet = await slotKey('sheet', randomUUID(), sheetSecret(NEW_WORDS), newKdf(FAST));
+    await expectRefused(
+      relockBackup(path, { password: stored(stranger), sheet: stored(otherSheet) }),
+      'unlock_failed',
+    );
+    expect(readFileSync(path).equals(before)).toBe(true);
+  });
+});
+
+describe('an interrupted re-lock is finished or undone, never half-done', () => {
+  it('applies a journal left after step 1 on the next open', async () => {
+    const { path, lock } = await relockCase('crash-after-journal');
+    const before = readFileSync(path);
+    await expect(
+      relockBackup(path, lock, {
+        afterJournal: () => {
+          throw new Error('the power went out');
+        },
+      }),
+    ).rejects.toThrow('the power went out');
+    // Step 1 happened and nothing else: the header on disk is still the old one.
+    expect(existsSync(`${path}.relock`)).toBe(true);
+    expect(readFileSync(path).equals(before)).toBe(true);
+
+    await expect(verifyBackup(path, newSheetUnlock)).resolves.toBeDefined();
+    expect(existsSync(`${path}.relock`)).toBe(false);
+    await expectRefused(openBackup(path, sheetUnlock), 'unlock_failed');
+    expect(sha256(readFileSync(path).subarray(HEADER_BYTES))).toBe(
+      sha256(before.subarray(HEADER_BYTES)),
+    );
+  });
+
+  it('applies the journal over a header torn in step 2', async () => {
+    const { path, lock } = await relockCase('crash-mid-header');
+    await expect(
+      relockBackup(path, lock, {
+        afterJournal: () => {
+          // Half of the in-place write landed, then the power went out.
+          const bytes = readFileSync(path);
+          bytes.fill(0x7b, 0, 2000);
+          writeFileSync(path, bytes);
+          throw new Error('the power went out');
+        },
+      }),
+    ).rejects.toThrow('the power went out');
+    await expect(verifyBackup(path, newSheetUnlock)).resolves.toBeDefined();
+    await expect(verifyBackup(path, passwordUnlock)).resolves.toBeDefined();
+  });
+
+  it('deletes a torn or foreign journal and keeps the old header', async () => {
+    // A whole journal to tear: kept from a re-lock stopped after step 1.
+    const { path: source, lock } = await relockCase('journal-source');
+    let journal = Buffer.alloc(0);
+    await expect(
+      relockBackup(source, lock, {
+        afterJournal: () => {
+          journal = readFileSync(`${source}.relock`);
+          throw new Error('stop');
+        },
+      }),
+    ).rejects.toThrow('stop');
+    expect(journal.length).toBeGreaterThan(HEADER_BYTES);
+
+    const flipped = Buffer.from(journal);
+    flipped[100] = (flipped[100] ?? 0) ^ 1;
+    const torn: [string, Buffer][] = [
+      ['short', journal.subarray(0, 3000)],
+      ['empty', Buffer.alloc(0)],
+      ['no-hash', journal.subarray(0, HEADER_BYTES)],
+      ['flipped', flipped],
+    ];
+    for (const [name, bytes] of torn) {
+      const { path } = await writeSample(`torn-${name}.rampart`);
+      const before = readFileSync(path);
+      writeFileSync(`${path}.relock`, bytes);
+      await expect(verifyBackup(path, sheetUnlock)).resolves.toBeDefined();
+      expect(existsSync(`${path}.relock`)).toBe(false);
+      expect(readFileSync(path).equals(before)).toBe(true);
+    }
+
+    // A whole journal, but for another backup: never applied.
+    const { path } = await writeSample('foreign-journal.rampart');
+    const before = readFileSync(path);
+    writeFileSync(`${path}.relock`, journal);
+    await expect(verifyBackup(path, sheetUnlock)).resolves.toBeDefined();
+    expect(existsSync(`${path}.relock`)).toBe(false);
+    expect(readFileSync(path).equals(before)).toBe(true);
+  });
+
+  it('finishes the journal before a header is listed or re-locked again', async () => {
+    const { path, lock } = await relockCase('journal-then-header');
+    await expect(
+      relockBackup(path, lock, {
+        afterJournal: () => {
+          throw new Error('stop');
+        },
+      }),
+    ).rejects.toThrow('stop');
+    const { header } = await readBackupHeader(path);
+    expect(header.slots[0]?.id).toBe(lock.sheet.id);
+    expect(existsSync(`${path}.relock`)).toBe(false);
+    expect(await relockBackup(path, lock)).toBe('current');
   });
 });
 
