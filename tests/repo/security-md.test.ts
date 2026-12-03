@@ -44,6 +44,13 @@ const STRIDE_COMPONENTS = [
   'installed mode',
 ] as const;
 
+/** The rows the installer sprint added: Setup and the services, local HTTPS, and the ops api. */
+const INSTALLER_COMPONENTS = [
+  'Setup and its services',
+  'local HTTPS and trust',
+  'ops api',
+] as const;
+
 /** The runtime start checks of installed mode, which `installed-start.ts` defines. */
 const INSTALLED_START = 'apps/api/src/security/installed-start.ts';
 
@@ -167,6 +174,9 @@ describe('SECURITY.md', () => {
       /synchronous/i,
       /WebAuthn/,
       /env file .*plain text/i,
+      /name constraints/i,
+      /unsigned/i,
+      /carried by hand/i,
     ]) {
       expect(gaps).toMatch(needle);
     }
@@ -271,6 +281,41 @@ describe('SECURITY.md', () => {
       'installed-schema-not-current',
     ]) {
       if (!ids.has(id)) problems.push(`installed mode: doesn't name ${id}`);
+    }
+    expect(problems).toEqual([]);
+  });
+
+  it("the installer sprint's rows cite what exists", () => {
+    const rows = tableRows(section(securityText(), 'Threat model (STRIDE)'));
+    const problems: string[] = [];
+    const cited = (cell: string) => backticked(/\(([^()]*)\)\s*$/.exec(cell)?.[1] ?? '');
+    const startup = readFileSync(join(root, STARTUP_RULES), 'utf8');
+    const runtime = readFileSync(join(root, INSTALLED_START), 'utf8');
+    for (const component of INSTALLER_COMPONENTS) {
+      const row = rows.find((r) => r[0] === component);
+      if (row === undefined) {
+        problems.push(`${component}: no row`);
+        continue;
+      }
+      const cells = row.slice(1);
+      if (cells.length !== 6) problems.push(`${component}: ${String(cells.length)} cells, not 6`);
+      cells.forEach((cell, i) => {
+        const letter = 'STRIDE'[i] ?? '?';
+        if (cell.length < 20) problems.push(`${component} ${letter}: empty or too short`);
+        const paths = cited(cell);
+        if (paths.length === 0) problems.push(`${component} ${letter}: no code path`);
+        for (const p of paths) {
+          const problem = repoPathProblem(p, 'any');
+          if (problem !== null) problems.push(`${component} ${letter}: ${problem}`);
+        }
+        // A rule id named in a cell is a startup rule the code defines.
+        for (const token of backticked(cell)) {
+          if (!/^installed-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(token)) continue;
+          if (!startup.includes(`id: '${token}'`) && !runtime.includes(`'${token}'`)) {
+            problems.push(`${component} ${letter}: ${token} isn't a startup rule`);
+          }
+        }
+      });
     }
     expect(problems).toEqual([]);
   });
