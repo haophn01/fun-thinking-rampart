@@ -1,9 +1,10 @@
 // Setup's data-folder step: `node data-folder.ts acl --data-dir <dir> [--rampart <account>]
 // [--postgres <account>] [--caddy <account>] [--administrators <SID>]`. It gives Rampart's data
 // folder and each folder in it a protected ACL (nothing inherited from above) by the sprint
-// contract's table: Administrators and SYSTEM at full control everywhere but `key\setup` (which is
-// Administrators only), and each service account only where it works. A rerun gives the same
-// ACLs, and files already in the folders are kept (they inherit the new entries).
+// contracts' table: Administrators and SYSTEM at full control everywhere but `key\setup` (which is
+// Administrators', with SYSTEM reading for the restore task) and `update` (theirs alone), and each
+// service account only where it works. A rerun gives the same ACLs, and files already in the
+// folders are kept (they inherit the new entries).
 //
 // An account is a SID (`S-1-…`) or a virtual service account `NT SERVICE\<name>`, whose SID is
 // computed (it is what `sc.exe showsid <name>` prints). Its service must be registered before this
@@ -124,10 +125,15 @@ export function folderAcls(accounts: Accounts): FolderAcl[] {
     { path: 'data', grants: [...base, all(accounts.postgres, 'M')] },
     { path: 'files', grants: [...base, all(accounts.rampart, 'M')] },
     { path: 'key', grants: [...base, all(accounts.rampart, 'M')] },
-    { path: 'key\\setup', grants: [all(accounts.administrators, 'F')] },
+    { path: 'key\\setup', grants: [all(accounts.administrators, 'F'), all(SYSTEM, 'R')] },
     { path: 'config', grants: config },
     { path: 'config\\trust', grants: config },
     { path: 'caddy', grants: [...base, all(accounts.caddy, 'M')] },
+    // The backup engine's state and its scratch files, the staged restore, and the update runner's
+    // record and copies (Setup's alone).
+    { path: 'backup', grants: [...base, all(accounts.rampart, 'M')] },
+    { path: 'restore', grants: [...base, all(accounts.rampart, 'M')] },
+    { path: 'update', grants: base },
     ...(['logs', 'temp'] as const).flatMap((top) => [
       { path: top, grants: base },
       ...SERVICES.map((id) => ({

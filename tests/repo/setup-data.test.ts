@@ -154,10 +154,13 @@ function contractAcls(rampart: string, postgres: string, caddy: string): Record<
     data: [...base, all(postgres, 'M')],
     files: [...base, all(rampart, 'M')],
     key: [...base, all(rampart, 'M')],
-    'key\\setup': [all(admins, 'F')],
+    'key\\setup': [all(admins, 'F'), all(SYSTEM, 'R')],
     config,
     'config\\trust': config,
     caddy: [...base, all(caddy, 'M')],
+    backup: [...base, all(rampart, 'M')],
+    restore: [...base, all(rampart, 'M')],
+    update: base,
     logs: base,
     temp: base,
   };
@@ -267,7 +270,13 @@ describe.runIf(onWindows)('data-folder.ts acl', () => {
     mkdirSync(join(dataDir, 'data', 'base'), { recursive: true });
     mkdirSync(join(dataDir, 'files', 'ab'), { recursive: true });
     mkdirSync(join(dataDir, 'logs', 'Rampart'), { recursive: true });
-    const sentinels = ['data/base/1', 'files/ab/cdef', 'logs/Rampart/rampart.out.log'];
+    mkdirSync(join(dataDir, 'backup'), { recursive: true });
+    const sentinels = [
+      'data/base/1',
+      'files/ab/cdef',
+      'logs/Rampart/rampart.out.log',
+      'backup/state.json',
+    ];
     for (const path of sentinels) writeFileSync(join(dataDir, path), randomBytes(64));
     const before = Object.fromEntries(sentinels.map((path) => [path, sha256(join(dataDir, path))]));
 
@@ -479,7 +488,7 @@ describe.runIf(onWindows)('data-folder.ts acl, on any Windows', () => {
     const argv = ['acl', '--data-dir', dataDir, '--rampart', account, '--postgres', account];
     argv.push('--caddy', account);
     const code = runDataFolder(argv, io);
-    expect(lines.join('\n')).toMatch(/^rampart-setup data-folder\.ts acl: protected 16 folders/);
+    expect(lines.join('\n')).toMatch(/^rampart-setup data-folder\.ts acl: protected 19 folders/);
     expect(code).toBe(0);
 
     // Each folder holds exactly the table's entries for these accounts, protected, with the real
