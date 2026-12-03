@@ -53,6 +53,15 @@ export const ACTION_LABELS: Record<AuditAction, string> = {
   'ops.helper_updated': 'Helper changed',
   'ops.wizard_step_done': 'Setup step done',
   'ops.wizard_finished': 'Setup finished',
+  'ops.backup_place_changed': 'Backup place changed',
+  'ops.backup_started': 'Backup started',
+  'ops.recovery_sheet_started': 'Recovery Sheet made',
+  'ops.recovery_sheet_confirmed': 'Recovery Sheet confirmed',
+  'ops.recovery_sheet_checked': 'Recovery Sheet checked',
+  'ops.recovery_sheet_helper_copy': "Helper's copy printed",
+  'ops.restore_started': 'Restore started',
+  'ops.update_checked': 'Checked for updates',
+  'ops.update_failure_dismissed': 'Update problem dismissed',
 };
 
 export const ENTITY_LABELS: Record<AuditEntityType, string> = {

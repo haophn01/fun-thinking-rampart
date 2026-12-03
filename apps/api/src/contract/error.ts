@@ -36,6 +36,16 @@ export const ERROR_CODES = [
   'file_refused',
   'wizard_incomplete',
   'trust_unavailable',
+  'backup_place_unusable',
+  'backups_not_ready',
+  'backup_busy',
+  'backup_not_found',
+  'recovery_words_wrong',
+  'recovery_sheet_not_pending',
+  'restore_unlock_failed',
+  'restore_newer_version',
+  'restore_unavailable',
+  'restore_task_failed',
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];
@@ -110,6 +120,26 @@ export const ERROR_STATUS = {
   wizard_incomplete: 409,
   /** A trust download while Rampart isn't installed, or its root isn't ready yet. */
   trust_unavailable: 404,
+  /** The backup place can't be used; `details.reason` says why (`BACKUP_PLACE_REFUSALS`). */
+  backup_place_unusable: 400,
+  /** Back up now before a backup place and an active Recovery Sheet exist. */
+  backups_not_ready: 409,
+  /** A backup, test, re-lock or restore is already running: one at a time. */
+  backup_busy: 409,
+  /** The backup file isn't in the place (or the place isn't there). */
+  backup_not_found: 404,
+  /** The typed Recovery Sheet words are wrong; `details.positions` lists the wrong ones. */
+  recovery_words_wrong: 400,
+  /** Confirming a Recovery Sheet that isn't the pending one. */
+  recovery_sheet_not_pending: 409,
+  /** Neither the words nor the password opened the backup. */
+  restore_unlock_failed: 400,
+  /** The backup comes from a newer Rampart than this one. */
+  restore_newer_version: 409,
+  /** The setup restore routes once the first admin exists, or outside an installed Rampart. */
+  restore_unavailable: 404,
+  /** The restore was staged, but the Windows task that applies it wouldn't start. */
+  restore_task_failed: 500,
 } as const satisfies Record<ErrorCode, number>;
 
 /** The fixed message the api sends, and the web may show as is, for these codes. */
