@@ -105,6 +105,21 @@ function wizardOf(response: LightMyRequestResponse): WizardResponse {
 const doneSteps = (wizard: WizardResponse) =>
   wizard.steps.filter((one) => one.done).map((one) => one.id);
 
+/**
+ * Marks a backup step done the way its own route does (A3's place and Recovery Sheet routes):
+ * `POST /api/ops/wizard/steps/:step` refuses them.
+ */
+async function markBackupStep(h: Harness, admin: Client, id: 'backup-place' | 'recovery-sheet') {
+  await writeTx(h.db, (tx) =>
+    markWizardStep(tx, id, {
+      actorUserId: admin.user?.id ?? '',
+      at: h.clock.now(),
+      requestId: `req-${id}`,
+      log: { warn: () => undefined },
+    }),
+  );
+}
+
 describe('the helper', () => {
   it("the helper's name, phone and email are checked", async () => {
     const { h, admin } = await world();
@@ -339,8 +354,10 @@ describe('the wizard', () => {
     const pending = await h.signIn(ADMIN.email, ADMIN.password, { mfa: 'as_stored' });
     expect(errorOf(await pending.get(WIZARD)).code).toBe('mfa_required');
 
-    // Finished: no longer required.
+    // Finished: no longer required, once all six steps are done.
     await admin.post(step('helper'));
+    await markBackupStep(h, admin, 'backup-place');
+    await markBackupStep(h, admin, 'recovery-sheet');
     await admin.post(step('trust'));
     expect(wizardOf(await admin.post(FINISH)).required).toBe(false);
     expect(wizardOf(await admin.get(WIZARD)).required).toBe(false);
@@ -362,8 +379,17 @@ describe('the wizard', () => {
     expect(early.statusCode).toBe(409);
     expect(errorOf(early)).toMatchObject({
       code: 'wizard_incomplete',
-      details: { steps: ['helper', 'trust'] },
+      details: { steps: ['helper', 'backup-place', 'recovery-sheet', 'trust'] },
     });
+    // The wizard shows six steps, by id, with the two backup steps before trust.
+    expect(wizardOf(await admin.get(WIZARD)).steps.map((one) => one.id)).toEqual([
+      'account',
+      'two-step',
+      'helper',
+      'backup-place',
+      'recovery-sheet',
+      'trust',
+    ]);
     expect(await opsEvents(h)).toEqual([]);
 
     // Marking a step twice changes nothing the second time.
@@ -388,7 +414,9 @@ describe('the wizard', () => {
         after: { done: ['trust'], finishedAt: null },
       },
     ]);
-    expect(errorOf(await admin.post(FINISH)).details).toEqual({ steps: ['helper'] });
+    expect(errorOf(await admin.post(FINISH)).details).toEqual({
+      steps: ['helper', 'backup-place', 'recovery-sheet'],
+    });
 
     // Only helper and trust can be marked; anything else is a 400 and changes nothing.
     for (const id of ['account', 'two-step', 'backup', 'HELPER', '%20']) {
@@ -397,10 +425,19 @@ describe('the wizard', () => {
       expect(errorOf(refused).code, id).toBe('validation_failed');
     }
 
-    // Steps are stored in wizard order, whatever order they were marked in.
+    // Finishing needs both backup steps: the helper and trust alone aren't enough.
     await admin.post(step('helper'));
+    expect(errorOf(await admin.post(FINISH)).details).toEqual({
+      steps: ['backup-place', 'recovery-sheet'],
+    });
+    await markBackupStep(h, admin, 'recovery-sheet');
+    expect(errorOf(await admin.post(FINISH)).details).toEqual({ steps: ['backup-place'] });
+    await markBackupStep(h, admin, 'backup-place');
+
+    // Steps are stored in wizard order, whatever order they were marked in.
+    const all = ['helper', 'backup-place', 'recovery-sheet', 'trust'];
     const row = first(await h.db.select().from(opsSettings).where(eq(opsSettings.key, 'wizard')));
-    expect(JSON.parse(row?.value ?? '')).toEqual({ done: ['helper', 'trust'], finishedAt: null });
+    expect(JSON.parse(row?.value ?? '')).toEqual({ done: all, finishedAt: null });
 
     // Finishing: two at once, then again later, write one event and keep the first time.
     h.clock.advance(60_000);
@@ -425,8 +462,8 @@ describe('the wizard', () => {
         entityType: 'ops_settings',
         entityId: 'wizard',
         at: finishedAt,
-        before: { done: ['helper', 'trust'], finishedAt: null },
-        after: { done: ['helper', 'trust'], finishedAt },
+        before: { done: all, finishedAt: null },
+        after: { done: all, finishedAt },
       },
     ]);
 
@@ -513,10 +550,10 @@ describe('the backup settings', () => {
       expect((await admin.post(step(id))).statusCode, id).toBe(400);
     }
 
-    // The wizard still shows its four steps, and finishes once those are done.
+    // The wizard shows all six steps, and finishes once those are done.
     const wizard = wizardOf(await admin.get(WIZARD));
     expect(wizard.steps.map((one) => one.id)).toEqual([...WIZARD_STEPS]);
-    expect(WIZARD_STEPS).toHaveLength(4);
+    expect(WIZARD_STEPS).toHaveLength(6);
     expect(errorOf(await admin.post(FINISH)).details).toEqual({ steps: ['trust'] });
     await admin.post(step('trust'));
     const finished = wizardOf(await admin.post(FINISH));
