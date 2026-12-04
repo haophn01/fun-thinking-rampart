@@ -231,7 +231,11 @@ test.describe('the installed Rampart in a browser', () => {
     await expect(
       page.getByRole('heading', { level: 1, name: 'Where should Rampart save backups?' }),
     ).toBeVisible();
-    await expect(page.getByText(/No USB drive found|USB drive [A-Z]:/).first()).toBeVisible();
+    // The drive list has come back: none, a drive, or (a slow probe) couldn't look; any of them
+    // leaves the typed choices.
+    await expect(
+      page.getByText(/No USB drive found|Couldn't look for USB drives|USB drive [A-Z]:/).first(),
+    ).toBeVisible();
     await page.getByText('Another place', { exact: true }).click();
     await page.getByLabel('The folder', { exact: true }).fill(BACKUP_PLACE);
     await screens(page, '4-backup-place');
