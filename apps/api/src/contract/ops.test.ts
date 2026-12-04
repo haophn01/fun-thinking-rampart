@@ -93,7 +93,8 @@ describe('the ops contract', () => {
       'root',
       'CA',
     ]);
-    expect(WIZARD_STEPS).toEqual(['account', 'two-step', 'helper', 'trust']);
+    // The wizard shows every step, by id: the backup steps are between the helper and trust.
+    expect(WIZARD_STEPS).toEqual(WIZARD_STEP_IDS);
     expect(WIZARD_MARKABLE_STEPS).toEqual(['helper', 'trust']);
     // The installer's checks and steps keep their order among the backup sprint's.
     expect(
@@ -714,8 +715,9 @@ describe('the ops contract', () => {
       'update-failed',
     ]);
     expect(STATUS_LINKS).toEqual(['/backups', '/backups/recovery-sheet', '/backups/check']);
-    // The wizard keeps its four steps until its screens for the other two exist.
-    expect(WIZARD_STEPS).toEqual(['account', 'two-step', 'helper', 'trust']);
+    // The wizard has a screen for every step now, so it shows all six.
+    expect(WIZARD_STEPS).toEqual(WIZARD_STEP_IDS);
+    expect(WIZARD_STEPS).toHaveLength(6);
 
     // Both kinds of action, on any check.
     const steps = { kind: 'steps', steps: 'backup-drive', label: 'Show me how' };
