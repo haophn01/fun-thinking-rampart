@@ -1,0 +1,314 @@
+/* The backup screens: where backups go, the Recovery Sheet, the Backups page and the check. */
+
+/* ---- Shared pieces ------------------------------------------------------------------------ */
+
+.note {
+  font-size: var(--rp-text-body-lg);
+}
+
+.muted {
+  color: var(--rp-graphite);
+}
+
+.fields {
+  display: grid;
+  gap: 20px;
+}
+
+.inline {
+  justify-self: start;
+}
+
+.lookAgain {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+}
+
+.mono {
+  font-family: var(--rp-font-mono);
+  font-size: var(--rp-text-mono);
+  overflow-wrap: anywhere;
+}
+
+/* ---- The Recovery Sheet ------------------------------------------------------------------- */
+
+/* A sheet of paper on the page: square, ruled in Ink, white. */
+.sheet {
+  display: grid;
+  width: 100%;
+  max-width: 640px;
+  min-width: 0;
+  border: var(--rp-rule) solid var(--rp-ink);
+  background: var(--rp-sheet);
+  break-inside: avoid;
+}
+
+/* The ink band. Printers drop backgrounds unless told to keep this one. */
+.band {
+  padding: 10px 16px;
+  background: var(--rp-ink);
+  color: var(--rp-sheet);
+  font-family: var(--rp-font-mono);
+  font-size: var(--rp-text-body-lg);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.sheetBody {
+  display: grid;
+  gap: 16px;
+  padding: 16px;
+  min-width: 0;
+}
+
+.sheetName {
+  font-family: var(--rp-font-display);
+  font-size: var(--rp-text-body-lg);
+  font-weight: 700;
+}
+
+.sheetGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.words {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.word {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding-bottom: 6px;
+  border-bottom: var(--rp-rule) solid var(--rp-ink);
+  font-family: var(--rp-font-mono);
+}
+
+.wordNumber {
+  min-width: 1.5em;
+  font-size: var(--rp-text-mono);
+}
+
+.wordText {
+  font-size: var(--rp-text-display-3);
+  font-weight: 700;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.qr {
+  width: 160px;
+  height: 160px;
+  justify-self: start;
+}
+
+.qrPaper {
+  fill: var(--rp-sheet);
+}
+
+.qrInk {
+  fill: var(--rp-ink);
+}
+
+.sentence {
+  font-size: var(--rp-text-body-lg);
+  font-weight: 600;
+}
+
+.print {
+  justify-self: start;
+}
+
+.helperCopy {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+}
+
+@media (min-width: 768px) {
+  .sheetGrid {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .qr {
+    width: 176px;
+    height: 176px;
+  }
+}
+
+@media (max-width: 767px) {
+  .print,
+  .inline {
+    justify-self: stretch;
+  }
+}
+
+/*
+ * Printed, the page shows only the sheet: everything that neither is the sheet, holds it nor sits
+ * inside it is left out, and the sheet fits one A4 or Letter page.
+ */
+@media print {
+  @page {
+    margin: 12mm;
+  }
+
+  :global(body) {
+    min-height: 0;
+    background: var(--rp-sheet);
+  }
+
+  :global(body *:not(:has([data-print-sheet]), [data-print-sheet], [data-print-sheet] *)) {
+    display: none !important;
+  }
+
+  /* What holds the sheet keeps no frame, padding or width of its own. */
+  :global(body *:has([data-print-sheet])) {
+    display: block !important;
+    width: auto !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    background: none !important;
+  }
+
+  .sheet {
+    max-width: 180mm;
+    margin: 0 auto;
+  }
+
+  .sheetGrid {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .qr {
+    width: 50mm;
+    height: 50mm;
+  }
+}
+
+/* ---- The Backups page --------------------------------------------------------------------- */
+
+.page {
+  display: grid;
+  gap: 32px;
+  max-width: 960px;
+  min-width: 0;
+}
+
+.section {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  padding-top: 12px;
+  border-top: var(--rp-rule) solid var(--rp-ink);
+}
+
+.sectionHead {
+  font-family: var(--rp-font-display);
+  font-size: var(--rp-text-display-3);
+}
+
+.facts {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.place {
+  font-family: var(--rp-font-mono);
+  font-size: var(--rp-text-mono);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--rp-control-min);
+  color: var(--rp-blue);
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.link:focus-visible {
+  outline: var(--rp-focus-width) solid var(--rp-ink);
+  outline-offset: var(--rp-focus-offset);
+}
+
+/* The backups in the place, ruled like a drawing's parts list. */
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-bottom: var(--rp-rule) solid var(--rp-ink);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 96px minmax(0, 1.5fr);
+  align-items: baseline;
+  gap: 4px 24px;
+  padding: 12px 16px;
+  border-top: var(--rp-rule) solid var(--rp-ink);
+  background: var(--rp-sheet);
+  min-width: 0;
+}
+
+.rowWhen {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.rowSize {
+  font-family: var(--rp-font-mono);
+  font-size: var(--rp-text-mono);
+}
+
+.rowState[data-tone='bad'] {
+  font-weight: 600;
+}
+
+.cancel {
+  justify-self: start;
+}
+
+@media (max-width: 767px) {
+  .row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .rowState {
+    grid-column: 1 / -1;
+  }
+
+  .cancel {
+    justify-self: stretch;
+  }
+}

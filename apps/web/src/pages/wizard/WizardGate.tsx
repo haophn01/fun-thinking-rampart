@@ -17,15 +17,20 @@ import { ApiError, apiGet, apiSend } from '../../api/client';
 import { useSession } from '../../auth/session';
 import { Alert, Button } from '../../look';
 import { usePageTitle } from '../usePageTitle';
+import { BackupPlaceStep } from './BackupPlaceStep';
 import { HelperStep } from './HelperStep';
+import { RecoverySheetStep } from './RecoverySheetStep';
 import { TrustStep } from './TrustStep';
 
 const CHECK_FAILED = "Couldn't check whether Rampart still needs setting up.";
 const FINISH_FAILED = "Couldn't finish. Try again.";
 const ONE_MORE = 'One more step comes first.';
 
-/** The steps that have a screen here. The first two are done by signing in and two-step setup. */
-const SCREENS: readonly WizardStep[] = ['helper', 'trust'];
+/**
+ * The steps that have a screen here, found by id in the api's answer. The first two are done by
+ * signing in and two-step setup.
+ */
+const SCREENS: readonly WizardStep[] = ['helper', 'backup-place', 'recovery-sheet', 'trust'];
 
 export interface WizardGateProps {
   children: ReactNode;
@@ -120,6 +125,10 @@ function Wizard({
       <div ref={holder}>
         {step.id === 'helper' ? (
           <HelperStep key="helper" progress={progress} onSaved={saved} />
+        ) : step.id === 'backup-place' ? (
+          <BackupPlaceStep key="backup-place" progress={progress} onSaved={saved} />
+        ) : step.id === 'recovery-sheet' ? (
+          <RecoverySheetStep key="recovery-sheet" progress={progress} onSaved={saved} />
         ) : (
           <TrustStep
             key="trust"
