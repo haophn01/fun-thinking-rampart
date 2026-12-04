@@ -59,6 +59,8 @@ const standIns = ['--rampart', me, ...adminArgs];
 // ---------- folders ----------
 
 const cleanups: (() => void)[] = [];
+// A cleanup can stop a Postgres cluster (pg_ctl allows itself 90 s on a busy runner), so the
+// hook gets more than vitest's default 10 s.
 afterEach(() => {
   const failed: unknown[] = [];
   for (const cleanup of cleanups.splice(0).reverse()) {
@@ -69,7 +71,7 @@ afterEach(() => {
     }
   }
   if (failed.length > 0) throw failed[0];
-});
+}, 120_000);
 
 function tempDir(label: string): string {
   const dir = mkdtempSync(join(tmpdir(), `rampart-r1-${label}-`));

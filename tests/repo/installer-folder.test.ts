@@ -90,9 +90,11 @@ function filesUnder(dir: string, at = ''): string[] {
 }
 
 const cleanups: (() => Promise<void> | void)[] = [];
+// A cleanup can stop a Postgres cluster (pg_ctl allows itself 90 s on a busy runner), so the
+// hook gets more than vitest's default 10 s.
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
-});
+}, 120_000);
 
 function tempDir(label: string): string {
   const dir = mkdtempSync(join(tmpdir(), `rampart-folder-${label}-`));

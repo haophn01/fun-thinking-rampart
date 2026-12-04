@@ -174,6 +174,8 @@ function contractAcls(rampart: string, postgres: string, caddy: string): Record<
 // ---------- folders and runs ----------
 
 const cleanups: (() => void)[] = [];
+// A cleanup can stop a Postgres cluster (pg_ctl allows itself 90 s on a busy runner), so the
+// hook gets more than vitest's default 10 s.
 afterEach(() => {
   // Every cleanup runs, newest first (a cluster stops before its folders go), even after one fails.
   const failed: unknown[] = [];
@@ -185,7 +187,7 @@ afterEach(() => {
     }
   }
   if (failed.length > 0) throw failed[0];
-});
+}, 120_000);
 
 function tempDir(label: string): string {
   const dir = mkdtempSync(join(tmpdir(), `rampart-q1-${label}-`));
