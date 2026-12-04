@@ -618,7 +618,9 @@ describe('the gate keeps header reads and re-locks apart', () => {
 });
 
 describe('a confirmed sheet re-locks, then backs up', () => {
-  it('runs relock, then run --reason manual, even when the re-lock fails', async () => {
+  // The backup a confirmed sheet starts is the daily schedule's first, not a click on Back up now:
+  // the Backups page must not call it "Made with Back up now".
+  it('runs relock, then run --reason daily, even when the re-lock fails', async () => {
     const ops = createFakeOps();
     ops.answerEngine((request) =>
       request.command === 'relock'
@@ -635,6 +637,6 @@ describe('a confirmed sheet re-locks, then backs up', () => {
     );
     const gate = createBackupGate(ops.runners.engine);
     await relockThenBackUp(gate, { info: () => undefined, warn: () => undefined });
-    expect(ops.engineCalls).toEqual([{ command: 'relock' }, { command: 'run', reason: 'manual' }]);
+    expect(ops.engineCalls).toEqual([{ command: 'relock' }, { command: 'run', reason: 'daily' }]);
   });
 });

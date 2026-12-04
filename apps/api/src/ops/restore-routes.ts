@@ -26,7 +26,6 @@ import {
   type DriveLister,
 } from './restore';
 import { readOpsSetting, type WriteContext } from './settings';
-import { giveStatusDatabase } from './status';
 import { askFeed, dismissUpdateFailure, installedVersion, saveUpdateCheck } from './updates';
 
 /** Whether no user exists yet: the window before the first admin, when setup is open. */
@@ -50,15 +49,14 @@ function writeContext(deps: ApiDeps, request: FastifyRequest): WriteContext {
 /**
  * The restore and update routes (`/api/ops/restore*`, `/api/setup/restore`, `/api/ops/updates/*`,
  * contract "Ops api" › Routes), registered by `registerOpsRoutes` inside the session guard. Each
- * has its entry in `RESTORE_ROUTE_MATRIX`. Also gives the status checks the app's database.
- * `listDrives` is the drive list the setup restore shows.
+ * has its entry in `RESTORE_ROUTE_MATRIX`. `listDrives` is the drive list the setup restore
+ * shows.
  */
 export function registerRestoreRoutes(
   app: FastifyInstance,
   deps: ApiDeps,
   listDrives: DriveLister = NO_DRIVES,
 ): void {
-  giveStatusDatabase(deps.config, deps.db);
   const dataDir = deps.config.installed ? deps.config.dataDir : null;
   const platform = process.platform;
   const runner = createRestoreRunner({

@@ -4,6 +4,7 @@ import { ChangePasswordPage } from './auth/ChangePasswordPage';
 import { Gate } from './auth/Gate';
 import { SessionProvider } from './auth/session';
 import { AssessmentPage } from './pages/assessment/AssessmentPage';
+import { BackupsRoutes } from './pages/backups/BackupsPage';
 import { DashboardPage } from './pages/dashboard/DashboardPage';
 import { EvidencePage } from './pages/evidence/EvidencePage';
 import { NotFound } from './pages/NotFound';
@@ -26,8 +27,12 @@ const PAGES: Readonly<Record<string, ComponentType>> = {
   '/policies': PoliciesPage,
   '/ssp': SspPage,
   '/status': StatusPage,
+  '/backups': BackupsRoutes,
   '/settings': SettingsPage,
 };
+
+/** Pages with pages of their own under them (`/backups/check`): they take the rest of the path. */
+const NESTED = new Set(['/backups']);
 
 /** The route tree, without a router or session. Its pages expect `SessionProvider` above them. */
 export function AppRoutes() {
@@ -39,7 +44,7 @@ export function AppRoutes() {
           return (
             <Route
               key={route.path}
-              path={route.path}
+              path={NESTED.has(route.path) ? `${route.path}/*` : route.path}
               element={Page ? <Page /> : <PlaceholderPage title={route.label} />}
             />
           );

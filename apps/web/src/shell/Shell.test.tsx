@@ -1,5 +1,5 @@
 import { PRODUCT_NAME } from '@rampart/api/contract';
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,6 +13,7 @@ const TABS = [
   ['Policies', '/policies'],
   ['SSP', '/ssp'],
   ['Status', '/status'],
+  ['Backups', '/backups'],
   ['Settings', '/settings'],
 ] as const;
 
@@ -59,7 +60,7 @@ describe('Shell', () => {
     const poam = await renderAt('/poam');
     const nav = screen.getByRole('navigation', { name: 'Primary' });
     const links = within(nav).getAllByRole('link');
-    expect(links).toHaveLength(8);
+    expect(links).toHaveLength(TABS.length);
     for (const [label, path] of TABS) {
       expect(within(nav).getByRole('link', { name: label })).toHaveAttribute('href', path);
     }
@@ -108,6 +109,54 @@ describe('Shell', () => {
         name: /Add another|trust/i,
       }),
     ).not.toBeInTheDocument();
+  });
+
+  it('the nav lists Backups for admins', async () => {
+    const user = userEvent.setup();
+    const admin = await renderAt('/');
+    const nav = screen.getByRole('navigation', { name: 'Primary' });
+    const labels = within(nav)
+      .getAllByRole('link')
+      .map((link) => link.textContent);
+    // After Status, before Settings.
+    expect(labels.slice(labels.indexOf('Status'))).toEqual(['Status', 'Backups', 'Settings']);
+    await user.click(within(nav).getByRole('link', { name: 'Backups' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Backups' })).toBeInTheDocument();
+    expect(within(nav).getByRole('link', { name: 'Backups' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(document.title).toBe('Backups · ' + PRODUCT_NAME);
+    admin.unmount();
+
+    // Its two pages live under it, and keep Backups marked.
+    await renderAt('/backups/check');
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Check your Recovery Sheet' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Backups' })).toHaveAttribute('aria-current', 'page');
+    cleanup();
+
+    // A contributor's nav has no Backups.
+    const fetched = vi.mocked(fetch);
+    const forAdmin = fetched.getMockImplementation();
+    fetched.mockImplementation((path, init) =>
+      path === '/api/session'
+        ? Promise.resolve(
+            new Response(
+              JSON.stringify({
+                setupRequired: false,
+                user: { ...ADMIN, role: 'contributor' },
+                csrfToken: 'csrf-1',
+              }),
+            ),
+          )
+        : (forAdmin?.(path, init) ?? Promise.reject(new Error('no answer'))),
+    );
+    await renderAt('/');
+    const contributorNav = screen.getByRole('navigation', { name: 'Primary' });
+    expect(within(contributorNav).queryByRole('link', { name: 'Backups' })).not.toBeInTheDocument();
+    expect(within(contributorNav).getByRole('link', { name: 'Status' })).toBeInTheDocument();
   });
 
   it('marks Dashboard only at the root, not on every path', async () => {
