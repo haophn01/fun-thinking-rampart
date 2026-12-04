@@ -255,7 +255,7 @@ function fakeInputs(): Fake {
   const cache = join(base, 'cache');
   const out = join(base, 'out', 'Rampart');
 
-  // The api: its package.json, the four bundles, its migrations, and things never packed.
+  // The api: its package.json, the five bundles and the wordlist, its migrations, and things never packed.
   const api = join(repo, 'apps', 'api');
   writeJson(join(api, 'package.json'), {
     name: '@rampart/api',
