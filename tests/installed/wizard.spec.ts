@@ -3,8 +3,10 @@
 // It runs only on a CI windows runner (CI=true, RUNNER_OS=Windows) with RAMPART_SETUP_DIR set to
 // the folder of Setup.exe files the package job built, after tests/repo/installer-setup.test.ts.
 // It installs Rampart again from nothing (uninstall, delete the data folder, run Setup.exe), so
-// the browser meets a first run: Setup, two-step sign-in, the wizard's helper and trust steps,
-// then the status page. With RAMPART_SETUP_DIR set anywhere else it fails before anything runs.
+// the browser meets a first run: Setup, two-step sign-in, the wizard's four steps (the helper,
+// where backups go, the Recovery Sheet, other computers), then the status page. Backups go to
+// BACKUP_PLACE, on the runner's D: (the data folder is on C:), and the Recovery Sheet's words are
+// read from the page. With RAMPART_SETUP_DIR set anywhere else it fails before anything runs.
 //
 // The browser keeps its own certificate checks, so the first page loads only if Windows trusts
 // the root Setup added. The trust step's two downloads are saved into RAMPART_TRUST_DOWNLOADS for
@@ -24,6 +26,12 @@ import { CHECK_LINES } from '../../apps/api/src/ops/probes.ts';
 import { manualKey, nextTotpCode } from '../../e2e/helpers/api.ts';
 
 const REFUSAL = 'refusing to install outside CI';
+
+/** Where the wizard saves backups on CI's windows runner: another drive than the data folder's. */
+const BACKUP_PLACE = 'D:\\rampart-backups';
+
+/** The word each tile's plug shows, before its line, in its accessible name. */
+const PLUG = { go: 'GO', nogo: 'NO GO', na: '—' } as const;
 
 /**
  * The folder of Setup.exe files, or null to skip: only a CI windows runner may install. Set
@@ -208,7 +216,7 @@ test.describe('the installed Rampart in a browser', () => {
     await page.getByRole('button', { name: 'Continue' }).click();
 
     // The wizard, step 3: who helps the shop.
-    await expect(page.getByText('STEP 3 OF 4', { exact: true })).toBeVisible();
+    await expect(page.getByText('STEP 3 OF 6', { exact: true })).toBeVisible();
     await expect(
       page.getByRole('heading', { level: 1, name: 'Does someone help you with your computers?' }),
     ).toBeVisible();
@@ -218,8 +226,49 @@ test.describe('the installed Rampart in a browser', () => {
     await screens(page, '3-helper');
     await page.getByRole('button', { name: 'Next' }).click();
 
-    // Step 4: other computers. Both downloads, as a shop with a Mac and a Windows PC would.
-    await expect(page.getByText('STEP 4 OF 4', { exact: true })).toBeVisible();
+    // Step 4: where backups go. The runner has no USB drive, so another place, typed.
+    await expect(page.getByText('STEP 4 OF 6', { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Where should Rampart save backups?' }),
+    ).toBeVisible();
+    await expect(page.getByText(/No USB drive found|USB drive [A-Z]:/).first()).toBeVisible();
+    await page.getByText('Another place', { exact: true }).click();
+    await page.getByLabel('The folder', { exact: true }).fill(BACKUP_PLACE);
+    await screens(page, '4-backup-place');
+    await page.getByRole('button', { name: 'Next' }).click();
+
+    // Step 5: the Recovery Sheet. Its six words are read from the page, as the shop reads them.
+    await expect(page.getByText('STEP 5 OF 6', { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Your Recovery Sheet' }),
+    ).toBeVisible();
+    const sheet = page.getByRole('list', { name: 'Your six words' }).getByRole('listitem');
+    await expect(sheet).toHaveCount(6);
+    const words = (await sheet.allInnerTexts()).map((item) => {
+      const [, number, word] = /^(\d)\s+([a-z-]+)$/.exec(item.trim()) ?? [];
+      return { number: Number(number), word: word ?? '' };
+    });
+    expect(words.map((one) => one.number)).toEqual([1, 2, 3, 4, 5, 6]);
+    await expect(page.getByText('KEEP THIS SAFE', { exact: true })).toBeVisible();
+    await expect(page.getByRole('img', { name: /QR code/ })).toBeVisible();
+    await screens(page, '5-recovery-sheet');
+    await page.getByRole('button', { name: 'Next' }).click();
+    // Then the two words it asks for, by their positions on the sheet.
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Type two words from your sheet' }),
+    ).toBeVisible();
+    const asked = page.getByLabel(/^Word [1-6]$/);
+    await expect(asked).toHaveCount(2);
+    for (const field of await asked.all()) {
+      const label =
+        (await field.evaluate((el) => (el as HTMLInputElement).labels?.[0]?.textContent)) ?? '';
+      const position = Number(/^Word ([1-6])$/.exec(label)?.[1]);
+      await field.fill(words[position - 1]?.word ?? '');
+    }
+    await page.getByRole('button', { name: 'Next' }).click();
+
+    // Step 6: other computers. Both downloads, as a shop with a Mac and a Windows PC would.
+    await expect(page.getByText('STEP 6 OF 6', { exact: true })).toBeVisible();
     await expect(
       page.getByRole('heading', { level: 1, name: 'Which other computers will use Rampart?' }),
     ).toBeVisible();
@@ -230,7 +279,7 @@ test.describe('the installed Rampart in a browser', () => {
     ]);
     const other = await keep(mac);
     await page.getByText('Windows', { exact: true }).click();
-    await screens(page, '4-trust-windows');
+    await screens(page, '6-trust-windows');
     const [windows] = await Promise.all([
       page.waitForEvent('download'),
       page.getByRole('link', { name: 'Download for Windows' }).click(),
@@ -251,11 +300,22 @@ test.describe('the installed Rampart in a browser', () => {
     // One tile per check, in the contract's order.
     const tile = (id: StatusCheckId) => tiles.nth(STATUS_CHECKS.indexOf(id));
     await expect(tiles).toHaveCount(STATUS_CHECKS.length);
-    // The backup, test, Recovery Sheet and update checks: wave 2 fills them in; until then
-    // each is — "Not checked yet", never a GO.
-    for (const later of ['backup', 'backup-test', 'recovery-sheet', 'updates'] as const) {
-      await expect(tile(later)).toHaveAttribute('data-state', 'na');
-      await expect(tile(later)).toHaveAccessibleName(/—.*Not checked yet/);
+    // The backup checks on a fresh install, just after the wizard. Confirming the sheet starts the
+    // first backup, so it is on its way (—) or already made (GO); never NO GO. No backup has been
+    // opened to check it yet (—). The Recovery Sheet was just confirmed (GO). Updates were never
+    // checked, and this build has nowhere to check (—).
+    const expected: Record<'backup' | 'backup-test' | 'recovery-sheet' | 'updates', string[]> = {
+      backup: ['na', 'go'],
+      'backup-test': ['na'],
+      'recovery-sheet': ['go'],
+      updates: ['na'],
+    };
+    for (const [id, allowed] of Object.entries(expected) as [keyof typeof expected, string[]][]) {
+      const state = (await tile(id).getAttribute('data-state')) ?? '';
+      expect(allowed, `${id} is ${state}`).toContain(state);
+      await expect(tile(id)).toHaveAccessibleName(
+        new RegExp(`^${PLUG[state as keyof typeof PLUG]} \\S`),
+      );
     }
     await expect(tile('running')).toHaveAccessibleName('GO Rampart is running');
     // The network is read from this PC: GO or NO GO, never — ("couldn't check").
@@ -276,7 +336,7 @@ test.describe('the installed Rampart in a browser', () => {
     ).toBeVisible();
     await page.getByRole('button', { name: 'Details for your IT helper' }).click();
     if (disk === 'na') await expect(page.getByText(/^BitLocker protection: /)).toBeVisible();
-    await screens(page, '5-status');
+    await screens(page, '7-status');
 
     // A reload keeps the shop on the status page: the wizard is finished, the session kept.
     await page.reload();
