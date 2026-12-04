@@ -371,7 +371,7 @@ export async function relockThenBackUp(gate: BackupGate, log: BackupsLog): Promi
 export function scheduledJobs(gate: BackupGate): SchedulerJobs {
   return {
     relock: () => gate.relock(),
-    run: () => gate.run({ command: 'run', reason: 'daily' }),
+    backUp: () => gate.run({ command: 'run', reason: 'daily' }),
     test: () => gate.run({ command: 'test' }),
   };
 }

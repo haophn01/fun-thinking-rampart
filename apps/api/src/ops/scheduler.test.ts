@@ -111,7 +111,7 @@ function fakeEngine() {
 
   const jobs: SchedulerJobs = {
     relock: () => call('relock') as Promise<EngineAnswer<'relock'>>,
-    run: () => call('run') as Promise<EngineAnswer<'run'>>,
+    backUp: () => call('run') as Promise<EngineAnswer<'run'>>,
     test: () => call('test') as Promise<EngineAnswer<'test'>>,
   };
   return {

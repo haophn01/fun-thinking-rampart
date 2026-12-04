@@ -114,20 +114,22 @@ async function writableLock(dataDir: string, log: SheetLog): Promise<BackupLock>
   }
 }
 
-/** One lock-file change at a time per data folder: each reads the lock the last one wrote. */
+/**
+ * One lock-file change at a time per data folder: each reads the lock the last one wrote. Only
+ * the last change's settled promise is kept, per folder (an app has one).
+ */
 const changing = new Map<string, Promise<unknown>>();
 
 function oneAtATime<T>(dataDir: string, change: () => Promise<T>): Promise<T> {
   const before = changing.get(dataDir) ?? Promise.resolve();
   const next = before.then(change, change);
-  const settled = next.then(
-    () => undefined,
-    () => undefined,
+  changing.set(
+    dataDir,
+    next.then(
+      () => undefined,
+      () => undefined,
+    ),
   );
-  changing.set(dataDir, settled);
-  void settled.then(() => {
-    if (changing.get(dataDir) === settled) changing.delete(dataDir);
-  });
   return next;
 }
 

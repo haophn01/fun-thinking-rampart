@@ -35,7 +35,7 @@ export interface ScheduleView {
 export interface SchedulerJobs {
   relock(): Promise<EngineAnswer<'relock'>>;
   /** `run --reason daily`. */
-  run(): Promise<EngineAnswer<'run'>>;
+  backUp(): Promise<EngineAnswer<'run'>>;
   test(): Promise<EngineAnswer<'test'>>;
 }
 
@@ -131,7 +131,7 @@ export function createBackupScheduler({
   const failed: FailedAt = {};
 
   const runJob = (job: ScheduledJob): Promise<EngineAnswer> =>
-    job === 'relock' ? jobs.relock() : job === 'backup' ? jobs.run() : jobs.test();
+    job === 'relock' ? jobs.relock() : job === 'backup' ? jobs.backUp() : jobs.test();
 
   /** Read afresh after each await: `stop` may have run meanwhile. */
   const isStopped = () => stopped;
