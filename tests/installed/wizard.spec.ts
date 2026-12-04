@@ -300,21 +300,35 @@ test.describe('the installed Rampart in a browser', () => {
     // One tile per check, in the contract's order.
     const tile = (id: StatusCheckId) => tiles.nth(STATUS_CHECKS.indexOf(id));
     await expect(tiles).toHaveCount(STATUS_CHECKS.length);
-    // The backup checks on a fresh install, just after the wizard. Confirming the sheet starts the
-    // first backup, so it is on its way (—) or already made (GO); never NO GO. No backup has been
-    // opened to check it yet (—). The Recovery Sheet was just confirmed (GO). Updates were never
-    // checked, and this build has nowhere to check (—).
-    const expected: Record<'backup' | 'backup-test' | 'recovery-sheet' | 'updates', string[]> = {
-      backup: ['na', 'go'],
-      'backup-test': ['na'],
-      'recovery-sheet': ['go'],
-      updates: ['na'],
+    // The backup checks on a fresh install, just after the wizard (A4's lines). Confirming the
+    // sheet starts the first backup: on its way (—) or made within the hour (GO); never NO GO.
+    // No backup test yet (—), unless the schedule already ran one (GO). The Recovery Sheet was
+    // just confirmed, which sets its last check (GO). Updates were never checked (—).
+    const recent = '(just now|less than an hour ago)';
+    const expected: Record<'backup' | 'backup-test' | 'recovery-sheet' | 'updates', RegExp[]> = {
+      backup: [
+        /^— The first backup is on its way$/,
+        new RegExp(`^GO The last backup was ${recent}$`),
+      ],
+      'backup-test': [
+        /^— No backup test yet$/,
+        new RegExp(`^GO The last backup test worked ${recent}$`),
+      ],
+      'recovery-sheet': [new RegExp(`^GO Your Recovery Sheet was checked ${recent}$`)],
+      updates: [/^— Not checked for updates yet$/],
     };
-    for (const [id, allowed] of Object.entries(expected) as [keyof typeof expected, string[]][]) {
+    for (const [id, allowed] of Object.entries(expected) as [keyof typeof expected, RegExp[]][]) {
+      const name = await tile(id).evaluate((item) => {
+        const ids = (item.getAttribute('aria-labelledby') ?? '').split(' ');
+        return ids.map((one) => document.getElementById(one)?.textContent ?? '').join(' ');
+      });
+      expect(
+        allowed.some((line) => line.test(name)),
+        `${id} reads "${name}"`,
+      ).toBe(true);
       const state = (await tile(id).getAttribute('data-state')) ?? '';
-      expect(allowed, `${id} is ${state}`).toContain(state);
-      await expect(tile(id)).toHaveAccessibleName(
-        new RegExp(`^${PLUG[state as keyof typeof PLUG]} \\S`),
+      expect(name.startsWith(`${PLUG[state as keyof typeof PLUG]} `), `${id} is ${state}`).toBe(
+        true,
       );
     }
     await expect(tile('running')).toHaveAccessibleName('GO Rampart is running');
