@@ -141,7 +141,7 @@ describe('Shell', () => {
     const fetched = vi.mocked(fetch);
     const forAdmin = fetched.getMockImplementation();
     fetched.mockImplementation((path, init) =>
-      String(path) === '/api/session'
+      path === '/api/session'
         ? Promise.resolve(
             new Response(
               JSON.stringify({
