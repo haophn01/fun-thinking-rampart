@@ -273,7 +273,10 @@ describe('AuditLog', () => {
       'ops.wizard_finished': 'Setup finished',
     };
     const installerEntities = { ops_settings: 'Setup settings' };
-    expect(AUDIT_ACTIONS.slice(-Object.keys(installer).length)).toEqual(Object.keys(installer));
+    expect(ordered(AUDIT_ACTIONS, Object.keys(installer))).toEqual(Object.keys(installer));
+    expect(AUDIT_ACTIONS.indexOf('ops.wizard_finished') + 1).toBe(
+      AUDIT_ACTIONS.indexOf('ops.backup_place_changed'),
+    );
     expect(ordered(AUDIT_ACTIONS, Object.keys(secMfa))).toEqual(Object.keys(secMfa));
     expect(AUDIT_ACTIONS.indexOf('user.mfa_reset') + 1).toBe(
       AUDIT_ACTIONS.indexOf('ops.helper_updated'),
@@ -319,6 +322,44 @@ describe('AuditLog', () => {
     for (const label of Object.values({ ...addedEntities, ...secAuthEntities })) {
       expect(options.map((option) => option.textContent)).toContain(label);
     }
+  });
+
+  it('every backup and update action has a label', async () => {
+    // backup-update appends nine actions, last and in this order, each with its own label.
+    const backups = {
+      'ops.backup_place_changed': 'Backup place changed',
+      'ops.backup_started': 'Backup started',
+      'ops.recovery_sheet_started': 'Recovery Sheet made',
+      'ops.recovery_sheet_confirmed': 'Recovery Sheet confirmed',
+      'ops.recovery_sheet_checked': 'Recovery Sheet checked',
+      'ops.recovery_sheet_helper_copy': "Helper's copy printed",
+      'ops.restore_started': 'Restore started',
+      'ops.update_checked': 'Checked for updates',
+      'ops.update_failure_dismissed': 'Update problem dismissed',
+    };
+    const actions: Record<string, string | undefined> = ACTION_LABELS;
+    expect(AUDIT_ACTIONS.slice(-Object.keys(backups).length)).toEqual(Object.keys(backups));
+    for (const [action, label] of Object.entries(backups)) {
+      expect(actions[action], action).toBe(label);
+    }
+
+    // The log shows each one by its label.
+    const events = Object.keys(backups).map((action, index) =>
+      event(index + 1, {
+        action,
+        entityType: 'ops_settings',
+        entityId: 'backupPlace',
+        before: null,
+        after: null,
+      }),
+    );
+    fakeApi({ ...BASE, 'GET /api/audit': () => json(200, { events, nextBefore: null }) });
+    await renderSettings();
+    const rows = await screen.findAllByRole('listitem', EVENT_ROW);
+    expect(rows).toHaveLength(events.length);
+    Object.values(backups).forEach((label, index) => {
+      expect(within(rows[index] as HTMLElement).getByText(label)).toBeInTheDocument();
+    });
   });
 
   it('section order', async () => {

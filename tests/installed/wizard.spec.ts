@@ -15,7 +15,11 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { randomBytes } from 'node:crypto';
 import { join, win32 } from 'node:path';
 import { expect, test, type Download, type Page } from '@playwright/test';
-import { PRODUCT_NAME } from '../../apps/api/src/contract/index.ts';
+import {
+  PRODUCT_NAME,
+  STATUS_CHECKS,
+  type StatusCheckId,
+} from '../../apps/api/src/contract/index.ts';
 import { CHECK_LINES } from '../../apps/api/src/ops/probes.ts';
 import { manualKey, nextTotpCode } from '../../e2e/helpers/api.ts';
 
@@ -244,16 +248,24 @@ test.describe('the installed Rampart in a browser', () => {
     await expect(page).toHaveURL(`${at}/status`);
     await expect(page.getByRole('heading', { level: 1, name: 'Status' })).toBeVisible();
     const tiles = page.getByRole('list', { name: 'Checks' }).getByRole('listitem');
-    await expect(tiles).toHaveCount(3);
-    await expect(tiles.nth(0)).toHaveAccessibleName('GO Rampart is running');
+    // One tile per check, in the contract's order.
+    const tile = (id: StatusCheckId) => tiles.nth(STATUS_CHECKS.indexOf(id));
+    await expect(tiles).toHaveCount(STATUS_CHECKS.length);
+    // The backup, test, Recovery Sheet and update checks: wave 2 fills them in; until then
+    // each is — "Not checked yet", never a GO.
+    for (const later of ['backup', 'backup-test', 'recovery-sheet', 'updates'] as const) {
+      await expect(tile(later)).toHaveAttribute('data-state', 'na');
+      await expect(tile(later)).toHaveAccessibleName(/—.*Not checked yet/);
+    }
+    await expect(tile('running')).toHaveAccessibleName('GO Rampart is running');
     // The network is read from this PC: GO or NO GO, never — ("couldn't check").
-    const network = (await tiles.nth(1).getAttribute('data-state')) ?? '';
+    const network = (await tile('network').getAttribute('data-state')) ?? '';
     expect(['go', 'nogo']).toContain(network);
-    await expect(tiles.nth(1)).toHaveAccessibleName(
+    await expect(tile('network')).toHaveAccessibleName(
       network === 'go' ? `GO ${CHECK_LINES.network.go}` : `NO GO ${CHECK_LINES.network.nogo}`,
     );
     // The disk: never a GO this runner can't back (it has no BitLocker), and a — says why.
-    const disk = (await tiles.nth(2).getAttribute('data-state')) ?? '';
+    const disk = (await tile('disk-encrypted').getAttribute('data-state')) ?? '';
     expect(['nogo', 'na']).toContain(disk);
     const states = await tiles.evaluateAll((items) =>
       items.map((item) => item.getAttribute('data-state')),

@@ -3,6 +3,7 @@ import {
   STATUS_CHECKS,
   type StatusAnswer,
   type StatusCheck,
+  type StatusCheckId,
   type StatusResponse,
 } from '../contract';
 import { startMode } from '../security/installed-start';
@@ -47,7 +48,10 @@ export interface StatusLog {
 }
 
 /** What a todo says for each check that can be NO GO, and the "Show me how" steps it points to. */
-const TODOS: Record<PcCheckId, Omit<Extract<StatusAnswer, { kind: 'todo' }>, 'kind' | 'check'>> = {
+// stand-in for A4: only the PC checks have a todo yet; `answerFor` skips ids without one.
+const TODOS: Partial<
+  Record<StatusCheckId, Omit<Extract<StatusAnswer, { kind: 'todo' }>, 'kind' | 'check'>>
+> = {
   network: {
     title: 'Set this network to Private',
     text: 'Windows treats the network this computer is on as public, so the other computers in the shop can’t reach Rampart.',
@@ -63,9 +67,10 @@ const TODOS: Record<PcCheckId, Omit<Extract<StatusAnswer, { kind: 'todo' }>, 'ki
 /** The first NO GO in `STATUS_CHECKS` order as the one thing to do, or All OK. Never an —. */
 export function answerFor(checks: readonly StatusCheck[]): StatusAnswer {
   for (const id of STATUS_CHECKS) {
-    if (id === 'running') continue;
+    const todo = TODOS[id];
+    if (todo === undefined) continue;
     if (checks.some((check) => check.id === id && check.state === 'nogo')) {
-      return { kind: 'todo', check: id, ...TODOS[id] };
+      return { kind: 'todo', check: id, ...todo };
     }
   }
   return { kind: 'ok' };
@@ -76,6 +81,17 @@ const NOT_CHECKED_LINES: Record<PcCheckId, string> = {
   network: 'Not checked: only Rampart installed on a Windows computer checks this',
   'disk-encrypted': 'Not checked: only Rampart installed on a Windows computer checks this',
 };
+
+// stand-in for A4: the backup, test, Recovery Sheet and update checks aren't built yet, so each
+// is always — with this line, never a GO.
+export const NOT_CHECKED_YET_LINE = 'Not checked yet';
+type LaterCheckId = Exclude<StatusCheckId, 'running' | PcCheckId>;
+const notCheckedYet = (id: LaterCheckId): StatusCheck => ({
+  id,
+  state: 'na',
+  line: NOT_CHECKED_YET_LINE,
+  details: [],
+});
 
 function notChecked(why: string): PcChecks {
   const one = (id: PcCheckId): StatusCheck => ({
@@ -181,7 +197,16 @@ export function createStatusChecks({ config, machine, now }: StatusOptions): Sta
         line: 'Rampart is running',
         details: [`Answering since ${since}`],
       };
-      const checks = [running, pc.network, pc['disk-encrypted']];
+      // In STATUS_CHECKS order.
+      const checks = [
+        running,
+        notCheckedYet('backup'),
+        notCheckedYet('backup-test'),
+        notCheckedYet('recovery-sheet'),
+        pc.network,
+        pc['disk-encrypted'],
+        notCheckedYet('updates'),
+      ];
       const checkedAt = probed && last !== null ? new Date(last.startedAt).toISOString() : null;
       return { answer: answerFor(checks), checks, details: statusDetails(config, checkedAt, log) };
     },

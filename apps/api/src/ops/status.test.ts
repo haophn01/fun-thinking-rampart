@@ -12,7 +12,7 @@ import {
   type StatusResponse,
 } from '../contract';
 import { createHarness, type Client, type Harness, type HarnessOptions } from '../testing/harness';
-import { answerFor, createStatusChecks, type OpsMachine } from './status';
+import { NOT_CHECKED_YET_LINE, answerFor, createStatusChecks, type OpsMachine } from './status';
 
 const STATUS = '/api/ops/status';
 const FRESH = '/api/ops/status?fresh=true';
@@ -134,6 +134,14 @@ const checkOf = (status: StatusResponse, id: StatusCheck['id']) => {
 const statesOf = (status: StatusResponse) =>
   Object.fromEntries(status.checks.map((check) => [check.id, check.state]));
 
+// stand-in for A4: the four backup and update checks aren't built yet, so they are always —.
+const NOT_YET = {
+  backup: 'na',
+  'backup-test': 'na',
+  'recovery-sheet': 'na',
+  updates: 'na',
+} as const;
+
 const check = (id: StatusCheck['id'], state: StatusCheck['state']): StatusCheck => ({
   id,
   state,
@@ -167,6 +175,15 @@ describe('the status checks', () => {
     const { h, admin } = await world(pc.machine, { env: installedEnv(dataFolder()) });
     const todo = statusOf(await admin.get(STATUS));
     expect(todo.checks.map((one) => one.id)).toEqual([...STATUS_CHECKS]);
+    // stand-in for A4: a check not built yet is —, in plain words, never a GO.
+    for (const id of Object.keys(NOT_YET) as (keyof typeof NOT_YET)[]) {
+      expect(checkOf(todo, id), id).toEqual({
+        id,
+        state: 'na',
+        line: NOT_CHECKED_YET_LINE,
+        details: [],
+      });
+    }
     expect(todo.answer).toMatchObject({
       kind: 'todo',
       check: 'network',
@@ -181,11 +198,21 @@ describe('the status checks', () => {
 
     const ok = await after(h, admin, pc, pcSays('1', ['Private', 'DomainAuthenticated']));
     expect(ok.answer).toEqual({ kind: 'ok' });
-    expect(statesOf(ok)).toEqual({ running: 'go', network: 'go', 'disk-encrypted': 'go' });
+    expect(statesOf(ok)).toEqual({
+      ...NOT_YET,
+      running: 'go',
+      network: 'go',
+      'disk-encrypted': 'go',
+    });
 
     // A — is never the answer, even when nothing else is wrong.
     const unsure = await after(h, admin, pc, pcSays('0', []));
-    expect(statesOf(unsure)).toEqual({ running: 'go', network: 'na', 'disk-encrypted': 'na' });
+    expect(statesOf(unsure)).toEqual({
+      ...NOT_YET,
+      running: 'go',
+      network: 'na',
+      'disk-encrypted': 'na',
+    });
     expect(unsure.answer).toEqual({ kind: 'ok' });
 
     // Any signed-in user reads it, not only an admin.
@@ -206,6 +233,7 @@ describe('the status checks', () => {
       const { admin } = await world(pc.machine, { env });
       const status = statusOf(await admin.get(FRESH));
       expect(statesOf(status), name).toEqual({
+        ...NOT_YET,
         running: 'go',
         network: 'na',
         'disk-encrypted': 'na',
@@ -223,14 +251,24 @@ describe('the status checks', () => {
     const pc = fakePc(pcSays('1', ['Private']));
     const { h, admin } = await world(pc.machine, { env: installedEnv(dir) });
     const status = statusOf(await admin.get(STATUS));
-    expect(statesOf(status)).toEqual({ running: 'go', network: 'go', 'disk-encrypted': 'go' });
+    expect(statesOf(status)).toEqual({
+      ...NOT_YET,
+      running: 'go',
+      network: 'go',
+      'disk-encrypted': 'go',
+    });
     expect(pc.calls.map((call) => call.dataDir)).toEqual([loadConfig(installedEnv(dir)).dataDir]);
 
     // A probe that can't run is — for both, with plain words and no stack trace.
     const down = await after(h, admin, pc, () =>
       Promise.reject(new Error('spawn powershell.exe ENOENT')),
     );
-    expect(statesOf(down)).toEqual({ running: 'go', network: 'na', 'disk-encrypted': 'na' });
+    expect(statesOf(down)).toEqual({
+      ...NOT_YET,
+      running: 'go',
+      network: 'na',
+      'disk-encrypted': 'na',
+    });
     for (const id of ['network', 'disk-encrypted'] as const) {
       expect(checkOf(down, id).line).toMatch(/^Couldn.t check/);
       expect(checkOf(down, id).details.join('\n')).not.toMatch(/\n\s+at /);
@@ -313,7 +351,12 @@ describe('the status checks', () => {
     expect(signals[0]?.aborted).toBe(true);
     const status = settled as StatusResponse | null;
     if (status === null) throw new Error('the status did not answer at 15 s');
-    expect(statesOf(status)).toEqual({ running: 'go', network: 'na', 'disk-encrypted': 'na' });
+    expect(statesOf(status)).toEqual({
+      ...NOT_YET,
+      running: 'go',
+      network: 'na',
+      'disk-encrypted': 'na',
+    });
     for (const id of ['network', 'disk-encrypted'] as const) {
       expect(checkOf(status, id).line).toMatch(/^Couldn.t check/);
       expect(checkOf(status, id).details.join('\n')).toMatch(/15 s/);

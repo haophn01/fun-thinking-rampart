@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { eq } from 'drizzle-orm';
 import { recordAudit } from '../audit/record';
 import {
+  WIZARD_STEP_IDS,
   WIZARD_STEPS,
   opsSettingSchemas,
   type AuditAction,
@@ -9,18 +10,19 @@ import {
   type OpsSettingKey,
   type OpsSettingValue,
   type UpdateHelperRequest,
-  type WizardMarkableStep,
   type WizardResponse,
   type WizardStep,
+  type WizardStepId,
 } from '../contract';
 import { first, type AppDb, type AppTx } from '../db';
 import { opsSettings } from '../db/tables';
 import { AppError } from '../errors';
 
 // The ops api's settings (`ops_settings`, one JSON value per key) and what the routes do with
-// them: the shop's helper and the first-run wizard's progress. Every write runs inside the
-// caller's `writeTx` with its audit event (entity `ops_settings`, the key as its id, the whole
-// value before and after); a write that changes nothing writes nothing.
+// them: the shop's helper, the first-run wizard's progress, and the backup and update settings
+// the backup and restore routes keep through `readOpsSetting` and `writeOpsSetting`. Every write
+// runs inside the caller's `writeTx` with its audit event (entity `ops_settings`, the key as its
+// id, the whole value before and after); a write that changes nothing writes nothing.
 
 /** The app's database or the caller's `writeTx` transaction, for reading. */
 type Reader = Pick<AppDb, 'select'>;
@@ -86,11 +88,12 @@ export async function readOpsSetting<K extends OpsSettingKey>(
 }
 
 /**
- * Stores `value` under `key` and audits `action`, with the value as it read before (null when
- * unset or unreadable) and after. Returns false, writing nothing, when the stored value already
- * equals it (or nothing is stored and it is null).
+ * Stores `value` under `key` and audits `action` (entity `ops_settings`, the key as its id), with
+ * the value as it read before (null when unset or unreadable) and after. Returns false, writing
+ * nothing, when the stored value already equals it (or nothing is stored and it is null). Runs
+ * inside the caller's `writeTx`.
  */
-async function writeOpsSetting<K extends OpsSettingKey>(
+export async function writeOpsSetting<K extends OpsSettingKey>(
   tx: Writer,
   key: K,
   value: OpsSettingValue<K>,
@@ -185,18 +188,18 @@ export function wizardView(state: WizardState, installed: boolean): WizardRespon
 }
 
 /**
- * Marks `step` done, auditing `ops.wizard_step_done`; a step already done changes nothing. The
- * stored steps keep `WIZARD_STEPS` order. Returns the progress after.
+ * Marks `step` (any of `WIZARD_STEP_IDS`) done, auditing `ops.wizard_step_done`; a step already
+ * done changes nothing. The stored steps keep `WIZARD_STEP_IDS` order. Returns the progress after.
  */
 export async function markWizardStep(
   tx: Writer,
-  step: WizardMarkableStep,
+  step: WizardStepId,
   context: WriteContext,
 ): Promise<WizardState> {
   const state = await readWizard(tx, context.log);
   if (state.done.includes(step)) return state;
   const next: WizardState = {
-    done: WIZARD_STEPS.filter((id) => id === step || state.done.includes(id)),
+    done: WIZARD_STEP_IDS.filter((id) => id === step || state.done.includes(id)),
     finishedAt: state.finishedAt,
   };
   await writeOpsSetting(tx, 'wizard', next, 'ops.wizard_step_done', context);

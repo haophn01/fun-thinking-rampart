@@ -15,6 +15,14 @@ import {
 } from '../contract';
 import { openPgDb, writeTx, type AppDb, type AppTx, type PgHandle } from '../db';
 import { auditEvent } from '../db/tables';
+import type {
+  EngineAnswer,
+  EngineRequest,
+  EngineRunOptions,
+  OpsRunners,
+  RestoreTaskStart,
+  UpdateFeedAnswer,
+} from '../ops/runners';
 import type { OpsMachine } from '../ops/status';
 import type { DerivedKeys } from '../security/secrets';
 import { ADMIN, HARNESS_SECRET_KEY, type Clock, type SeedFileVersion } from './fixtures';
@@ -88,6 +96,8 @@ export interface Harness {
   logs: Record<string, unknown>[];
   /** The keys the app seals MFA secrets and recovery codes with. */
   keys: DerivedKeys;
+  /** The app's backup engine, restore task and update feed: fakes that record their calls. */
+  ops: FakeOps;
   /** A client with no session. */
   client(): Client;
   /**
@@ -172,6 +182,101 @@ export interface HarnessOptions {
    * that isn't Windows, so no suite runs the real probe by accident.
    */
   machine?: OpsMachine;
+  /**
+   * The backup engine, restore task and update feed the app gets (kept by `reopen`). Omitted, a
+   * fresh `createFakeOps()`: nothing outside the app ever runs, and the schedule is off.
+   */
+  ops?: FakeOps;
+}
+
+/** How the fake engine answers one command. */
+export type FakeEngineHandler = (
+  request: EngineRequest,
+  options: EngineRunOptions,
+) => EngineAnswer | Promise<EngineAnswer>;
+
+/**
+ * Stand-ins for what the ops api runs outside itself (`deps.ops`). Each records its calls, and
+ * answers as its `answer…` setter says. The engine keeps the real runner's one-at-a-time rule: a
+ * command while one is unanswered is `busy`, and isn't recorded. The schedule is off.
+ */
+export interface FakeOps {
+  runners: OpsRunners;
+  /** Each engine command that ran, in order (a restore's secret included). */
+  engineCalls: EngineRequest[];
+  /** How many times the restore task was started. */
+  restoreTaskStarts: number;
+  /** The installed version each update check compared with, in order. */
+  feedChecks: (string | null)[];
+  /** The engine's answers from now on; by default every command is `not_set_up`. */
+  answerEngine(handler: FakeEngineHandler): void;
+  /** The restore task's answer from now on; by default it starts. */
+  answerRestoreTask(answer: RestoreTaskStart): void;
+  /** The update feed's answer from now on; by default `unavailable`. */
+  answerFeed(answer: UpdateFeedAnswer): void;
+}
+
+/** A fresh set of fakes for one harness (and its restarts). */
+export function createFakeOps(): FakeOps {
+  let engine: FakeEngineHandler = (request) => ({
+    ok: false,
+    command: request.command,
+    code: 'not_set_up',
+    message: 'The harness has no backup engine.',
+  });
+  let task: RestoreTaskStart = { ok: true };
+  let feed: UpdateFeedAnswer = { state: 'unavailable', latest: null, url: null };
+  let running: EngineRequest['command'] | null = null;
+  const fake: FakeOps = {
+    engineCalls: [],
+    restoreTaskStarts: 0,
+    feedChecks: [],
+    answerEngine: (handler) => {
+      engine = handler;
+    },
+    answerRestoreTask: (answer) => {
+      task = answer;
+    },
+    answerFeed: (answer) => {
+      feed = answer;
+    },
+    runners: {
+      scheduler: false,
+      engine: {
+        running: () => running,
+        async run<R extends EngineRequest>(request: R, options: EngineRunOptions = {}) {
+          if (running !== null) {
+            return {
+              ok: false,
+              command: request.command,
+              code: 'busy',
+              message: 'Rampart is already working on a backup. Try again when it’s done.',
+            };
+          }
+          running = request.command;
+          fake.engineCalls.push(request);
+          try {
+            return (await engine(request, options)) as EngineAnswer<R['command']>;
+          } finally {
+            running = null;
+          }
+        },
+      },
+      restoreTask: {
+        start() {
+          fake.restoreTaskStarts += 1;
+          return Promise.resolve(task);
+        },
+      },
+      updateFeed: {
+        check(installed) {
+          fake.feedChecks.push(installed);
+          return Promise.resolve(feed);
+        },
+      },
+    },
+  };
+  return fake;
 }
 
 /** The name header the upload protocol uses (K2's `FILE_NAME_HEADER`). */
@@ -201,6 +306,7 @@ function cookieFrom(
 interface Shared {
   base: HarnessDb;
   machine: OpsMachine;
+  ops: FakeOps;
   /** Harnesses on this database not yet closed. */
   open: number;
 }
@@ -241,7 +347,16 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
     ...(options.store === undefined ? {} : { store: options.store }),
     secretKeyHex,
   });
-  return harnessOn({ base, open: 0, machine: options.machine ?? NO_PROBE }, base.handle, env);
+  return harnessOn(
+    {
+      base,
+      open: 0,
+      machine: options.machine ?? NO_PROBE,
+      ops: options.ops ?? createFakeOps(),
+    },
+    base.handle,
+    env,
+  );
 }
 
 /** A new app, with its own logs, on `handle` (a pool on the shared database). */
@@ -257,6 +372,7 @@ function harnessOn(shared: Shared, handle: PgHandle, env: Record<string, string>
     config,
     db: handle.db,
     machine: shared.machine,
+    ops: shared.ops.runners,
     now: () => clock.now(),
     secretKey: base.secretKey,
     store,
@@ -418,6 +534,7 @@ function harnessOn(shared: Shared, handle: PgHandle, env: Record<string, string>
     clock,
     logs,
     keys,
+    ops: shared.ops,
     client,
     setupAdmin,
     signIn,

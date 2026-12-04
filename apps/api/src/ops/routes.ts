@@ -17,6 +17,8 @@ import { AppError } from '../errors';
 import { respond } from '../respond';
 import type { ApiDeps } from '../routes';
 import { attachmentDisposition } from '../uploads/upload';
+import { registerBackupRoutes } from './backup-routes';
+import { registerRestoreRoutes } from './restore-routes';
 import {
   finishWizard,
   markWizardStep,
@@ -72,7 +74,7 @@ function sendDownload(reply: FastifyReply, text: string, fileName: string, conte
 /**
  * The ops api (`/api/ops/*`), registered inside the session guard: Get help for anyone, signed
  * out too; the helper and the first-run wizard for admins; the status page and the trust files
- * for any signed-in user.
+ * for any signed-in user; then the backup routes and the restore and update routes.
  */
 export function registerOpsRoutes(app: FastifyInstance, deps: ApiDeps): void {
   const status = createStatusChecks({ config: deps.config, machine: deps.machine, now: deps.now });
@@ -134,4 +136,7 @@ export function registerOpsRoutes(app: FastifyInstance, deps: ApiDeps): void {
     const ready = readyTrust(deps, request);
     return sendDownload(reply, ready.pem, ready.otherFile, ROOT_CONTENT_TYPE);
   });
+
+  registerBackupRoutes(app, deps);
+  registerRestoreRoutes(app, deps);
 }

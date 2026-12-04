@@ -2,16 +2,55 @@ import { describe, expect, it } from 'vitest';
 import {
   AUDIT_ACTIONS,
   AUDIT_ENTITY_TYPES,
+  BACKUP_PLACE_REFUSALS,
+  ENGINE_COMMANDS,
+  ENGINE_ERROR_CODES,
   ERROR_CODES,
   ERROR_STATUS,
+  HELPER_COPY_NOTE,
   PLAIN_WORDS_BANNED,
   PROJECT_HELP_LINKS,
   STATUS_CHECKS,
+  STATUS_LINKS,
   STEPS_IDS,
   TRUST_ROOT_URL,
   TRUST_WINDOWS_URL,
+  UPDATE_FEED_URL,
   WIZARD_MARKABLE_STEPS,
+  WIZARD_STEP_IDS,
   WIZARD_STEPS,
+  backupFileNameSchema,
+  backupHeaderSchema,
+  backupKdfSchema,
+  backupListEntrySchema,
+  backupPlaceUnusableDetailsSchema,
+  backupPlacesResponseSchema,
+  backupRunResponseSchema,
+  backupSlotSchema,
+  backupsResponseSchema,
+  engineProgressSchema,
+  engineResultLineSchema,
+  engineResultSchemas,
+  engineSecretSchema,
+  engineStateSchema,
+  recoverySheetCheckRequestSchema,
+  recoverySheetConfirmRequestSchema,
+  recoverySheetCreatedSchema,
+  recoverySheetStateSchema,
+  recoveryWordsWrongDetailsSchema,
+  restoreListQuerySchema,
+  restoreListResponseSchema,
+  restoreRequestSchema,
+  restoreResultFileSchema,
+  restoreStartedResponseSchema,
+  restoreStateResponseSchema,
+  saveBackupPlaceRequestSchema,
+  setupRestoreResponseSchema,
+  stagedRestoreSchema,
+  statusActionSchema,
+  updateCheckResponseSchema,
+  updateDismissResponseSchema,
+  updateResultFileSchema,
   bannedWordsIn,
   helpResponseSchema,
   helperResponseSchema,
@@ -28,6 +67,11 @@ import {
 } from './index';
 
 const SHA256 = 'ab'.repeat(32);
+const AT = '2026-12-03T10:15:00.000Z';
+const BACKUP_ID = '6f1c1e2a-3b4c-4d5e-8f60-718293a4b5c6';
+const INSTALL_ID = '0a1b2c3d-4e5f-4a6b-9c7d-8e9f0a1b2c3d';
+const SHEET_ID = '11111111-2222-4333-8444-555555555555';
+const FILE = 'Rampart-backup-20261203T101500Z.rampart';
 const HELPER = { name: 'Dana Ruiz', phone: '+1 (555) 010-2000', email: 'dana@example.com' };
 
 describe('the ops contract', () => {
@@ -51,18 +95,21 @@ describe('the ops contract', () => {
     ]);
     expect(WIZARD_STEPS).toEqual(['account', 'two-step', 'helper', 'trust']);
     expect(WIZARD_MARKABLE_STEPS).toEqual(['helper', 'trust']);
-    expect(STATUS_CHECKS).toEqual(['running', 'network', 'disk-encrypted']);
-    expect(STEPS_IDS).toEqual(['network-private', 'bitlocker-on']);
+    // The installer's checks and steps keep their order among the backup sprint's.
+    expect(
+      STATUS_CHECKS.filter((id) => ['running', 'network', 'disk-encrypted'].includes(id)),
+    ).toEqual(['running', 'network', 'disk-encrypted']);
+    expect(STEPS_IDS.slice(0, 2)).toEqual(['network-private', 'bitlocker-on']);
     expect(PROJECT_HELP_LINKS).toEqual([]);
     expect([TRUST_WINDOWS_URL, TRUST_ROOT_URL]).toEqual([
       '/api/ops/trust/windows',
       '/api/ops/trust/root.crt',
     ]);
 
-    // The two error codes and the audit names the ops api adds.
-    expect(ERROR_CODES.slice(-2)).toEqual(['wizard_incomplete', 'trust_unavailable']);
+    // The two error codes and the audit names the ops api adds (the backup sprint's come after).
+    expect(ERROR_CODES.slice(-12, -10)).toEqual(['wizard_incomplete', 'trust_unavailable']);
     expect([ERROR_STATUS.wizard_incomplete, ERROR_STATUS.trust_unavailable]).toEqual([409, 404]);
-    expect(AUDIT_ACTIONS.slice(-3)).toEqual([
+    expect(AUDIT_ACTIONS.slice(-12, -9)).toEqual([
       'ops.helper_updated',
       'ops.wizard_step_done',
       'ops.wizard_finished',
@@ -140,7 +187,7 @@ describe('the ops contract', () => {
     };
     expect(statusCheckSchema.parse(network)).toEqual(network);
     expect(statusCheckSchema.safeParse({ ...network, state: 'maybe' }).success).toBe(false);
-    expect(statusCheckSchema.safeParse({ ...network, id: 'backup' }).success).toBe(false);
+    expect(statusCheckSchema.safeParse({ ...network, id: 'printer' }).success).toBe(false);
     const todo = {
       kind: 'todo',
       check: 'network',
@@ -192,6 +239,505 @@ describe('the ops contract', () => {
       false,
     );
     expect(trustResponseSchema.safeParse({ ...trust, names: [] }).success).toBe(false);
+  });
+
+  it('the backup, restore and update shapes', () => {
+    // The engine's words, and the wizard's six ids beside its four steps.
+    expect(ENGINE_ERROR_CODES).toEqual([
+      'not_set_up',
+      'place_unreachable',
+      'place_full',
+      'database_unreachable',
+      'busy',
+      'unlock_failed',
+      'lock_unreadable',
+      'backup_damaged',
+      'newer_version',
+      'not_found',
+      'internal',
+    ]);
+    expect(ENGINE_COMMANDS).toEqual(['run', 'test', 'relock', 'list', 'stage-restore']);
+    expect(WIZARD_STEP_IDS).toEqual([
+      'account',
+      'two-step',
+      'helper',
+      'backup-place',
+      'recovery-sheet',
+      'trust',
+    ]);
+    expect(UPDATE_FEED_URL).toBeNull();
+    expect(HELPER_COPY_NOTE).toBe(
+      'Your helper can now open your backups. Name them in your SSP as someone with access to your backups.',
+    );
+
+    // The new error codes, last and in order, each with its status.
+    expect(Object.fromEntries(ERROR_CODES.slice(-10).map((c) => [c, ERROR_STATUS[c]]))).toEqual({
+      backup_place_unusable: 400,
+      backups_not_ready: 409,
+      backup_busy: 409,
+      backup_not_found: 404,
+      recovery_words_wrong: 400,
+      recovery_sheet_not_pending: 409,
+      restore_unlock_failed: 400,
+      restore_newer_version: 409,
+      restore_unavailable: 404,
+      restore_task_failed: 500,
+    });
+    expect(AUDIT_ACTIONS.slice(-9)).toEqual([
+      'ops.backup_place_changed',
+      'ops.backup_started',
+      'ops.recovery_sheet_started',
+      'ops.recovery_sheet_confirmed',
+      'ops.recovery_sheet_checked',
+      'ops.recovery_sheet_helper_copy',
+      'ops.restore_started',
+      'ops.update_checked',
+      'ops.update_failure_dismissed',
+    ]);
+
+    // A backup's header: the fixed part and its two slots, each with scrypt settings in bounds.
+    const kdf = { name: 'scrypt', N: 131072, r: 8, p: 1, salt: 'cd'.repeat(16) };
+    const fixed = {
+      backupId: BACKUP_ID,
+      installId: INSTALL_ID,
+      createdAt: AT,
+      kind: 'daily',
+      rampartVersion: '1.0.0',
+      schema: { applied: 3, hash: SHA256 },
+      cipher: 'aes-256-gcm',
+      chunkBytes: 1048576,
+      noncePrefix: 'ef'.repeat(8),
+    };
+    const sheetSlot = {
+      method: 'sheet',
+      id: SHEET_ID,
+      kdf,
+      nonce: '01'.repeat(12),
+      wrapped: '02'.repeat(48),
+    };
+    const passwordSlot = { ...sheetSlot, method: 'password', id: '0123456789abcdef' };
+    const header = { format: 1, fixed, slots: [sheetSlot, passwordSlot] };
+    expect(backupHeaderSchema.parse(header)).toEqual(header);
+    for (const N of [2 ** 14, 2 ** 20]) {
+      expect(backupKdfSchema.safeParse({ ...kdf, N }).success, String(N)).toBe(true);
+    }
+    for (const bad of [
+      { N: 2 ** 21 },
+      { N: 2 ** 13 },
+      { N: 131071 },
+      { r: 0 },
+      { r: 33 },
+      { p: 17 },
+      { salt: 'cd'.repeat(15) },
+      { name: 'argon2id' },
+    ]) {
+      expect(backupKdfSchema.safeParse({ ...kdf, ...bad }).success, JSON.stringify(bad)).toBe(
+        false,
+      );
+      expect(
+        backupSlotSchema.safeParse({ ...sheetSlot, kdf: { ...kdf, ...bad } }).success,
+        JSON.stringify(bad),
+      ).toBe(false);
+    }
+    expect(backupSlotSchema.safeParse({ ...sheetSlot, id: '0123456789abcdef' }).success).toBe(
+      false,
+    );
+    expect(backupSlotSchema.safeParse({ ...passwordSlot, id: SHEET_ID }).success).toBe(false);
+    expect(backupSlotSchema.safeParse({ ...sheetSlot, wrapped: '02'.repeat(47) }).success).toBe(
+      false,
+    );
+    expect(backupHeaderSchema.safeParse({ ...header, format: 2 }).success).toBe(false);
+    expect(
+      backupHeaderSchema.safeParse({ ...header, fixed: { ...fixed, kind: 'weekly' } }).success,
+    ).toBe(false);
+
+    // The file name, and one backup as listBackups reads it from its header.
+    expect(backupFileNameSchema.parse(FILE)).toBe(FILE);
+    for (const name of [
+      'Rampart-backup-20261203T101500Z.rampart.partial',
+      '..\\Rampart-backup-20261203T101500Z.rampart',
+      'Rampart-backup-2026-12-03.rampart',
+      'rampart-backup-20261203T101500Z.rampart',
+    ]) {
+      expect(backupFileNameSchema.safeParse(name).success, name).toBe(false);
+    }
+    const listed = {
+      fileName: FILE,
+      backupId: BACKUP_ID,
+      installId: INSTALL_ID,
+      createdAt: AT,
+      kind: 'manual',
+      rampartVersion: '1.0.0',
+      bytes: 4096 + 1024,
+      sheetCurrent: true,
+      opensHere: true,
+      damaged: false,
+    };
+    const damaged = {
+      ...listed,
+      backupId: null,
+      installId: null,
+      createdAt: null,
+      kind: null,
+      rampartVersion: null,
+      sheetCurrent: false,
+      opensHere: false,
+      damaged: true,
+    };
+    expect(backupListEntrySchema.parse(listed)).toEqual(listed);
+    expect(backupListEntrySchema.parse(damaged)).toEqual(damaged);
+    expect(backupListEntrySchema.safeParse({ ...listed, bytes: -1 }).success).toBe(false);
+
+    // The engine's state file: every field, and each part empty.
+    const state = {
+      schema: 1,
+      lastBackup: {
+        at: AT,
+        outcome: 'ok',
+        kind: 'daily',
+        file: FILE,
+        bytes: 5120,
+        code: null,
+        message: null,
+      },
+      lastGood: { at: AT, file: FILE, backupId: BACKUP_ID },
+      lastTest: { at: AT, outcome: 'ok', backupId: BACKUP_ID, code: null, message: null },
+      lastGoodTest: { at: AT, backupId: BACKUP_ID },
+      relock: { at: AT, outcome: 'ok', pending: 0 },
+    };
+    expect(engineStateSchema.parse(state)).toEqual(state);
+    const empty = {
+      schema: 1,
+      lastBackup: null,
+      lastGood: null,
+      lastTest: null,
+      lastGoodTest: null,
+      relock: null,
+    };
+    expect(engineStateSchema.parse(empty)).toEqual(empty);
+    const failed = {
+      at: AT,
+      outcome: 'failed',
+      kind: 'daily',
+      file: null,
+      bytes: null,
+      code: 'place_full',
+      message: 'The backup drive is full.',
+    };
+    expect(engineStateSchema.parse({ ...state, lastBackup: failed }).lastBackup).toEqual(failed);
+    for (const bad of [
+      { ...state, schema: 2 },
+      { ...state, lastBackup: { ...state.lastBackup, outcome: 'maybe' } },
+      { ...state, lastTest: { ...state.lastTest, outcome: 'skipped' } },
+      { ...state, relock: { ...state.relock, outcome: 'partly' } },
+      { ...state, lastBackup: { ...failed, code: null } },
+      { ...state, lastBackup: { ...state.lastBackup, file: null } },
+      { ...state, lastBackup: { ...failed, code: 'gone' } },
+      { ...state, lastGood: { ...state.lastGood, file: 'notes.txt' } },
+      { ...state, relock: { ...state.relock, pending: -1 } },
+    ]) {
+      expect(engineStateSchema.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+    }
+
+    // The engine's last line: an answer, or a code from its list, never anything else.
+    const ran = {
+      ok: true,
+      command: 'run',
+      result: { file: FILE, backupId: BACKUP_ID, bytes: 5120 },
+    };
+    expect(engineResultLineSchema.parse(ran)).toEqual(ran);
+    expect(engineResultSchemas.run.parse(ran.result)).toEqual(ran.result);
+    const refused = { ok: false, command: 'run', code: 'busy', message: 'Already running.' };
+    expect(engineResultLineSchema.parse(refused)).toEqual(refused);
+    for (const bad of [
+      { ...refused, code: 'oops' },
+      { ...refused, message: '' },
+      { ...ran, command: 'format' },
+      { ok: 'yes', command: 'run', result: {} },
+    ]) {
+      expect(engineResultLineSchema.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+    }
+    const results = {
+      test: { backupId: BACKUP_ID, tables: 31, files: 4 },
+      relock: { relocked: 2, current: 12, pending: 0 },
+      list: { backups: [listed, damaged] },
+      'stage-restore': { backupId: BACKUP_ID, rampartVersion: '1.0.0', stagedAt: AT },
+    };
+    for (const [command, result] of Object.entries(results)) {
+      const schema = engineResultSchemas[command as keyof typeof engineResultSchemas];
+      expect(schema.parse(result), command).toEqual(result);
+    }
+    expect(engineProgressSchema.parse({ phase: 'unlocked' })).toEqual({ phase: 'unlocked' });
+    expect(engineProgressSchema.safeParse({ phase: '' }).success).toBe(false);
+
+    // The secret the engine reads on stdin, and the restore request that carries it.
+    const words = ['acid', 'bloom', 'cable', 'drum', 'eagle', 'fable'];
+    for (const unlock of [
+      { method: 'sheet', words },
+      { method: 'password', password: 'ABCD-EFGH-JKMN-PQRS-TVWX-YZ01-2345-6789' },
+      { method: 'this-computer' },
+    ]) {
+      expect(engineSecretSchema.parse(unlock)).toEqual(unlock);
+      expect(restoreRequestSchema.parse({ file: FILE, unlock })).toEqual({ file: FILE, unlock });
+    }
+    expect(engineSecretSchema.safeParse({ method: 'sheet', words: words.slice(1) }).success).toBe(
+      false,
+    );
+    expect(
+      restoreRequestSchema.safeParse({ file: `..\\${FILE}`, unlock: { method: 'this-computer' } })
+        .success,
+    ).toBe(false);
+
+    // The staged restore, and the two result files the app reads after a restart.
+    // `schema` is the backup's migrations, as in its manifest: the file has no version key.
+    const staged = {
+      backupId: BACKUP_ID,
+      createdAt: AT,
+      rampartVersion: '1.0.0',
+      schema: { applied: 3, hash: SHA256 },
+      tables: { assessment: 1, audit_event: 40, 'public.policy': 2 },
+      files: [{ sha256: SHA256, bytes: 12 }],
+      stagedAt: AT,
+      unlockedWith: 'sheet',
+    };
+    expect(stagedRestoreSchema.parse(staged)).toEqual(staged);
+    expect(stagedRestoreSchema.safeParse({ ...staged, schema: 1 }).success).toBe(false);
+    expect(stagedRestoreSchema.safeParse({ ...staged, tables: { 'a.b.c': 1 } }).success).toBe(
+      false,
+    );
+    expect(stagedRestoreSchema.safeParse({ ...staged, unlockedWith: 'guess' }).success).toBe(false);
+    expect(stagedRestoreSchema.safeParse({ ...staged, tables: { x: -1 } }).success).toBe(false);
+    for (const outcome of ['restored', 'rolled-back', 'refused']) {
+      const result = { schema: 1, outcome, backupId: BACKUP_ID, at: AT, message: 'Done.' };
+      expect(restoreResultFileSchema.parse(result)).toEqual(result);
+    }
+    expect(
+      restoreResultFileSchema.safeParse({
+        schema: 1,
+        outcome: 'half',
+        backupId: null,
+        at: AT,
+        message: 'x',
+      }).success,
+    ).toBe(false);
+    const updated = {
+      schema: 1,
+      outcome: 'updated',
+      from: '1.0.0',
+      to: '1.1.0',
+      at: AT,
+      reason: null,
+      backup: FILE,
+    };
+    expect(updateResultFileSchema.parse(updated)).toEqual(updated);
+    const rolledBack = { ...updated, outcome: 'rolled-back', reason: 'It didn’t start.' };
+    expect(updateResultFileSchema.parse(rolledBack)).toEqual(rolledBack);
+    expect(updateResultFileSchema.safeParse({ ...updated, outcome: 'failed' }).success).toBe(false);
+
+    // The four new settings.
+    const place = { kind: 'usb', path: 'E:\\Rampart backups', savedAt: AT };
+    expect(opsSettingSchemas.backupPlace.parse(place)).toEqual(place);
+    expect(
+      opsSettingSchemas.backupPlace.parse({ ...place, kind: 'network', path: '\\\\nas\\backups' }),
+    ).toEqual({ ...place, kind: 'network', path: '\\\\nas\\backups' });
+    expect(opsSettingSchemas.backupPlace.safeParse({ ...place, kind: 'cloud' }).success).toBe(
+      false,
+    );
+    expect(
+      opsSettingSchemas.backupPlace.safeParse({ ...place, path: `E:\\${'a'.repeat(198)}` }).success,
+    ).toBe(false);
+    const sheet = { sheetId: SHEET_ID, confirmedAt: AT, checkedAt: AT, helperCopyAt: null };
+    expect(opsSettingSchemas.recoverySheet.parse(sheet)).toEqual(sheet);
+    expect(opsSettingSchemas.recoverySheet.safeParse({ ...sheet, sheetId: 'x' }).success).toBe(
+      false,
+    );
+    const check = {
+      checkedAt: AT,
+      state: 'available',
+      latest: '1.1.0',
+      url: 'https://github.com/rampart/releases/tag/v1.1.0',
+    };
+    expect(opsSettingSchemas.updateCheck.parse(check)).toEqual(check);
+    expect(
+      opsSettingSchemas.updateCheck.safeParse({ ...check, url: 'http://example.com' }).success,
+    ).toBe(false);
+    expect(opsSettingSchemas.updateDismissed.parse({ at: AT, resultAt: AT })).toEqual({
+      at: AT,
+      resultAt: AT,
+    });
+
+    // The routes' shapes.
+    const backups = {
+      available: true,
+      place,
+      placeReachable: true,
+      running: null,
+      lastBackup: state.lastBackup,
+      lastGood: state.lastGood,
+      lastTest: state.lastTest,
+      backups: [listed],
+    };
+    expect(backupsResponseSchema.parse(backups)).toEqual(backups);
+    expect(backupsResponseSchema.parse({ available: false })).toEqual({ available: false });
+    const drive = {
+      root: 'E:\\',
+      label: 'BACKUP',
+      kind: 'usb',
+      freeBytes: 10,
+      totalBytes: 20,
+    };
+    expect(backupPlacesResponseSchema.parse({ drives: [drive] })).toEqual({ drives: [drive] });
+    expect(
+      backupPlacesResponseSchema.safeParse({ drives: [{ ...drive, kind: 'cd' }] }).success,
+    ).toBe(false);
+    expect(saveBackupPlaceRequestSchema.parse({ kind: 'folder', path: 'F:\\x' })).toEqual({
+      kind: 'folder',
+      path: 'F:\\x',
+    });
+    expect(
+      saveBackupPlaceRequestSchema.safeParse({ kind: 'folder', path: 'F:\\x', extra: 1 }).success,
+    ).toBe(false);
+    for (const reason of BACKUP_PLACE_REFUSALS) {
+      expect(backupPlaceUnusableDetailsSchema.parse({ reason })).toEqual({ reason });
+    }
+    expect(BACKUP_PLACE_REFUSALS).toEqual([
+      'invalid',
+      'too_long',
+      'inside_rampart',
+      'same_disk',
+      'not_found',
+      'not_writable',
+    ]);
+    expect(backupRunResponseSchema.parse({ running: 'run' })).toEqual({ running: 'run' });
+    const sheetState = {
+      state: 'active',
+      activeSince: AT,
+      checkedAt: AT,
+      checkDue: false,
+      checkPosition: 4,
+      helperCopyAt: null,
+    };
+    expect(recoverySheetStateSchema.parse(sheetState)).toEqual(sheetState);
+    expect(recoverySheetStateSchema.safeParse({ ...sheetState, checkPosition: 7 }).success).toBe(
+      false,
+    );
+    expect(recoverySheetStateSchema.safeParse({ ...sheetState, words }).success).toBe(false);
+    const created = {
+      sheetId: SHEET_ID,
+      words,
+      qr: { path: 'M0 0h1v1H0z', size: 29 },
+      confirm: [2, 5],
+    };
+    expect(recoverySheetCreatedSchema.parse(created)).toEqual(created);
+    for (const confirm of [[2, 2], [5, 2], [0, 3], [3, 7], [1]]) {
+      expect(
+        recoverySheetCreatedSchema.safeParse({ ...created, confirm }).success,
+        JSON.stringify(confirm),
+      ).toBe(false);
+    }
+    const confirmBody = { sheetId: SHEET_ID, words: { '2': 'bloom', '5': 'eagle' } };
+    expect(recoverySheetConfirmRequestSchema.parse(confirmBody)).toEqual(confirmBody);
+    for (const typed of [
+      { '2': 'bloom' },
+      { '2': 'a', '5': 'b', '6': 'c' },
+      { '7': 'a', '2': 'b' },
+    ]) {
+      expect(
+        recoverySheetConfirmRequestSchema.safeParse({ ...confirmBody, words: typed }).success,
+        JSON.stringify(typed),
+      ).toBe(false);
+    }
+    expect(recoveryWordsWrongDetailsSchema.parse({ positions: [5] })).toEqual({ positions: [5] });
+    expect(recoverySheetCheckRequestSchema.parse({ position: 3, word: 'cable' })).toEqual({
+      position: 3,
+      word: 'cable',
+    });
+    expect(recoverySheetCheckRequestSchema.safeParse({ position: 0, word: 'x' }).success).toBe(
+      false,
+    );
+    const restoreList = { available: true, place: 'E:\\Rampart backups', backups: [listed] };
+    expect(restoreListResponseSchema.parse(restoreList)).toEqual(restoreList);
+    expect(restoreListQuerySchema.parse({ place: 'E:\\x' })).toEqual({ place: 'E:\\x' });
+    expect(restoreStartedResponseSchema.parse({ state: 'staging' })).toEqual({ state: 'staging' });
+    for (const state of [
+      'idle',
+      'staging',
+      'applying',
+      'restored',
+      'rolled-back',
+      'refused',
+      'failed',
+    ]) {
+      expect(restoreStateResponseSchema.parse({ state, at: null, message: null }).state).toBe(
+        state,
+      );
+    }
+    expect(
+      restoreStateResponseSchema.safeParse({ state: 'done', at: null, message: null }).success,
+    ).toBe(false);
+    const setupRestore = { available: true, drives: [drive], backups: [listed] };
+    expect(setupRestoreResponseSchema.parse(setupRestore)).toEqual(setupRestore);
+    for (const state of ['up-to-date', 'available', 'offline', 'unavailable']) {
+      const answer = { state, installed: '1.0.0', latest: null, url: null, checkedAt: AT };
+      expect(updateCheckResponseSchema.parse(answer)).toEqual(answer);
+    }
+    expect(
+      updateCheckResponseSchema.safeParse({
+        state: 'newer',
+        installed: null,
+        latest: null,
+        url: null,
+        checkedAt: AT,
+      }).success,
+    ).toBe(false);
+    expect(updateDismissResponseSchema.parse({ at: AT, resultAt: null })).toEqual({
+      at: AT,
+      resultAt: null,
+    });
+  });
+
+  it('the status checks and actions for backups and updates', () => {
+    expect(STATUS_CHECKS).toEqual([
+      'running',
+      'backup',
+      'backup-test',
+      'recovery-sheet',
+      'network',
+      'disk-encrypted',
+      'updates',
+    ]);
+    expect(STEPS_IDS).toEqual([
+      'network-private',
+      'bitlocker-on',
+      'backup-drive',
+      'update-install',
+      'update-failed',
+    ]);
+    expect(STATUS_LINKS).toEqual(['/backups', '/backups/recovery-sheet', '/backups/check']);
+    // The wizard keeps its four steps until its screens for the other two exist.
+    expect(WIZARD_STEPS).toEqual(['account', 'two-step', 'helper', 'trust']);
+
+    // Both kinds of action, on any check.
+    const steps = { kind: 'steps', steps: 'backup-drive', label: 'Show me how' };
+    const link = { kind: 'link', to: '/backups/check', label: 'Check your Recovery Sheet' };
+    for (const action of [steps, link]) {
+      expect(statusActionSchema.parse(action)).toEqual(action);
+      const todo = { kind: 'todo', check: 'backup', title: 'Back up', text: 'Now.', action };
+      expect(statusAnswerSchema.parse(todo)).toEqual(todo);
+    }
+    for (const bad of [
+      { ...link, to: '/settings' },
+      { ...link, to: 'https://example.com/backups' },
+      { ...steps, steps: 'reboot' },
+      { kind: 'button', label: 'Go' },
+    ]) {
+      expect(statusActionSchema.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+    }
+    for (const id of STATUS_CHECKS) {
+      expect(statusCheckSchema.safeParse({ id, state: 'na', line: 'x', details: [] }).success).toBe(
+        true,
+      );
+    }
   });
 
   it('banned words are found as whole words, in any case', () => {
