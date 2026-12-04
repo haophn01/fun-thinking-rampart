@@ -270,9 +270,10 @@ describe('the sheet counts only once its words are typed back', () => {
       helperCopyAt: null,
     });
     await engineRan(h, 2);
+    // The first backup with the sheet starts the daily schedule: it is `daily`, never `manual`.
     expect(h.ops.engineCalls).toEqual([
       { command: 'relock' },
-      { command: 'run', reason: 'manual' },
+      { command: 'run', reason: 'daily' },
     ]);
     // The harness's engine answers not_set_up: the log says so, by its code, for the IT helper.
     await waitUntil(() => h.logs.some((line) => line.msg === 'backup with the new sheet not made'));

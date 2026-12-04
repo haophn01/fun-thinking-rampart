@@ -355,14 +355,15 @@ export function createBackupGate(
 }
 
 /**
- * After a new sheet is confirmed: re-lock the backups to it, then back up with it. The engine's code
- * is logged as `engineCode`: the logger redacts every `code` (a TOTP code is one).
+ * After a new sheet is confirmed: re-lock the backups to it, then back up with it. That backup is
+ * `daily`: it starts the daily schedule, and nobody clicked Back up now (`manual`). The engine's
+ * code is logged as `engineCode`: the logger redacts every `code` (a TOTP code is one).
  */
 export async function relockThenBackUp(gate: BackupGate, log: BackupsLog): Promise<void> {
   const relocked = await gate.relock();
   if (relocked.ok) log.info({ result: relocked.result }, 'backups re-locked to the new sheet');
   else log.warn({ engineCode: relocked.code }, 'backups not re-locked to the new sheet yet');
-  const ran = await gate.run({ command: 'run', reason: 'manual' });
+  const ran = await gate.run({ command: 'run', reason: 'daily' });
   if (ran.ok) log.info({ file: ran.result.file }, 'backup made with the new sheet');
   else log.warn({ engineCode: ran.code }, 'backup with the new sheet not made');
 }
