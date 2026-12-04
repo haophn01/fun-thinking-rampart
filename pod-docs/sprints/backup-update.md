@@ -1,17 +1,17 @@
 # Sprint: Backup and update: envelope-encrypted backups with the Recovery Sheet, restore, re-lock and the yearly check; updates with rollback; Check for updates; uninstall
 
 _From plan: pod-docs/plans/self-hosted-foundation.md · Slug: backup-update · Status: active · Generated: 2026-12-03_
-<!-- autopilot-run: started=2026-11-29T14:38:34-08:00 sprints=2 waves=8 -->
+<!-- autopilot-run: started=2026-12-03T23:40:23-08:00 sprints=0 waves=1 -->
 
 ## Status board
 
 | Wave | Slice | Title | Branch | PR | Status | Confidence | Depends on |
 |------|-------|-------|--------|----|--------|------------|------------|
-| 1 | O1 | Ops contract for backups, restore and updates; the engine runner and route seams | backup-update-o1 | [#98](https://github.com/haophn01/fun-thinking-rampart/pull/98) | pushed | medium | — |
-| 1 | E1 | Backup file format 1, the Recovery Sheet code, the backup password and the lock file | backup-update-e1 | [#98](https://github.com/haophn01/fun-thinking-rampart/pull/98) | pushed | medium | — |
-| 1 | Q2 | Setup's data steps: backup folders, the backup database role, the backup password, "delete my data" | backup-update-q2 | [#98](https://github.com/haophn01/fun-thinking-rampart/pull/98) | pushed | medium | — |
-| 1 | N3 | Setup's update runner: prepare, recover, finish | backup-update-n3 | [#98](https://github.com/haophn01/fun-thinking-rampart/pull/98) | pushed | medium | — |
-| 1 | R1 | Setup's restore step and the restore task | backup-update-r1 | [#98](https://github.com/haophn01/fun-thinking-rampart/pull/98) | pushed | medium | — |
+| 1 | O1 | Ops contract for backups, restore and updates; the engine runner and route seams | backup-update-o1 | merged | done | medium | — |
+| 1 | E1 | Backup file format 1, the Recovery Sheet code, the backup password and the lock file | backup-update-e1 | merged | done | medium | — |
+| 1 | Q2 | Setup's data steps: backup folders, the backup database role, the backup password, "delete my data" | backup-update-q2 | merged | done | medium | — |
+| 1 | N3 | Setup's update runner: prepare, recover, finish | backup-update-n3 | merged | done | medium | — |
+| 1 | R1 | Setup's restore step and the restore task | backup-update-r1 | merged | done | medium | — |
 | 2 | E2 | The backup engine's commands: back up, keep 14, test, stage a restore | backup-update-e2 | — | pending | — | O1, E1, Q2 |
 | 2 | A3 | Ops api: where backups go, the Recovery Sheet, Back up now and the schedule | backup-update-a3 | — | pending | — | O1, E1 |
 | 2 | A4 | Ops api: the new status checks, restore, Check for updates | backup-update-a4 | — | pending | — | O1 |
