@@ -21,11 +21,29 @@ export const SHOW_ME_HOW: Readonly<Record<StepsId, readonly string[]>> = {
     'Let it finish. You can keep working while it does.',
     'Come back here and press “I did it. Check again”.',
   ],
-  // stand-in for U3: placeholder steps until the status page's backup and update screens exist.
-  'backup-drive': ['Ask the person who helps you with Rampart to look at backups.'],
-  'update-install': ['Ask the person who helps you with Rampart to install the new version.'],
-  'update-failed': ['Ask the person who helps you with Rampart to look at the last update.'],
+  'backup-drive': [
+    'On the computer Rampart is on, plug in the USB drive your backups go to. If your backups go to a folder on another computer, make sure that computer is on and connected.',
+    'Open File Explorer and choose “This PC”. The drive should show there. If it says it is full, delete files you no longer need from it, or plug in a different drive.',
+    'To use a different drive or folder, open “Backups” in the menu at the top of this page and press “Change”.',
+    'Come back here and press “I did it. Check again”.',
+  ],
+  'update-install': [
+    'On the computer Rampart is on, press “Check for updates” on this page, then open the link it shows.',
+    'On that page, download the Setup file for Windows.',
+    'Check that the download is the real one. The page lists a SHA-256 code for the file. Your helper can compare it with the code of the file you downloaded.',
+    'Double-click the Setup file you downloaded, answer “Yes” when Windows asks, and follow the steps. Rampart makes a backup first, and puts the old version back if anything goes wrong.',
+    'When it finishes, come back here and press “I did it. Check again”.',
+  ],
+  'update-failed': [
+    'The last update did not finish, so Rampart went back to the version you had before. You can keep using Rampart.',
+    'Nothing is lost. You do not need to do anything right now.',
+    'Ask the person who helps you with Rampart to look at what happened. The notes they need are under “Details for your IT helper” at the bottom of this page.',
+    'When you have read this, press “OK, got it”.',
+  ],
 };
 
 /** What the answer block's one button says once the steps are showing. */
+/** The one button on a rolled-back update: it hides the problem until the next one. */
+export const DISMISS_LABEL = 'OK, got it';
+
 export const CHECK_AGAIN_LABEL = 'I did it. Check again';
