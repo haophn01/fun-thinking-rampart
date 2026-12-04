@@ -504,18 +504,6 @@ export function readDataFile<T>(
 /** The app's database, for reading the shop's settings. */
 export type SettingsReader = Pick<AppDb, 'select'>;
 
-/**
- * The database each app's status checks read the settings from, by the app's config. The ops
- * routes create the checks before the restore routes get the app's deps, so the restore routes
- * hand the database over here (`giveStatusDatabase`); `StatusOptions.db` wins when given.
- */
-const STATUS_DATABASES = new WeakMap<Config, SettingsReader>();
-
-/** Gives the status checks of the app on `config` its database (see `STATUS_DATABASES`). */
-export function giveStatusDatabase(config: Config, db: SettingsReader): void {
-  STATUS_DATABASES.set(config, db);
-}
-
 /** Reads every fact the backup and update checks need, for the data folder `dataDir`. */
 async function readBackupFacts(
   db: SettingsReader,
@@ -563,7 +551,7 @@ export interface StatusOptions {
   machine: OpsMachine;
   /** The app clock: the cache's ages come from it. The 15 s kill runs on real timers. */
   now: () => Date;
-  /** Where the shop's settings are read; the one `giveStatusDatabase` gave when omitted. */
+  /** Where the shop's settings are read; omitted, the backup and update checks read —. */
   db?: SettingsReader;
 }
 
@@ -630,11 +618,10 @@ export function createStatusChecks({ config, machine, now, db }: StatusOptions):
         `Rampart runs in ${startMode(config)} mode here, not installed by Setup`,
       );
     }
-    const settings = db ?? STATUS_DATABASES.get(config);
-    if (settings === undefined) {
+    if (db === undefined) {
       return backupChecksNa('Couldn’t check: Rampart couldn’t read its settings', 'No database');
     }
-    return backupChecks(await readBackupFacts(settings, config.dataDir, now(), log));
+    return backupChecks(await readBackupFacts(db, config.dataDir, now(), log));
   }
 
   return {

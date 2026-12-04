@@ -78,7 +78,12 @@ function sendDownload(reply: FastifyReply, text: string, fileName: string, conte
  * for any signed-in user; then the backup routes and the restore and update routes.
  */
 export function registerOpsRoutes(app: FastifyInstance, deps: ApiDeps): void {
-  const status = createStatusChecks({ config: deps.config, machine: deps.machine, now: deps.now });
+  const status = createStatusChecks({
+    config: deps.config,
+    machine: deps.machine,
+    now: deps.now,
+    db: deps.db,
+  });
 
   app.get('/api/ops/help', { config: { public: true } }, async (request) =>
     respond(helpResponseSchema, {
