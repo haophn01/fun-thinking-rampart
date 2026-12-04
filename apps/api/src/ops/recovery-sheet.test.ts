@@ -106,12 +106,15 @@ async function later(h: Harness, ms: number): Promise<Client> {
   return h.signIn(ADMIN.email, ADMIN.password);
 }
 
-/** Waits until the fake engine has run `count` commands (the confirm starts them afterwards). */
-async function engineRan(h: Harness, count: number) {
-  for (let i = 0; i < 200 && h.ops.engineCalls.length < count; i++) {
+/** Waits (up to 2 s) until `done` holds: the confirm's engine work runs after its answer. */
+async function waitUntil(done: () => boolean) {
+  for (let i = 0; i < 200 && !done(); i++) {
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
 }
+
+/** Waits until the fake engine has run `count` commands. */
+const engineRan = (h: Harness, count: number) => waitUntil(() => h.ops.engineCalls.length >= count);
 
 describe('a new Recovery Sheet’s words are shown once', () => {
   it('answers six list words with a QR code, never cached, and GET never shows them', async () => {
@@ -269,6 +272,12 @@ describe('the sheet counts only once its words are typed back', () => {
     expect(h.ops.engineCalls).toEqual([
       { command: 'relock' },
       { command: 'run', reason: 'manual' },
+    ]);
+    // The harness's engine answers not_set_up: the log says so, by its code, for the IT helper.
+    await waitUntil(() => h.logs.some((line) => line.msg === 'backup with the new sheet not made'));
+    expect(h.logs.filter((line) => String(line.msg).includes('new sheet'))).toMatchObject([
+      { msg: 'backups not re-locked to the new sheet yet', engineCode: 'not_set_up' },
+      { msg: 'backup with the new sheet not made', engineCode: 'not_set_up' },
     ]);
     expect(await events(h, 'ops.recovery_sheet_confirmed')).toHaveLength(1);
     const wizard = wizardResponseSchema.parse((await admin.get('/api/ops/wizard')).json());

@@ -354,14 +354,17 @@ export function createBackupGate(
   };
 }
 
-/** After a new sheet is confirmed: re-lock the backups to it, then back up with it. */
+/**
+ * After a new sheet is confirmed: re-lock the backups to it, then back up with it. The engine's code
+ * is logged as `engineCode`: the logger redacts every `code` (a TOTP code is one).
+ */
 export async function relockThenBackUp(gate: BackupGate, log: BackupsLog): Promise<void> {
   const relocked = await gate.relock();
   if (relocked.ok) log.info({ result: relocked.result }, 'backups re-locked to the new sheet');
-  else log.warn({ code: relocked.code }, 'backups not re-locked to the new sheet yet');
+  else log.warn({ engineCode: relocked.code }, 'backups not re-locked to the new sheet yet');
   const ran = await gate.run({ command: 'run', reason: 'manual' });
   if (ran.ok) log.info({ file: ran.result.file }, 'backup made with the new sheet');
-  else log.warn({ code: ran.code }, 'backup with the new sheet not made');
+  else log.warn({ engineCode: ran.code }, 'backup with the new sheet not made');
 }
 
 /** The scheduler's jobs, through the gate. */
@@ -490,7 +493,7 @@ export function createBackups({ db, dataDir, gate, platform }: BackupsDeps): Bac
       if (started === null) throw new AppError('backup_busy', BUSY);
       void started.then((answer) => {
         if (answer.ok) log.info({ file: answer.result.file }, 'manual backup made');
-        else log.warn({ code: answer.code }, 'manual backup failed');
+        else log.warn({ engineCode: answer.code }, 'manual backup failed');
       });
       await writeTx(db, (tx) =>
         recordAudit(tx, {

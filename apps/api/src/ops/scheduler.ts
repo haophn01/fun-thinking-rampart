@@ -157,7 +157,7 @@ export function createBackupScheduler({
           return;
         }
         failed[job] = now().getTime();
-        log.warn({ job, code: answer.code }, 'scheduled backup job failed');
+        log.warn({ job, engineCode: answer.code }, 'scheduled backup job failed');
       }
     } catch (error) {
       log.warn(
