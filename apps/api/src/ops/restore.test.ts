@@ -18,6 +18,7 @@ import {
   restoreListResponseSchema,
   restoreStateResponseSchema,
   setupRestoreResponseSchema,
+  type BackupDrive,
   type EngineErrorCode,
   type EngineSecret,
   type RestoreStateResponse,
@@ -32,8 +33,16 @@ import {
   type Harness,
   type HarnessOptions,
 } from '../testing/harness';
+import { listDrives } from './places-probe';
 import { restorePlaceProblem } from './restore';
 import { writeOpsSetting } from './settings';
+
+// This PC's drive list runs a PowerShell script: a test that needs drives says which, here. The
+// rest get the real list, which is empty off Windows (the harness's PC).
+vi.mock('./places-probe', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./places-probe')>();
+  return { ...actual, listDrives: vi.fn(actual.listDrives) };
+});
 
 const RESTORE = '/api/ops/restore';
 const RESULT = '/api/ops/restore/result';
@@ -485,6 +494,46 @@ describe('restore', () => {
       outcome(await localAdmin.post(RESTORE, { place, file: SAMPLE_FILE, unlock: WORDS })),
     ).toBe('404 restore_unavailable');
     expect(local.ops.engineCalls).toEqual([]);
+  });
+
+  it("a new computer's restore lists this PC's drives", async () => {
+    const dir = dataFolder();
+    // A Windows PC (no probe runs here); the drive list is this PC's, faked at its script.
+    const h = await harness({
+      env: installedEnv(dir),
+      machine: {
+        platform: 'win32',
+        runProbe: () => Promise.reject(new Error('no probe in this test')),
+      },
+    });
+    const anyone = h.client();
+    const drives: BackupDrive[] = [
+      { root: 'E:\\', label: 'BACKUP', kind: 'usb', freeBytes: 58e9, totalBytes: 64e9 },
+      { root: 'F:\\', label: '', kind: 'usb', freeBytes: null, totalBytes: null },
+    ];
+    vi.mocked(listDrives).mockClear();
+    vi.mocked(listDrives).mockResolvedValueOnce(drives);
+    const response = await anyone.get(SETUP);
+    expect(response.statusCode, response.body).toBe(200);
+    expect(setupRestoreResponseSchema.parse(response.json())).toEqual({
+      available: true,
+      drives,
+      backups: [],
+    });
+    // Asked once, for this PC's OS.
+    expect(vi.mocked(listDrives).mock.calls.map(([options]) => options.platform)).toEqual([
+      'win32',
+    ]);
+
+    // A list that couldn't be made is empty: choosing a place is then typing a folder.
+    vi.mocked(listDrives).mockResolvedValueOnce([]);
+    expect(setupRestoreResponseSchema.parse((await anyone.get(SETUP)).json()).drives).toEqual([]);
+
+    // Once the first admin exists the route is gone, and the drives aren't looked for.
+    await h.setupAdmin();
+    vi.mocked(listDrives).mockClear();
+    expect(outcome(await anyone.get(SETUP))).toBe('404 restore_unavailable');
+    expect(listDrives).not.toHaveBeenCalled();
   });
 
   it('a backup place is checked before anything reads it', () => {

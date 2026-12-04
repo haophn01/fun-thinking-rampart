@@ -18,6 +18,7 @@ import { respond } from '../respond';
 import type { ApiDeps } from '../routes';
 import { attachmentDisposition } from '../uploads/upload';
 import { registerBackupRoutes } from './backup-routes';
+import { listDrives } from './places-probe';
 import { registerRestoreRoutes } from './restore-routes';
 import {
   finishWizard,
@@ -138,5 +139,8 @@ export function registerOpsRoutes(app: FastifyInstance, deps: ApiDeps): void {
   });
 
   registerBackupRoutes(app, deps);
-  registerRestoreRoutes(app, deps);
+  // A new computer's restore offers this PC's drives, as the backup place step does.
+  registerRestoreRoutes(app, deps, () =>
+    listDrives({ platform: deps.machine.platform, log: app.log }),
+  );
 }
