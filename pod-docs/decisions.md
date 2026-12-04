@@ -278,3 +278,12 @@ Consequences: near the end of the US day, countdowns and "due today" can be off 
 
 - **What:** `rampart-sqlite-final` names f291ef9 as a lightweight tag, not the annotated tag the data-migration sprint described. It is pushed to GitHub, and the runbook checks only the commit it names (`rev-parse rampart-sqlite-final^{commit}`), so the rollback works the same.
 - **Why it stays:** replacing a pushed tag would need a forced push, and the tag already names the right commit.
+
+## 2026-12-04 — Autopilot may merge one-way wave PRs; the final plan PR stays held (human)
+
+- **What:** the human, going to sleep, chose "Wave PRs, hold final". The orchestrator merges every wave PR of plan `self-hosted-foundation` into the plan branch, one-way waves included, once CI passes and GitHub reports `MERGEABLE` and `CLEAN`. The final plan PR into `main` is never merged by the orchestrator. It halts at gate 6 or 7 for the human.
+- **Why:** an unattended overnight run. Wave PRs land on the plan branch, where reverting the merge commit undoes them, and no shop gets anything until a released `Setup.exe`.
+- **Still in force:**
+  - `Confidence: low`, a failed check or a blocked merge still halts.
+  - The weekly usage hold at 70% still applies: no dispatch that could pass an estimated 66%.
+  - Each merged one-way wave gets its queue entry `one-way door in PR #<n> — …`, resolved as accepted under this decision.
