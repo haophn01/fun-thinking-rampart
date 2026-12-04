@@ -19,6 +19,7 @@
     "db:migrate": "tsx db/migrate.ts",
     "db:provision": "tsx db/provision.ts",
     "admin:reset-mfa": "tsx src/auth/mfa/cli.ts",
+    "backup": "tsx ops/backup/cli.ts",
     "migrate:sqlite-to-postgres": "tsx db/sqlite-to-postgres/cli.ts"
   },
   "devDependencies": {

@@ -3,12 +3,13 @@
 // `node installer/assemble.ts`. It reads nothing else, runs no pnpm and reaches no network.
 //
 //   node\node.exe, node\LICENSE
-//   app\api\dist\{server,migrate,provision,reset-mfa}.js (+ .map), app\api\package.json
+//   app\api\dist\{server,migrate,provision,reset-mfa,backup}.js (+ .map), app\api\package.json
+//   app\api\dist\wordlist\{eff-large.txt,SOURCES.md} (the Recovery Sheet's words, attributed)
 //   app\api\db\pg\migrations\…   app\api\node_modules\… (production only)   app\web\dist\…
 //   pgsql\bin\… (the six tools and their DLLs), pgsql\lib\…, pgsql\share\…
 //   caddy\caddy.exe   winsw\WinSW-x64.exe   licenses\<component>\…   VERSION   MANIFEST.sha256
 //
-// The production node_modules are the packages the four bundles import, with everything they
+// The production node_modules are the packages the five bundles import, with everything they
 // depend on, copied from the repo's pnpm install into one plain folder tree (no links, which an
 // installer can't carry). The folder is built beside its target and moved into place only when
 // complete; an existing `out\Rampart` is replaced only when it holds this script's marker.
@@ -29,7 +30,12 @@ export const MARKER_TEXT =
   'This folder was made by installer/assemble.ts and is replaced on each run.\n';
 export const MANIFEST = 'MANIFEST.sha256';
 /** The commands the folder runs, each one tsup bundle (apps/api/tsup.config.ts). */
-export const BUNDLES = ['server', 'migrate', 'provision', 'reset-mfa'] as const;
+export const BUNDLES = ['server', 'migrate', 'provision', 'reset-mfa', 'backup'] as const;
+/**
+ * What the bundles read beside themselves: sheet.ts's `./wordlist/` (server.js makes Recovery
+ * Sheets, backup.js reads typed words), copied there by the api build.
+ */
+export const BESIDE_BUNDLES = ['wordlist/eff-large.txt', 'wordlist/SOURCES.md'] as const;
 /** The Postgres programs Rampart runs (installer/COMPONENTS.md). */
 export const POSTGRES_TOOLS = ['postgres', 'initdb', 'pg_ctl', 'pg_dump', 'pg_restore', 'psql'];
 /** The components the folder bundles, in the order VERSION lists them. */
@@ -510,7 +516,8 @@ async function build(
   const dir = (name: (typeof BUNDLED)[number]) => dirs.get(name) ?? '';
   await writeFile(join(stage, MARKER), MARKER_TEXT);
 
-  // The app: the four bundles, the migrations, the built pages, and what the bundles import.
+  // The app: the five bundles and the wordlist beside them, the migrations, the built pages, and
+  // what the bundles import.
   const api = join(repoRoot, 'apps', 'api');
   const apiOut = join(stage, 'app', 'api');
   const code: string[] = [];
@@ -523,6 +530,13 @@ async function build(
       await copyOne(from, join(apiOut, 'dist', file), stats);
     }
     code.push(readFileSync(join(api, 'dist', `${bundle}.js`), 'utf8'));
+  }
+  for (const file of BESIDE_BUNDLES) {
+    const from = join(api, 'dist', ...file.split('/'));
+    if (!existsSync(from)) {
+      throw new AssembleError(`${from} is missing; run corepack pnpm build first`);
+    }
+    await copyOne(from, join(apiOut, 'dist', ...file.split('/')), stats);
   }
   const migrations = join(api, 'db', 'pg', 'migrations');
   if (!existsSync(join(migrations, 'meta', '_journal.json'))) {

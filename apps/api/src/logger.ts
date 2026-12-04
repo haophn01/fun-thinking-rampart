@@ -159,6 +159,17 @@ function databaseErrorFields(error: ErrorLike): Record<string, string> {
 }
 
 /**
+ * The fields the logger logs a database error by: its class, its code and the constraint, table
+ * and column it names (`databaseErrorFields`), never its message, statement, parameters or the
+ * server's detail. Null for any other error, even one holding a database error as its cause: a
+ * caller describes that one by its own message, and its cause by this rule. For the CLIs, which
+ * print a failure as the logger would log it.
+ */
+export function describeDatabaseError(error: unknown): Record<string, string> | null {
+  return isErrorLike(error) && isDatabaseError(error) ? databaseErrorFields(error) : null;
+}
+
+/**
  * `error` as pino logs it, except that a database error is only `databaseErrorFields`, and an
  * error holding one keeps its own message and stack (pino would append each cause's), with every
  * error inside it, its cause included, serialized by this same rule.
