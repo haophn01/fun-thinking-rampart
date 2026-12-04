@@ -272,6 +272,9 @@ describe('tight routes are pinned', () => {
       'POST /api/session/mfa/enroll',
       'POST /api/session/mfa/enroll/confirm',
       'POST /api/session/mfa/verify',
+      // backup-update: restoring before the first admin, which anyone at the shop may try.
+      'GET /api/setup/restore',
+      'POST /api/setup/restore',
     ]);
     const h = await harness();
     await h.app.ready();
@@ -305,6 +308,25 @@ describe('tight routes are pinned', () => {
     const reset = () =>
       send(h, { method: 'POST', url: '/api/users/00000000-0000-4000-8000-000000000000/mfa/reset' });
     expect(await statuses(11, reset)).toEqual(Array<number>(11).fill(401));
+  });
+});
+
+describe('setup restore is limited like setup', () => {
+  it('the setup restore routes are limited like setup', async () => {
+    const h = await harness();
+    // Each route in its own bucket: 10 a minute get through, the 11th is refused.
+    const list = () => send(h, { url: '/api/setup/restore?place=anywhere' });
+    expect(await statuses(10, list)).not.toContain(429);
+    expectLimited(await list());
+    const restore = () => send(h, { method: 'POST', url: '/api/setup/restore', body: {} });
+    expect(await statuses(10, restore)).not.toContain(429);
+    expectLimited(await restore());
+    // Setup's own bucket is untouched.
+    const setup = await send(h, { method: 'POST', url: '/api/setup', body: {} });
+    expect(setup.statusCode).toBe(400);
+    // A minute later they pass again.
+    h.clock.advance(60 * SECOND);
+    expect((await list()).statusCode).not.toBe(429);
   });
 });
 
