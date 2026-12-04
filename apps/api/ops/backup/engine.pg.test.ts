@@ -528,7 +528,33 @@ describeEngine(`the backup engine${skipReason}`, () => {
       code: null,
     });
     expect(state.lastGood).toMatchObject({ file: result.file, backupId: result.backupId });
+
+    // A second backup in the same second takes the next second's name.
+    const at = new Date(Date.parse(header.fixed.createdAt));
+    const again = engineResultSchemas.run.parse(
+      ok(
+        await runEngine({ command: 'run', reason: 'manual' }, { ...install.ctx, now: () => at }),
+        'run',
+      ),
+    );
+    expect(again.file).toBe(backupFileName(new Date(at.getTime() + 1000)));
+    expect(backupsIn(install.place)).toEqual([result.file, again.file]);
   });
+
+  it(
+    'a stored file that is missing is left out and logged, and the backup is still made',
+    { timeout: 300_000 },
+    async () => {
+      const install = await makeInstall('missing');
+      const [gone, kept] = [...install.files.keys()].sort();
+      rmSync(join(install.dataDir, 'files', (gone ?? '').slice(0, 2), gone ?? ''));
+      const answer = await runEngine({ command: 'run', reason: 'daily' }, install.ctx);
+      const result = engineResultSchemas.run.parse(ok(answer, 'run'));
+      expect(answer.details).toContain(`a stored file is missing: ${gone ?? ''}`);
+      const { manifest } = await entriesOf(join(install.place, result.file), install.lock);
+      expect(manifest.files.map((f) => f.sha256)).toEqual([kept]);
+    },
+  );
 
   it('nothing in a backup file reads without a secret', { timeout: 300_000 }, async () => {
     const install = await makeInstall('sealed');
@@ -704,6 +730,16 @@ describeEngine(`the backup engine${skipReason}`, () => {
     { timeout: 300_000 },
     async () => {
       const install = await makeInstall('weekly');
+      // Nothing to test yet.
+      expect(await runEngine({ command: 'test' }, install.ctx)).toMatchObject({
+        ok: false,
+        code: 'not_found',
+      });
+      expect(readState(install).lastTest).toMatchObject({
+        outcome: 'failed',
+        backupId: null,
+        code: 'not_found',
+      });
       const made = engineResultSchemas.run.parse(
         ok(await runEngine({ command: 'run', reason: 'daily' }, install.ctx), 'run'),
       );
@@ -893,8 +929,7 @@ describeEngine(`the backup engine${skipReason}`, () => {
         .unlockedWith,
     ).toBe('password');
 
-    // This computer's own keys stage only the key.
-    rmSync(staged, { recursive: true, force: true });
+    // This computer's own keys stage only the key, replacing the staged backup already there.
     ok(
       await runEngine(
         { command: 'stage-restore', file, secret: { method: 'this-computer' } },
@@ -961,6 +996,16 @@ describeEngine(`the backup engine${skipReason}`, () => {
         install.ctx,
       ),
       code: 'newer_version',
+    });
+    // The words with no backup password on this computer to adopt with them.
+    const passwordFile = join(install.dataDir, 'key', 'backup-password');
+    rmSync(passwordFile);
+    refusals.push({
+      answer: await runEngine(
+        { command: 'stage-restore', file, secret: { method: 'sheet', words: WORDS } },
+        install.ctx,
+      ),
+      code: 'not_set_up',
     });
     for (const { answer, code } of refusals) {
       expect(answer).toMatchObject({ ok: false, command: 'stage-restore', code });
@@ -1051,6 +1096,17 @@ describeEngine(`the backup engine${skipReason}`, () => {
     // A dead holder's lock is taken over.
     const gone = spawnSync(process.execPath, ['-e', ''], { timeout: 30_000 }).pid;
     writeFileSync(lockPath, JSON.stringify({ pid: gone, startedAt: new Date().toISOString() }));
+    ok(await runEngine({ command: 'list' }, install.ctx), 'list');
+    expect(existsSync(lockPath)).toBe(false);
+    // So is one older than any command may run: its pid now belongs to another process.
+    const longAgo = new Date(Date.now() - 8 * 3_600_000).toISOString();
+    writeFileSync(lockPath, JSON.stringify({ pid: process.pid, startedAt: longAgo }));
+    ok(await runEngine({ command: 'list' }, install.ctx), 'list');
+    // A lock not yet written (its holder is making it now) is busy; one left so is taken over.
+    writeFileSync(lockPath, '');
+    expect(await runEngine({ command: 'list' }, install.ctx)).toMatchObject({ code: 'busy' });
+    const aMinuteAgo = new Date(Date.now() - 60_000);
+    utimesSync(lockPath, aMinuteAgo, aMinuteAgo);
     ok(await runEngine({ command: 'list' }, install.ctx), 'list');
     expect(existsSync(lockPath)).toBe(false);
 
