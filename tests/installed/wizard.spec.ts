@@ -244,7 +244,13 @@ test.describe('the installed Rampart in a browser', () => {
     await expect(page).toHaveURL(`${at}/status`);
     await expect(page.getByRole('heading', { level: 1, name: 'Status' })).toBeVisible();
     const tiles = page.getByRole('list', { name: 'Checks' }).getByRole('listitem');
-    await expect(tiles).toHaveCount(3);
+    // Running, network, disk, then the backup, test, Recovery Sheet and update checks (wave 2
+    // fills those four in; until then each is — "Not checked yet", never a GO).
+    await expect(tiles).toHaveCount(7);
+    for (const later of [3, 4, 5, 6]) {
+      await expect(tiles.nth(later)).toHaveAttribute('data-state', 'na');
+      await expect(tiles.nth(later)).toHaveAccessibleName(/—.*Not checked yet/);
+    }
     await expect(tiles.nth(0)).toHaveAccessibleName('GO Rampart is running');
     // The network is read from this PC: GO or NO GO, never — ("couldn't check").
     const network = (await tiles.nth(1).getAttribute('data-state')) ?? '';
