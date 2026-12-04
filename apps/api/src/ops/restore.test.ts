@@ -228,6 +228,12 @@ describe('restore', () => {
       ['newer_version', '409 restore_newer_version'],
       ['busy', '409 backup_busy'],
       ['not_found', '404 backup_not_found'],
+      // The contract names no code for these: the nearest one, or the engine's own words.
+      ['place_unreachable', '404 backup_not_found'],
+      ['backup_damaged', '404 backup_not_found'],
+      ['not_set_up', '404 restore_unavailable'],
+      ['database_unreachable', '500 internal_error'],
+      ['internal', '500 internal_error'],
     ] as const) {
       h.ops.answerEngine(refusing(code));
       expect(outcome(await admin.post(RESTORE, { file: SAMPLE_FILE, unlock: WORDS })), code).toBe(
@@ -364,9 +370,34 @@ describe('restore', () => {
     expect(existsSync(stagedDir(dir))).toBe(false);
     expect(h.ops.restoreTaskStarts).toBe(3);
 
-    // Each restore that got past unlocking was audited once (the one applied, and the two whose
-    // task wouldn't start); the one whose event failed has none. Nothing logged held a secret.
-    expect(await restoreEvents(h)).toHaveLength(3);
+    // Unlocked, then damaged halfway through unpacking: the staged files go, nothing is handed
+    // over, and the result says so in the engine's words.
+    h.ops.answerEngine((request, options) => {
+      options.onLine?.({ phase: 'unlocked' });
+      mkdirSync(stagedDir(dir), { recursive: true });
+      return {
+        ok: false,
+        command: request.command,
+        code: 'backup_damaged',
+        message: 'This backup is damaged past its first part.',
+      };
+    });
+    expect((await admin.post(RESTORE, { file: SAMPLE_FILE, unlock: PASSWORD })).statusCode).toBe(
+      202,
+    );
+    await vi.waitFor(async () => {
+      expect(await stateOf(h.client())).toMatchObject({
+        state: 'failed',
+        message: 'This backup is damaged past its first part.',
+      });
+    });
+    expect(existsSync(stagedDir(dir))).toBe(false);
+    expect(h.ops.restoreTaskStarts).toBe(3);
+
+    // Each restore that got past unlocking was audited once (the one applied, the two whose task
+    // wouldn't start, the damaged one); the one whose event failed has none. Nothing logged held
+    // a secret.
+    expect(await restoreEvents(h)).toHaveLength(4);
     const logged = JSON.stringify(h.logs);
     for (const word of SAMPLE_INFO.words) expect(logged).not.toContain(word);
     expect(logged).not.toContain(SAMPLE_INFO.passwordGroups.join('-'));
