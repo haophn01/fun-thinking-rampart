@@ -81,16 +81,74 @@ function findPgBin(env: NodeJS.ProcessEnv = process.env): string | null {
   return null;
 }
 
+/** Whether the suite runs here: it runs, it skips (saying why in its name), or it fails. */
+type EnginePlan = { run: true } | { run: false; skip: string } | { run: false; fail: string };
+
+/**
+ * The plan for `env`, given the test database's URL and the pg tools found (or null). Without
+ * either the suite skips and says which, except that CI's Windows runner, which sets up Postgres 17
+ * on PATH, must run it: as `describePg`'s CI rule does for TEST_DATABASE_URL, a missing pg_dump 17
+ * fails there. CI's ubuntu runner has only the OS's older pg_dump, so there it skips.
+ */
+function enginePlan(env: NodeJS.ProcessEnv, url: string | null, bin: string | null): EnginePlan {
+  if (url === null) return { run: false, skip: 'TEST_DATABASE_URL is not set' };
+  if (bin !== null) return { run: true };
+  if (env.CI === 'true' && env.RUNNER_OS === 'Windows') {
+    return {
+      run: false,
+      fail:
+        "CI's Windows runner has no pg_dump 17 (looked in RAMPART_PG_BIN, RAMPART_PACKAGE_DIR, " +
+        "installer/.cache and PATH): the backup engine's Postgres suite must run there",
+    };
+  }
+  return { run: false, skip: 'no pg_dump 17; set RAMPART_PG_BIN' };
+}
+
 const adminUrl = pgTestUrl();
 const pgBin = adminUrl === null ? null : findPgBin();
-// Without Postgres or its tools this suite can't run; it says which in its name.
-const describeEngine = describe.skipIf(adminUrl === null || pgBin === null);
-const skipReason =
-  adminUrl === null
-    ? ' (skipped: TEST_DATABASE_URL is not set)'
-    : pgBin === null
-      ? ' (skipped: no pg_dump 17; set RAMPART_PG_BIN)'
-      : '';
+const plan = enginePlan(process.env, adminUrl, pgBin);
+const describeEngine = describe.skipIf(!plan.run);
+const skipReason = 'skip' in plan ? ` (skipped: ${plan.skip})` : '';
+
+if ('fail' in plan) {
+  // Not a skip that would read as a pass: the suite fails, saying why.
+  describe('the backup engine', () => {
+    it('finds pg_dump and pg_restore 17', () => {
+      expect.fail(plan.fail);
+    });
+  });
+}
+
+describe('where the engine suite runs', () => {
+  const URL_SET = 'postgres://u@127.0.0.1:1/x';
+  const WINDOWS_CI = { CI: 'true', RUNNER_OS: 'Windows' };
+  it("fails on CI's Windows runner without pg_dump 17, and skips elsewhere", () => {
+    // CI's Windows runner has Postgres 17 on PATH: not finding its tools there is a failure.
+    const windows = enginePlan(WINDOWS_CI, URL_SET, null);
+    expect('fail' in windows ? windows.fail : `not a failure: ${JSON.stringify(windows)}`).toMatch(
+      /^CI's Windows runner has no pg_dump 17/,
+    );
+    // CI's ubuntu runner has only the OS's older pg_dump, and a dev PC may have none: skip, saying why.
+    expect(enginePlan({ CI: 'true', RUNNER_OS: 'Linux' }, URL_SET, null)).toEqual({
+      run: false,
+      skip: 'no pg_dump 17; set RAMPART_PG_BIN',
+    });
+    expect(enginePlan({}, URL_SET, null)).toEqual({
+      run: false,
+      skip: 'no pg_dump 17; set RAMPART_PG_BIN',
+    });
+    expect(enginePlan({ RUNNER_OS: 'Windows' }, URL_SET, null)).toMatchObject({ run: false });
+    expect(enginePlan({ RUNNER_OS: 'Windows' }, URL_SET, null)).not.toHaveProperty('fail');
+    // No database is the global setup's to refuse in CI; here it only skips.
+    expect(enginePlan(WINDOWS_CI, null, null)).toEqual({
+      run: false,
+      skip: 'TEST_DATABASE_URL is not set',
+    });
+    // With both, it runs everywhere.
+    expect(enginePlan(WINDOWS_CI, URL_SET, 'C:\\pg\\bin')).toEqual({ run: true });
+    expect(enginePlan({}, URL_SET, '/usr/lib/postgresql/17/bin')).toEqual({ run: true });
+  });
+});
 
 const MASTER_HEX = createHash('sha256').update('e2 test master key').digest('hex');
 const MASTER = Buffer.from(MASTER_HEX, 'hex');
