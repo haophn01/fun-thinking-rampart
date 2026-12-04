@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '../config';
@@ -8,11 +9,25 @@ import {
   STATUS_CHECKS,
   bannedWordsIn,
   statusResponseSchema,
+  type EngineErrorCode,
+  type EngineState,
+  type OpsSettingKey,
+  type OpsSettingValue,
   type StatusCheck,
   type StatusResponse,
+  type UpdateResultFile,
 } from '../contract';
-import { createHarness, type Client, type Harness, type HarnessOptions } from '../testing/harness';
-import { NOT_CHECKED_YET_LINE, answerFor, createStatusChecks, type OpsMachine } from './status';
+import { writeTx } from '../db';
+import { opsSettings } from '../db/tables';
+import {
+  ADMIN,
+  createHarness,
+  type Client,
+  type Harness,
+  type HarnessOptions,
+} from '../testing/harness';
+import { writeOpsSetting } from './settings';
+import { answerFor, createStatusChecks, type OpsMachine } from './status';
 
 const STATUS = '/api/ops/status';
 const FRESH = '/api/ops/status?fresh=true';
@@ -134,13 +149,24 @@ const checkOf = (status: StatusResponse, id: StatusCheck['id']) => {
 const statesOf = (status: StatusResponse) =>
   Object.fromEntries(status.checks.map((check) => [check.id, check.state]));
 
-// stand-in for A4: the four backup and update checks aren't built yet, so they are always —.
-const NOT_YET = {
+/** The backup and update checks of a Rampart with nothing to say about them: all —. */
+const NOT_CHECKED = {
   backup: 'na',
   'backup-test': 'na',
   'recovery-sheet': 'na',
   updates: 'na',
 } as const;
+
+/** The backup and update checks of an installed Rampart whose backups are all in order. */
+const BACKED_UP = {
+  backup: 'go',
+  'backup-test': 'go',
+  'recovery-sheet': 'go',
+  updates: 'go',
+} as const;
+
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
 
 const check = (id: StatusCheck['id'], state: StatusCheck['state']): StatusCheck => ({
   id,
@@ -149,41 +175,144 @@ const check = (id: StatusCheck['id'], state: StatusCheck['state']): StatusCheck 
   details: [],
 });
 
+/** The ISO time `ms` before the harness clock. */
+const before = (h: Harness, ms: number) => new Date(h.clock.now().getTime() - ms).toISOString();
+
+const QUIET_LOG = { warn: () => undefined };
+
+/** Stores `value` under `key` as the admin would, through the settings writer. */
+async function setSetting<K extends OpsSettingKey>(
+  h: Harness,
+  admin: Client,
+  key: K,
+  value: OpsSettingValue<K>,
+): Promise<void> {
+  const actorUserId = admin.user?.id;
+  if (actorUserId === undefined) throw new Error('the admin has no user');
+  await writeTx(h.db, (tx) =>
+    writeOpsSetting(tx, key, value, 'ops.backup_place_changed', {
+      actorUserId,
+      at: h.clock.now(),
+      requestId: 'status-test',
+      log: QUIET_LOG,
+    }),
+  );
+}
+
+/** Writes `<dir>\backup\state.json` as the engine would (or any text, for a damaged one). */
+function writeState(dir: string, state: EngineState | string): void {
+  mkdirSync(join(dir, 'backup'), { recursive: true });
+  const text = typeof state === 'string' ? state : JSON.stringify(state);
+  writeFileSync(join(dir, 'backup', 'state.json'), text);
+}
+
+/** Writes `<dir>\config\update-result.json` as Setup's update step would. */
+function writeUpdateResult(dir: string, result: UpdateResultFile | string): void {
+  const text = typeof result === 'string' ? result : JSON.stringify(result);
+  writeFileSync(join(dir, 'config', 'update-result.json'), text);
+}
+
+const BACKUP_ID = 'b0b0b0b0-0000-4000-8000-000000000001';
+const FILE = 'Rampart-backup-20261201T020000Z.rampart';
+const SHEET_ID = 'c0c0c0c0-0000-4000-8000-000000000001';
+const PLACE = 'E:\\Rampart backups';
+
+/** An engine state with nothing in it yet; `parts` fill it in. */
+const engineState = (parts: Partial<EngineState> = {}): EngineState => ({
+  schema: 1,
+  lastBackup: null,
+  lastGood: null,
+  lastTest: null,
+  lastGoodTest: null,
+  relock: null,
+  ...parts,
+});
+
+const goodBackup = (at: string): Partial<EngineState> => ({
+  lastBackup: {
+    at,
+    outcome: 'ok',
+    kind: 'daily',
+    file: FILE,
+    bytes: 2048,
+    code: null,
+    message: null,
+  },
+  lastGood: { at, file: FILE, backupId: BACKUP_ID },
+});
+
+const failedBackup = (code: EngineErrorCode, at: string): EngineState['lastBackup'] => ({
+  at,
+  outcome: 'failed',
+  kind: 'daily',
+  file: null,
+  bytes: null,
+  code,
+  message: 'Rampart couldn’t make this backup.',
+});
+
+const goodTest = (at: string): Partial<EngineState> => ({
+  lastTest: { at, outcome: 'ok', backupId: BACKUP_ID, code: null, message: null },
+  lastGoodTest: { at, backupId: BACKUP_ID },
+});
+
+/** A place, a checked Recovery Sheet, a fresh backup and test, and an update check that found nothing. */
+async function backedUp(h: Harness, admin: Client, dir: string): Promise<void> {
+  const now = h.clock.now().toISOString();
+  await setSetting(h, admin, 'backupPlace', { kind: 'usb', path: PLACE, savedAt: now });
+  await setSetting(h, admin, 'recoverySheet', {
+    sheetId: SHEET_ID,
+    confirmedAt: now,
+    checkedAt: now,
+    helperCopyAt: null,
+  });
+  await setSetting(h, admin, 'updateCheck', {
+    checkedAt: now,
+    state: 'up-to-date',
+    latest: '1.0.0',
+    url: null,
+  });
+  writeState(dir, engineState({ ...goodBackup(now), ...goodTest(now) }));
+}
+
+/** Every line, title, text and label the answer and its checks show. */
+function wordsOf(status: StatusResponse): string[] {
+  const words = status.checks.map((one) => one.line);
+  if (status.answer.kind === 'todo') {
+    words.push(status.answer.title, status.answer.text, status.answer.action.label);
+  }
+  return words;
+}
+
 describe('the status checks', () => {
   it('the top answer is the first NO GO, or All OK', async () => {
-    // Every combination of the three states: the answer is the first NO GO in check order.
+    // Every combination of the three states over every check but `running`: the answer is the
+    // first NO GO in check order, and no NO GO is ever skipped.
     const states = ['go', 'nogo', 'na'] as const;
-    for (const network of states) {
-      for (const disk of states) {
-        const checks = [
-          check('running', 'go'),
-          check('network', network),
-          check('disk-encrypted', disk),
-        ];
-        const answer = answerFor(checks);
-        const firstNoGo = checks.find((one) => one.state === 'nogo');
-        if (firstNoGo === undefined) expect(answer, `${network} ${disk}`).toEqual({ kind: 'ok' });
-        else {
-          expect(answer.kind, `${network} ${disk}`).toBe('todo');
-          if (answer.kind === 'todo') expect(answer.check).toBe(firstNoGo.id);
-        }
+    const ids = STATUS_CHECKS.filter((id) => id !== 'running');
+    for (let n = 0; n < states.length ** ids.length; n += 1) {
+      const checks = [
+        check('running', 'go'),
+        ...ids.map((id, i) => check(id, states[Math.floor(n / states.length ** i) % 3] ?? 'go')),
+      ];
+      const name = checks.map((one) => `${one.id}:${one.state}`).join(' ');
+      const answer = answerFor(checks);
+      const firstNoGo = checks.find((one) => one.state === 'nogo');
+      if (firstNoGo === undefined) expect(answer, name).toEqual({ kind: 'ok' });
+      else {
+        expect(answer.kind, name).toBe('todo');
+        if (answer.kind === 'todo') expect(answer.check, name).toBe(firstNoGo.id);
       }
     }
 
     // Through the route: a Public network comes before an unencrypted disk.
     const pc = fakePc(pcSays('2', ['Public']));
-    const { h, admin } = await world(pc.machine, { env: installedEnv(dataFolder()) });
+    const dir = dataFolder();
+    const { h, admin } = await world(pc.machine, { env: installedEnv(dir) });
+    await backedUp(h, admin, dir);
     const todo = statusOf(await admin.get(STATUS));
     expect(todo.checks.map((one) => one.id)).toEqual([...STATUS_CHECKS]);
-    // stand-in for A4: a check not built yet is —, in plain words, never a GO.
-    for (const id of Object.keys(NOT_YET) as (keyof typeof NOT_YET)[]) {
-      expect(checkOf(todo, id), id).toEqual({
-        id,
-        state: 'na',
-        line: NOT_CHECKED_YET_LINE,
-        details: [],
-      });
-    }
+    expect(statesOf(todo)).toMatchObject(BACKED_UP);
     expect(todo.answer).toMatchObject({
       kind: 'todo',
       check: 'network',
@@ -199,7 +328,7 @@ describe('the status checks', () => {
     const ok = await after(h, admin, pc, pcSays('1', ['Private', 'DomainAuthenticated']));
     expect(ok.answer).toEqual({ kind: 'ok' });
     expect(statesOf(ok)).toEqual({
-      ...NOT_YET,
+      ...BACKED_UP,
       running: 'go',
       network: 'go',
       'disk-encrypted': 'go',
@@ -208,17 +337,27 @@ describe('the status checks', () => {
     // A — is never the answer, even when nothing else is wrong.
     const unsure = await after(h, admin, pc, pcSays('0', []));
     expect(statesOf(unsure)).toEqual({
-      ...NOT_YET,
+      ...BACKED_UP,
       running: 'go',
       network: 'na',
       'disk-encrypted': 'na',
     });
     expect(unsure.answer).toEqual({ kind: 'ok' });
 
+    // A backup NO GO comes before both computer checks.
+    writeState(dir, engineState({ ...goodBackup(before(h, 3 * DAY)), ...goodTest(before(h, 0)) }));
+    expect((await after(h, admin, pc, pcSays('2', ['Public']))).answer).toMatchObject({
+      kind: 'todo',
+      check: 'backup',
+    });
+
     // Any signed-in user reads it, not only an admin.
     await admin.post('/api/users', CARL);
     const carl = await h.signIn(CARL.email, CARL.password);
-    expect(statusOf(await carl.get(STATUS)).answer).toEqual({ kind: 'ok' });
+    expect(statusOf(await carl.get(STATUS)).answer).toMatchObject({
+      kind: 'todo',
+      check: 'backup',
+    });
   });
 
   it('only an installed Rampart on Windows checks the PC', async () => {
@@ -230,29 +369,49 @@ describe('the status checks', () => {
     ];
     for (const { name, platform, env } of cases) {
       const pc = fakePc(pcSays('2', ['Public']), platform);
-      const { admin } = await world(pc.machine, { env });
+      const { h, admin } = await world(pc.machine, { env });
+      // Installed on Linux still keeps backups, so they are checked there: in order here.
+      const installed = env.INSTALLED === 'true';
+      if (installed) await backedUp(h, admin, dir);
       const status = statusOf(await admin.get(FRESH));
       expect(statesOf(status), name).toEqual({
-        ...NOT_YET,
+        ...(installed ? BACKED_UP : NOT_CHECKED),
         running: 'go',
         network: 'na',
         'disk-encrypted': 'na',
       });
       expect(status.answer, name).toEqual({ kind: 'ok' });
       expect(pc.calls, `${name} never runs the probe`).toHaveLength(0);
-      for (const id of ['network', 'disk-encrypted'] as const) {
+      const unchecked = [
+        'network',
+        'disk-encrypted',
+        ...(installed ? [] : Object.keys(NOT_CHECKED)),
+      ];
+      for (const id of unchecked as StatusCheck['id'][]) {
         // An — says why, in words.
         expect(checkOf(status, id).line.length, name).toBeGreaterThan(0);
         expect(checkOf(status, id).line, name).not.toBe('—');
       }
+      // Outside an installed Rampart, the backup and update checks say why they are —, and the
+      // engine and the update feed are never asked.
+      if (!installed) {
+        for (const id of Object.keys(NOT_CHECKED) as StatusCheck['id'][]) {
+          expect(checkOf(status, id).line, `${name} ${id}`).toMatch(/^Not checked: /);
+        }
+      }
+      expect(h.ops.engineCalls, name).toEqual([]);
+      expect(h.ops.feedChecks, name).toEqual([]);
+      // Each case's app and database go now, not at the end, so a busy run has room.
+      await h.close();
     }
 
     // Installed on Windows, the probe runs for the data folder.
     const pc = fakePc(pcSays('1', ['Private']));
     const { h, admin } = await world(pc.machine, { env: installedEnv(dir) });
+    await backedUp(h, admin, dir);
     const status = statusOf(await admin.get(STATUS));
     expect(statesOf(status)).toEqual({
-      ...NOT_YET,
+      ...BACKED_UP,
       running: 'go',
       network: 'go',
       'disk-encrypted': 'go',
@@ -264,7 +423,7 @@ describe('the status checks', () => {
       Promise.reject(new Error('spawn powershell.exe ENOENT')),
     );
     expect(statesOf(down)).toEqual({
-      ...NOT_YET,
+      ...BACKED_UP,
       running: 'go',
       network: 'na',
       'disk-encrypted': 'na',
@@ -351,8 +510,9 @@ describe('the status checks', () => {
     expect(signals[0]?.aborted).toBe(true);
     const status = settled as StatusResponse | null;
     if (status === null) throw new Error('the status did not answer at 15 s');
+    // With no settings to read (no database here), the backup and update checks are — too.
     expect(statesOf(status)).toEqual({
-      ...NOT_YET,
+      ...NOT_CHECKED,
       running: 'go',
       network: 'na',
       'disk-encrypted': 'na',
@@ -389,6 +549,7 @@ describe('the status checks', () => {
     ];
     const pc = fakePc(pcSays('1', ['Private']));
     const { h, admin } = await world(pc.machine, { env: installedEnv(dir) });
+    await backedUp(h, admin, dir);
     const databaseUrl = h.url;
     answers.push(statusOf(await admin.get(STATUS)));
     for (const stdout of outputs) answers.push(await after(h, admin, pc, stdout));
@@ -408,11 +569,7 @@ describe('the status checks', () => {
     );
     expect(todos).toEqual(new Set(['ok', 'network', 'disk-encrypted']));
     for (const answer of answers) {
-      const words = answer.checks.map((one) => one.line);
-      if (answer.answer.kind === 'todo') {
-        words.push(answer.answer.title, answer.answer.text, answer.answer.action.label);
-      }
-      for (const text of words) expect(bannedWordsIn(text), text).toEqual([]);
+      for (const text of wordsOf(answer)) expect(bannedWordsIn(text), text).toEqual([]);
     }
 
     // The IT details hold the version, the mode, the ports, the names and the data folder.
@@ -432,5 +589,271 @@ describe('the status checks', () => {
       expect(text).not.toContain(`:${password}@`);
       expect(text).not.toMatch(/postgres(?:ql)?:\/\//);
     }
+  });
+
+  it('backups, the test, the Recovery Sheet and updates read as GO, NO GO or —', async () => {
+    // The computer's own checks are both GO, so every todo here is one of the four.
+    const pc = fakePc(pcSays('1', ['Private']));
+    const dir = dataFolder();
+    const made = await world(pc.machine, { env: installedEnv(dir) });
+    const { h } = made;
+    let { admin } = made;
+    const seen: StatusResponse[] = [];
+    const read = async () => {
+      const status = statusOf(await admin.get(STATUS));
+      seen.push(status);
+      return status;
+    };
+    const sheet = (checkedAt: string) =>
+      setSetting(h, admin, 'recoverySheet', {
+        sheetId: SHEET_ID,
+        confirmedAt: before(h, 400 * DAY),
+        checkedAt,
+        helperCopyAt: null,
+      });
+
+    // Nothing set up: backups and the sheet are NO GO, the test and updates —, backups first.
+    let status = await read();
+    expect(statesOf(status)).toMatchObject({
+      backup: 'nogo',
+      'backup-test': 'na',
+      'recovery-sheet': 'nogo',
+      updates: 'na',
+    });
+    expect(status.answer).toMatchObject({
+      kind: 'todo',
+      check: 'backup',
+      action: { kind: 'link', to: '/backups' },
+    });
+
+    // A place but no sheet is still not set up; the sheet's own todo opens the sheet's page.
+    const setUpAt = h.clock.now().toISOString();
+    await setSetting(h, admin, 'backupPlace', { kind: 'usb', path: PLACE, savedAt: setUpAt });
+    status = await read();
+    expect(checkOf(status, 'backup').state).toBe('nogo');
+    expect(checkOf(status, 'recovery-sheet').state).toBe('nogo');
+
+    // With the sheet confirmed, the first backup is on its way (—) for 48 hours, then NO GO.
+    await setSetting(h, admin, 'recoverySheet', {
+      sheetId: SHEET_ID,
+      confirmedAt: setUpAt,
+      checkedAt: setUpAt,
+      helperCopyAt: null,
+    });
+    status = await read();
+    expect(checkOf(status, 'backup')).toMatchObject({
+      state: 'na',
+      line: 'The first backup is on its way',
+    });
+    expect(checkOf(status, 'recovery-sheet').state).toBe('go');
+    expect(status.answer).toEqual({ kind: 'ok' });
+    h.clock.advance(48 * HOUR);
+    // A new session: the last one ended while the clock moved on.
+    admin = await h.signIn(ADMIN.email, ADMIN.password);
+    expect(checkOf(await read(), 'backup').state).toBe('na');
+    h.clock.advance(1);
+    status = await read();
+    expect(checkOf(status, 'backup').state).toBe('nogo');
+    expect(status.answer).toMatchObject({ check: 'backup', action: { to: '/backups' } });
+
+    // A failed attempt with no good backup: the drive's two problems open the drive steps, any
+    // other opens Backups.
+    const drive = { kind: 'steps', steps: 'backup-drive' };
+    const backups = { kind: 'link', to: '/backups' };
+    for (const [code, action] of [
+      ['place_unreachable', drive],
+      ['place_full', drive],
+      ['database_unreachable', backups],
+      ['internal', backups],
+    ] as const) {
+      writeState(dir, engineState({ lastBackup: failedBackup(code, before(h, HOUR)) }));
+      status = await read();
+      expect(checkOf(status, 'backup').state, code).toBe('nogo');
+      expect(status.answer, code).toMatchObject({ kind: 'todo', check: 'backup', action });
+    }
+
+    // The last good backup is GO up to 48 hours old, even after a failed attempt; NO GO after.
+    writeState(dir, engineState(goodBackup(before(h, 48 * HOUR))));
+    expect(checkOf(await read(), 'backup').state).toBe('go');
+    writeState(
+      dir,
+      engineState({
+        ...goodBackup(before(h, 48 * HOUR)),
+        lastBackup: failedBackup('place_full', before(h, HOUR)),
+      }),
+    );
+    expect(checkOf(await read(), 'backup').state).toBe('go');
+    writeState(dir, engineState(goodBackup(before(h, 48 * HOUR + 1))));
+    status = await read();
+    expect(checkOf(status, 'backup').state).toBe('nogo');
+    expect(status.answer).toMatchObject({ check: 'backup', action: backups });
+    writeState(
+      dir,
+      engineState({
+        ...goodBackup(before(h, 48 * HOUR + 1)),
+        lastBackup: failedBackup('place_unreachable', before(h, HOUR)),
+      }),
+    );
+    expect((await read()).answer).toMatchObject({ check: 'backup', action: drive });
+
+    // The test: — until one ran, GO up to 8 days after the last good one, NO GO after that or
+    // when the last one failed.
+    const fresh = goodBackup(before(h, HOUR));
+    writeState(dir, engineState(fresh));
+    status = await read();
+    expect(checkOf(status, 'backup-test')).toMatchObject({ state: 'na' });
+    expect(status.answer).toEqual({ kind: 'ok' });
+    writeState(dir, engineState({ ...fresh, ...goodTest(before(h, 8 * DAY)) }));
+    expect(checkOf(await read(), 'backup-test').state).toBe('go');
+    writeState(dir, engineState({ ...fresh, ...goodTest(before(h, 8 * DAY + 1)) }));
+    status = await read();
+    expect(checkOf(status, 'backup-test').state).toBe('nogo');
+    expect(status.answer).toMatchObject({ check: 'backup-test', action: backups });
+    writeState(
+      dir,
+      engineState({
+        ...fresh,
+        ...goodTest(before(h, DAY)),
+        lastTest: {
+          at: before(h, HOUR),
+          outcome: 'failed',
+          backupId: BACKUP_ID,
+          code: 'backup_damaged',
+          message: 'This backup is damaged.',
+        },
+      }),
+    );
+    status = await read();
+    expect(checkOf(status, 'backup-test').state).toBe('nogo');
+    expect(status.answer).toMatchObject({ check: 'backup-test', action: backups });
+
+    // The sheet: GO up to 365 days after its last check, then NO GO, opening the check. The
+    // test's NO GO above comes before it.
+    await sheet(before(h, 365 * DAY));
+    expect(checkOf(await read(), 'recovery-sheet').state).toBe('go');
+    await sheet(before(h, 365 * DAY + 1));
+    status = await read();
+    expect(checkOf(status, 'recovery-sheet').state).toBe('nogo');
+    expect(status.answer).toMatchObject({ check: 'backup-test' });
+    writeState(dir, engineState({ ...fresh, ...goodTest(before(h, HOUR)) }));
+    status = await read();
+    expect(status.answer).toMatchObject({
+      check: 'recovery-sheet',
+      action: { kind: 'link', to: '/backups/check' },
+    });
+    await sheet(before(h, 0));
+
+    // Updates: — until checked, GO when up to date, NO GO for a newer version than install.json's.
+    status = await read();
+    expect(checkOf(status, 'updates').state).toBe('na');
+    expect(status.answer).toEqual({ kind: 'ok' });
+    const checked = (state: 'up-to-date' | 'available', latest: string) =>
+      setSetting(h, admin, 'updateCheck', {
+        checkedAt: before(h, 0),
+        state,
+        latest,
+        url: 'https://example.com/releases/latest',
+      });
+    await checked('up-to-date', '1.0.0');
+    expect(checkOf(await read(), 'updates').state).toBe('go');
+    await checked('available', '1.1.0');
+    status = await read();
+    expect(checkOf(status, 'updates').state).toBe('nogo');
+    expect(checkOf(status, 'updates').line).toContain('1.1.0');
+    expect(status.answer).toMatchObject({
+      check: 'updates',
+      action: { kind: 'steps', steps: 'update-install' },
+    });
+    // A newer version found before this one was installed is no longer news.
+    await checked('available', '1.0.0');
+    expect(checkOf(await read(), 'updates').state).toBe('go');
+
+    // Every line, title, text and label shown on the way is in plain words.
+    for (const one of seen) {
+      for (const text of wordsOf(one)) expect(bannedWordsIn(text), text).toEqual([]);
+    }
+    expect(h.ops.engineCalls).toEqual([]);
+    expect(h.ops.feedChecks).toEqual([]);
+  });
+
+  it('a missing or unreadable result file reads as nothing yet', async () => {
+    const pc = fakePc(pcSays('1', ['Private']));
+    const dir = dataFolder();
+    const { h, admin } = await world(pc.machine, { env: installedEnv(dir) });
+    const now = h.clock.now().toISOString();
+    await setSetting(h, admin, 'backupPlace', { kind: 'usb', path: PLACE, savedAt: now });
+    await setSetting(h, admin, 'recoverySheet', {
+      sheetId: SHEET_ID,
+      confirmedAt: now,
+      checkedAt: now,
+      helperCopyAt: null,
+    });
+    /** The warnings logged while `run` ran. */
+    const warnings = async <T>(run: () => Promise<T>) => {
+      const from = h.logs.length;
+      const result = await run();
+      return { result, logged: h.logs.slice(from).filter((line) => line.level === 40) };
+    };
+    const read = async () => statusOf(await admin.get(STATUS));
+
+    // No state file and no update result: nothing yet, and nothing to warn about.
+    const quiet = await warnings(read);
+    expect(statesOf(quiet.result)).toMatchObject({
+      backup: 'na',
+      'backup-test': 'na',
+      updates: 'na',
+    });
+    expect(quiet.logged).toEqual([]);
+
+    // A garbled state file, a newer one, or one with a bad field: nothing yet, logged by name,
+    // and never with what the file holds.
+    const unreadable = [
+      'garbled {',
+      JSON.stringify({ ...engineState(), schema: 2 }),
+      JSON.stringify(
+        engineState({ lastGood: { at: 'yesterday', file: FILE, backupId: BACKUP_ID } }),
+      ),
+    ];
+    for (const text of unreadable) {
+      writeState(dir, text);
+      const { result, logged } = await warnings(read);
+      expect(statesOf(result), text).toMatchObject({ backup: 'na', 'backup-test': 'na' });
+      expect(checkOf(result, 'backup').line, text).toBe('The first backup is on its way');
+      expect(
+        logged.map((line) => line.file),
+        text,
+      ).toContain('state.json');
+      expect(JSON.stringify(logged), text).not.toContain('yesterday');
+      expect(JSON.stringify(logged), text).not.toContain('garbled');
+    }
+
+    // The same for the update result: a garbled one reads as no update yet.
+    writeState(dir, engineState(goodBackup(now)));
+    for (const text of ['{"schema":1,"outcome":"exploded"}', 'nope']) {
+      writeUpdateResult(dir, text);
+      const { result, logged } = await warnings(read);
+      expect(checkOf(result, 'updates').state, text).toBe('na');
+      expect(
+        logged.map((line) => line.file),
+        text,
+      ).toContain('update-result.json');
+    }
+
+    // And for the restore result, which anyone may read: idle, logged by name.
+    mkdirSync(join(dir, 'restore'), { recursive: true });
+    writeFileSync(join(dir, 'restore', 'result.json'), '{"schema":1,"outcome":"half"}');
+    const restore = await warnings(() => h.client().get('/api/ops/restore/result'));
+    expect(restore.result.statusCode, restore.result.body).toBe(200);
+    expect(restore.result.json()).toEqual({ state: 'idle', at: null, message: null });
+    expect(restore.logged.map((line) => line.file)).toContain('result.json');
+
+    // A stored setting that can't be read is unset: backups aren't set up, logged by its key.
+    await h.db
+      .update(opsSettings)
+      .set({ value: 'not json' })
+      .where(eq(opsSettings.key, 'backupPlace'));
+    const unset = await warnings(read);
+    expect(checkOf(unset.result, 'backup').state).toBe('nogo');
+    expect(unset.logged.map((line) => line.key)).toContain('backupPlace');
   });
 });
