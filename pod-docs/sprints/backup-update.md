@@ -1,4 +1,4 @@
- [#100](https://github.com/haophn01/fun-thinking-rampart/pull/100) | pushed | medium | [#100](https://github.com/haophn01/fun-thinking-rampart/pull/100) | pushed | medium | [#100](https://github.com/haophn01/fun-thinking-rampart/pull/100) | pushed | medium | [#100](https://github.com/haophn01/fun-thinking-rampart/pull/100) | pushed | medium | [#100](https://github.com/haophn01/fun-thinking-rampart/pull/100) | pushed | medium |# Sprint: Backup and update: envelope-encrypted backups with the Recovery Sheet, restore, re-lock and the yearly check; updates with rollback; Check for updates; uninstall
+# Sprint: Backup and update: envelope-encrypted backups with the Recovery Sheet, restore, re-lock and the yearly check; updates with rollback; Check for updates; uninstall
 
 _From plan: pod-docs/plans/self-hosted-foundation.md · Slug: backup-update · Status: active · Generated: 2026-12-03_
 <!-- autopilot-run: started=2026-12-03T23:40:23-08:00 sprints=0 waves=1 -->
@@ -12,11 +12,11 @@ _From plan: pod-docs/plans/self-hosted-foundation.md · Slug: backup-update · S
 | 1 | Q2 | Setup's data steps: backup folders, the backup database role, the backup password, "delete my data" | backup-update-q2 | merged | done | medium | — |
 | 1 | N3 | Setup's update runner: prepare, recover, finish | backup-update-n3 | merged | done | medium | — |
 | 1 | R1 | Setup's restore step and the restore task | backup-update-r1 | merged | done | medium | — |
-| 2 | E2 | The backup engine's commands: back up, keep 14, test, stage a restore | backup-update-e2 | — | pending | — | O1, E1, Q2 |
-| 2 | A3 | Ops api: where backups go, the Recovery Sheet, Back up now and the schedule | backup-update-a3 | — | pending | — | O1, E1 |
-| 2 | A4 | Ops api: the new status checks, restore, Check for updates | backup-update-a4 | — | pending | — | O1 |
-| 2 | U2 | Screens: the wizard's backup steps, the Recovery Sheet and the Backups page | backup-update-u2 | — | pending | — | O1 |
-| 2 | U3 | Screens: the new status tiles, the backup warning for everyone, Check for updates | backup-update-u3 | — | pending | — | O1 |
+| 2 | E2 | The backup engine's commands: back up, keep 14, test, stage a restore | backup-update-e2 | [#100](https://github.com/haophn01/fun-thinking-rampart/pull/100) | pushed | medium | O1, E1, Q2 |
+| 2 | A3 | Ops api: where backups go, the Recovery Sheet, Back up now and the schedule | backup-update-a3 | [#100](https://github.com/haophn01/fun-thinking-rampart/pull/100) | pushed | medium | O1, E1 |
+| 2 | A4 | Ops api: the new status checks, restore, Check for updates | backup-update-a4 | [#100](https://github.com/haophn01/fun-thinking-rampart/pull/100) | pushed | medium | O1 |
+| 2 | U2 | Screens: the wizard's backup steps, the Recovery Sheet and the Backups page | backup-update-u2 | [#100](https://github.com/haophn01/fun-thinking-rampart/pull/100) | pushed | medium | O1 |
+| 2 | U3 | Screens: the new status tiles, the backup warning for everyone, Check for updates | backup-update-u3 | [#100](https://github.com/haophn01/fun-thinking-rampart/pull/100) | pushed | medium | O1 |
 | 3 | N4 | Setup.exe: updates with rollback, the restore task, "delete my data"; CI proof end to end | backup-update-n4 | — | pending | — | N3, R1, Q2, E2, A3, A4, U2 |
 | 3 | U4 | Screens: restore on this computer and on a new one | backup-update-u4 | — | pending | — | U2, A4 |
 | 3 | F1 | Fix-next screens: the database-down screen, the wizard gate, the Windows trust steps | backup-update-f1 | — | pending | — | U2, U3 |
