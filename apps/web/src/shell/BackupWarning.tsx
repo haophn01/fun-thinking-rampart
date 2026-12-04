@@ -23,7 +23,7 @@ export function BackupWarning() {
   const [warning, setWarning] = useState<Warning | null>(null);
 
   useEffect(() => {
-    let current = true;
+    const live = new AbortController();
     void (async () => {
       try {
         const status = await apiGet('/api/ops/status', statusResponseSchema);
@@ -34,13 +34,13 @@ export function BackupWarning() {
           (help) => help.helper?.name ?? null,
           () => null,
         );
-        if (current) setWarning({ line: backup.line, whom: name ?? NO_HELPER_WHOM });
+        if (!live.signal.aborted) setWarning({ line: backup.line, whom: name ?? NO_HELPER_WHOM });
       } catch {
         // Nothing to show.
       }
     })();
     return () => {
-      current = false;
+      live.abort();
     };
   }, []);
 
