@@ -127,3 +127,53 @@ Resolve inline; never delete a pending entry. Decision-worthy → a one-liner in
     - the installed Status test counted 3 tiles, and finds them by id now (fdc86f4, 67edcb7);
     - cleanup hooks that stop Postgres had vitest's 10 s limit, and have 120 s now (b4529c1).
   - **To go on:** merge #98 yourself, or reply "you merge it". Then wave 2 starts (E2, A3, A4, U2, U3). **Resolution:** 2026-12-03 — accepted, PR #98 merged (4861be4) on the human's "you merge it"; wave 1 torn down.
+- `[2026-12-04 · PENDING · engineer → human · plan: self-hosted-foundation · sprint: backup-update · slice: A4]` **The backup tile turns NO GO 48 hours after setup if no backup has been made.** The sprint table says it should read "—" ("the first backup is on its way") until the first backup.
+  - **Why A4 chose this:** a schedule that has silently died would otherwise show "—" forever.
+  - **What the shop sees:** NO GO "No backup has been made yet", with a link to Backups.
+  - **Value in use:** NO GO after 48 hours. Say if "—" should stay until the first backup instead. **Resolution:** pending
+- `[2026-12-04 · PENDING · engineer → human · plan: self-hosted-foundation · sprint: backup-update · slice: A3]` **A weekly backup test that fails is retried every hour,** the same rule as backups (the contract doesn't say).
+  - **The cost:** each try restores the whole database into a scratch copy, so a backup that always fails its test costs one full restore an hour.
+  - **Value in use:** hourly. The other choice is a slower retry, e.g. every 6 or 24 hours. **Resolution:** pending
+- `[2026-12-04 · PENDING · engineer → human · plan: self-hosted-foundation · sprint: backup-update · slice: E2]` **A stored file that is missing or changed on disk is left out of the backup.** The backup is still made, and the engine logs `a stored file is missing: <sha>`. The contract is silent on this.
+  - **Why:** stopping every backup over one bad file would leave the shop with no backups at all.
+  - **The risk:** a restore from that backup lacks that one file, and only the engine log says so.
+  - **Value in use:** leave it out, log it, and still back up. The other choice is to fail the backup, which turns the tile NO GO. **Resolution:** pending
+- `[2026-12-04 · PENDING · engineer → sprint-planner · plan: self-hosted-foundation · sprint: backup-update · slice: E2]` for wave 3 (U4, N4), **must be fixed before the plan completes:** after a restore unlocked with the **backup password**, only `key\backup-password` is staged, as the contract says.
+  - **What stays behind:** the PC's old `key\backup-lock.json`, with its old installId, old password key and old sheet.
+  - **The effect:** later backups get a password slot whose password is no longer on disk, so they open only with the old Recovery Sheet. Keep-14 also follows the old installId.
+  - **What's needed:** someone must reconcile the lock after such a restore, either by staging the backup's lock or by re-locking with the restored password at the first start. **Resolution:** pending
+- `[2026-12-04 · PENDING · engineer → sprint-planner · plan: self-hosted-foundation · sprint: backup-update · slice: A4]` **for U4 (wave 3):** the restore answers 202 `{state:'staging'}` as soon as the engine prints `unlocked`. Staging and the task start finish after the answer.
+  - A task that won't start then shows in `GET /api/ops/restore/result` as `failed` ("Rampart couldn’t start the restore. Nothing was changed."), and `staged\` is removed.
+  - A 500 `restore_task_failed` happens only when staging ends without `unlocked`.
+  - **U4 must poll `/api/ops/restore/result` while staging, not only `/api/health`.**
+  - **Codes with no answer in the contract**, and A4's values:
+
+    | Engine code | Answer |
+    |---|---|
+    | `backup_damaged` | 404 `backup_not_found` with `details.reason: 'damaged'` |
+    | `place_unreachable` | 404 `backup_not_found` |
+    | `not_set_up` | 404 `restore_unavailable` |
+    | others | 500 `internal_error` with the engine's plain words |
+  - **Other behavior to know:**
+    - `POST /api/setup/restore` needs `place` in the body.
+    - The `/result` states are `idle`, `staging`, `applying`, `restored`, `rolled-back`, `refused` and `failed`.
+    - A leftover `restore\staged\` from a killed engine reads as `applying`, and new restores get 409 `backup_busy` until it is removed. **Resolution:** pending
+- `[2026-12-04 · NOTE · engineer → sprint-planner · plan: self-hosted-foundation · sprint: backup-update · slice: A4]` `POST /api/setup/restore` doesn't set `skipCsrf`. It needs none: the guard checks CSRF only when a session exists, and this route answers only while no user exists. The test sends an anonymous POST with no token. Adding `skipCsrf` would break O1's pinned `CSRF_EXEMPT` list in `route-matrix.ts`. **Resolution:** pending
+- `[2026-12-04 · NOTE · engineer → sprint-planner · plan: self-hosted-foundation · sprint: backup-update · slice: A3]` **A3 creates `key\backup-lock.json` when the first Recovery Sheet is made,** from Setup's `key\backup-password` and a new random `installId`. The contract didn't name an owner. E2's engine only reads it.
+  - A missing password file → 409 `backups_not_ready`.
+  - An unreadable lock file → 500, and it is never overwritten.
+  - **Someday:** `ApiDeps` could carry the master key, which A3 now reads once with `readSecretKey(deps.config)`. **Resolution:** pending
+- `[2026-12-04 · NOTE · engineer → sprint-planner · plan: self-hosted-foundation · sprint: backup-update · slice: E2]` **for N4 and X3:**
+  - **The engine log:** the engine's `Details:` go to stderr and to `<dataDir>\backup\engine.log`, rotated at 1 MiB. That log is the one an IT helper reads, since the app's runner discards stderr.
+  - **The lock:** an engine lock older than 7 h is taken over even if its pid is alive (a reused pid). The longest command is stopped at 6 h.
+  - **An adopted sheet's `createdAt`** is the backup's `createdAt`.
+  - **The schema stamp:** `applied` is the number of rows in `drizzle.__drizzle_migrations`, and `hash` is the SHA-256 of their hashes, joined by `\n`.
+  - **No root `backup` script:** the root `package.json` has none; `apps/api` has one. **Resolution:** pending
+- `[2026-12-04 · NOTE · engineer → sprint-planner · plan: self-hosted-foundation · sprint: backup-update · slice: U2]` **for F1 (wave 3):**
+  - `gate.test.tsx`, `status.test.tsx` and `look/gauge.test.tsx` still fake a four-step wizard. They pass because the web counts steps from the api's answer.
+  - The helper's-copy button is on the Backups page and the new-sheet done screen, not in the wizard.
+  - The installed spec doesn't click Print, because headless printing is risky. **Resolution:** pending
+- `[2026-12-04 · NOTE · engineer → sprint-planner · plan: self-hosted-foundation · sprint: backup-update · slice: U3]` **for U4 and F1:**
+  - **The backup warning strip** shows on every Shell page, including wizard and restore screens inside the Shell.
+  - **`link` todos stay one button** calling `navigate(action.to)`, because `look/AnswerBlock.tsx` allows only one todo button.
+  - **The update-install steps** name no command for checking the SHA-256 while the feed URL is null. **Resolution:** pending

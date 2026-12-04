@@ -1,4 +1,4 @@
-# Sprint: Backup and update: envelope-encrypted backups with the Recovery Sheet, restore, re-lock and the yearly check; updates with rollback; Check for updates; uninstall
+ [#100](https://github.com/haophn01/fun-thinking-rampart/pull/100) | pushed | medium | [#100](https://github.com/haophn01/fun-thinking-rampart/pull/100) | pushed | medium | [#100](https://github.com/haophn01/fun-thinking-rampart/pull/100) | pushed | medium | [#100](https://github.com/haophn01/fun-thinking-rampart/pull/100) | pushed | medium | [#100](https://github.com/haophn01/fun-thinking-rampart/pull/100) | pushed | medium |# Sprint: Backup and update: envelope-encrypted backups with the Recovery Sheet, restore, re-lock and the yearly check; updates with rollback; Check for updates; uninstall
 
 _From plan: pod-docs/plans/self-hosted-foundation.md · Slug: backup-update · Status: active · Generated: 2026-12-03_
 <!-- autopilot-run: started=2026-12-03T23:40:23-08:00 sprints=0 waves=1 -->
@@ -288,7 +288,7 @@ O1 writes the whole contract in `contract/ops.ts`. Wave 2 adds no new shape ther
   - **The write test:** as the Rampart account, make the folder if its parent exists, write and fsync a `rampart-write-test-<hex>.tmp`, then delete it.
 - **The Recovery Sheet:**
   - **Creating:** generates the words, writes `pending` (its key and checks), and picks two positions. A second create replaces the pending sheet, and no log line holds a word.
-  - **Confirming:** the right two words make `pending` the active `sheet`, dropping the old one; update `recoverySheet`, mark the step done, audit `ops.recovery_sheet_confirmed` once, then run `relock`, then `run --reason manual`. A wrong answer is 400 `recovery_words_wrong` with `details.positions`, and nothing changes.
+  - **Confirming:** the right two words make `pending` the active `sheet`, dropping the old one; update `recoverySheet`, mark the step done, audit `ops.recovery_sheet_confirmed` once, then run `relock`, then `run --reason daily` (the first daily backup; changed at the wave 2 check, since `manual` labels it "Made with Back up now" though nobody clicked). A wrong answer is 400 `recovery_words_wrong` with `details.positions`, and nothing changes.
   - **The yearly check:** due 365 days after `checkedAt`. `checkPosition` is random 1–6, chosen at each GET.
 - **Restore** (A4):
   - **Staging:** `stage-restore` with the secret on stdin. The answer comes at `unlocked` (202), or as `restore_unlock_failed` (400), `restore_newer_version` (409), `backup_busy` (409) or `backup_not_found` (404).
