@@ -177,7 +177,11 @@ function rows(database = 'rampart'): string {
 
 const auditHead = (database = 'rampart') =>
   ask("select coalesce(max(id), 0) || ':' || count(*) from audit_event", database);
-const databaseAcl = () => ask(`select datacl::text from pg_database where datname = 'rampart'`);
+// The database's rights, sorted: who holds what matters, not the order the grants were made in.
+const databaseAcl = () =>
+  ask(
+    `select array_to_string(array(select a::text from unnest(datacl) a order by 1), ',') from pg_database where datname = 'rampart'`,
+  );
 
 function writeInstall(version: string): void {
   mkdirSync(join(dataDir, 'config'), { recursive: true });

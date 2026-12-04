@@ -196,9 +196,10 @@ function install(label: string): Install {
     expect(result.status, result.out).toBe(0);
     return result.out;
   };
-  // The backup role (sprint backup-update Q2 makes it in provision; here by hand).
+  // The backup role: Q2's provision makes it; made by hand only when this build's provision didn't.
   ask(
-    'CREATE ROLE rampart_backup LOGIN NOSUPERUSER NOCREATEROLE CREATEDB; ' +
+    "DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'rampart_backup') THEN " +
+      'CREATE ROLE rampart_backup LOGIN NOSUPERUSER NOCREATEROLE CREATEDB; END IF; END $$; ' +
       'GRANT CONNECT ON DATABASE rampart TO rampart_backup',
     'postgres',
   );
@@ -437,11 +438,11 @@ describe.runIf(withPackage)("restore.ts apply on the folder's Postgres", () => {
     const live = ['live-1', 'live-2'];
     const backup = ['backup-1', 'backup-2', 'backup-3'];
     const staged = stage(inst, backup, live);
+    // Q2's provision makes backup-password at install, so it is kept like the others when present.
     const oldKeys = Object.fromEntries(
-      ['rampart-secret.key', 'backup-lock.json'].map((name) => [
-        name,
-        readFileSync(join(inst.dataDir, 'key', name)),
-      ]),
+      ['rampart-secret.key', 'backup-lock.json', 'backup-password']
+        .filter((name) => existsSync(join(inst.dataDir, 'key', name)))
+        .map((name) => [name, readFileSync(join(inst.dataDir, 'key', name))]),
     );
     const sharedPath = join(
       inst.dataDir,
@@ -546,8 +547,10 @@ describe.runIf(withPackage)("restore.ts apply on the folder's Postgres", () => {
         bytes,
       );
     }
-    // backup-password had no file before, so there's nothing to keep.
-    expect(existsSync(join(inst.dataDir, 'key', 'backup-password.before-restore'))).toBe(false);
+    // With no backup-password before, there's nothing to keep.
+    if (!('backup-password' in oldKeys)) {
+      expect(existsSync(join(inst.dataDir, 'key', 'backup-password.before-restore'))).toBe(false);
+    }
 
     // Afterwards: restored, in plain words, and staged\ is gone.
     const done = result(inst);
