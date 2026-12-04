@@ -104,10 +104,20 @@ describe('contract schemas', () => {
       file_refused: 415,
       wizard_incomplete: 409,
       trust_unavailable: 404,
+      backup_place_unusable: 400,
+      backups_not_ready: 409,
+      backup_busy: 409,
+      backup_not_found: 404,
+      recovery_words_wrong: 400,
+      recovery_sheet_not_pending: 409,
+      restore_unlock_failed: 400,
+      restore_newer_version: 409,
+      restore_unavailable: 404,
+      restore_task_failed: 500,
     };
     expect(ERROR_CODES).toEqual(Object.keys(table));
     // sec-auth appends five codes, in this order, after the earlier ones.
-    expect(ERROR_CODES.slice(-12, -6)).toEqual([
+    expect(ERROR_CODES.slice(-22, -16)).toEqual([
       'provider_in_use',
       'password_too_common',
       'password_reused',
@@ -116,14 +126,26 @@ describe('contract schemas', () => {
       'notice_not_acknowledged',
     ]);
     // sec-mfa appends three codes, in this order, then sec-integrity appends file_refused.
-    expect(ERROR_CODES.slice(-6, -3)).toEqual([
+    expect(ERROR_CODES.slice(-16, -13)).toEqual([
       'mfa_required',
       'invalid_mfa_code',
       'mfa_wrong_step',
     ]);
-    expect(ERROR_CODES.at(-3)).toBe('file_refused');
-    // The installer's ops api appends two, last.
-    expect(ERROR_CODES.slice(-2)).toEqual(['wizard_incomplete', 'trust_unavailable']);
+    expect(ERROR_CODES.at(-13)).toBe('file_refused');
+    // The installer's ops api appends two, then backup-update appends ten, last.
+    expect(ERROR_CODES.slice(-12, -10)).toEqual(['wizard_incomplete', 'trust_unavailable']);
+    expect(ERROR_CODES.slice(-10)).toEqual([
+      'backup_place_unusable',
+      'backups_not_ready',
+      'backup_busy',
+      'backup_not_found',
+      'recovery_words_wrong',
+      'recovery_sheet_not_pending',
+      'restore_unlock_failed',
+      'restore_newer_version',
+      'restore_unavailable',
+      'restore_task_failed',
+    ]);
     expect(ERROR_STATUS.file_refused).toBe(415);
     expect([ERROR_STATUS.mfa_required, ERROR_STATUS.invalid_mfa_code]).toEqual([403, 401]);
     expect(ERROR_STATUS.mfa_wrong_step).toBe(409);
@@ -226,6 +248,15 @@ describe('contract schemas', () => {
       'ops.helper_updated',
       'ops.wizard_step_done',
       'ops.wizard_finished',
+      'ops.backup_place_changed',
+      'ops.backup_started',
+      'ops.recovery_sheet_started',
+      'ops.recovery_sheet_confirmed',
+      'ops.recovery_sheet_checked',
+      'ops.recovery_sheet_helper_copy',
+      'ops.restore_started',
+      'ops.update_checked',
+      'ops.update_failure_dismissed',
     ]);
     expect(AUDIT_ENTITY_TYPES).toEqual([
       'user',

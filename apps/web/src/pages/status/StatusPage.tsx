@@ -1,6 +1,6 @@
 import { statusResponseSchema, type StatusResponse } from '@rampart/api/contract';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { apiGet } from '../../api/client';
 import { Alert, AnswerBlock, Button, GaugeGrid, GaugeTile, ITDetails, StepsList } from '../../look';
 import { usePageTitle } from '../usePageTitle';
@@ -46,6 +46,7 @@ function Details({ status }: { status: StatusResponse }) {
  */
 export function StatusPage() {
   usePageTitle('Status');
+  const navigate = useNavigate();
   const [load, setLoad] = useState<Load>({ phase: 'loading' });
   const [checking, setChecking] = useState(false);
   const [recheckFailed, setRecheckFailed] = useState(false);
@@ -114,6 +115,7 @@ export function StatusPage() {
 
   const { status } = load;
   const { answer } = status;
+  const action = answer.kind === 'todo' ? answer.action : null;
   const stepsShown = answer.kind === 'todo' && showing === answer.check;
 
   return (
@@ -134,20 +136,25 @@ export function StatusPage() {
           kind="todo"
           title={answer.title}
           text={answer.text}
-          action={{
-            label: stepsShown ? CHECK_AGAIN_LABEL : answer.action.label,
-            disabled: checking,
-            onClick: () => {
-              if (stepsShown) void recheck();
-              else setShowing(answer.check);
-            },
-          }}
+          action={
+            action?.kind === 'link'
+              ? // stand-in for U3: a link action's one button opens its page; no new design.
+                { label: action.label, onClick: () => void navigate(action.to) }
+              : {
+                  label: stepsShown ? CHECK_AGAIN_LABEL : answer.action.label,
+                  disabled: checking,
+                  onClick: () => {
+                    if (stepsShown) void recheck();
+                    else setShowing(answer.check);
+                  },
+                }
+          }
         />
       )}
       {checking ? <p role="status">Checking…</p> : null}
       {recheckFailed ? <Alert tone="error">{RECHECK_FAILED}</Alert> : null}
-      {answer.kind === 'todo' && stepsShown ? (
-        <StepsList label={howTo(answer.title)} steps={SHOW_ME_HOW[answer.action.steps]} />
+      {answer.kind === 'todo' && action?.kind === 'steps' && stepsShown ? (
+        <StepsList label={howTo(answer.title)} steps={SHOW_ME_HOW[action.steps]} />
       ) : null}
       <GaugeGrid label="Checks">
         {status.checks.map((check) => (

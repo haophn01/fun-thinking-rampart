@@ -54,6 +54,15 @@ export const AUDIT_ACTIONS = [
   'ops.helper_updated',
   'ops.wizard_step_done',
   'ops.wizard_finished',
+  'ops.backup_place_changed',
+  'ops.backup_started',
+  'ops.recovery_sheet_started',
+  'ops.recovery_sheet_confirmed',
+  'ops.recovery_sheet_checked',
+  'ops.recovery_sheet_helper_copy',
+  'ops.restore_started',
+  'ops.update_checked',
+  'ops.update_failure_dismissed',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -81,7 +90,10 @@ export const AUDIT_ENTITY_TYPES = [
   'ssp_approval',
   /** The entity ID names the setting: `sign_in_notice`. */
   'settings',
-  /** The entity ID is the `ops_settings` key: `helper` or `wizard`. */
+  /**
+   * The entity ID is the `ops_settings` key (`helper`, `wizard`, `backupPlace`, `recoverySheet`,
+   * `updateCheck`, `updateDismissed`), also for the backup and restore events that write none.
+   */
   'ops_settings',
 ] as const;
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];

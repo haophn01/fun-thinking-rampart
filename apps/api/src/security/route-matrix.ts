@@ -15,6 +15,8 @@ import {
   sspApproval,
   systemRole,
 } from '../db/tables';
+import { BACKUP_ROUTE_MATRIX } from '../ops/backup-matrix';
+import { RESTORE_ROUTE_MATRIX } from '../ops/restore-matrix';
 import type { RouteEntry } from './route-table';
 
 /**
@@ -64,7 +66,7 @@ export interface MatrixEntry {
    * Set on a read that answers only on an installed Rampart: anywhere else (the matrix's own
    * local apps) it refuses with this error, and why.
    */
-  onlyInstalled?: { code: 'trust_unavailable'; why: string };
+  onlyInstalled?: { code: 'trust_unavailable' | 'restore_unavailable'; why: string };
 }
 
 /** The only `/api` routes outside the session guard. */
@@ -600,6 +602,10 @@ export const ROUTE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
     idor: PC_GLOBAL,
     onlyInstalled: TRUST_INSTALLED_ONLY,
   },
+
+  // Backups, the Recovery Sheet, restore and updates: each slice's routes in its own file.
+  ...BACKUP_ROUTE_MATRIX,
+  ...RESTORE_ROUTE_MATRIX,
 };
 
 /** A route's matrix key, `<METHOD> <url>`. */
