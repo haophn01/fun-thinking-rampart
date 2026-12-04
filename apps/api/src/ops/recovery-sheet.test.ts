@@ -10,6 +10,7 @@ import {
   wizardResponseSchema,
   type RecoverySheetCreated,
 } from '../contract';
+import { writeTx } from '../db';
 import { auditEvent } from '../db/tables';
 import * as backup from '../../ops/backup';
 import { loadWordlist, newBackupPassword, readLockFile } from '../../ops/backup';
@@ -21,7 +22,7 @@ import {
   type Harness,
   type HarnessOptions,
 } from '../testing/harness';
-import { readOpsSetting } from './settings';
+import { readOpsSetting, writeOpsSetting } from './settings';
 
 const SHEET = '/api/ops/recovery-sheet';
 const CONFIRM = '/api/ops/recovery-sheet/confirm';
@@ -391,5 +392,95 @@ describe('the yearly check asks for one word', () => {
     }
     expect(await events(h, 'ops.recovery_sheet_checked')).toEqual([]);
     expect(await events(h, 'ops.recovery_sheet_helper_copy')).toEqual([]);
+  });
+});
+
+describe('the lock file’s sheet is the active one, whatever the setting says', () => {
+  /** Stores `value` as the `recoverySheet` setting, as a restored database could hold it. */
+  async function storeSetting(h: Harness, admin: Client, value: Record<string, string | null>) {
+    await writeTx(h.db, (tx) =>
+      writeOpsSetting(tx, 'recoverySheet', value as never, 'ops.recovery_sheet_confirmed', {
+        actorUserId: admin.user?.id ?? '',
+        at: h.clock.now(),
+        requestId: 'restore',
+        log: { warn: () => undefined },
+      }),
+    );
+  }
+
+  it('asks for the check when the setting names another sheet, and the check sets it right', async () => {
+    const dataDir = dataFolder();
+    const { h, admin } = await world(dataDir);
+    const sheet = recoverySheetCreatedSchema.parse((await admin.post(SHEET)).json());
+    await admin.post(CONFIRM, { sheetId: sheet.sheetId, words: answers(sheet) });
+    const at = h.clock.now().toISOString();
+    // A restore brought a database whose setting names the other install's sheet.
+    const other = '44444444-4444-4444-8444-444444444444';
+    await storeSetting(h, admin, {
+      sheetId: other,
+      confirmedAt: at,
+      checkedAt: at,
+      helperCopyAt: at,
+    });
+    expect(recoverySheetStateSchema.parse((await admin.get(SHEET)).json())).toMatchObject({
+      state: 'active',
+      checkedAt: null,
+      checkDue: true,
+      helperCopyAt: null,
+    });
+    const checked = await admin.post(CHECK, { position: 2, word: sheet.words[1] ?? '' });
+    expect(checked.statusCode, checked.body).toBe(200);
+    expect(await readOpsSetting(h.db, 'recoverySheet', { warn: () => undefined })).toMatchObject({
+      sheetId: sheet.sheetId,
+      checkedAt: h.clock.now().toISOString(),
+      helperCopyAt: null,
+    });
+
+    // Back up now needs the place and the lock's sheet, not the setting's.
+    const place = mkdtempSync(join(tmpdir(), 'rampart-a3-place-'));
+    made.push(place);
+    await writeTx(h.db, (tx) =>
+      writeOpsSetting(
+        tx,
+        'backupPlace',
+        { kind: 'usb', path: place, savedAt: at },
+        'ops.backup_place_changed',
+        {
+          actorUserId: admin.user?.id ?? '',
+          at: h.clock.now(),
+          requestId: 'seed',
+          log: { warn: () => undefined },
+        },
+      ),
+    );
+    await storeSetting(h, admin, {
+      sheetId: other,
+      confirmedAt: at,
+      checkedAt: at,
+      helperCopyAt: null,
+    });
+    await engineRan(h, 2);
+    const run = await admin.post('/api/ops/backups/run');
+    expect(run.statusCode, run.body).toBe(202);
+  });
+
+  it('asks for the check when the last one is dated ahead of the clock', async () => {
+    const dataDir = dataFolder();
+    const { h, admin } = await world(dataDir);
+    const sheet = recoverySheetCreatedSchema.parse((await admin.post(SHEET)).json());
+    await admin.post(CONFIRM, { sheetId: sheet.sheetId, words: answers(sheet) });
+    const at = h.clock.now().toISOString();
+    const ahead = new Date(h.clock.now().getTime() + 30 * DAY).toISOString();
+    await storeSetting(h, admin, {
+      sheetId: sheet.sheetId,
+      confirmedAt: at,
+      checkedAt: ahead,
+      helperCopyAt: null,
+    });
+    expect(recoverySheetStateSchema.parse((await admin.get(SHEET)).json())).toMatchObject({
+      state: 'active',
+      checkedAt: ahead,
+      checkDue: true,
+    });
   });
 });

@@ -442,15 +442,12 @@ export function createBackups({ db, dataDir, gate, platform }: BackupsDeps): Bac
     return read;
   }
 
-  /** The place and an active sheet, or 409 `backups_not_ready`. */
+  /** The place and an active sheet (the lock file's, which the engine locks with), or 409. */
   async function ready(dir: string, log: Pick<BackupsLog, 'warn'>) {
     const place = await readOpsSetting(db, 'backupPlace', log);
     if (place === null) throw new AppError('backups_not_ready', NO_PLACE);
-    const sheet = await readOpsSetting(db, 'recoverySheet', log);
     const lock = await readLock(dir, log);
-    if (sheet === null || lock?.sheet?.id !== sheet.sheetId) {
-      throw new AppError('backups_not_ready', NO_SHEET);
-    }
+    if (lock?.sheet == null) throw new AppError('backups_not_ready', NO_SHEET);
     return place;
   }
 
@@ -515,9 +512,13 @@ export function createBackups({ db, dataDir, gate, platform }: BackupsDeps): Bac
       const state = await readEngineState(dataDir, log);
       const place = await readOpsSetting(db, 'backupPlace', log);
       const sheet = await readOpsSetting(db, 'recoverySheet', log);
-      const lock = await readLock(dataDir, log);
-      const isReady = place !== null && sheet !== null && lock?.sheet?.id === sheet.sheetId;
-      return { state, ready: isReady, sheetConfirmedAt: isReady ? sheet.confirmedAt : null };
+      const active = (await readLock(dataDir, log))?.sheet ?? null;
+      if (place === null || active === null) {
+        return { state, ready: false, sheetConfirmedAt: null };
+      }
+      // When the sheet became active: its confirmation here, else when it was made.
+      const confirmedAt = sheet?.sheetId === active.id ? sheet.confirmedAt : active.createdAt;
+      return { state, ready: true, sheetConfirmedAt: confirmedAt };
     },
   };
 }

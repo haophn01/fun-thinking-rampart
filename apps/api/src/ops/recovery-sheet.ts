@@ -255,12 +255,21 @@ export function confirmSheetWords(
   });
 }
 
-/** The active sheet and its setting, or 409 `backups_not_ready`. */
+/**
+ * The active sheet (the lock file's: it is what opens backups) and its setting, or 409
+ * `backups_not_ready`. A setting that names another sheet (a restore brought this lock) is
+ * started afresh from the lock: made and last checked when the sheet was made.
+ */
 async function activeSheet(deps: SheetDeps, log: SheetLog) {
   const dataDir = installedDir(deps);
   const lock = await readLock(dataDir, log);
-  const setting = await readOpsSetting(deps.db, 'recoverySheet', log);
-  if (lock?.sheet == null || setting?.sheetId !== lock.sheet.id) throw notReady(NO_SHEET);
+  if (lock?.sheet == null) throw notReady(NO_SHEET);
+  const stored = await readOpsSetting(deps.db, 'recoverySheet', log);
+  const { id, createdAt } = lock.sheet;
+  const setting: SheetSetting =
+    stored?.sheetId === id
+      ? stored
+      : { sheetId: id, confirmedAt: createdAt, checkedAt: createdAt, helperCopyAt: null };
   return { lock, setting };
 }
 
