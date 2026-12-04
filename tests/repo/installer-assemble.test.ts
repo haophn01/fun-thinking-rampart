@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   closeSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -59,6 +60,7 @@ describe('the api build', () => {
       migrate: 'db/migrate.ts',
       provision: 'db/provision.ts',
       'reset-mfa': 'src/auth/mfa/cli.ts',
+      backup: 'ops/backup/cli.ts',
     });
     // `pnpm start` runs dist/server.js, and the folder keeps that path.
     expect(config.outDir).toBe('dist');
@@ -74,8 +76,12 @@ describe('the api build', () => {
       { cwd: apiRoot, encoding: 'utf8', env: plainEnv(), timeout: 170_000 },
     );
     expect(built.status, `${built.stdout}${built.stderr}`).toBe(0);
-    // Each entry is one file of its own: no shared chunk the folder's layout doesn't name.
+    // Each entry is one file of its own: no shared chunk the folder's layout doesn't name. The
+    // Recovery Sheet's wordlist and its attribution go beside them: sheet.ts, bundled into
+    // server.js and backup.js, reads ./wordlist/eff-large.txt from its own folder.
     expect(readdirSync(out).sort()).toEqual([
+      'backup.js',
+      'backup.js.map',
       'migrate.js',
       'migrate.js.map',
       'provision.js',
@@ -84,7 +90,12 @@ describe('the api build', () => {
       'reset-mfa.js.map',
       'server.js',
       'server.js.map',
+      'wordlist',
     ]);
+    expect(readdirSync(join(out, 'wordlist')).sort()).toEqual(['SOURCES.md', 'eff-large.txt']);
+    expect(readFileSync(join(out, 'wordlist', 'eff-large.txt'))).toEqual(
+      readFileSync(join(apiRoot, 'ops', 'backup', 'wordlist', 'eff-large.txt')),
+    );
 
     // Each bundle runs on its own and answers as its command does.
     const run = (file: string, args: string[]) => {
@@ -108,6 +119,49 @@ describe('the api build', () => {
     const reset = run('reset-mfa.js', []);
     expect(reset.status, reset.out).toBe(2);
     expect(reset.out).toContain('Usage: pnpm admin:reset-mfa <email>');
+    const backup = run('backup.js', []);
+    expect(backup.status, backup.out).toBe(1);
+    expect(backup.out).toContain('usage: backup.js');
+
+    // backup.js from outside the source tree, laid out as the app folder lays it out (the
+    // migrations at ../db/pg/migrations): the format 1 sample, opened with its Recovery Sheet
+    // words, which only the shipped wordlist can read, is staged for a restore.
+    cpSync(join(apiRoot, 'db', 'pg', 'migrations'), join(folder, 'db', 'pg', 'migrations'), {
+      recursive: true,
+    });
+    const data = join(folder, 'data');
+    mkdirSync(join(data, 'key'), { recursive: true });
+    writeFileSync(join(data, 'key', 'backup-password'), 'ABCD'.repeat(8));
+    const testing = join(apiRoot, 'ops', 'backup', 'testing');
+    const record = JSON.parse(readFileSync(join(testing, 'format-1-sample.json'), 'utf8')) as {
+      words: string[];
+    };
+    const staged = spawnSync(
+      process.execPath,
+      [
+        join(out, 'backup.js'),
+        'stage-restore',
+        '--data-dir',
+        data,
+        '--file',
+        join(testing, 'format-1-sample.rampart'),
+      ],
+      {
+        cwd: folder,
+        encoding: 'utf8',
+        env: plainEnv(),
+        input: JSON.stringify({ method: 'sheet', words: record.words }),
+        timeout: 120_000,
+      },
+    );
+    const lines = staged.stdout.trim().split(/\r?\n/);
+    expect(staged.status, `${staged.stdout}${staged.stderr}`).toBe(0);
+    expect(lines[0]).toBe('{"phase":"unlocked"}');
+    expect(JSON.parse(lines.at(-1) ?? '')).toMatchObject({ ok: true, command: 'stage-restore' });
+    expect(readdirSync(join(data, 'restore', 'staged', 'key')).sort()).toEqual([
+      'backup-lock.json',
+      'rampart-secret.key',
+    ]);
   });
 });
 
@@ -233,11 +287,14 @@ function fakeInputs(): Fake {
     migrate: 'import { Document } from "docx";\nexport { x } from "./x.js";',
     provision: 'const plugin = await import("fastify/plugin");',
     'reset-mfa': 'import "docx";',
+    backup: 'import { z } from "fastify";',
   };
   for (const [name, code] of Object.entries(bundles)) {
     write(join(api, 'dist', `${name}.js`), `${code}\n`);
     write(join(api, 'dist', `${name}.js.map`), '{"version":3}');
   }
+  write(join(api, 'dist', 'wordlist', 'eff-large.txt'), '11111\tabacus\n');
+  write(join(api, 'dist', 'wordlist', 'SOURCES.md'), '# The wordlist\n');
   write(join(api, 'db', 'pg', 'migrations', '0000_baseline.sql'), 'create table t ();\n');
   writeJson(join(api, 'db', 'pg', 'migrations', 'meta', '_journal.json'), { entries: [] });
   writeJson(join(api, 'db', 'pg', 'migrations', 'meta', '0000_snapshot.json'), {});
@@ -432,10 +489,14 @@ const PGSQL_BIN = [
   'psql.exe',
 ];
 
-const BUNDLE_FILES = ['server', 'migrate', 'provision', 'reset-mfa'].flatMap((name) => [
-  `app/api/dist/${name}.js`,
-  `app/api/dist/${name}.js.map`,
-]);
+const BUNDLE_FILES = [
+  ...['server', 'migrate', 'provision', 'reset-mfa', 'backup'].flatMap((name) => [
+    `app/api/dist/${name}.js`,
+    `app/api/dist/${name}.js.map`,
+  ]),
+  'app/api/dist/wordlist/SOURCES.md',
+  'app/api/dist/wordlist/eff-large.txt',
+];
 
 describe('the app folder', () => {
   it("the folder has exactly the contract's layout", { timeout: 120_000 }, async () => {
@@ -730,5 +791,13 @@ describe('the app folder', () => {
       'index.html is missing; run corepack pnpm build first',
     );
     expect(existsSync(unbuilt.out)).toBe(false);
+    // A build without the Recovery Sheet's wordlist: refused, since no sheet could be made.
+    const noWords = fakeInputs();
+    rmSync(join(noWords.repo, 'apps', 'api', 'dist', 'wordlist', 'eff-large.txt'));
+    expect(await runAssemble([], noWords.options)).toBe(1);
+    expect(noWords.lines.join('\n')).toContain(
+      'eff-large.txt is missing; run corepack pnpm build first',
+    );
+    expect(existsSync(noWords.out)).toBe(false);
   });
 });
