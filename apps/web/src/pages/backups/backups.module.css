@@ -19,6 +19,10 @@
   justify-self: start;
 }
 
+.retry {
+  margin-top: 12px;
+}
+
 .lookAgain {
   display: grid;
   justify-items: start;
