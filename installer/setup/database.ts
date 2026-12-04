@@ -9,15 +9,20 @@
 // never makes one over a database install.json says was made (that data is missing, not new),
 // and it leaves an existing cluster untouched. `provision` waits for that Postgres (up to 60 s),
 // runs D1's provision.js when the database is missing, gives a role whose password file is gone a
-// new password (and file), and records the database in install.json. `migrate` runs migrate.js
-// as the owner, with `--app-role rampart_app`, on every run.
+// new password (and file), and records the database in install.json. On every run it also has
+// provision.js (`--backup-role`) make or repair the backup engine's role `rampart_backup`, whose
+// password changes only when its file is gone, and makes the backup password once. `migrate`
+// runs migrate.js as the owner, with `--app-role rampart_app`, on every run.
 //
 // The password files are 48 letters and digits, each written only into a file already locked
-// (an empty `wx` file, locked, then written, then linked into place): `key\database-password` for
-// the Rampart service's account (read) and Administrators, the two in `key\setup\` for
-// Administrators only. A password reaches a child only through its environment (PGPASSWORD,
-// DATABASE_URL, DATABASE_ADMIN_URL, RAMPART_DB_*_PASSWORD), or psql's input as a SCRAM verifier:
-// never an argument, a line of output, or a log. `--rampart` and `--administrators` are as in
+// (an empty `wx` file, locked, then written, then linked into place): `key\database-password`
+// and `key\backup-database-password` for the Rampart service's account (read) and Administrators,
+// the two in `key\setup\` for Administrators only. `key\backup-password`, the password every
+// backup can be opened with, is 32 Crockford base32 characters, made the same way for the same
+// readers, and never changed once made: backups made with it need it. A password reaches a child
+// only through its environment (PGPASSWORD, DATABASE_URL, DATABASE_ADMIN_URL,
+// RAMPART_DB_*_PASSWORD), or psql's input as a SCRAM verifier, and the backup password reaches
+// none: never an argument, a line of output, or a log. `--rampart` and `--administrators` are as in
 // data-folder.ts, whose ACL helpers this file uses (both are Setup's data steps, installed side by
 // side; nothing here comes from the other step files).
 //
@@ -65,12 +70,15 @@ export const FILE = 'database.ts';
 export const DATABASE = 'rampart';
 export const OWNER = 'rampart_owner';
 export const APP = 'rampart_app';
+export const BACKUP = 'rampart_backup';
 const SUPERUSER = 'postgres';
 
 /** Under the data folder. */
 export const ADMIN_PASSWORD_FILE = 'key\\setup\\database-admin-password';
 export const OWNER_PASSWORD_FILE = 'key\\setup\\database-owner-password';
 export const APP_PASSWORD_FILE = 'key\\database-password';
+export const BACKUP_DATABASE_PASSWORD_FILE = 'key\\backup-database-password';
+export const BACKUP_PASSWORD_FILE = 'key\\backup-password';
 
 const WAIT_MS = 60_000;
 const ASK_HELPER = 'ask your IT helper';
@@ -93,6 +101,36 @@ export function newPassword(): string {
   return password;
 }
 
+/** Crockford's base32: the digits and the letters but I, L, O and U. */
+const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+
+/** The backup password: 32 Crockford base32 characters (160 bits), each from 5 random bits. */
+export function newBackupPassword(): string {
+  return [...randomBytes(32)].map((byte) => CROCKFORD[byte & 31] ?? '').join('');
+}
+
+/** What a password file holds: how a new one is made, and what an existing one must match. */
+export interface PasswordFormat {
+  make: () => string;
+  valid: RegExp;
+  /** For the log, when a file doesn't match. */
+  described: string;
+}
+
+/** A database role's password (S2's rule): 32 to 128 letters and digits; Setup makes 48. */
+export const DATABASE_PASSWORD: PasswordFormat = {
+  make: newPassword,
+  valid: PASSWORD,
+  described: '32 to 128 letters and digits',
+};
+
+/** The backup password, as E1's backups take it: 32 Crockford base32 characters. */
+export const BACKUP_PASSWORD: PasswordFormat = {
+  make: newBackupPassword,
+  valid: /^[0-9A-HJKMNP-TV-Z]{32}$/,
+  described: '32 Crockford base32 characters',
+};
+
 export interface Reader {
   sid: string;
   /** Read, or full control. */
@@ -100,7 +138,10 @@ export interface Reader {
 }
 
 /** The password in `path`, or null when there is no file. A file that isn't one refuses. */
-export function readPasswordFile(path: string): string | null {
+export function readPasswordFile(
+  path: string,
+  format: PasswordFormat = DATABASE_PASSWORD,
+): string | null {
   let text: string;
   try {
     text = readFileSync(path, 'utf8');
@@ -111,9 +152,9 @@ export function readPasswordFile(path: string): string | null {
     ]);
   }
   const password = text.replace(/\r?\n$/, '');
-  if (!PASSWORD.test(password)) {
+  if (!format.valid.test(password)) {
     throw new StepError(`One of Rampart's password files is damaged; ${ASK_HELPER}`, [
-      `${path} doesn't hold 32 to 128 letters and digits`,
+      `${path} doesn't hold ${format.described}`,
     ]);
   }
   return password;
@@ -162,18 +203,22 @@ export function writePasswordFile(
   }
 }
 
-/** The password in `path`, made (locked to `readers`) when there is none; an existing one is kept. */
+/**
+ * The password in `path`, made (locked to `readers`) when there is none; an existing one is kept
+ * byte for byte, and one that doesn't match `format` refuses (it is never replaced).
+ */
 export function ensurePasswordFile(
   path: string,
   readers: readonly Reader[],
   run: RunTool,
   me: string,
+  format: PasswordFormat = DATABASE_PASSWORD,
 ): { password: string; created: boolean } {
-  const existing = readPasswordFile(path);
+  const existing = readPasswordFile(path, format);
   if (existing !== null) return { password: existing, created: false };
-  const password = newPassword();
+  const password = format.make();
   if (writePasswordFile(path, password, readers, run, me)) return { password, created: true };
-  const winner = readPasswordFile(path);
+  const winner = readPasswordFile(path, format);
   if (winner === null) {
     throw new StepError(`Setup couldn't save one of Rampart's password files; ${ASK_HELPER}`, [
       `${path} vanished while being created`,
@@ -547,11 +592,15 @@ async function provision(options: Options, io: DatabaseIo): Promise<void> {
 
   const ownerPath = win32.join(dataDir, OWNER_PASSWORD_FILE);
   const appPath = win32.join(dataDir, APP_PASSWORD_FILE);
+  const backupPath = win32.join(dataDir, BACKUP_DATABASE_PASSWORD_FILE);
   const ownerReaders: Reader[] = [{ sid: options.administrators, rights: 'F' }];
-  const appReaders: Reader[] = [
+  // The Rampart service's own files: it reads them, Administrators have full control.
+  const rampartReaders: Reader[] = [
     { sid: options.rampart, rights: 'R' },
     { sid: options.administrators, rights: 'F' },
   ];
+  const adminUrl = `postgres://${SUPERUSER}:${admin}@127.0.0.1:${String(pg.port)}/postgres`;
+  const names = ['--database', DATABASE, '--owner', OWNER, '--app', APP, '--backup-role', BACKUP];
   const found = ask(
     pg,
     admin,
@@ -560,35 +609,77 @@ async function provision(options: Options, io: DatabaseIo): Promise<void> {
   );
   if (found === '0') {
     const owner = ensurePasswordFile(ownerPath, ownerReaders, io.run, me);
-    const appRole = ensurePasswordFile(appPath, appReaders, io.run, me);
+    const appRole = ensurePasswordFile(appPath, rampartReaders, io.run, me);
+    const backup = ensurePasswordFile(backupPath, rampartReaders, io.run, me);
     const made = runNode(
       app,
       app.provisionJs,
-      ['--database', DATABASE, '--owner', OWNER, '--app', APP],
+      names,
       {
-        DATABASE_ADMIN_URL: `postgres://${SUPERUSER}:${admin}@127.0.0.1:${String(pg.port)}/postgres`,
+        DATABASE_ADMIN_URL: adminUrl,
         RAMPART_DB_OWNER_PASSWORD: owner.password,
         RAMPART_DB_APP_PASSWORD: appRole.password,
+        RAMPART_DB_BACKUP_PASSWORD: backup.password,
       },
       io,
     );
     if (made.status !== 0) {
       throw new StepError(`Setup couldn't make Rampart's data store; ${ASK_HELPER}`, [
-        failure('provision.js', made, [admin, owner.password, appRole.password]),
+        failure('provision.js', made, [admin, owner.password, appRole.password, backup.password]),
       ]);
     }
-    io.out(`rampart-setup ${FILE} provision: made the database ${DATABASE}, ${OWNER} and ${APP}`);
+    checkBackupLogin(pg, admin, backup.password);
+    io.out(
+      `rampart-setup ${FILE} provision: made the database ${DATABASE}, ${OWNER}, ${APP} and ${BACKUP}`,
+    );
   } else {
     for (const [role, path, readers] of [
       [OWNER, ownerPath, ownerReaders],
-      [APP, appPath, appReaders],
+      [APP, appPath, rampartReaders],
     ] as const) {
       if (readPasswordFile(path) !== null) continue;
       resetPassword(pg, admin, role, path, readers, me);
       io.out(`rampart-setup ${FILE} provision: gave ${role} a new password, as its file was gone`);
     }
+    // The backup role, made or repaired; its password is set from its file, or a new file's.
+    const backup = ensurePasswordFile(backupPath, rampartReaders, io.run, me);
+    const ready = runNode(
+      app,
+      app.provisionJs,
+      names,
+      { DATABASE_ADMIN_URL: adminUrl, RAMPART_DB_BACKUP_PASSWORD: backup.password },
+      io,
+    );
+    if (ready.status !== 0) {
+      throw new StepError(`Setup couldn't repair Rampart's data store; ${ASK_HELPER}`, [
+        failure('provision.js', ready, [admin, backup.password]),
+      ]);
+    }
+    checkBackupLogin(pg, admin, backup.password);
+    io.out(
+      backup.created
+        ? `rampart-setup ${FILE} provision: gave ${BACKUP} a new password, as its file was gone`
+        : `rampart-setup ${FILE} provision: ${BACKUP} is ready`,
+    );
   }
+  ensurePasswordFile(
+    win32.join(dataDir, BACKUP_PASSWORD_FILE),
+    rampartReaders,
+    io.run,
+    me,
+    BACKUP_PASSWORD,
+  );
   recordDatabase(dataDir, record, io.now());
+}
+
+/** The backup role signs in to the database with its file's password, or provision stops. */
+function checkBackupLogin(pg: Postgres, admin: string, password: string): void {
+  const check = psql(pg, BACKUP, password, DATABASE, { command: 'select 1' });
+  if (check.status !== 0 || check.stdout.trim() !== '1') {
+    throw new StepError(`Setup couldn't set up Rampart's backups; ${ASK_HELPER}`, [
+      `${BACKUP} doesn't sign in to ${DATABASE}: ${failure('psql', check, [admin, password])}`,
+    ]);
+  }
 }
 
 // ---------- migrate ----------

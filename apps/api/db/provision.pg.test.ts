@@ -193,4 +193,108 @@ describePg('the db:provision command', () => {
     expect(unknown.output).toContain('usage: db:provision');
     expectNoSecret(unknown.output, 'unknown flag');
   });
+
+  it('db:provision --backup-role prints names only', { timeout: 180_000 }, async () => {
+    const prefix = testDatabasePrefix();
+    const names = {
+      database: `${prefix}_bk`,
+      owner: `${prefix}_owner`,
+      app: `${prefix}_app`,
+      backup: `${prefix}_backup`,
+    };
+    // The backup role is dropped last: its CONNECT goes with the database.
+    made.push({ database: names.database, roles: [names.app, names.owner, names.backup] });
+    const ownerPassword = randomBytes(24).toString('hex');
+    const appPassword = randomBytes(24).toString('hex');
+    const backupPassword = randomBytes(24).toString('hex');
+    const args = ['--database', names.database, '--owner', names.owner, '--app', names.app];
+    args.push('--backup-role', names.backup);
+    const adminPassword = decodeURIComponent(new URL(adminUrl()).password);
+    const secrets = [
+      ownerPassword,
+      appPassword,
+      backupPassword,
+      adminUrl(),
+      'postgres://',
+      'postgresql://',
+    ];
+    const expectNoSecret = (output: string, label: string) => {
+      expect(
+        leaks(output, { secrets, adminPassword, names: Object.values(names) }),
+        `${label}: ${output}`,
+      ).toEqual([]);
+    };
+    const logged = (output: string) =>
+      output
+        .split(/\r?\n/)
+        .filter((line) => line.startsWith('{'))
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+    const facts = async () => {
+      const admin = postgres(adminUrl(), { max: 1, onnotice: () => undefined });
+      try {
+        const [row] = await admin<Record<string, unknown>[]>`
+          select (select count(*)::int from pg_database where datname = ${names.database})
+              as databases,
+            (select string_agg(rolname || ' ' || rolpassword, ',' order by rolname)
+              from pg_authid where rolname in (${names.owner}, ${names.app}, ${names.backup}))
+              as roles,
+            (select has_database_privilege(${names.backup}, ${names.database}, 'CONNECT')
+              where exists(select 1 from pg_roles where rolname = ${names.backup})) as connect`;
+        return row;
+      } finally {
+        await admin.end({ timeout: 5 });
+      }
+    };
+
+    // A new install: the database, its two roles and the backup role, in one run.
+    const env = {
+      DATABASE_ADMIN_URL: adminUrl(),
+      RAMPART_DB_OWNER_PASSWORD: ownerPassword,
+      RAMPART_DB_APP_PASSWORD: appPassword,
+      RAMPART_DB_BACKUP_PASSWORD: backupPassword,
+    };
+    const first = provision(args, env);
+    expect(first.status, first.output).toBe(0);
+    expectNoSecret(first.output, 'new install');
+    const lines = logged(first.output);
+    expect(lines.find((line) => line.msg === 'database provisioned')).toMatchObject({
+      database: names.database,
+      owner: names.owner,
+      app: names.app,
+    });
+    expect(lines.find((line) => line.msg === 'backup role ready')).toMatchObject({
+      database: names.database,
+      backup: names.backup,
+      created: true,
+      passwordSet: true,
+    });
+    const after = await facts();
+    expect(after).toMatchObject({ databases: 1, connect: true });
+
+    // An existing install needs only the admin URL and the backup role's password, and a rerun
+    // changes nothing.
+    const existing = {
+      DATABASE_ADMIN_URL: adminUrl(),
+      RAMPART_DB_BACKUP_PASSWORD: backupPassword,
+    };
+    const again = provision(args, existing);
+    expect(again.status, again.output).toBe(0);
+    expectNoSecret(again.output, 'existing install');
+    expect(logged(again.output).find((line) => line.msg === 'database provisioned')).toBe(
+      undefined,
+    );
+    expect(logged(again.output).find((line) => line.msg === 'backup role ready')).toMatchObject({
+      created: false,
+      passwordSet: false,
+      repaired: [],
+    });
+    expect(await facts()).toEqual(after);
+
+    // Without its password the backup role is refused by name, before anything connects.
+    const missing = provision(args, { DATABASE_ADMIN_URL: adminUrl() });
+    expect(missing.status, missing.output).toBe(1);
+    expect(missing.output).toContain('not set: RAMPART_DB_BACKUP_PASSWORD');
+    expectNoSecret(missing.output, 'missing backup password');
+    expect(await facts()).toEqual(after);
+  });
 });

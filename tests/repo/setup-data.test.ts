@@ -2,7 +2,7 @@
 // `node <file>.ts <command> --data-dir <dir> …`, on folders this file makes in the temp folder,
 // never anything else. The ACL tests need Windows; the database tests also need the assembled app
 // folder (RAMPART_PACKAGE_DIR, from `node installer/assemble.ts`), whose initdb, pg_ctl, psql,
-// provision.js and migrate.js they run, with a cluster on 127.0.0.1:5463.
+// provision.js and migrate.js they run, with a cluster on 127.0.0.1:5462.
 //
 // Who stands in for whom: the service accounts are arguments, and here this account plays each
 // one that must really work (Postgres runs as this account), while the ACL test uses accounts
@@ -41,8 +41,8 @@ const onWindows = process.platform === 'win32';
 const packageDir = process.env.RAMPART_PACKAGE_DIR ?? '';
 const withPackage = onWindows && packageDir !== '';
 const onCiWindows = process.env.CI === 'true' && process.env.RUNNER_OS === 'Windows';
-/** Q1's scratch Postgres port (the sprint's port table). */
-const PG_PORT = 5463;
+/** Q2's scratch Postgres port (sprint backup-update's port table). */
+const PG_PORT = 5462;
 const SPAWNED = { timeout: 180_000 };
 
 const script = (name: string) => join(root, 'installer', 'setup', name);
@@ -154,10 +154,13 @@ function contractAcls(rampart: string, postgres: string, caddy: string): Record<
     data: [...base, all(postgres, 'M')],
     files: [...base, all(rampart, 'M')],
     key: [...base, all(rampart, 'M')],
-    'key\\setup': [all(admins, 'F')],
+    'key\\setup': [all(admins, 'F'), all(SYSTEM, 'R')],
     config,
     'config\\trust': config,
     caddy: [...base, all(caddy, 'M')],
+    backup: [...base, all(rampart, 'M')],
+    restore: [...base, all(rampart, 'M')],
+    update: base,
     logs: base,
     temp: base,
   };
@@ -267,7 +270,13 @@ describe.runIf(onWindows)('data-folder.ts acl', () => {
     mkdirSync(join(dataDir, 'data', 'base'), { recursive: true });
     mkdirSync(join(dataDir, 'files', 'ab'), { recursive: true });
     mkdirSync(join(dataDir, 'logs', 'Rampart'), { recursive: true });
-    const sentinels = ['data/base/1', 'files/ab/cdef', 'logs/Rampart/rampart.out.log'];
+    mkdirSync(join(dataDir, 'backup'), { recursive: true });
+    const sentinels = [
+      'data/base/1',
+      'files/ab/cdef',
+      'logs/Rampart/rampart.out.log',
+      'backup/state.json',
+    ];
     for (const path of sentinels) writeFileSync(join(dataDir, path), randomBytes(64));
     const before = Object.fromEntries(sentinels.map((path) => [path, sha256(join(dataDir, path))]));
 
@@ -479,7 +488,7 @@ describe.runIf(onWindows)('data-folder.ts acl, on any Windows', () => {
     const argv = ['acl', '--data-dir', dataDir, '--rampart', account, '--postgres', account];
     argv.push('--caddy', account);
     const code = runDataFolder(argv, io);
-    expect(lines.join('\n')).toMatch(/^rampart-setup data-folder\.ts acl: protected 16 folders/);
+    expect(lines.join('\n')).toMatch(/^rampart-setup data-folder\.ts acl: protected 19 folders/);
     expect(code).toBe(0);
 
     // Each folder holds exactly the table's entries for these accounts, protected, with the real
@@ -504,6 +513,190 @@ describe.runIf(onWindows)('data-folder.ts acl, on any Windows', () => {
     }
     const changes = windows.calls.slice(before).filter((args) => args[1] !== '/save');
     expect(changes.every((args) => args[1] === '/inheritance:r')).toBe(true);
+  });
+});
+
+// ---------- how Setup's tools run ----------
+
+describe("Setup's tools", () => {
+  it('Setup’s tools run only by absolute path', () => {
+    // Each of these names a program PATH or the current folder could supply; none may start one.
+    // The program would leave a marker file, so a refusal that came after the start would show.
+    const folder = tempDir('relative');
+    const marker = join(folder, 'ran');
+    const script = `require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'x')`;
+    for (const file of [
+      'node',
+      'node.exe',
+      '.\\node.exe',
+      './node',
+      'bin\\node.exe',
+      '\\Program Files\\nodejs\\node.exe',
+      'C:node.exe',
+      '',
+    ]) {
+      const result = runTool(file, ['-e', script], { cwd: folder });
+      expect(result.status, file).toBeNull();
+      expect(result.error?.message, file).toMatch(/not an absolute path/);
+      expect(result.stdout + result.stderr, file).toBe('');
+      expect(existsSync(marker), file).toBe(false);
+    }
+    // The same program by its absolute path runs.
+    const ran = runTool(process.execPath, ['-e', script], { cwd: folder });
+    expect(ran.status, ran.stderr).toBe(0);
+    expect(existsSync(marker)).toBe(true);
+  });
+});
+
+// ---------- "delete my data" ----------
+
+const REGISTRY_KEY = 'HKLM\\SOFTWARE\\Rampart';
+
+/**
+ * The tools `remove` may use: reg.exe reads the DataDir Setup recorded (`recorded`, or none),
+ * and any other tool is a failure. Each call is kept.
+ */
+function registry(recorded: string | null) {
+  const calls: string[][] = [];
+  const run: RunTool = (file, args) => {
+    calls.push([win32.basename(file).toLowerCase(), ...args]);
+    expect(file.toLowerCase()).toBe(sys('reg.exe').toLowerCase());
+    expect(args).toEqual(['query', REGISTRY_KEY, '/v', 'DataDir', '/reg:64']);
+    if (recorded === null) {
+      return {
+        status: 1,
+        stdout: '',
+        stderr: 'ERROR: The system was unable to find the specified registry key or value.\r\n',
+      };
+    }
+    return {
+      status: 0,
+      stdout: `\r\n${REGISTRY_KEY.replace('HKLM', 'HKEY_LOCAL_MACHINE')}\r\n    DataDir    REG_SZ    ${recorded}\r\n\r\n`,
+      stderr: '',
+    };
+  };
+  return { run, calls };
+}
+
+function removeData(dataDir: string, run: RunTool) {
+  const lines: string[] = [];
+  const code = runDataFolder(['remove', '--data-dir', dataDir], {
+    run,
+    out: (line) => lines.push(line),
+    err: (line) => lines.push(line),
+  });
+  return { code, lines, text: lines.join('\n') };
+}
+
+describe.runIf(onWindows)('data-folder.ts remove', () => {
+  it("delete my data removes only Rampart's data folder", SPAWNED, () => {
+    // A data folder as Setup leaves it: protected, with a locked password file, the cluster's
+    // files, and a junction to a folder outside it whose files must stay.
+    const parent = tempDir('remove');
+    const dataDir = join(parent, 'Rampart');
+    mkdirSync(dataDir);
+    writeInstall(dataDir, { schema: 1, dataDir, version: '1.0.0' });
+    const acl = step('data-folder.ts', [
+      'acl',
+      '--data-dir',
+      dataDir,
+      '--rampart',
+      me,
+      '--postgres',
+      me,
+      '--caddy',
+      me,
+      ...adminArgs,
+    ]);
+    expect(acl.status, acl.stderr).toBe(0);
+    ensurePasswordFile(
+      join(dataDir, 'key', 'database-password'),
+      [
+        { sid: me, rights: 'R' },
+        { sid: admins, rights: 'F' },
+      ],
+      runTool,
+      me,
+    );
+    mkdirSync(join(dataDir, 'data', 'base', '1'), { recursive: true });
+    writeFileSync(join(dataDir, 'data', 'base', '1', '1259'), randomBytes(256));
+    const outside = tempDir('remove-outside');
+    writeFileSync(join(outside, 'keep.txt'), 'keep me');
+    symlinkSync(outside, join(dataDir, 'files', 'elsewhere'), 'junction');
+    // Folders beside it, one sharing its name's start.
+    const sibling = `${dataDir}-old`;
+    mkdirSync(sibling);
+    writeFileSync(join(sibling, 'keep.txt'), 'keep me');
+
+    // Refused, and nothing deleted: no DataDir recorded, another one recorded, install.json
+    // naming another folder, and no install.json.
+    const refused = (result: ReturnType<typeof removeData>, words: RegExp) => {
+      expect(result.code, result.text).toBe(1);
+      expect(result.lines[0]).toMatch(/^rampart-setup data-folder\.ts remove: /);
+      expect(result.lines[0]).toMatch(words);
+      expect(result.text).toMatch(/\nDetails: /);
+      expect(existsSync(join(dataDir, 'key', 'database-password'))).toBe(true);
+      expect(existsSync(join(dataDir, 'config', 'install.json'))).toBe(true);
+    };
+    refused(removeData(dataDir, registry(null).run), /recorded/);
+    refused(removeData(dataDir, registry(`${parent}\\Other`).run), /recorded/);
+    const installPath = join(dataDir, 'config', 'install.json');
+    const install = readFileSync(installPath);
+    writeInstall(dataDir, { schema: 1, dataDir: sibling });
+    refused(removeData(dataDir, registry(dataDir).run), /recorded/);
+    writeFileSync(installPath, '{ not json');
+    refused(removeData(dataDir, registry(dataDir).run), /recorded/);
+    writeFileSync(installPath, install);
+
+    // As recorded: the folder and everything in it go, the junction without what it points at.
+    const done = removeData(dataDir, registry(`${dataDir.toUpperCase()}\\`).run);
+    expect(done.text).toMatch(/^rampart-setup data-folder\.ts remove: deleted /);
+    expect(done.code).toBe(0);
+    expect(existsSync(dataDir)).toBe(false);
+    expect(readFileSync(join(outside, 'keep.txt'), 'utf8')).toBe('keep me');
+    expect(readFileSync(join(sibling, 'keep.txt'), 'utf8')).toBe('keep me');
+    expect(readdirSync(parent).sort()).toEqual(['Rampart-old']);
+
+    // Gone already: nothing to do, exit 0.
+    const again = removeData(dataDir, registry(dataDir).run);
+    expect(again.text).toMatch(/nothing to delete/);
+    expect(again.code).toBe(0);
+  });
+
+  it('remove refuses a drive, Windows, Program Files or a link before reading anything', () => {
+    const windows = process.env.SystemRoot ?? 'C:\\Windows';
+    const programFiles = process.env.ProgramFiles ?? 'C:\\Program Files';
+    const programData = process.env.ProgramData ?? 'C:\\ProgramData';
+    const linkParent = tempDir('remove-link');
+    const target = tempDir('remove-target');
+    writeInstall(target, { schema: 1, dataDir: join(linkParent, 'Rampart') });
+    symlinkSync(target, join(linkParent, 'Rampart'), 'junction');
+    cleanups.push(() => {
+      unlinkSync(join(linkParent, 'Rampart'));
+    });
+    for (const dir of [
+      'C:\\',
+      'D:\\',
+      windows,
+      join(windows, 'System32'),
+      programFiles,
+      join(programFiles, 'Rampart'),
+      'C:\\Program Files (x86)',
+      programData,
+      'Rampart',
+      `${linkParent}\\..\\x`,
+      join(linkParent, 'Rampart'),
+    ]) {
+      // reg.exe would name this very folder: only the refusal itself stops it.
+      const { run, calls } = registry(dir);
+      const result = removeData(dir, run);
+      expect(result.code, `${dir}: ${result.text}`).toBe(1);
+      expect(result.lines[0], dir).toMatch(
+        /^rampart-setup data-folder\.ts remove: Setup won't delete/,
+      );
+      expect(calls, dir).toEqual([]);
+    }
+    expect(readFileSync(join(target, 'config', 'install.json'), 'utf8')).toContain('schema');
   });
 });
 
@@ -680,6 +873,23 @@ const pkgArgs = (dataDir: string) => ['--data-dir', dataDir, '--app-dir', packag
 const ADMIN_FILE = 'setup/database-admin-password';
 const OWNER_FILE = 'setup/database-owner-password';
 const APP_FILE = 'database-password';
+const BACKUP_DB_FILE = 'backup-database-password';
+const BACKUP_FILE = 'backup-password';
+/** The backup password: 32 Crockford base32 characters (no I, L, O or U). */
+const CROCKFORD = /^[0-9A-HJKMNP-TV-Z]{32}$/;
+
+/** The backup role as the cluster holds it, in one line: its attributes and its memberships. */
+const BACKUP_ROLE_SQL =
+  "select concat_ws(' ', rolname, rolcanlogin, rolinherit, rolcreatedb, rolsuper, " +
+  'rolcreaterole, rolreplication, rolbypassrls, array_to_string(array(select g.rolname ' +
+  'from pg_auth_members m join pg_roles g on g.oid = m.roleid where m.member = a.oid ' +
+  "order by 1), ',')) from pg_authid a where rolname = 'rampart_backup'";
+const BACKUP_ROLE = 'rampart_backup t t t f f f f pg_read_all_data';
+
+/** A password file's readers: Rampart's account reads, Administrators have full control. */
+function readerAcl(): string[] {
+  return described(admins === me ? [here(me, 'F')] : [here(me, 'R'), here(admins, 'F')]);
+}
 
 describe.runIf(withPackage)("database.ts on the folder's Postgres", () => {
   it('the cluster is made once and never over lost data', SPAWNED, () => {
@@ -918,6 +1128,183 @@ describe.runIf(withPackage)("database.ts on the folder's Postgres", () => {
     expect(readSecret(dataDir, OWNER_FILE)).toBe(newOwner);
   });
 
+  it('the backup role is made on new and existing databases', SPAWNED, () => {
+    const log = join(tempDir('backup-role-log'), 'pg.log');
+    const install = preparedFolder('backup-role');
+    const { dataDir } = install;
+    const init = step('database.ts', [
+      'init',
+      '--data-dir',
+      dataDir,
+      '--pgsql',
+      join(packageDir, 'pgsql'),
+      ...adminArgs,
+    ]);
+    expect(init.status, init.stderr).toBe(0);
+    startCluster(install, log);
+    const admin = readSecret(dataDir, ADMIN_FILE);
+    const ask = (sql: string, database = 'postgres') => psql('postgres', admin, database, sql).out;
+    const provision = () =>
+      step('database.ts', ['provision', ...pkgArgs(dataDir), '--rampart', me, ...adminArgs]);
+    const migrate = () => step('database.ts', ['migrate', ...pkgArgs(dataDir)]);
+    const backupFile = join(dataDir, 'key', BACKUP_DB_FILE);
+
+    // A new database: the role, its CONNECT and its locked password file, in the first run.
+    const made = provision();
+    expect(made.stderr).toBe('');
+    expect(made.status, made.stdout).toBe(0);
+    expect(migrate().status).toBe(0);
+    expect(ask(BACKUP_ROLE_SQL)).toBe(BACKUP_ROLE);
+    expect(ask("select has_database_privilege('rampart_backup', 'rampart', 'CONNECT')")).toBe('t');
+    const first = readSecret(dataDir, BACKUP_DB_FILE);
+    expect(first).toMatch(PASSWORD);
+    expect(checkKeyFileLocked(backupFile)).toEqual({ ok: true });
+    expect(dacl(backupFile).protected).toBe(true);
+    expect(described(dacl(backupFile).entries)).toEqual(readerAcl());
+    // It signs in with the file's password and reads, and can't write.
+    expect(psql('rampart_backup', first, 'rampart', 'select count(*) from audit_event').out).toBe(
+      '0',
+    );
+    const write = psql(
+      'rampart_backup',
+      first,
+      'rampart',
+      "insert into assessment (id, catalog_version) values ('a1', 'r2')",
+    );
+    expect(write.status).not.toBe(0);
+    expect(write.out).toMatch(/permission denied/);
+
+    // A rerun changes nothing: the role, its stored password, the database's rights, the files.
+    const snapshot = () => ({
+      roles: ask(
+        "select string_agg(rolname || ' ' || rolpassword, ',' order by rolname) from pg_authid where rolname like 'rampart%'",
+      ),
+      backup: ask(BACKUP_ROLE_SQL),
+      datacl: ask("select datacl::text from pg_database where datname = 'rampart'"),
+      files: [APP_FILE, OWNER_FILE, BACKUP_DB_FILE, BACKUP_FILE].map((name) =>
+        readSecret(dataDir, name),
+      ),
+      sddl: sddlOf(backupFile),
+    });
+    const before = snapshot();
+    expect(provision().status).toBe(0);
+    expect(migrate().status).toBe(0);
+    expect(snapshot()).toEqual(before);
+
+    // A lost password file resets that role's password only.
+    const others = () =>
+      ask(
+        "select string_agg(rolname || ' ' || rolpassword, ',' order by rolname) from pg_authid where rolname in ('postgres', 'rampart_owner', 'rampart_app')",
+      );
+    const othersBefore = others();
+    rmSync(backupFile);
+    const reset = provision();
+    expect(reset.status, reset.stderr).toBe(0);
+    expect(reset.stdout).toMatch(/rampart_backup/);
+    const second = readSecret(dataDir, BACKUP_DB_FILE);
+    expect(second).toMatch(PASSWORD);
+    expect(second).not.toBe(first);
+    expect(checkKeyFileLocked(backupFile)).toEqual({ ok: true });
+    expect(psql('rampart_backup', second, 'rampart', 'select 1').out).toBe('1');
+    expect(psql('rampart_backup', first, 'rampart', 'select 1').status).not.toBe(0);
+    expect(others()).toBe(othersBefore);
+    expect(readSecret(dataDir, BACKUP_FILE)).toBe(before.files[3]);
+
+    // An existing database from before the backup role: no role and no file. The next run
+    // makes both, with CONNECT.
+    expect(
+      psql(
+        'postgres',
+        admin,
+        'postgres',
+        'REVOKE CONNECT ON DATABASE rampart FROM rampart_backup; DROP ROLE rampart_backup',
+      ).status,
+    ).toBe(0);
+    rmSync(backupFile);
+    expect(ask("select count(*) from pg_roles where rolname = 'rampart_backup'")).toBe('0');
+    const upgraded = provision();
+    expect(upgraded.status, upgraded.stderr).toBe(0);
+    expect(ask(BACKUP_ROLE_SQL)).toBe(BACKUP_ROLE);
+    const third = readSecret(dataDir, BACKUP_DB_FILE);
+    expect(third).toMatch(PASSWORD);
+    expect(psql('rampart_backup', third, 'rampart', 'select count(*) from "user"').out).toBe('0');
+    expect(others()).toBe(othersBefore);
+
+    // A role lost while its file is kept: made again with the file's password.
+    expect(
+      psql(
+        'postgres',
+        admin,
+        'postgres',
+        'REVOKE CONNECT ON DATABASE rampart FROM rampart_backup; DROP ROLE rampart_backup',
+      ).status,
+    ).toBe(0);
+    expect(provision().status).toBe(0);
+    expect(readSecret(dataDir, BACKUP_DB_FILE)).toBe(third);
+    expect(psql('rampart_backup', third, 'rampart', 'select 1').out).toBe('1');
+  });
+
+  it('the backup password is made once and never changed', SPAWNED, () => {
+    const log = join(tempDir('backup-password-log'), 'pg.log');
+    const install = preparedFolder('backup-password');
+    const { dataDir } = install;
+    const init = step('database.ts', [
+      'init',
+      '--data-dir',
+      dataDir,
+      '--pgsql',
+      join(packageDir, 'pgsql'),
+      ...adminArgs,
+    ]);
+    expect(init.status, init.stderr).toBe(0);
+    startCluster(install, log);
+    const provision = () =>
+      step('database.ts', ['provision', ...pkgArgs(dataDir), '--rampart', me, ...adminArgs]);
+    const path = join(dataDir, 'key', BACKUP_FILE);
+    expect(existsSync(path)).toBe(false);
+
+    const made = provision();
+    expect(made.status, made.stderr).toBe(0);
+    expect(existsSync(path), 'provision made key\\backup-password').toBe(true);
+    const password = readFileSync(path);
+    expect(password.toString('utf8')).toMatch(CROCKFORD);
+    expect(checkKeyFileLocked(path)).toEqual({ ok: true });
+    expect(dacl(path).protected).toBe(true);
+    expect(described(dacl(path).entries)).toEqual(readerAcl());
+    const sddl = sddlOf(path);
+
+    // Every later run keeps it byte for byte, with its lock: a rerun, and runs that replace the
+    // other password files.
+    const kept = () => {
+      expect(readFileSync(path).equals(password)).toBe(true);
+      expect(sddlOf(path)).toBe(sddl);
+    };
+    expect(provision().status).toBe(0);
+    kept();
+    for (const name of [APP_FILE, OWNER_FILE, BACKUP_DB_FILE]) {
+      rmSync(join(dataDir, 'key', ...name.split('/')));
+      const run = provision();
+      expect(run.status, `${name}: ${run.stderr}`).toBe(0);
+      kept();
+    }
+
+    // A damaged file is never replaced: provision stops in plain words and leaves it.
+    writeFileSync(path, 'not a backup password');
+    const damaged = provision();
+    expect(damaged.status).toBe(1);
+    expect(damaged.stderr.split(/\r?\n/)[0]).toMatch(
+      /^rampart-setup database\.ts provision: .*ask your IT helper/,
+    );
+    expect(readFileSync(path, 'utf8')).toBe('not a backup password');
+    writeFileSync(path, password);
+    expect(provision().status).toBe(0);
+    kept();
+    // Only this file and the folder's own ones are in key\.
+    expect(readdirSync(join(dataDir, 'key')).sort()).toEqual(
+      ['backup-database-password', 'backup-password', 'database-password', 'setup'].sort(),
+    );
+  });
+
   it('no password reaches an argument or an output', SPAWNED, async () => {
     const log = join(tempDir('secrets-log'), 'pg.log');
     const install = preparedFolder('secrets');
@@ -959,16 +1346,31 @@ describe.runIf(withPackage)("database.ts on the folder's Postgres", () => {
     expect(await runDatabase(provision, io), lines.join('\n')).toBe(0);
     expect(await runDatabase(['migrate', ...pkgArgs(dataDir)], io), lines.join('\n')).toBe(0);
     const firstApp = readSecret(dataDir, APP_FILE);
-    // The reset path too: a new app password set by the admin.
+    expect(existsSync(join(dataDir, 'key', BACKUP_DB_FILE)), BACKUP_DB_FILE).toBe(true);
+    const firstBackupDb = readSecret(dataDir, BACKUP_DB_FILE);
+    // The reset paths too: new app and backup role passwords, set by the admin.
     rmSync(join(dataDir, 'key', 'database-password'));
+    rmSync(join(dataDir, 'key', BACKUP_DB_FILE));
     expect(await runDatabase(provision, io), lines.join('\n')).toBe(0);
     install.stop();
 
+    const backupPassword = readSecret(dataDir, BACKUP_FILE);
+    expect(backupPassword).toMatch(CROCKFORD);
     const secrets = [
       firstApp,
-      ...[APP_FILE, OWNER_FILE, ADMIN_FILE].map((name) => readSecret(dataDir, name)),
+      firstBackupDb,
+      ...[APP_FILE, OWNER_FILE, ADMIN_FILE, BACKUP_DB_FILE].map((name) =>
+        readSecret(dataDir, name),
+      ),
     ];
     for (const secret of secrets) expect(secret).toMatch(PASSWORD);
+    // provision.js was asked for the backup role by name, and said only names.
+    const provisions = calls.filter(({ args }) => win32.basename(args[0] ?? '') === 'provision.js');
+    expect(provisions.length).toBe(2);
+    for (const { args, output } of provisions) {
+      expect(args).toEqual(expect.arrayContaining(['--backup-role', 'rampart_backup']));
+      expect(output).toMatch(/rampart_backup/);
+    }
     // The real tools ran: initdb, psql, the folder's node with provision.js and migrate.js.
     const ran = calls.map(
       ({ file, args }) => `${win32.basename(file)} ${win32.basename(args[0] ?? '')}`,
@@ -983,13 +1385,14 @@ describe.runIf(withPackage)("database.ts on the folder's Postgres", () => {
       readFileSync(log, 'utf8'),
       readFileSync(join(dataDir, 'config', 'install.json'), 'utf8'),
     ];
-    for (const secret of secrets) {
+    for (const secret of [...secrets, backupPassword]) {
       for (const text of outputs)
         expect(text.includes(secret), `a password in: ${text.slice(0, 120)}`).toBe(false);
     }
-    // They travelled, through the environment only.
+    // They travelled, through the environment only; the backup password never left its file.
     const envs = calls.map(({ env }) => env).join('\n');
-    for (const secret of secrets.slice(1)) expect(envs.includes(secret)).toBe(true);
+    for (const secret of secrets.slice(2)) expect(envs.includes(secret)).toBe(true);
+    expect(envs.includes(backupPassword)).toBe(false);
   });
 
   it.runIf(elevated)(
