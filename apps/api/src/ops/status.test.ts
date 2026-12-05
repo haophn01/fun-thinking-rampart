@@ -1,9 +1,11 @@
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { newBackupLock, newBackupPassword } from '../../ops/backup';
 import { loadConfig } from '../config';
 import {
   STATUS_CHECKS,
@@ -774,6 +776,64 @@ describe('the status checks', () => {
     }
     expect(h.ops.engineCalls).toEqual([]);
     expect(h.ops.feedChecks).toEqual([]);
+  });
+
+  it('the sheet tile follows the backup lock, as after a restore opened with the password', async () => {
+    const pc = fakePc(pcSays('1', ['Private']));
+    const dir = dataFolder();
+    const { h, admin } = await world(pc.machine, { env: installedEnv(dir) });
+    const now = h.clock.now().toISOString();
+    await setSetting(h, admin, 'backupPlace', { kind: 'usb', path: PLACE, savedAt: now });
+    // The restored database still holds the old sheet's setting, checked just now.
+    await setSetting(h, admin, 'recoverySheet', {
+      sheetId: SHEET_ID,
+      confirmedAt: now,
+      checkedAt: now,
+      helperCopyAt: null,
+    });
+    const read = async () => checkOf(statusOf(await admin.get(STATUS)), 'recovery-sheet');
+    const lock = await newBackupLock(
+      { installId: randomUUID(), password: newBackupPassword() },
+      { N: 2 ** 14 },
+    );
+    const sheetOf = (id: string) => ({
+      id,
+      createdAt: now,
+      kdf: lock.password.kdf,
+      kek: lock.password.kek,
+      checks: Array.from({ length: 6 }, () => '0'.repeat(64)),
+    });
+    mkdirSync(join(dir, 'key'), { recursive: true });
+    const writeLock = (sheet: ReturnType<typeof sheetOf> | null) => {
+      writeFileSync(join(dir, 'key', 'backup-lock.json'), JSON.stringify({ ...lock, sheet }));
+    };
+
+    // No lock file (or one that can't be read): the setting alone speaks, as before.
+    expect((await read()).state).toBe('go');
+
+    // A lock with no sheet, as a restore opened with the backup password leaves it: backups wait
+    // for a new sheet, whatever the restored setting says, and the todo makes one.
+    writeLock(null);
+    expect(await read()).toMatchObject({
+      state: 'nogo',
+      line: 'Backups are waiting for a new Recovery Sheet',
+    });
+    const status = statusOf(await admin.get(STATUS));
+    expect(status.answer).toMatchObject({
+      check: 'recovery-sheet',
+      action: { kind: 'link', to: '/backups/recovery-sheet' },
+    });
+
+    // A lock whose sheet the setting doesn't name: that sheet was never checked here.
+    writeLock(sheetOf(randomUUID()));
+    expect(await read()).toMatchObject({
+      state: 'nogo',
+      line: 'Your Recovery Sheet is due for its yearly check',
+    });
+
+    // The lock's sheet is the setting's: GO, as before.
+    writeLock(sheetOf(SHEET_ID));
+    expect((await read()).state).toBe('go');
   });
 
   it('a missing or unreadable result file reads as nothing yet', async () => {

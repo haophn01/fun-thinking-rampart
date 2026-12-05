@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { z } from 'zod';
+import { lockFileSchema } from '../../ops/backup';
 import type { Config } from '../config';
 import {
   STATUS_CHECKS,
@@ -210,6 +211,12 @@ export interface BackupFacts {
   now: Date;
   place: OpsSettingValue<'backupPlace'> | null;
   sheet: OpsSettingValue<'recoverySheet'> | null;
+  /**
+   * The sheet `key\backup-lock.json` locks backups to: its id, null when the lock names none (as
+   * after a restore opened with the backup password), or undefined when there is no lock file or
+   * it can't be read, and the setting alone speaks.
+   */
+  lockSheetId?: string | null | undefined;
   /** The engine's state file, or null when there is none (or it can't be read). */
   state: EngineState | null;
   updateCheck: OpsSettingValue<'updateCheck'> | null;
@@ -347,7 +354,26 @@ export function backupTestCheck(facts: BackupFacts): Evaluated {
 
 /** The Recovery Sheet's check (contract "Status checks" › recovery-sheet). */
 export function sheetCheck(facts: BackupFacts): Evaluated {
-  const { now, sheet } = facts;
+  const { now, lockSheetId } = facts;
+  // The lock on disk says which sheet backups are locked to, and the setting describes that sheet
+  // only when it names it (as `sheetState` reads them). After a restore opened with the backup
+  // password the lock names no sheet, and backups wait for a new one, while the restored
+  // database still holds the old sheet's setting.
+  if (lockSheetId === null) {
+    return nogo('recovery-sheet', 'Backups are waiting for a new Recovery Sheet', TODOS.sheetNone, [
+      'The backup lock names no Recovery Sheet (as after a restore opened with the backup password)',
+    ]);
+  }
+  const sheet =
+    lockSheetId === undefined || facts.sheet?.sheetId === lockSheetId ? facts.sheet : null;
+  if (sheet === null && lockSheetId !== undefined) {
+    return nogo(
+      'recovery-sheet',
+      'Your Recovery Sheet is due for its yearly check',
+      TODOS.sheetDue,
+      [`Sheet ${lockSheetId} has not been checked on this computer`],
+    );
+  }
   if (sheet === null) {
     return nogo('recovery-sheet', 'There is no Recovery Sheet yet', TODOS.sheetNone, [
       'No Recovery Sheet has been confirmed',
@@ -504,6 +530,14 @@ export function readDataFile<T>(
 /** The app's database, for reading the shop's settings. */
 export type SettingsReader = Pick<AppDb, 'select'>;
 
+/** `<dataDir>\key\backup-lock.json`, as `readDataFile` takes it. */
+const BACKUP_LOCK_FILE = ['key', 'backup-lock.json'] as const;
+
+/** The lock's sheet id for `BackupFacts.lockSheetId`: undefined when there is no readable lock. */
+function lockSheetOf(lock: { sheet: { id: string } | null } | null): string | null | undefined {
+  return lock === null ? undefined : (lock.sheet?.id ?? null);
+}
+
 /** Reads every fact the backup and update checks need, for the data folder `dataDir`. */
 async function readBackupFacts(
   db: SettingsReader,
@@ -516,6 +550,7 @@ async function readBackupFacts(
     now,
     place: await readOpsSetting(db, 'backupPlace', log),
     sheet: await readOpsSetting(db, 'recoverySheet', log),
+    lockSheetId: lockSheetOf(readDataFile(dataDir, BACKUP_LOCK_FILE, lockFileSchema, log)),
     updateCheck: await readOpsSetting(db, 'updateCheck', log),
     updateDismissed: await readOpsSetting(db, 'updateDismissed', log),
     state: readDataFile(dataDir, ENGINE_STATE_FILE, engineStateSchema, log),

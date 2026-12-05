@@ -35,7 +35,8 @@ The engine stages the backup, and a Windows task swaps it in (the account is [up
 4. **The result** is `<dataDir>\restore\result.json`, read by `GET /api/ops/restore/result` after Rampart is back, and the page says "Restoring… Rampart will be back in a few minutes", then "Sign in".
 
 - **A new PC:** the Setup page has "Restore from a backup" (`GET` and `POST /api/setup/restore`, public, answering only while no user exists, and without a CSRF token because there is no session yet). It leads through a drive or folder, a backup, then the six words. Both routes are rate limited like sign-in. A restore from before the first admin writes no audit event.
-- **After any restore** the next backup opens with the restored password and the current sheet: the restore brings the old lock file and key back, and the next run re-locks.
+- **After a restore with this computer or the six words,** the next backup opens with the restored password and the current sheet: the backup's own lock comes back with it, and the next run re-locks.
+- **After a restore opened with the backup password,** the engine stages the backup's lock with the restored password and **no sheet** (`apps/api/ops/backup/stage.ts`), because the sheet's words were never typed on this computer. The old backups still open with that password, but new backups wait for a new Recovery Sheet: the Status page's sheet tile says "Backups are waiting for a new Recovery Sheet", and its todo opens `/backups/recovery-sheet`. Making the sheet re-locks the old backups to it.
 
 ## Details for your IT helper
 
