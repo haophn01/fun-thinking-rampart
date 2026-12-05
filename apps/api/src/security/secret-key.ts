@@ -11,6 +11,7 @@ import {
 import { basename, dirname, join } from 'node:path';
 import type { Config } from '../config';
 import { KeyLockError, lockKeyFile } from './key-acl';
+import { rememberSecret } from './secret-values';
 
 const KEY_BYTES = 32;
 
@@ -51,6 +52,17 @@ export class SecretKeyFileError extends Error {
 
 const oneByteRepeated = (key: Buffer) => key.every((byte) => byte === key[0]);
 
+/**
+ * `key`, remembered by the log guard (`secret-values.ts`) as hex in either case, so no log line
+ * holds it however it was written.
+ */
+function remembered(key: Buffer): Buffer {
+  const hex = key.toString('hex');
+  rememberSecret(hex);
+  rememberSecret(hex.toUpperCase());
+  return key;
+}
+
 function errorCode(error: unknown): string | undefined {
   return error instanceof Error && 'code' in error && typeof error.code === 'string'
     ? error.code
@@ -73,7 +85,9 @@ function readKeyFile(path: string): Buffer | null {
       'must hold exactly 64 hex characters and one optional newline',
     );
   }
-  const key = Buffer.from(hex, 'hex');
+  const key = remembered(Buffer.from(hex, 'hex'));
+  // As written, too: mixed case is neither of the forms `remembered` keeps.
+  rememberSecret(hex);
   if (oneByteRepeated(key)) throw new SecretKeyFileError(path, 'holds one byte repeated 32 times');
   return key;
 }
@@ -102,7 +116,7 @@ function createKeyFile(path: string, lock: (path: string) => void): Buffer | nul
         cause: error,
       });
     }
-    const key = randomBytes(KEY_BYTES);
+    const key = remembered(randomBytes(KEY_BYTES));
     // Through the handle made with the file, so the key goes into the file that was locked.
     writeFileSync(fd, `${key.toString('hex')}\n`);
     closeSync(fd);
@@ -130,7 +144,7 @@ function lockReason(error: unknown): string {
 }
 
 /**
- * The master key. `RAMPART_SECRET_KEY` wins, and then the file is never read or written. Hosted,
+ * The master key, remembered by the log guard as it is read. `RAMPART_SECRET_KEY` wins, and then the file is never read or written. Hosted,
  * the env var is required (the startup check has already refused without it). Locally, the key
  * file is read, or created on the first start, locked to this account (`key-acl.ts`), with one
  * info line naming its path.
@@ -179,7 +193,10 @@ export function readSecretKey(config: SecretKeyConfig): Buffer {
 
 /** `RAMPART_SECRET_KEY` as bytes, or null when the key file decides; hosted needs the variable. */
 function envKey(config: SecretKeyConfig): Buffer | null {
-  if (config.secretKeyHex !== null) return Buffer.from(config.secretKeyHex, 'hex');
+  if (config.secretKeyHex !== null) {
+    rememberSecret(config.secretKeyHex);
+    return remembered(Buffer.from(config.secretKeyHex, 'hex'));
+  }
   if (config.hosted) {
     throw new Error('HOSTED=true needs RAMPART_SECRET_KEY; no key file is used when hosted');
   }
@@ -193,8 +210,11 @@ function envKey(config: SecretKeyConfig): Buffer | null {
 export function resolveMasterKey(option: Buffer | undefined, config: SecretKeyConfig): Buffer {
   if (option !== undefined) {
     if (option.length !== KEY_BYTES) throw new RangeError('The secret key must be 32 bytes');
-    return option;
+    return remembered(option);
   }
-  if (config.secretKeyHex !== null) return Buffer.from(config.secretKeyHex, 'hex');
-  return randomBytes(KEY_BYTES);
+  if (config.secretKeyHex !== null) {
+    rememberSecret(config.secretKeyHex);
+    return remembered(Buffer.from(config.secretKeyHex, 'hex'));
+  }
+  return remembered(randomBytes(KEY_BYTES));
 }

@@ -1,6 +1,7 @@
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import { readDatabaseUrl, type SslMode } from '../../src/security/database-url';
+import { rememberSecret } from '../../src/security/secret-values';
 import * as pgSchema from './schema';
 
 export type PgAppDb = PostgresJsDatabase<typeof pgSchema>;
@@ -94,7 +95,8 @@ function timeLimit(name: string, value: number): number {
 }
 
 /**
- * Opens a pool on the Postgres at `url`. It connects lazily, on the first query, and only where
+ * Opens a pool on the Postgres at `url`, its password remembered by the log guard
+ * (`secret-values.ts`). It connects lazily, on the first query, and only where
  * the URL says (`pgConnectionOptions`); a URL with a parameter other than sslmode,
  * channel_binding or application_name throws before anything connects. Errors from postgres.js
  * name the host and port, never the password.
@@ -121,6 +123,8 @@ export function openPgDb(
     idleInTransactionTimeoutMs,
   );
   const options = pgConnectionOptions(url);
+  // Before anything can fail and be logged: no log line ever holds the pool's password.
+  rememberSecret(options.pass);
   const sql = postgres({
     ...options,
     max,

@@ -26,6 +26,7 @@ import {
   confirmSheet,
   formatBackupPassword,
   newBackupLock,
+  normalizeBackupPassword,
   readLockFile,
   startSheet,
   writeLockFile,
@@ -328,5 +329,86 @@ describe('the engine CLI', () => {
     const said = runs.flatMap((run) => [run.stdout, run.stderr]).join('\n');
     expect(said).not.toContain(DB_PASSWORD);
     expect(said.toLowerCase()).not.toContain(keyHex);
+  });
+
+  it('engine.log holds no password, key or word', { timeout: 300_000 }, async () => {
+    const dataDir = dataFolder();
+    const place = tempDir('place');
+    const file = join(place, 'Rampart-backup-20261203T000000Z.rampart');
+    copyFileSync(SAMPLE, file);
+    // Setup's files: install.json and the backup role's password, which `run` signs in with.
+    writeFileSync(
+      join(dataDir, 'config', 'install.json'),
+      JSON.stringify({ schema: 1, dataDir, version: '1.0.0', ports: { postgres: 3249 } }),
+    );
+    writeFileSync(join(dataDir, 'key', 'backup-database-password'), `${DB_PASSWORD}\r\n`);
+    const lock = await newBackupLock(
+      { installId: randomUUID(), password: PC_PASSWORD },
+      { N: 2 ** 14 },
+    );
+    const started = await startSheet(lock, Buffer.from(MASTER_HEX, 'hex'), RECORD.words, {
+      cost: { N: 2 ** 14 },
+    });
+    const [a, b] = started.confirm;
+    const confirmed = confirmSheet(started.lock, Buffer.from(MASTER_HEX, 'hex'), started.sheetId, {
+      [String(a)]: RECORD.words[a - 1] ?? '',
+      [String(b)]: RECORD.words[b - 1] ?? '',
+    });
+    if (!confirmed.ok) throw new Error('could not confirm the test sheet');
+    await writeLockFile(join(dataDir, 'key', 'backup-lock.json'), confirmed.lock);
+    const runs: Run[] = [];
+
+    // A run: it reads the database password and the key, and can't reach the database.
+    const ran = engine(['run', '--data-dir', dataDir, '--reason', 'daily']);
+    runs.push(ran);
+    expect(answerOf(ran, 'run')).toMatchObject({ ok: false, code: 'database_unreachable' });
+
+    // Failed unlocks: wrong words, and a wrong password typed grouped, in small letters.
+    const wrongWords = [...RECORD.words.slice(0, 5), 'abacus'];
+    const byWords = engine(['stage-restore', '--data-dir', dataDir, '--file', file], {
+      input: JSON.stringify({ method: 'sheet', words: wrongWords }),
+    });
+    runs.push(byWords);
+    expect(answerOf(byWords, 'stage-restore')).toMatchObject({ ok: false, code: 'unlock_failed' });
+    const typed = formatBackupPassword(PC_PASSWORD).toLowerCase();
+    const byPassword = engine(['stage-restore', '--data-dir', dataDir, '--file', file], {
+      input: JSON.stringify({ method: 'password', password: typed }),
+    });
+    runs.push(byPassword);
+    expect(answerOf(byPassword, 'stage-restore')).toMatchObject({
+      ok: false,
+      code: 'unlock_failed',
+    });
+    // A detail names what it was given as it was given: a path holding the typed password in
+    // another form (as the engine reads it: ungrouped, in capitals, L read as 1) is redacted.
+    const normalized = normalizeBackupPassword(typed) ?? 'not a password';
+    expect(normalized).toHaveLength(32);
+    const named = join(place, `${normalized}.rampart`);
+    const byPath = engine(['stage-restore', '--data-dir', dataDir, '--file', named], {
+      input: JSON.stringify({ method: 'password', password: typed }),
+    });
+    runs.push(byPath);
+    expect(answerOf(byPath, 'stage-restore')).toMatchObject({ ok: false, code: 'not_found' });
+
+    const log = readFileSync(join(dataDir, 'backup', 'engine.log'), 'utf8');
+    expect(log).toMatch(/ run database_unreachable\n/);
+    expect(log.match(/ stage-restore unlock_failed\n/g)).toHaveLength(2);
+    expect(log).toContain(`Details: ${join(place, '[Redacted]')}.rampart is not a file`);
+    const said = everything(runs, dataDir);
+    const secrets = [
+      DB_PASSWORD,
+      PC_PASSWORD,
+      normalized,
+      formatBackupPassword(normalized),
+      typed,
+      MASTER_HEX,
+      ...RECORD.words,
+      'abacus',
+      confirmed.lock.password.kek,
+      confirmed.lock.sheet?.kek ?? 'no sheet',
+    ];
+    for (const secret of secrets) {
+      expect(said.toLowerCase().includes(secret.toLowerCase()), secret).toBe(false);
+    }
   });
 });

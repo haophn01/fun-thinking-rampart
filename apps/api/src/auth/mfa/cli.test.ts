@@ -349,6 +349,39 @@ describe('a database error prints its code, never its values', () => {
   });
 });
 
+describe('a database error prints by its code', () => {
+  // Spawns the CLI (tsx); Windows CI needs more than vitest's 5 s.
+  it('a database error prints by its code, never its values', { timeout: 120_000 }, async () => {
+    // A role of its own on the test server, which refuses the password the CLI is given: the
+    // server's 28P01, which the CLI prints by its code and plain words, never its password.
+    const role = `g1_cli_${String(process.pid)}`;
+    const right = 'G1rightPasswordForTheCliRole0123'; // gitleaks:allow (made up for the test)
+    const wrong = 'G1wrongPasswordTheCliIsGiven4567'; // gitleaks:allow (made up for the test)
+    const admin = requireTestDatabaseUrl(process.env);
+    await inspect(admin, async (db) => {
+      await db.execute(sql.raw(`drop role if exists ${role}`));
+      await db.execute(sql.raw(`create role ${role} login password '${right}'`));
+    });
+    try {
+      const url = new URL(admin);
+      url.username = role;
+      url.password = wrong;
+      const result = runCli(url.toString(), ['ada@example.com']);
+      expect(result.status, result.out).toBe(1);
+      expect(result.out).toContain('Could not reach the database at');
+      expect(result.out).toContain('database error 28P01: the password was refused');
+      // Nor drizzle's message: the statement and its parameters.
+      for (const value of [wrong, right, 'authentication failed', 'Failed query', 'params:']) {
+        expect(result.out).not.toContain(value);
+      }
+    } finally {
+      await inspect(admin, async (db) => {
+        await db.execute(sql.raw(`drop role if exists ${role}`));
+      });
+    }
+  });
+});
+
 describe('scripts are wired', () => {
   // Each test spawns the CLI (tsx) one or more times; Windows CI needs more than vitest's 5 s.
   it('the root script calls the api script, which runs the cli', { timeout: 120_000 }, () => {
