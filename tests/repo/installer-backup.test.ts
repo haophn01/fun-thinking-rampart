@@ -35,6 +35,7 @@ import { evidenceItemResponseSchema } from '../../apps/api/src/contract/evidence
 import { FILE_NAME_HEADER } from '../../apps/api/src/contract/files.ts';
 import { mfaEnrollmentResponseSchema } from '../../apps/api/src/contract/mfa.ts';
 import {
+  RESTORE_STATES,
   engineResultLineSchema,
   recoverySheetCreatedSchema,
   recoverySheetStateSchema,
@@ -63,6 +64,14 @@ function setupDirFor(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string 
   return dir;
 }
 
+/**
+ * The restore states that end a restore: every state but the three a restore passes through, so
+ * an outcome the contract adds (as `not-put-back` was) ends the wait rather than running it out.
+ */
+const RESTORE_ENDED: readonly string[] = RESTORE_STATES.filter(
+  (state) => !['idle', 'staging', 'applying'].includes(state),
+);
+
 describe('the backup checks guard', () => {
   it('refuses to install anywhere but a CI windows runner', () => {
     const ci = { CI: 'true', RUNNER_OS: 'Windows' };
@@ -75,6 +84,11 @@ describe('the backup checks guard', () => {
     ] as const) {
       expect(() => setupDirFor(env, platform), JSON.stringify(env)).toThrow(REFUSAL);
     }
+  });
+
+  it('waits for every way a restore ends', () => {
+    // A restore the task couldn't put back ends the wait too, rather than running out its time.
+    expect(RESTORE_ENDED).toEqual(['restored', 'rolled-back', 'not-put-back', 'refused', 'failed']);
   });
 });
 
@@ -531,7 +545,7 @@ async function restoreBefore(file: string, unlock: unknown): Promise<void> {
         return { state: 'unreachable', at: null, message: null };
       }
     },
-    (value) => ['restored', 'rolled-back', 'refused', 'failed'].includes(value.state),
+    (value) => RESTORE_ENDED.includes(value.state),
     900_000,
   );
   const result = win32.join(dataDir, 'restore', 'result.json');
