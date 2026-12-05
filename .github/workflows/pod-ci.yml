@@ -325,3 +325,49 @@ jobs:
         env:
           RAMPART_PACKAGE_DIR: ${{ github.workspace }}\installer\out\Rampart
           RAMPART_CLEAN_IMAGE: mcr.microsoft.com/windows/servercore:ltsc2025@sha256:a43c2d41a3d6e940dec865731e2f5db5c3e03f705f5300ef0b5817d3e01ecfb1
+
+  # The clean uninstall (sprint beta-on-my-pc), on a throwaway windows runner of its own: Setup.exe
+  # built as the package job builds it, at version 2, then the leftover scan of the runner before
+  # anything installs (tests/repo/helpers/machine-snapshot.ts, which only reads), then every
+  # tests/repo/installer-beta-* file, one at a time, each comparing what Setup and uninstall left
+  # against that baseline (tests/repo/installer-beta-uninstall.test.ts: install, uninstall keeping
+  # the data, reinstall, uninstall with "Also delete my data"). The same guard as the package job:
+  # they refuse to run anywhere CI=true and RUNNER_OS=Windows aren't both set.
+  beta-pc:
+    name: beta-pc (windows)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          # Same as verify: the default cache would call pnpm before corepack enable.
+          package-manager-cache: false
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: installer/.cache
+          key: installer-cache-${{ hashFiles('installer/components.json') }}
+      - run: node installer/fetch.ts
+      - run: node installer/assemble.ts
+      - run: node installer/build-setup.ts --install-inno
+      - run: node installer/build-setup.ts --version 2
+      # The runner as it is before anything installs: what the checks compare against.
+      - run: node tests/repo/helpers/machine-snapshot.ts --out "$env:RUNNER_TEMP\rampart-baseline.json"
+      - run: pnpm exec vitest run --project repo --no-file-parallelism tests/repo/installer-beta-
+        env:
+          RAMPART_SETUP_DIR: ${{ github.workspace }}\installer\out\setup
+          RAMPART_PACKAGE_DIR: ${{ github.workspace }}\installer\out\Rampart
+          RAMPART_BASELINE: ${{ runner.temp }}\rampart-baseline.json
+      # Each Setup's and uninstall's log, and each scan's differences, after a failure too.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: beta-pc-logs
+          path: test-results/beta-pc/
+          retention-days: 7

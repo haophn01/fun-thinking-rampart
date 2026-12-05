@@ -294,7 +294,7 @@ describe('the move runbook', () => {
       expect(never).toContain('Never delete or change the cold copy');
 
       // Setup's port groups are the ones its ports step uses.
-      const ports = read('installer/setup/ports.ts');
+      const ports = read('installer/setup/check.ts');
       const before = section(runbook, '1. Before');
       for (const [runbookGroup, setupGroup] of [
         ['@(443, 8443, 9443, 10443)', 'ports: [443, 8443, 9443, 10443]'],

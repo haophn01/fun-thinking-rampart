@@ -19,9 +19,10 @@
 ; keeps those copies before any file is replaced, and the new version's update.ts finish is the
 ; last step. An update that stopped part way is put back before anything else. A newer installed
 ; version, or one too old to have update.ts, stops Setup before anything changes. Uninstall
-; removes the services, the task, the rule, the root and Rampart-previous, and keeps the data
-; folder and HKLM\SOFTWARE\Rampart\DataDir unless "Also delete my data" is ticked
-; (/DELETEDATA=yes when silent). It never deletes the backups in the backup place.
+; removes the services, the task and its folder, what Windows made for the services' accounts
+; (each by its exact name, or the SID derived from it), the rule, the root and Rampart-previous,
+; and keeps the data folder and HKLM\SOFTWARE\Rampart\DataDir unless "Also delete my data" is
+; ticked (/DELETEDATA=yes when silent). It never deletes the backups in the backup place.
 ;
 ; The pages are plain: welcome, working, then finish with Rampart's address. No word from
 ; PLAIN_WORDS_BANNED (apps/api/src/contract/ops.ts) is on them; tests/repo/installer-setup.test.ts
@@ -1125,8 +1126,10 @@ begin
 end;
 
 {
-  Before the files go: the services are stopped and removed, then the task, the rule, the root
-  and the previous version an update kept, then, when asked, the data folder.
+  Before the files go: the services are stopped and removed, then the task and its folder, then
+  what Windows made for the services' accounts (tasks.ts forget-accounts: each profile and event
+  source, by the SID or the name of a service that is gone), the rule, the root and the previous
+  version an update kept, then, when asked, the data folder.
 }
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
@@ -1137,6 +1140,7 @@ begin
   for I := ServiceCount - 1 downto 0 do
     RemoveService(ServiceId(I));
   UninstallStep('tasks.ts', 'unregister');
+  UninstallStep('tasks.ts', 'forget-accounts');
   UninstallStep('firewall.ts', 'remove' + DataDirArg);
   UninstallStep('https.ts', 'untrust' + DataDirArg);
   RemovePreviousVersion;
