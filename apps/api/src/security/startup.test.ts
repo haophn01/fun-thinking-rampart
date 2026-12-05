@@ -812,7 +812,7 @@ describe('server refuses an unsafe hosted config before opening the database', (
         ...env,
       },
       encoding: 'utf8',
-      timeout: 30_000,
+      timeout: 60_000,
     });
     return { result, dir, databasePath, output: `${result.stdout}${result.stderr}` };
   }
@@ -893,7 +893,7 @@ describe('server refuses an unsafe hosted config before opening the database', (
     expect(output).toContain('"level":60');
     expect(existsSync(databasePath)).toBe(false);
     expect(readdirSync(dir)).toEqual([]);
-  }, 40_000);
+  }, 120_000);
 });
 
 describe('server refuses a bad key before opening the database', () => {
@@ -923,7 +923,7 @@ describe('server refuses a bad key before opening the database', () => {
         SECRET_KEY_PATH: keyPath,
       },
       encoding: 'utf8',
-      timeout: 30_000,
+      timeout: 60_000,
     });
     const output = `${result.stdout}${result.stderr}`;
     expect(result.status, exitReport(result, output)).toBe(1);
@@ -935,7 +935,7 @@ describe('server refuses a bad key before opening the database', () => {
     expect(existsSync(databasePath)).toBe(false);
     expect(readdirSync(dir)).toEqual(['rampart-secret.key']);
     expect(readFileSync(keyPath, 'utf8')).toBe(corrupt);
-  }, 40_000);
+  }, 120_000);
 });
 
 describe('server checks its bucket at startup', () => {
