@@ -921,9 +921,6 @@ var
   Lines: TArrayOfString;
   Plain: String;
 begin
-  { PROBE: the check never runs. }
-  Result := True;
-  Exit;
   Result := False;
   Plain := '';
   try

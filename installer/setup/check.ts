@@ -526,7 +526,7 @@ export async function probeLoopbackTls(options: TlsProbeOptions = {}): Promise<T
 }
 
 function tlsLine(finding: TlsFinding): string {
-  if (finding.kind === 'unchanged') return 'check: loopback TLS unchanged (probe)';
+  if (finding.kind === 'unchanged') return 'check: loopback TLS unchanged';
   if (finding.kind === 're-signed') return `check: loopback TLS re-signed by ${finding.issuer}`;
   return `check: loopback TLS not checked: ${finding.reason}`;
 }
