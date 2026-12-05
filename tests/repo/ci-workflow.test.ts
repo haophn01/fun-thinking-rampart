@@ -206,12 +206,15 @@ describe('pod-ci workflow', () => {
       'backup-update',
       'clean-windows',
       'beta-pc',
+      'move-rehearsal',
     ]);
     expect(workflow.permissions).toEqual({ contents: 'read', 'pull-requests': 'read' });
     // No job widens the top-level permissions; the Windows install jobs narrow them to reading
     // the code.
     for (const [name, each] of Object.entries(workflow.jobs ?? {})) {
-      if (['package', 'backup-update', 'clean-windows', 'beta-pc'].includes(name)) {
+      if (
+        ['package', 'backup-update', 'clean-windows', 'beta-pc', 'move-rehearsal'].includes(name)
+      ) {
         expect(each.permissions, name).toEqual({ contents: 'read' });
       } else {
         expect(each.permissions, name).toBeUndefined();
@@ -825,6 +828,63 @@ describe('pod-ci workflow', () => {
     expect(logs?.with?.['retention-days']).toBe(7);
     // The scan it runs first is a helper, not a test file vitest picks up.
     expect(readdirSync(join(import.meta.dirname, 'helpers'))).toContain('machine-snapshot.ts');
+  });
+
+  it('the move-rehearsal job runs the runbook on a copy', () => {
+    const move = job('move-rehearsal');
+    // Its own throwaway windows runner: the rehearsal installs Rampart with Setup.exe for real.
+    expect(move.name).toBe('move-rehearsal (windows)');
+    expect(move['runs-on']).toBe('windows-latest');
+    expect(move.strategy).toBeUndefined();
+    expect(move.needs).toBeUndefined();
+    expect(move['timeout-minutes']).toBe(45);
+    expect(move.permissions).toEqual({ contents: 'read' });
+    expect(move.env).toBeUndefined();
+    expect(move.services).toBeUndefined();
+    expect(move.container).toBeUndefined();
+    const steps = move.steps ?? [];
+    const order = actions(steps);
+    // The app folder, the compiler and version 2, exactly as the beta-pc job builds them.
+    const beta = job('beta-pc').steps ?? [];
+    expect(steps.slice(0, 10)).toEqual(beta.slice(0, 10));
+    expect(order.slice(8)).toEqual([
+      'node installer/build-setup.ts --install-inno',
+      'node installer/build-setup.ts --version 2',
+      'pnpm exec vitest run --project repo tests/repo/installer-move.test.ts',
+      'actions/upload-artifact',
+    ]);
+    // The rehearsal: the one file, given the Setup.exe files and the app folder whose Postgres
+    // the stand-in Docker install runs on.
+    const rehearsal = steps[10];
+    expect(words(rehearsal?.run)).toEqual([
+      'pnpm',
+      'exec',
+      'vitest',
+      'run',
+      '--project',
+      'repo',
+      'tests/repo/installer-move.test.ts',
+    ]);
+    expect(rehearsal?.env).toEqual({
+      RAMPART_SETUP_DIR: '${{ github.workspace }}\\installer\\out\\setup',
+      RAMPART_PACKAGE_DIR: '${{ github.workspace }}\\installer\\out\\Rampart',
+    });
+    for (const [index, step] of steps.entries()) {
+      if (index !== 10) expect(step.env, order[index]).toBeUndefined();
+    }
+    // Every step runs in order; the logs are kept after a failure too, for 7 days.
+    expect(steps.map((step) => step.if)).toEqual(
+      steps.map((_, index) => (index === steps.length - 1 ? 'always()' : undefined)),
+    );
+    const logs = steps.at(-1);
+    expect(logs?.uses).toBe(
+      job('package').steps?.find((step) => step.uses?.startsWith('actions/upload-artifact@'))?.uses,
+    );
+    expect(logs?.with?.name).toBe('move-rehearsal-logs');
+    expect(String(logs?.with?.path).trim()).toBe('test-results/move-rehearsal/');
+    expect(logs?.with?.['retention-days']).toBe(7);
+    // The blocks' parser and the window it pastes them into are a helper, not a test file.
+    expect(readdirSync(join(import.meta.dirname, 'helpers'))).toContain('runbook-blocks.ts');
   });
 
   it('secrets job runs gitleaks with fetch-depth 0', () => {

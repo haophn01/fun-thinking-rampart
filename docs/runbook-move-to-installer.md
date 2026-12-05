@@ -85,10 +85,10 @@ The cold copy holds the passwords and the key: copy it off the computer too, to 
 
 ## 3. Setup.exe
 
-Take `Setup.exe` from the newest green CI run of the plan branch (once the plan has merged, of `main`: set `$Branch` to it): its `package` job keeps the artifact `rampart-setup` for 7 days (run CI again if it's older). This downloads it with the GitHub CLI into a new folder in `$Install`, takes the highest version in it, and checks the file against the SHA-256 that CI recorded beside it:
+Take `Setup.exe` from the newest green CI run of `main`, which `$Branch` names: its `package` job keeps the artifact `rampart-setup` for 7 days (run CI again if it's older). This downloads it with the GitHub CLI into a new folder in `$Install`, takes the highest version in it, and checks the file against the SHA-256 that CI recorded beside it:
 
 ```powershell
-$Branch = 'self-hosted-foundation'
+$Branch = 'main'
 $Setup = "$Install\setup-$(Get-Date -Format yyyy-MM-dd-HHmm)"
 $RunId = gh run list --branch $Branch --workflow pod-ci.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId'
 if (-not $RunId) { "STOP: no green CI run on $Branch" } elseif (Test-Path -LiteralPath $Setup) { "STOP: $Setup already exists" } else {

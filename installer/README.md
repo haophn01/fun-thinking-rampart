@@ -11,6 +11,7 @@ Everything that turns the repo into a Windows `Setup.exe`. Setup installs Rampar
 | `build-setup.ts`                   | Installs Inno Setup (portable) and compiles `Setup.exe` from the app folder                                                 |
 | `inno/Rampart.iss`                 | The Inno Setup script                                                                                                       |
 | `setup/*.ts`                       | Setup's steps, each run by the installed `node.exe` (sprint installer's contract, "Setup's steps")                          |
+| `setup/check.ts`                   | The pre-install check: reads the PC and changes nothing (see "The pre-install check" below)                                 |
 | `services/*.xml`                   | The three services' WinSW files, filled in by `setup/services.ts configure`                                                 |
 | `caddy/`                           | Caddy's configuration template and the offline page                                                                         |
 
@@ -58,7 +59,29 @@ Setup needs an administrator and x64 Windows 10 1809 (build 17763) or later. Its
 - **An unfinished update** (Setup or the PC stopped halfway): the next Setup, of any version, runs `recover` first, before it compares versions, so the previous version is back before anything else changes.
 - **Another installed version** (newer, or too old to have `update.ts`): Setup stops before anything changes and says so. The same version is a **Repair**: Setup stops RampartCaddy, Rampart and RampartPostgres before it replaces any file, so the ports Rampart's own services held are free and kept, then runs every step again. Once the cluster exists, its Postgres port never changes: if `ports pick` moved it, `configure` puts the cluster's port back in `install.json` and Setup stops.
 - **On failure:** a failed first install removes the services, the firewall rule and the root it added, and keeps the data folder, so a retry succeeds. A failed Repair starts every service that was running before.
-- **Uninstall:** asks first, with "Also delete my data" unticked. It stops and removes the three services and the restore task, then removes the firewall rule, the root and `Rampart-previous`. It removes the program folder and the shortcuts, and keeps the data folder and the `DataDir` value, so a reinstall finds the data again. With "Also delete my data" ticked (`/DELETEDATA=yes` when silent), `data-folder remove` deletes the data folder and Setup deletes `DataDir`. Backups are never deleted: they are outside the data folder.
+- **Uninstall:** asks first, with "Also delete my data" unticked. It stops and removes the three services and the restore task, then removes the firewall rule, the root and `Rampart-previous`. It removes the program folder and the shortcuts, and keeps the data folder and the `DataDir` value, so a reinstall finds the data again. With "Also delete my data" ticked (`/DELETEDATA=yes` when silent), `data-folder remove` deletes the data folder and Setup deletes `DataDir`. Backups are never deleted: they are outside the data folder. Uninstall also runs `tasks.ts forget-accounts` after the services are gone: it removes the event sources `Rampart`, `RampartPostgres` and `RampartCaddy`, the `\Rampart` task folder (only when empty) and each service account's profile where Windows lets go of it. Windows keeps `C:\Windows\ServiceProfiles\RampartPostgres`, `\Rampart` and `\RampartCaddy` and their `ProfileList` keys, by SID, because it holds a removed service's profile loaded; uninstall logs "Windows still holds NT SERVICE\<name>'s profile (<SID>); it stays, and is Windows' own record of a removed service account". That is a recorded default and no failure.
+
+### The pre-install check
+
+`installer/setup/check.ts run --data-dir <dir>` looks at the PC before Setup changes anything. Setup runs it first, on a first install, a Repair and an update, and never on uninstall; its stdout goes to Setup's log. It only reads:
+
+- `netsh interface ipv4 show excludedportrange protocol=tcp`, `netstat -a -n -o` and, for a listener on 5432 only, `tasklist`;
+- `config\install.json` when it is there (a recorded port counts as Rampart's own, so a Repair or an update passes while Rampart runs);
+- it listens on `127.0.0.1` only: a bind check for each port, and one throwaway TLS listener.
+
+It picks the ports `ports pick` will pick. Another Postgres on 5432 is named and left alone, and an antivirus that re-signs loopback TLS is logged. Exit 1 is only for no free port (`CHECK_WORDS.noRoom`) or a PC it can't read (`CHECK_WORDS.cantCheck`), with nothing changed; its last line otherwise is `check: changed nothing`. Tests: `tests/repo/setup-check.test.ts`.
+
+### What Setup changes, and what uninstall leaves
+
+`docs/install-guide.md` lists every row, in plain words for the shop and by code name for the IT helper, and `tests/repo/install-guide-changes.test.ts` fails when a Setup step or a script entry has no row. In short:
+
+| What                                                                                                                                     | Uninstall | With "Also delete my data" |
+| ---------------------------------------------------------------------------------------------------------------------------------------- | --------- | -------------------------- |
+| `C:\Program Files\Rampart` and `Rampart-previous`                                                                                        | removed   | removed                    |
+| The data folder (`C:\ProgramData\Rampart` by default) and `HKLM\SOFTWARE\Rampart` `DataDir`                                              | kept      | removed                    |
+| The uninstall entry, the three services, the restore task and its folder, the firewall rule `Rampart HTTPS`, Caddy's root, the shortcuts | removed   | removed                    |
+| The Visual C++ runtime (only if it was missing), the backup place, Setup's logs                                                          | kept      | kept                       |
+| The three service accounts' profiles under `C:\Windows\ServiceProfiles`, held by Windows                                                 | kept      | kept                       |
 
 ### The services
 
@@ -92,6 +115,8 @@ The `backup-update` job runs beside it on its own `windows-latest` runner, withi
 1. `tests/repo/installer-update.test.ts`: version 1 with its backups set up through the api; a failed update to 2 put back (exit 5, the same rows and audit chain); an update stopped after `prepare` put back by the next Setup; then a good update that backs up first and keeps `Rampart-previous`, after which the key file is still locked.
 2. `tests/repo/installer-backup.test.ts`: a fresh version 1, the wizard's backup steps through the api with the place `D:\rampart-backups`, a first backup with no plain text in it, a new Recovery Sheet the old words no longer open, the restore test, then uninstall with "Also delete my data" and a restore onto a fresh install by the restore task, once with the sheet's words and once with the backup password. The key file is still locked after the restore. A restore cut short at each step of its journal, as a power cut leaves it, comes back as the old data or the new. Last, a scan of the logs: none holds a password, the key, a Recovery Sheet word or a session token.
 3. Upload each Setup's and uninstall's log as the `backup-update-logs` artifact, after a failure too, kept for 7 days.
+
+The `beta-pc` job (sprint beta-on-my-pc) runs on its own `windows-latest` runner, within 60 minutes. It builds Setup.exe at version 2, takes a baseline of the runner with `tests/repo/helpers/machine-snapshot.ts` (which only reads), then runs `tests/repo/installer-beta-check.test.ts` (Setup with every connection point taken, Setup beside another Postgres on 5432, a Repair, and the check alone) and `tests/repo/installer-beta-uninstall.test.ts`: an install, an uninstall that keeps the data, a reinstall, and an uninstall with "Also delete my data", each compared against the baseline so nothing of Rampart's is left but what is listed above. It uploads each log as `beta-pc-logs`. The `move-rehearsal` job (sprint beta-on-my-pc) runs on its own `windows-latest` runner, within 45 minutes. It builds Setup.exe at version 2 and runs `tests/repo/installer-move.test.ts`: the move runbook's own `powershell` blocks, on a stand-in copy of a Docker install named `rampart-rehearsal`, onto the Rampart Setup installed. The blocks it cannot run there (Docker and `gh`) are listed in the test, each with its reason. It uploads each block's output as `move-rehearsal-logs`.
 
 ## Not yet
 
