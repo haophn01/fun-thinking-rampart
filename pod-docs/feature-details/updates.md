@@ -6,7 +6,7 @@ A shop moves from one Rampart version to the next by running the new `Setup.exe`
 
 In the shop's words: "Run the new Setup. Rampart saves a copy of everything first, and if the new version doesn't work, it goes back to the old one by itself." A failed update shows on the status page as "An update didn’t work" until an admin presses "OK, got it". Admins also have a "Check for updates" button on the status page; it is the only thing in Rampart that ever calls out to the internet.
 
-This sprint (backup-update) built the update runner (N3), the update check and its status tile (A4, U3) and Setup's side (N4). N4's part is written here from the sprint contract, because this doc was written before it merged; `installer/inno/Rampart.iss` is the truth if they differ.
+Sprint backup-update built the update runner (N3), the update check and its status tile (A4, U3) and Setup's side (N4). Sprint cui-and-open's X1 checked this account of Setup against `installer/inno/Rampart.iss` (the version rules, `InitializeSetup`, `PrepareToInstall`, `SetUpRampart`, `DeinitializeSetup`, the messages and the uninstall order) and found it right; the one place it named a rule without naming its code is the port guard below.
 
 ## How it works
 
@@ -20,7 +20,8 @@ This sprint (backup-update) built the update runner (N3), the update check and i
   - **`PrepareToInstall`:** an update runs `prepare`; its failure is the message Setup shows (Inno's exit 7, nothing changed).
   - **`SetUpRampart`:** the steps run as in a first install, plus `tasks.ts register` after `register` (the restore task), and on an update `finish` comes last. Inno swallows exceptions in `BeforeInstall`, `AfterInstall` and `Check`, so the update runs inside the `{code:SetUpRampart}` expansion, as the installer does (see [installed mode](installed-mode.md)).
   - **A failure:** Setup shows the message, calls `Abort` and exits 5 (the same code as any failed step). `DeinitializeSetup` then runs `<previousDir>\node\node.exe <previousDir>\setup\update.ts recover`, from the kept copy, so the undo never depends on files of the version that failed.
-  - **The port guard:** an update refuses to move the database port, like Repair.
+  - **The port guard:** an update refuses to move the database port, like Repair. It isn't in `Rampart.iss`: it is `services.ts configure`'s own rule (`installer/setup/services.ts`), that once a cluster exists its Postgres port never changes, so every Setup run that reaches `configure` has it.
+  - **What the shop reads:** the welcome page of an update says "Setup will update Rampart <old> to Rampart <new> and keep all of your data. It saves a backup first. If the update doesn't finish, Setup puts Rampart and your data back as they were." A Setup that changed nothing says so ("too old to update this way", or "Rampart <old> is already on this computer, and this Setup is for Rampart <new>").
   - **Uninstall** removes the services, then runs `tasks.ts unregister`, `firewall remove` and `untrust`, removes `Rampart-previous`, and shows "Also delete my data", unticked. Ticked (or silent with `/DELETEDATA=yes`), it runs `data-folder.ts remove`, which deletes only the folder that holds a `config\install.json` naming it and equal to the recorded `DataDir`, and refuses a drive root, the Windows folder or Program Files. It says that backups in the backup place are not deleted.
   - **Test hook:** `/DTestFailAt=rampart` (after the migration) is CI's forced failure; the CI test proves the rollback end to end.
 - **Check for updates** (`apps/api/src/ops/updates.ts`, the feed in `apps/api/src/ops/runners.ts`): `POST /api/ops/updates/check` (admin), only when the button is pressed, answers `{ state: 'up-to-date' | 'available' | 'offline' | 'unavailable', installed, latest, url, checkedAt }` and audits `ops.update_checked`. The feed is `UPDATE_FEED_URL` in `apps/api/src/contract/ops.ts`, which is `null` until the public repo exists, so for now every check says "Rampart can't check for updates yet. Ask the person who helps you." When it is set it is GitHub's `releases/latest` JSON, read over https only, in at most 10 s and 1 MiB, with redirects refused, the User-Agent `Rampart` and nothing else sent; the tag must look like `v1.2.3`. No other outbound request exists anywhere in the app.
@@ -46,7 +47,7 @@ This sprint (backup-update) built the update runner (N3), the update check and i
 - **`UPDATE_FEED_URL` is `null`,** so "Check for updates" says it can't check yet. Setting it is the plan's open question, waiting for the public repo.
 - **An update from a version without `setup\update.ts`** (the installer sprint's first Setup) is refused with "too old to update this way": reinstall by hand with a backup.
 - **`Rampart-previous` and `rampart_before_update`** are kept until the next update; a second update replaces them. Free disk space of about the program's size (about 344 MB) plus the data.
-- **Setup.exe is unsigned,** so Windows warns on every update. The status page can't tell a real Setup from a swapped file; check its `.sha256` against a value you got another way (see SECURITY.md).
+- **Setup.exe is unsigned,** so Windows warns on every update. The status page can't tell a real Setup from a swapped file; check its `.sha256` against a value you got another way (see SECURITY.md and `docs/install-guide.md`, which tells a shop how, and what the SmartScreen warning looks like).
 - **The updated Setup needs an administrator** and the same port rules as Repair. Exit 5 after an update means it rolled back; read `update-result.json` for why.
 
 ## Tests
@@ -60,3 +61,4 @@ This sprint (backup-update) built the update runner (N3), the update check and i
 ## History
 
 - 2026-12-04 · plan self-hosted-foundation · sprint backup-update: the update runner (N3, wave 1), the update check and its status tile (A4, U3, wave 2), Setup's update, rollback and "delete my data" (N4, wave 3); docs (X3)
+- 2026-12-04 · plan self-hosted-foundation · sprint cui-and-open: checked against `Rampart.iss`, and the shop-facing words and the SHA-256 check written up in `USER-GUIDE.md` and `docs/install-guide.md` (X1)

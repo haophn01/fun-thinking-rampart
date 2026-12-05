@@ -2,6 +2,8 @@
 
 _Your CMMC Level 2 readiness workspace_
 
+This manual is for the people in your shop. You don't need any IT knowledge to follow it. The few steps that only your IT helper needs are kept at the end, under "Details for your IT helper".
+
 ---
 
 ## Part 1: What is Rampart?
@@ -31,16 +33,23 @@ Getting ready is hard. Companies usually juggle spreadsheets, Word files and ema
 
 Think of Rampart as **a checklist, a calculator, a filing cabinet and a document writer in one**, built specifically for CMMC Level 2.
 
+### Where it lives
+
+Rampart runs on **one computer in your shop**. Everything you put into it stays on that computer. Nothing leaves it, unless an admin presses "Check for updates" (see Part 6). Everyone else in the shop opens it in a web browser, using an address that Setup shows you at the end (see Part 3).
+
+A copy of everything is saved every night to a place you choose, such as a USB drive. If the computer dies, you can put everything back on a new one (see Part 6).
+
 ### Who uses it
 
 - **The compliance lead (admin):** owns the project, invites the team and makes the final calls.
 - **Contributors:** IT staff, engineers and managers who answer questions and upload proof.
 - **Leadership:** looks at the Dashboard to see the score and the readiness status.
+- **Your IT helper (if you have one):** looks after the computer Rampart is on. You name them when you first set Rampart up.
 
 ### What Rampart is not
 
 - **It doesn't certify you.** Only an official assessor (a **C3PAO**) or your own formal self-assessment does that. Rampart gets you ready for it.
-- **It isn't a place to store CUI** in this version. For evidence that contains CUI, you record _where_ it is kept, not the file itself.
+- **It doesn't keep CUI files unless you turn that on.** By default, for evidence that contains CUI, you record _where_ the file is kept, not the file itself. An admin can turn on CUI files, which are then kept locked on this computer. Read "CUI files" in Part 6 before you do.
 
 ---
 
@@ -60,16 +69,35 @@ Think of Rampart as **a checklist, a calculator, a filing cabinet and a document
 | **SSP**                  | System Security Plan: the main document describing your systems and how you meet each requirement.                                                          |
 | **Evidence**             | Proof you meet a requirement: a screenshot, a report, a configuration export.                                                                               |
 | **Assessor / C3PAO**     | The independent organization that formally assesses you.                                                                                                    |
+| **Setup**                | The program that puts Rampart on your computer. It is a file called `Rampart-Setup-<version>.exe`.                                                          |
+| **Recovery Sheet**       | A page with six words, printed once. The six words are the only way to open a backup on a new computer. Keep it with your important papers.                 |
+| **Backup**               | A copy of everything in Rampart, saved to a place you choose. Nobody can read it without your Recovery Sheet.                                               |
+| **Status page**          | The page that tells you in one answer whether Rampart is fine.                                                                                              |
+| **CUI files**            | An option an admin can turn on, so evidence that contains CUI can hold the file itself, kept locked on this computer.                                       |
 
 ---
 
-## Part 3: Your journey, step by step
+## Part 3: Putting Rampart on your computer
 
-This is the normal path from first login to an assessor-ready package.
+Your IT helper, or you, does this once, on the computer where Rampart will live. The full steps, with the Windows warning you will see, are in **docs/install-guide.md**. In short:
 
-### Step 1: Sign in for the first time
+1. Get the Setup file, `Rampart-Setup-<version>.exe`, and its matching `.sha256` file from the person who gave you Rampart.
+2. Check that the file is the right one (the install guide shows how).
+3. Open the Setup file. Windows asks if you trust it, because Setup isn't signed yet. The install guide says what to press.
+4. Setup says "Set up Rampart". Press through it. It takes a few minutes, and your computer may ask for permission once.
+5. When it says **Rampart is ready**, it shows an address. Write it down. Press **Open Rampart**. A shortcut called Rampart is also on the desktop and in the Start menu.
 
-1. Your IT contact gives you the Rampart web address, for example `http://127.0.0.1:3000`.
+Rampart is installed in `C:\Program Files\Rampart`. Everything you put into it is kept in `C:\ProgramData\Rampart`. You never need to open either folder.
+
+**Everyone else in the shop** opens the address in a web browser on their own computer. The first time, each computer needs to be told it can trust Rampart. The setup wizard in Part 4 shows how.
+
+---
+
+## Part 4: Your first sign-in and the setup wizard
+
+### Sign in for the first time
+
+1. Open Rampart with the address Setup showed you.
 2. The **first person** to open Rampart creates the **admin** account with an email, a name and a password of at least 12 characters. Very common passwords are refused for your safety.
 3. **Set up two-step sign-in:**
    - Install an authenticator app on your phone, such as **Microsoft Authenticator** or **Google Authenticator**.
@@ -77,19 +105,36 @@ This is the normal path from first login to an assessor-ready package.
    - Rampart shows **10 recovery codes**. **Save them somewhere safe**, such as a password manager or a printed copy in a locked drawer. Each one gets you in once if you lose your phone.
 4. From now on, signing in takes **your password plus a code from the app**.
 
-### Step 2: Invite your team
+### The setup wizard
+
+Right after that, the admin answers four plain questions, one screen at a time. Rampart doesn't open until they are done. If you close the page, it picks up where you stopped.
+
+1. **Does someone help you with your computers?** Give their name and a phone number or email, or choose "No one yet". The **Get help** button at the top of every page then shows who to call.
+2. **Where should Rampart save backups?** Plug in a USB drive and choose it. Or choose a folder on another computer. A drive is best. It can't be the same drive Rampart is on, because one broken drive would take both.
+3. **Your Recovery Sheet.** Rampart shows six words once. **Print two copies:** one for your safe, one for the person who helps you. Then type back the two words Rampart asks for, to prove you have the paper. Rampart makes its first backup right after.
+4. **Which other computers will use Rampart?** Choose Windows, Mac, iPhone or iPad, Android, or "Only this computer". Each one gets a short set of steps, so its browser trusts Rampart. You can come back to this later at `/trust`.
+
+Press **Finish**. Rampart takes you to the Status page.
+
+---
+
+## Part 5: Your journey, step by step
+
+This is the normal path from first login to an assessor-ready package.
+
+### Step 1: Invite your team
 
 1. Go to **Settings › Users**.
 2. Add each person with their email, name, role (**Admin** or **Contributor**) and a **temporary password**.
 3. Give them the temporary password privately. At their first sign-in they choose their own password and set up two-step sign-in.
 
-### Step 3: Describe your company and system
+### Step 2: Describe your company and system
 
 1. Go to **SSP › Identification & roles**.
 2. Fill in your system's name, your CAGE code, the system owner and the security officer.
 3. List the **roles** in your company and how many people hold each one, for example "System administrators: 3."
 
-### Step 4: Check off the 110 requirements
+### Step 3: Check off the 110 requirements
 
 1. Go to **Assessment**. The requirements are grouped into 14 families, such as Access Control and Incident Response.
 2. Open a requirement. For each **objective**, choose **Met**, **Not Met** or **N/A**.
@@ -98,7 +143,7 @@ This is the normal path from first login to an assessor-ready package.
 
 > **Tip:** press **Try changes** to experiment, for example "what if we fixed these three?", and see the score change **without saving anything**.
 
-### Step 5: Look at the Dashboard
+### Step 4: Look at the Dashboard
 
 The **Dashboard** is your status at a glance:
 
@@ -106,41 +151,44 @@ The **Dashboard** is your status at a glance:
 - **The inspector's stamp** reads **HOLD** if something still blocks a Conditional pass, or **ACCEPT** when you qualify.
 - **Needs attention** lists what to fix next.
 
-### Step 6: Plan your fixes (POA&M)
+### Step 5: Plan your fixes (POA&M)
 
 1. Go to **POA&M**. Every Not Met requirement is listed.
 2. Click **Add to POA&M**, describe the fix, and add milestones with due dates.
 3. Rampart **enforces the government's rules** for you. Some requirements can never go on a POA&M, and it tells you which ones and why. It also tracks the **180-day** deadline.
 
-### Step 7: Upload your evidence
+### Step 6: Upload your evidence
 
 1. Go to **Evidence** and create an item, for example "MFA configuration screenshot."
 2. Upload the file. Accepted types are **PDF, PNG, JPEG, Word (.docx), Excel (.xlsx), and plain-text TXT or CSV**.
 3. Link it to the requirements it proves.
 4. Rampart records a **fingerprint (SHA-256)** of each file and keeps every version, so you can prove a file wasn't changed later.
-5. **If the evidence contains CUI,** tick **Contains CUI** and write where it is kept. Rampart won't store the file.
+5. **If the evidence contains CUI,** tick **Contains CUI**. Then:
+   - **By default,** Rampart doesn't keep the file. You write where it is kept.
+   - **If an admin has turned on CUI files** (Part 6), you can also add the file. Rampart keeps it locked on this computer.
+   - **If you try to add a file and CUI files are off,** Rampart tells you so and asks you to record where the file lives instead.
 
 > **Safety:** Rampart checks what each file really is. A program renamed to look like a PDF, or a booby-trapped archive, is refused with a clear message.
 
-### Step 8: Add your policies
+### Step 7: Add your policies
 
 1. Go to **Policies** and upload each written policy, for example "Access Control Policy".
 2. Tick the requirements each policy supports.
 
-### Step 9: Complete the System Security Plan
+### Step 8: Complete the System Security Plan
 
 Go to **SSP** and work through the tabs:
 
-| Tab                            | What you do                                                                                                     |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------- |
-| **Identification & roles**     | Done in Step 3. Review it.                                                                                      |
-| **Environment**                | Describe where CUI lives, how it flows, and your network. Link your network diagram.                            |
-| **Assets**                     | List your computers, servers and services in the five CMMC categories. An out-of-scope asset needs a reason.    |
-| **Service providers & matrix** | List your providers (cloud, IT company) and mark who is responsible for each requirement: you, them, or shared. |
-| **Document control**           | Set how often the plan is reviewed, and record approvals.                                                       |
-| **Lint & export**              | Run the check, fix what it finds, then export.                                                                  |
+| Tab                        | What you do                                                                                                     |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| **Identification & roles** | Done in Step 2. Review it.                                                                                      |
+| **Environment**            | Describe where CUI lives, how it flows, and your network. Link your network diagram.                            |
+| **Assets**                 | List your computers, servers and systems in the five CMMC categories. An out-of-scope asset needs a reason.     |
+| **The fourth tab**         | List your providers (cloud, IT company) and mark who is responsible for each requirement: you, them, or shared. |
+| **Document control**       | Set how often the plan is reviewed, and record approvals.                                                       |
+| **Lint & export**          | Run the check, fix what it finds, then export.                                                                  |
 
-### Step 10: Run the pre-export check and export
+### Step 9: Run the pre-export check and export
 
 1. Open **SSP › Lint & export**. The **pre-export check** lists what an assessor would likely flag:
    - requirements with no statement
@@ -154,7 +202,7 @@ Go to **SSP** and work through the tabs:
 
 2. Click **Export SSP (.docx)**. You get a Word document in **NIST's official SSP layout**, with your diagrams, signature lines and appendices, ready to review and sign.
 
-### Step 11: Keep it current
+### Step 10: Keep it current
 
 - **Review the plan** on the schedule you set. The Dashboard warns you when a review is overdue.
 - **Update statuses** as you fix gaps, and watch the score rise.
@@ -162,7 +210,79 @@ Go to **SSP** and work through the tabs:
 
 ---
 
-## Part 4: Everyday tasks
+## Part 6: Keeping Rampart healthy
+
+### The Status page
+
+Open **Status** in the menu. It gives one answer in big letters:
+
+- **ALL OK:** nothing needs you.
+- **1 THING TO DO** (or more): one button, **Show me how**, lists the steps in plain words. When you've done them, press **I did it. Check again**.
+
+Under the answer, one tile per check says **GO** (fine), **NO GO** (needs you) or **—** (Rampart couldn't tell). They are: Rampart is running, the backup, the backup test, the Recovery Sheet, other computers can reach Rampart, the disk is encrypted, and updates.
+
+A strip at the top of every page also warns everyone when the last backup is too old. Tell your admin or your IT helper.
+
+"Details for your IT helper" at the bottom of the page is closed. It holds the technical facts, for the person who looks after the computer.
+
+### Backups
+
+Rampart saves a copy of everything **every night**, to the place you chose in the wizard. Once a week it opens the newest copy to prove it works. It keeps the newest 14.
+
+Admins find all of this under **Backups** in the menu: where backups go (with **Change**), the last backup and the last test in words, the list of backups, and a **Back up now** button.
+
+**Your Recovery Sheet** is the only way to open a backup on a new computer. Keep it safe.
+
+- **Lost it, or someone else has seen it?** On the Backups page, choose **Make a new Recovery Sheet**. Print it. The old sheet stops working only after you type the new one's two words back.
+- **Once a year,** Rampart asks you to type one word from your sheet. This proves the paper still exists. The Backups page links to it as **Check your Recovery Sheet**.
+
+### Restoring from a backup
+
+- **Same computer, an earlier copy:** on the **Backups** page, press **Restore** next to the backup. Rampart asks you to confirm, then restarts and says "Restoring… Rampart will be back in a few minutes". Then sign in.
+- **A new computer:** install Rampart with Setup (Part 3). On the first page, choose **Restore from a backup**. Pick the drive or folder, the backup, and type the six words from your Recovery Sheet. Your people, your answers and your evidence all come back.
+
+After a restore, Rampart keeps what it replaced, so a bad restore can be undone by your IT helper.
+
+### Updates
+
+A new version of Rampart arrives as a new Setup file. Your IT helper (or you) runs it on the same computer.
+
+1. Setup says it will update Rampart and keep all your data.
+2. **It saves a backup first.** If it can't, it doesn't go on.
+3. **If the update doesn't work,** Setup puts the old Rampart and your data back, as they were. The Status page then shows **An update didn't work**, until an admin presses **OK, got it**.
+
+To see whether a newer version exists, an admin presses **Check for updates** on the Status page. This is the only time Rampart ever reaches out to the internet, and it only asks one public page.
+
+### CUI files
+
+**This is an option, and it is off.** Turn it on only if you want Rampart to hold CUI files, such as drawings, and not only a note of where they are.
+
+**What turning it on means:**
+
+- Your assessor then counts this computer as a **CUI Asset**. All 110 requirements apply to it, to its backups and to the people who look after it. **Tell your assessor before you turn it on.**
+- It can be turned on only on a computer installed with Setup, and only by an admin.
+
+**To turn it on:** an admin goes to **Settings › CUI files** and presses **Turn on**. Rampart shows what it means and the stricter checklist. Tick **I understand**, then press **Turn on CUI files**.
+
+**The checklist** (it stays on the page while the option is on):
+
+- BitLocker is on for the drive Rampart keeps its data on.
+- Microsoft Defender is on, and files are scanned **before** you add them, because Rampart's CUI files are locked and can't be scanned.
+- Admin accounts on this computer are only for the people who need them.
+- Backup drives are handled like CUI: labelled, and locked away when not in use.
+- This computer is listed in your SSP as a CUI Asset.
+
+**What happens to the files:** each CUI file is locked with a key that stays on this computer, and the same key is inside every backup. **Your backups then hold CUI too.** Treat the backup drive and the Recovery Sheet as you treat CUI.
+
+**Turning it off** doesn't delete anything. Files already kept stay readable. You just can't add new ones. Every change is recorded in **Settings › Audit log**.
+
+### About Rampart
+
+At the bottom of every page, you see who made Rampart and an **About** link. The About page says Rampart is free software under the GNU Affero General Public License, version 3, and where the full licence and the notices for the parts Rampart includes are kept.
+
+---
+
+## Part 7: Everyday tasks
 
 | I want to…                             | Go to                                         |
 | -------------------------------------- | --------------------------------------------- |
@@ -177,10 +297,17 @@ Go to **SSP** and work through the tabs:
 | Show a notice before everyone signs in | **Settings** › **Sign-in notice** (admins)    |
 | See who changed what                   | **Settings** › **Audit log**                  |
 | Change my password                     | **Change password**, at the top of the page   |
+| See whether Rampart is fine            | **Status**                                    |
+| Back up now, or restore                | **Backups** (admins)                          |
+| Make or check my Recovery Sheet        | **Backups** › **Make a new Recovery Sheet**   |
+| Let another computer trust Rampart     | `/trust`, or the wizard's last question       |
+| Keep CUI files in Rampart              | **Settings** › **CUI files** (admins)         |
+| Find the licence and who made Rampart  | **About**, in the footer                      |
+| Find who to call                       | **Get help**, at the top of the page          |
 
 ---
 
-## Part 5: Security you'll notice
+## Part 8: Security you'll notice
 
 Rampart protects your data the way CMMC expects you to protect yours:
 
@@ -190,23 +317,66 @@ Rampart protects your data the way CMMC expects you to protect yours:
 - **Automatic sign-out** after 30 minutes idle, or 8 hours in total.
 - **Account lockout** for 15 minutes after 5 wrong passwords.
 - **Every change is recorded,** and the history can be checked for tampering.
+- **Only your shop's computers can reach it,** over a private, locked connection.
 
 ---
 
-## Part 6: Help
+## Part 9: Help
 
-| Problem                                    | What to do                                                                                                               |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| I lost my phone                            | Sign in with one of your **recovery codes**, or ask an admin to **reset your two-step sign-in** in Settings › Users.     |
-| The admin lost their phone and their codes | IT runs this in a PowerShell window started with the appendix's lines: `corepack pnpm admin:reset-mfa admin@example.com` |
-| "Too many requests"                        | Wait the seconds shown, then press **Retry**.                                                                            |
-| My account is locked                       | Wait 15 minutes, then try again.                                                                                         |
-| My file was refused                        | Save it as PDF, PNG, JPEG, .docx, .xlsx, or a UTF-8 TXT/CSV, and upload again.                                           |
-| The screen locked                          | Enter your password to continue. Your unsaved typing is kept.                                                            |
+| Problem                                    | What to do                                                                                                                     |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| I lost my phone                            | Sign in with one of your **recovery codes**, or ask an admin to **reset your two-step sign-in** in Settings › Users.           |
+| The admin lost their phone and their codes | Another admin can reset it in Settings › Users. If there is no other admin, ask the person who helps you. They have the steps. |
+| The page says "Rampart isn't answering"    | Restart the computer Rampart is on, and wait two minutes. If it still says so, call your IT helper.                            |
+| The browser warns that the site isn't safe | That computer hasn't been told to trust Rampart. Open `/trust` from a computer that works, or ask your IT helper.              |
+| "Too many requests"                        | Wait the seconds shown, then press **Retry**.                                                                                  |
+| My account is locked                       | Wait 15 minutes, then try again.                                                                                               |
+| My file was refused                        | Save it as PDF, PNG, JPEG, .docx, .xlsx, or a UTF-8 TXT/CSV, and upload again.                                                 |
+| It says CUI files are off                  | Record where the file lives instead, or ask an admin to turn on CUI files (Part 6).                                            |
+| The screen locked                          | Enter your password to continue. Your unsaved typing is kept.                                                                  |
+| The Status page shows NO GO for backups    | Press **Show me how**. Most often the USB drive isn't plugged in.                                                              |
+| I can't find my Recovery Sheet             | Sign in as an admin and make a new one: **Backups** › **Make a new Recovery Sheet**.                                           |
 
 ---
+
+## Details for your IT helper
+
+This part is for the person who looks after the computer Rampart is on. It uses the technical words.
+
+**Where things are**
+
+- **The program:** `C:\Program Files\Rampart`. Setup puts the app folder there (`node\`, `app\`, `pgsql\`, `caddy\`, `winsw\`, `licenses\`).
+- **The data:** `C:\ProgramData\Rampart` by default. It holds `config\` (`install.json`), `key\` (the secret key and the password files, locked to the Rampart account and Administrators), `files\` (the stored files), `data\` (the Postgres cluster), `backup\` (the backup engine's state and `engine.log`), `restore\`, `update\`, `logs\` and `temp\`.
+- **Three Windows services,** each under its own virtual account: `RampartPostgres`, `Rampart` and `RampartCaddy`. Caddy serves the pages over HTTPS on the PC's own names, from a root made on this PC (the wizard's last question puts that root on each computer). The firewall rule is named `Rampart HTTPS` and allows the private network profile only.
+- **The address** is on Setup's last page and in `config\install.json`. It uses the computer's name.
+
+**Run Setup again (Repair).** Run the same Setup file again. It stops the three services, replaces the program, checks everything and starts it again, and **keeps all data**. If Rampart won't start, or a Windows error says a file is missing, a Repair is the first thing to try. If another program has taken Rampart's database port, Setup stops and says to restart the computer and run it again; it never moves the port.
+
+**Update.** A Setup of a newer version updates the installed one: it makes a backup first, keeps the old program as `Rampart-previous` beside `C:\Program Files\Rampart` and a copy of the database, then replaces and starts the new one. If any step fails, `update.ts recover` from the old copy puts the old version back, and Setup exits with code 5. A Setup of an older version is refused, and so is one for a Rampart too old to update this way (Setup says so, and changes nothing). `Rampart-previous` and the database copy stay until the next update, so keep free disk space for them. The Setup file is **unsigned**: check its SHA-256 as `docs/install-guide.md` says.
+
+**Uninstall.** Open **Settings › Apps** in Windows, find **Rampart** and remove it. Setup removes the three services, the restore task, the firewall rule, the trusted root and `Rampart-previous`. It **keeps the data folder**, so a reinstall finds the data. Tick **Also delete my data** only if you mean to delete everything Rampart keeps on this computer; only a backup brings it back. **Backups in the backup place are never deleted.**
+
+**Backups by hand.** The engine is `app\api\dist\backup.js`, run with the bundled `node\node.exe`. `list` reads only the headers of the backups in a folder and is safe to run any time:
+
+```powershell
+& "C:\Program Files\Rampart\node\node.exe" "C:\Program Files\Rampart\app\api\dist\backup.js" list --place D:\Rampart\backups
+```
+
+The engine's log is `backup\engine.log` in the data folder. It never holds a Recovery Sheet word, a password or a key. If the Recovery Sheet is lost, backups also open with the backup password in `key\backup-password` on the original computer; if neither exists, nothing can open them, by design.
+
+**Moving from a Docker install.** A Rampart that runs from `docker-compose.install.yml` moves to a Setup install with `docs/runbook-move-to-installer.md`. It uses the engine's `export` command, `backup.js export --out <folder>`, which writes one backup of the old install plus an unlock file with its six words and password, then restores it on the Setup page. It never changes the old install.
+
+**CUI files.**
+
+- The setting is `GET /api/ops/cui-files` (any signed-in user) and `PUT /api/ops/cui-files` (an admin, on an installed Rampart only; otherwise 404 `cui_files_unavailable`). A CUI upload while it is off is 409 `cui_file_refused`.
+- Each file is sealed with AES-256-GCM before it is stored. Its key comes from the secret key, so **the key must be backed up with the data.** Backups hold it. Defender can't scan a sealed file.
+- Turning it on makes this computer a CUI Asset for the assessment. `docs/hardening-guide.md` and `docs/ssp-rampart.md` cover the hardening and the SSP text, and `docs/helper-guide.md` is the helper's own guide.
+
+**More:** `README.md` (setup from source and development), `SECURITY.md` (how Rampart is built to be secure, how it meets NIST 800-171, and the known limits) and `LICENSE`.
 
 ## Appendix: for your IT administrator
+
+**This appendix is only for an older Rampart that runs from `docker-compose.install.yml`**, not one put on the computer with Setup. If that is yours, `docs/runbook-move-to-installer.md` moves it to a Setup install and is the way forward. Until then, this is how to look after it.
 
 Rampart keeps its data in a Postgres database and its files in an S3 bucket (RustFS). Both run in Docker Desktop on this computer, and keep their data in two Docker volumes. Their passwords are in the install's env file, `rampart.env`, in a folder outside the Rampart folder that only your account can open. `docs/runbook-sqlite-to-postgres.md` sets all of this up.
 
