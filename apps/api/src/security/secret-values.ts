@@ -1,8 +1,8 @@
 /**
  * The log guard: values known to be secret (a database password, the master key, the backup
  * password) are remembered as they are read, and every log line has each one replaced by
- * `REDACTED` before it is written: the api's pino lines (`logger.ts`), the backup engine's
- * `Details:` lines and `engine.log`, and what `admin:reset-mfa` prints. A line is guarded as the
+ * `REDACTED` before it is written: the api's pino lines (`logger.ts`), and the backup engine's
+ * `Details:` lines and `engine.log` (`ops/backup/engine.ts`). A line is guarded as the
  * text it is written as, so a value is caught wherever it sits: the message, a nested field, an
  * error's message or stack, or a url.
  *
