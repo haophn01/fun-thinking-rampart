@@ -6,8 +6,18 @@ The page a shop looks at to see whether Rampart is fine. It is the "Status" item
 
 ## How it works
 
-- **The api** (`GET /api/ops/status`, any signed-in user, `apps/api/src/ops/status.ts`): answers `{ answer, checks, details }`. The checks, in order (`STATUS_CHECKS`), are `running` (always GO: if you can read the page, Rampart is running), `network` ("Other computers can reach Rampart") and `disk-encrypted` ("Disk is encrypted"). Each is `{ id, state: 'go' | 'nogo' | 'na', line, details }`. The answer is `{ kind: 'ok' }`, or, for the first NO GO in that order, `{ kind: 'todo', check, title, text, action }` where the action names the steps (`network-private` or `bitlocker-on`) and the button's label. A `na` check (the tile says "—") is never the answer.
-- **Only an installed Rampart on Windows checks the PC.** Local, hosted or non-Windows runs give `running` GO and the other checks `na`.
+- **The api** (`GET /api/ops/status`, any signed-in user, `apps/api/src/ops/status.ts`): answers `{ answer, checks, details }`. The checks, in order (`STATUS_CHECKS`), are `running` (always GO: if you can read the page, Rampart is running), `backup`, `backup-test`, `recovery-sheet`, `network` ("Other computers can reach Rampart"), `disk-encrypted` ("Disk is encrypted") and `updates`. Sprint backup-update added the four that are not about this PC's settings; the table below says what each reads. Each is `{ id, state: 'go' | 'nogo' | 'na', line, details }`. The answer is `{ kind: 'ok' }`, or, for the first NO GO in that order, `{ kind: 'todo', check, title, text, action }` where the action is either `{ kind: 'steps', steps, label }`, with `steps` one of `network-private`, `bitlocker-on`, `backup-drive`, `update-install` or `update-failed`, or `{ kind: 'link', to, label }`, with `to` one of `/backups`, `/backups/recovery-sheet` or `/backups/check` (the answer block's button then goes to that page). A `na` check (the tile says "—") is never the answer.
+- **The four new checks** read the backup engine's `state.json`, the Recovery Sheet's dates in `ops_settings`, the update check and `config\update-result.json` (a missing or unreadable file reads as nothing yet):
+
+  | Check | GO | NO GO (action) | — |
+  |---|---|---|---|
+  | `backup` | the last good backup is 48 hours old or less | not set up (link `/backups`); the last attempt failed and the last good one is older than 48 hours or there is none (steps `backup-drive` when the place can't be reached or is full, else link `/backups`); the last good backup is more than 48 hours old | the first backup is on its way (up to 48 hours after setup) |
+  | `backup-test` | the last good test is 8 days old or less | the last test failed, or the last good test is older than 8 days (link `/backups`) | no test yet |
+  | `recovery-sheet` | active, and checked in the last 365 days | none or pending (link `/backups/recovery-sheet`); the yearly check is due (link `/backups/check`) | none |
+  | `updates` | the last check says up to date and no failure is undismissed | an update rolled back after the last dismissal (steps `update-failed`); a newer version exists (steps `update-install`) | never checked |
+
+  The all-"—" rule is unchanged: a check that can't be read is never the answer.
+- **Only an installed Rampart on Windows checks the PC.** Local, hosted or non-Windows runs give `running` GO and the other checks `na`, the four new ones included.
 - **The PC probe** (`apps/api/src/ops/probes.ts`): one fixed PowerShell script, run as `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -Command` with an argument array and no shell, for the data folder's validated drive letter. It only reads, and needs no administrator.
   - **BitLocker:** the shell's `System.Volume.BitLockerProtection` for the data folder's drive: 1 is GO, 2 is NO GO, anything else is "—", with the raw value in the details.
   - **Network:** `Get-NetConnectionProfile`: any Public profile is NO GO, all Private or DomainAuthenticated is GO, none is "—".
@@ -16,6 +26,8 @@ The page a shop looks at to see whether Rampart is fine. It is the "Status" item
 - **The words** come from the api (`line`, `title`, `text`, the details); the "Show me how" steps are the web's (`apps/web/src/pages/status/show-me-how.ts`, numbered, in the words Windows itself shows). Nothing the page shows outside the IT details uses a word from `PLAIN_WORDS_BANNED`.
 - **The details** hold the version, the mode, the ports, the server names and the data folder, and no password and no URL with one.
 - **The page** (`apps/web/src/pages/status/StatusPage.tsx`) is built from the look's `AnswerBlock`, `GaugeGrid` and `GaugeTile` (2 tile columns, 3 from 768 px), `StepsList` and `ITDetails`. A todo shows "Show me how", then the numbered steps ending in "I did it. Check again"; when the check still fails, the steps stay open. A failed fetch says so in plain words, with Retry.
+- **Check for updates** (admins, on this page): see [updates](updates.md). A failed update shows "An update didn’t work" with steps and the button "OK, got it" (`POST /api/ops/updates/dismiss`).
+- **The backup warning strip:** every signed-in user, on every page, sees a strip with the `backup` line and whom to tell (the helper's name, if there is one) while `backup` is NO GO. It asks once per page load, and a failed fetch shows nothing. See [backups](backups.md).
 - **Example:** a PC whose network is set to Public shows "1 THING TO DO", with the title and one sentence saying other computers can't reach Rampart. The button opens five steps ending in the network type "Private network". After the shop does them and presses "I did it. Check again", the page asks for a fresh check, the tile turns GO and the block turns blue.
 
 ## Why it's this way
@@ -33,15 +45,18 @@ The page a shop looks at to see whether Rampart is fine. It is the "Status" item
 - **The details are for IT, not secrets,** but keep them free of any password or URL with one; the test scans for them.
 - **When the database stops,** every signed-in page, this one included, shows the older "Can't load your session" screen, not a plain explanation, although `/api/health` reports the database correctly. This is known and a fix is queued; this page doesn't yet explain it.
 - **The status page is in the nav and is a normal signed-in page.** The probe never runs for a request that isn't signed in, and never outside an installed Rampart on Windows.
-- **Wave 3's CI test** (V1's, `installer-https.test.ts`: the probes as `NT SERVICE\Rampart`) checks on the Windows runner that `network` and `disk-encrypted` come from the probe, not "Couldn't check". This doc describes it from the sprint contract; it isn't on the branch it was written against.
+- **The CI test of the probes** (`tests/repo/installer-https.test.ts`, as `NT SERVICE\Rampart`) checks on the Windows runner that `network` and `disk-encrypted` come from the probe, not "Couldn't check".
+- **The backup tile's values are in use, not confirmed by the human:** NO GO 48 hours after setup with no backup (`FIRST_BACKUP_GRACE_MS`), a good backup counts for 48 hours (`BACKUP_FRESH_MS`) and a good test for 8 days (`BACKUP_TEST_FRESH_MS`), all in `apps/api/src/ops/status.ts`.
 
 ## Tests
 
 - The checks: `apps/api/src/ops/status.test.ts` › the top answer is the first NO GO, or All OK; `apps/api/src/ops/status.test.ts` › only an installed Rampart on Windows checks the PC; `apps/api/src/ops/status.test.ts` › the checks are cached, and a slow probe never holds the page; `apps/api/src/ops/status.test.ts` › status speaks plain words and keeps detail for the helper.
 - The probe: `apps/api/src/ops/probes.test.ts` › probe answers map to GO, NO GO or —; `apps/api/src/ops/probes.test.ts` › the probe runs one fixed script; `apps/api/src/ops/probes.test.ts` › the probe reads this PC without admin rights; it runs on Windows only.
-- The page: `apps/web/src/pages/status/status.test.tsx` › the status page shows one answer, then every check in words; `apps/web/src/pages/status/status.test.tsx` › no technical words on the main screens.
-- These docs: `tests/repo/docs-installed.test.ts` › the installer docs cite only what exists.
+- The new checks: `apps/api/src/ops/status.test.ts` › backups, the test, the Recovery Sheet and updates read as GO, NO GO or —; `apps/api/src/ops/updates.test.ts` › a failed update stays on the page until dismissed.
+- The page: `apps/web/src/pages/status/status.test.tsx` › the status page shows one answer, then every check in words; `apps/web/src/pages/status/status.test.tsx` › no technical words on the main screens; `apps/web/src/pages/status/status.test.tsx` › Check for updates says what it found; `apps/web/src/pages/status/status.test.tsx` › a failed update can be dismissed.
+- These docs: `tests/repo/docs-installed.test.ts` › the installer docs cite only what exists; `tests/repo/docs-installed.test.ts` › the backup and update docs cite only what exists.
 
 ## History
 
 - 2026-11-30 · plan self-hosted-foundation · sprint installer: the status checks and the PC probe (A2, wave 2), the page and its look (L1, U1), the probe's module and environment fix (wave 2 fix); docs (X2)
+- 2026-12-04 · plan self-hosted-foundation · sprint backup-update: the `backup`, `backup-test`, `recovery-sheet` and `updates` checks (A4, wave 2), their tiles, Check for updates and the backup strip (U3, wave 2); docs (X3)
