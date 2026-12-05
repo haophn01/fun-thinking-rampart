@@ -122,18 +122,24 @@ describe('installed mode serves as if behind HTTPS', () => {
     });
     expect(local.statusCode).toBe(401);
 
+    // Pages answer through Caddy, which says so from 127.0.0.1 with X-Forwarded-Proto; over
+    // plain http they aren't served (security/https-only.test.ts has the redirect).
+    const viaCaddy = (url: string) =>
+      h.app.inject({ url, remoteAddress: '127.0.0.1', headers: { 'x-forwarded-proto': 'https' } });
+    expect((await h.app.inject({ url: '/' })).statusCode).not.toBe(200);
+
     // HSTS on every response, the page, the api, a 404 and the web app's fallback alike.
     for (const url of ['/', '/assessment', '/api/health', '/api/nope']) {
-      const response = await h.app.inject({ url });
+      const response = await viaCaddy(url);
       expect(response.headers['strict-transport-security'], url).toBe(HSTS);
     }
     // The pages carry the hosted CSP, which upgrades any stray http; the api keeps its own.
-    const page = await h.app.inject({ url: '/' });
+    const page = await viaCaddy('/');
     expect(page.statusCode).toBe(200);
     expect(page.headers['content-security-policy']).toBe(HOSTED_WEB_CSP);
-    expect((await h.app.inject({ url: '/assessment' })).headers['content-security-policy']).toBe(
-      HOSTED_WEB_CSP,
-    );
+    const fallback = await viaCaddy('/assessment');
+    expect(fallback.statusCode).toBe(200);
+    expect(fallback.headers['content-security-policy']).toBe(HOSTED_WEB_CSP);
     expect((await h.app.inject({ url: '/api/health' })).headers['content-security-policy']).toBe(
       API_CSP,
     );
@@ -192,10 +198,11 @@ describe('rate limits count each client behind Caddy', () => {
 
   it('rate limits count each client behind Caddy', async () => {
     const h = await harness({ env: installedEnv() });
-    h.app.get('/test/ip', (request) => ({ ip: request.ip }));
+    // Under /api, which answers on loopback whichever way it is reached.
+    h.app.get('/api/test/ip', (request) => ({ ip: request.ip }));
     const ipOf = async (remoteAddress: string, forwarded?: string) => {
       const response = await h.app.inject({
-        url: '/test/ip',
+        url: '/api/test/ip',
         remoteAddress,
         headers: forwarded === undefined ? {} : { 'x-forwarded-for': forwarded },
       });
