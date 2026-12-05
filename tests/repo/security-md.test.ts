@@ -357,6 +357,55 @@ describe('SECURITY.md', () => {
     expect(problems).toEqual([]);
   });
 
+  it('the cui-and-open rows cite what exists', () => {
+    const text = securityText();
+    const rows = tableRows(section(text, 'Threat model (STRIDE)'));
+    const problems: string[] = [];
+    const cited = (cell: string) => backticked(/\(([^()]*)\)\s*$/.exec(cell)?.[1] ?? '');
+    const row = rows.find((r) => r[0] === 'CUI files');
+    if (row === undefined) problems.push('CUI files: no row');
+    const cells = row?.slice(1) ?? [];
+    if (row !== undefined && cells.length !== 6)
+      problems.push(`${String(cells.length)} cells, not 6`);
+    cells.forEach((cell, i) => {
+      const letter = 'STRIDE'[i] ?? '?';
+      if (cell.length < 20) problems.push(`CUI files ${letter}: empty or too short`);
+      const paths = cited(cell);
+      if (paths.length === 0) problems.push(`CUI files ${letter}: no code path`);
+      for (const p of paths) {
+        const problem = repoPathProblem(p, 'any');
+        if (problem !== null) problems.push(`CUI files ${letter}: ${problem}`);
+      }
+    });
+
+    // The row names the real format and key: the magic, the HKDF info string and the key's use.
+    const rowText = cells.join('\n');
+    const sealed = readFileSync(join(root, 'apps/api/storage/encrypted.ts'), 'utf8');
+    const secrets = readFileSync(join(root, 'apps/api/src/security/secrets.ts'), 'utf8');
+    for (const [needle, source, where] of [
+      ['RCUI', sealed, 'the sealed store'],
+      ['rampart cui-file v1', secrets, 'the key derivation'],
+      ['AES-256-GCM', sealed, 'the sealed store'],
+    ] as const) {
+      if (!rowText.includes(needle)) problems.push(`CUI files: doesn't name ${needle}`);
+      if (!source.includes(needle)) problems.push(`${needle} is not in ${where}`);
+    }
+    expect(problems).toEqual([]);
+
+    // The two new gaps stand beside the earlier ones.
+    const gaps = section(text, 'Known gaps');
+    for (const needle of [
+      /sealed (?:CUI )?files can(?:'|’)t be scanned/i,
+      /master key sits on the same (?:PC|computer)/i,
+      /FIPS/,
+      /virus scan/i,
+      /encrypt(ed|ion) at rest/i,
+      /restore task runs as SYSTEM/,
+    ]) {
+      expect(gaps).toMatch(needle);
+    }
+  });
+
   it('maps every touched 800-171 requirement to code and a test', () => {
     const rows = tableRows(section(securityText(), 'NIST SP 800-171 self-mapping'));
     expect(rows.map((r) => r[0])).toEqual([...REQUIREMENTS]);
