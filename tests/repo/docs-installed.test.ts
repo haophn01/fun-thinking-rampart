@@ -36,22 +36,6 @@ const CUI_OPEN_DOCS = [
   'pod-docs/feature-details/updates.md',
   INSTALLED_DOC,
 ] as const;
-/**
- * Files the same sprint writes in the same wave (the notices, the helper's docs, W1's screens and
- * their tests): a doc may name them before they land. Once one exists, it is checked like any other.
- */
-const PLANNED_FILES = new Set([
-  'THIRD-PARTY-NOTICES.md',
-  'docs/helper-guide.md',
-  'docs/hardening-guide.md',
-  'docs/ssp-rampart.md',
-  'docs/esp-helper.md',
-  'apps/web/src/pages/settings/CuiFilesPanel.tsx',
-  'apps/web/src/pages/settings/cui-files.test.tsx',
-  'apps/web/src/pages/evidence/cui-upload.test.tsx',
-]);
-/** A planned file that has not landed yet. */
-const notYet = (path: string): boolean => PLANNED_FILES.has(path) && !existsSync(join(root, path));
 /** Where an error code, or any other snake_case name a doc cites, must be written in the code. */
 const CODE_FOLDERS = ['apps/api', 'apps/web/src', 'installer'];
 /** Names a doc may write that are not in the code: a GitHub event and a Caddy option. */
@@ -358,7 +342,6 @@ describe('the installed-mode docs', () => {
     for (const doc of CUI_OPEN_DOCS) {
       const text = read(doc);
       for (const path of backticked(text).filter(looksLikeRepoPath).filter(startsAtRepoRoot)) {
-        if (notYet(path)) continue;
         if (GENERATED_PREFIXES.some((prefix) => path.startsWith(prefix))) continue;
         const problem = pathProblem(path);
         if (problem !== null) problems.push(`${doc}: ${problem}`);
@@ -370,7 +353,6 @@ describe('the installed-mode docs', () => {
         }
       }
       for (const ref of testRefs(text)) {
-        if (notYet(ref.file)) continue;
         const full = join(root, ref.file);
         if (!existsSync(full) || !statSync(full).isFile()) {
           problems.push(`${doc}: ${ref.file}: test file does not exist`);

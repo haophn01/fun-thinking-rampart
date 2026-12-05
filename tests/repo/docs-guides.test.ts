@@ -11,15 +11,6 @@ const root = join(import.meta.dirname, '..', '..');
 
 const GUIDES = ['USER-GUIDE.md', 'docs/install-guide.md'] as const;
 
-/** Code and docs this sprint adds in the same wave: a guide may name them before they land. */
-const PLANNED = new Set([
-  'THIRD-PARTY-NOTICES.md',
-  'docs/helper-guide.md',
-  'docs/hardening-guide.md',
-  'docs/ssp-rampart.md',
-  'docs/esp-helper.md',
-]);
-
 /** Folders the build makes and git ignores. */
 const GENERATED_PREFIXES = [
   'installer/.cache',
@@ -119,7 +110,6 @@ describe("the shop's guides", () => {
 
       // Every path a guide writes from the repo's root exists, or is a doc this sprint adds.
       for (const token of new Set(backticked(text).filter(repoPath))) {
-        if (PLANNED.has(token)) continue;
         if (GENERATED_PREFIXES.some((prefix) => token.startsWith(prefix))) continue;
         if (!existsSync(join(root, token))) problems.push(`${guide}: ${token} does not exist`);
       }
