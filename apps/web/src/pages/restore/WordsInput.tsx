@@ -1,4 +1,4 @@
-import type { ClipboardEvent } from 'react';
+import { useRef, type ClipboardEvent } from 'react';
 import { TextField } from '../../look';
 import styles from './restore.module.css';
 
@@ -27,25 +27,49 @@ export function cleanWords(values: readonly string[]): string[] {
 
 /** Six boxes for the Recovery Sheet's words. Pasting the whole sheet into one fills them all. */
 export function WordsInput({ values, onChange, disabled }: WordsInputProps) {
-  function set(index: number, text: string) {
+  const holder = useRef<HTMLDivElement>(null);
+
+  function focusBox(index: number) {
+    const box = holder.current?.querySelectorAll('input')[Math.min(index, WORD_COUNT - 1)];
+    box?.focus();
+    // What is in the box is replaced by what comes next.
+    box?.select();
+  }
+
+  /** Several words in one box (pasted or auto-filled) spread over the boxes. */
+  function spread(index: number, words: string[]) {
     const next = [...values];
-    next[index] = text;
+    const used = words.slice(0, WORD_COUNT - index);
+    used.forEach((word, offset) => {
+      next[index + offset] = word;
+    });
     onChange(next);
+    focusBox(index + used.length);
+  }
+
+  function set(index: number, text: string) {
+    const words = splitWords(text);
+    if (words.length >= 2) {
+      spread(index, words);
+      return;
+    }
+    const next = [...values];
+    // A space ends a word: it stays, and the next box takes the cursor.
+    const ended = words.length === 1 && /\s$/.test(text);
+    next[index] = ended ? (words[0] ?? '') : text;
+    onChange(next);
+    if (ended) focusBox(index + 1);
   }
 
   function paste(index: number, event: ClipboardEvent<HTMLInputElement>) {
     const words = splitWords(event.clipboardData.getData('text'));
     if (words.length < 2) return;
     event.preventDefault();
-    const next = [...values];
-    words.slice(0, WORD_COUNT - index).forEach((word, offset) => {
-      next[index + offset] = word;
-    });
-    onChange(next);
+    spread(index, words);
   }
 
   return (
-    <div className={styles.words}>
+    <div ref={holder} className={styles.words}>
       {Array.from({ length: WORD_COUNT }, (_, index) => (
         <TextField
           key={index}

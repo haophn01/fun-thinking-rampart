@@ -227,6 +227,11 @@ describe('restoring on this computer', () => {
     await user.paste(WORDS.join(' '));
     expect(screen.getByLabelText('Word 6')).toHaveValue('fjord');
 
+    // Words typed in one run, with spaces, spread over the boxes too.
+    await user.clear(first);
+    await user.type(first, 'abacus bonfire');
+    expect(screen.getByLabelText('Word 2')).toHaveValue('bonfire');
+
     // A wrong word.
     await user.click(screen.getByRole('button', { name: 'Restore this backup' }));
     expect(
