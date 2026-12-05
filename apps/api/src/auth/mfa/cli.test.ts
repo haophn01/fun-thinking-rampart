@@ -366,6 +366,17 @@ describe('a database error prints by its code', () => {
       const url = new URL(admin);
       url.username = role;
       url.password = wrong;
+      // The server must check passwords for the CLI to see 28P01: one that lets any password in
+      // (`trust` in pg_hba.conf, as a quick initdb -A trust makes) would sign the CLI in, and it
+      // would stop later, at the schema check. Say that, rather than fail on the CLI's words.
+      const signedIn = await inspect(url.toString(), (db) => db.execute(sql`select 1`)).then(
+        () => true,
+        () => false,
+      );
+      expect(
+        signedIn,
+        "TEST_DATABASE_URL's server let a wrong password in: this test needs one that checks passwords (not trust)",
+      ).toBe(false);
       const result = runCli(url.toString(), ['ada@example.com']);
       expect(result.status, result.out).toBe(1);
       expect(result.out).toContain('Could not reach the database at');
