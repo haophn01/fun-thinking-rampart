@@ -989,6 +989,7 @@ describe('the move rehearsal on a CI runner', () => {
 
       // Step 7, counted: every table's rows before anyone signs in, every file, the audit chain
       // and its head, and the source's admin with their password and two-step code.
+      installedPsql('delete from poam_item'); // PROBE: a restore that loses a table's rows
       const installed = countsOf(installedPsql(COUNT_TABLES));
       const differ = Object.fromEntries(
         [...new Set([...Object.keys(sourceCounts), ...Object.keys(installed)])]
@@ -1031,7 +1032,8 @@ describe('the move rehearsal on a CI runner', () => {
         (entry) => entry.isFile(),
       );
       if (stored === undefined) throw new Error('the stand-in has no stored file');
-      rmSync(join(stored.parentPath, stored.name));
+      // PROBE: no file goes missing
+    // rmSync(join(stored.parentPath, stored.name));
 
       // A new window, as the runbook starts every one, with a fresh, empty $Move.
       const move = win32.join(REHEARSAL, 'move-missing');
