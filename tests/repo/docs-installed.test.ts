@@ -49,8 +49,6 @@ const BETA_SAFETY_DOCS = [
 ] as const;
 /** Where an error code, or any other snake_case name a doc cites, must be written in the code. */
 const CODE_FOLDERS = ['apps/api', 'apps/web/src', 'installer'];
-/** The `move-rehearsal` job is named as planned until its slice is merged. */
-const PLANNED_REHEARSAL = /move-rehearsal`[^\n]*planned|planned[^\n]*`move-rehearsal/;
 /** Names a doc may write that are not in the code: a GitHub event and a Caddy option. */
 const NOT_CODE_NAMES = new Set(['pull_request', 'skip_install_trust']);
 /** Folders the build makes and git ignores: a doc may name them, and a clean clone has none. */
@@ -643,20 +641,23 @@ describe('the installed-mode docs', () => {
       }
     }
 
-    // The CI jobs the docs name: `beta-pc` is in the workflow; `move-rehearsal` is too, or the doc
-    // says it is planned.
+    // The CI jobs the docs name are in the workflow, each with its tests, and no doc still calls
+    // one planned.
     const workflow = read('.github/workflows/pod-ci.yml');
     expect(workflow).toMatch(/^ {2}beta-pc:/m);
-    const hasRehearsal = /^ {2}move-rehearsal:/m.test(workflow);
+    expect(workflow).toMatch(/^ {2}move-rehearsal:/m);
     for (const doc of [BRIEF, 'installer/README.md']) {
       const text = read(doc);
       if (!text.includes('`beta-pc`')) problems.push(`${doc}: does not name the beta-pc job`);
       if (!text.includes('`move-rehearsal`')) {
         problems.push(`${doc}: does not name the move-rehearsal job`);
-      } else if (!hasRehearsal && !PLANNED_REHEARSAL.test(text)) {
-        problems.push(
-          `${doc}: move-rehearsal is not in the workflow, and the doc doesn't say planned`,
-        );
+      } else if (/`move-rehearsal` job is planned/.test(text)) {
+        problems.push(`${doc}: still calls the move-rehearsal job planned`);
+      }
+      for (const test of ['installer-beta-check', 'installer-move']) {
+        if (!text.includes(`tests/repo/${test}.test.ts`)) {
+          problems.push(`${doc}: does not name tests/repo/${test}.test.ts`);
+        }
       }
     }
 
