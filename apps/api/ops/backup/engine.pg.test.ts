@@ -151,6 +151,13 @@ describe('where the engine suite runs', () => {
   });
 });
 
+/** How many migrations this build has: the journal's entries, so a new migration needs no edit. */
+const MIGRATIONS = (
+  JSON.parse(
+    readFileSync(new URL('../../db/pg/migrations/meta/_journal.json', import.meta.url), 'utf8'),
+  ) as { entries: unknown[] }
+).entries.length;
+
 const MASTER_HEX = createHash('sha256').update('e2 test master key').digest('hex');
 const MASTER = Buffer.from(MASTER_HEX, 'hex');
 const BACKUP_PASSWORD = 'E2TESTPASSWRD0123456789ABCDEFGHJ'; // gitleaks:allow (made up for the tests)
@@ -549,8 +556,8 @@ describeEngine(`the backup engine${skipReason}`, () => {
     expect(manifest.tables.assessment).toBe(1);
     expect(manifest.tables.evidence_link).toBe(0);
     expect(manifest.tables.audit_event).toBe(5);
-    expect(manifest.tables['drizzle.__drizzle_migrations']).toBe(3);
-    expect(manifest.schema.applied).toBe(3);
+    expect(manifest.tables['drizzle.__drizzle_migrations']).toBe(MIGRATIONS);
+    expect(manifest.schema.applied).toBe(MIGRATIONS);
 
     // Every referenced file, then the key, each byte for byte.
     expect(entries.map((entry) => entry.kind)).toEqual([
