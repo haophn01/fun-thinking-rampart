@@ -20,6 +20,12 @@ export const SECRET_KEYS = [
   // sec-mfa: the enrollment URI carries the TOTP secret; recovery codes are shown once.
   'otpauthUri',
   'recoveryCodes',
+  // beta-safety: the Recovery Sheet's words, a restore's way to open a backup, the backup
+  // password, and a new sheet. Words are short and many, so they are never remembered by value.
+  'words',
+  'unlock',
+  'backupPassword',
+  'sheet',
 ] as const;
 
 /** Secrets that must never reach a log line. */
