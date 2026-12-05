@@ -13,9 +13,7 @@ import styles from './CuiFilesPanel.module.css';
 import settings from './settings.module.css';
 
 type Load =
-  | { status: 'loading' }
-  | { status: 'error' }
-  | { status: 'ready'; setting: CuiFilesResponse };
+  { status: 'loading' } | { status: 'error' } | { status: 'ready'; setting: CuiFilesResponse };
 
 function saveFailure(error: unknown): string {
   if (error instanceof ApiError) {

@@ -48,7 +48,8 @@ function fakeApi(user: unknown, routes: Record<string, Handler>) {
                 ? () => json(200, { events: [], nextBefore: null })
                 : call.path === '/api/users'
                   ? () => json(200, { users: [] })
-                  : () => json(404, { error: { code: 'not_found', message: 'nf', requestId: 'r' } }));
+                  : () =>
+                      json(404, { error: { code: 'not_found', message: 'nf', requestId: 'r' } }));
       return Promise.resolve(handler(call));
     }),
   );
@@ -64,8 +65,7 @@ async function renderSettings() {
   await screen.findByRole('heading', { level: 1, name: 'Settings' });
 }
 
-const panelOf = async () =>
-  within(await screen.findByRole('region', { name: /CUI files/ }));
+const panelOf = async () => within(await screen.findByRole('region', { name: /CUI files/ }));
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -76,8 +76,7 @@ describe('the CUI files panel', () => {
     const user = userEvent.setup();
     let on = false;
     const api = fakeApi(ADMIN, {
-      'GET /api/ops/cui-files': () =>
-        json(200, { available: true, on, changedAt: on ? AT : null }),
+      'GET /api/ops/cui-files': () => json(200, { available: true, on, changedAt: on ? AT : null }),
       'PUT /api/ops/cui-files': (call) => {
         on = (call.body as { on: boolean }).on;
         return json(200, { available: true, on, changedAt: AT });
@@ -194,16 +193,37 @@ describe('the CUI files panel', () => {
 
   it('the CUI files panel uses plain words', async () => {
     const user = userEvent.setup();
+    const setting = { available: true, on: false, changedAt: null };
     fakeApi(ADMIN, {
-      'GET /api/ops/cui-files': () => json(200, { available: true, on: false, changedAt: null }),
+      'GET /api/ops/cui-files': () => json(200, setting),
+      'PUT /api/ops/cui-files': () => json(200, { available: true, on: true, changedAt: AT }),
     });
     await renderSettings();
     const panel = await panelOf();
-    const text = async () => (await screen.findByRole('region', { name: /CUI files/ })).textContent;
-    expect(bannedWordsIn((await text()) ?? '')).toEqual([]);
-    await user.click(await panel.findByRole('button', { name: 'Turn on' }));
-    expect(bannedWordsIn((await text()) ?? '')).toEqual([]);
+    const words = () => {
+      const region = screen.getByRole('region', { name: /CUI files/ });
+      return bannedWordsIn(region.textContent);
+    };
+    await panel.findByText(/CUI files are off/);
+    expect(words()).toEqual([]);
+    await user.click(panel.getByRole('button', { name: 'Turn on' }));
+    expect(words()).toEqual([]);
     await user.click(panel.getByRole('checkbox', { name: 'I understand' }));
-    expect(bannedWordsIn((await text()) ?? '')).toEqual([]);
+    expect(words()).toEqual([]);
+    await user.click(panel.getByRole('button', { name: 'Turn on CUI files' }));
+    await panel.findByRole('button', { name: 'Turn off' });
+    expect(words()).toEqual([]);
   }, 20_000);
+
+  it('the CUI files panel uses plain words when unavailable or failed', async () => {
+    fakeApi(ADMIN, {
+      'GET /api/ops/cui-files': () => json(200, { available: false, on: false, changedAt: null }),
+    });
+    await renderSettings();
+    const panel = await panelOf();
+    await panel.findByText(/work only on an installed Rampart/);
+    expect(bannedWordsIn(screen.getByRole('region', { name: /CUI files/ }).textContent)).toEqual(
+      [],
+    );
+  });
 });
