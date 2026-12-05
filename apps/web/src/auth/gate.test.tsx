@@ -1,5 +1,9 @@
+import { bannedWordsIn } from '@rampart/api/contract';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { useState } from 'react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -42,7 +46,9 @@ function fakeApi(routes: Record<string, Handler>) {
         routes[`${call.method} ${call.path}`] ??
         (call.path === '/api/health'
           ? () => json(200, { status: 'ok', db: 'ok' })
-          : () => apiError(404, 'not_found'));
+          : call.path === '/api/ops/wizard'
+            ? () => json(200, { required: false, steps: [], finishedAt: null })
+            : () => apiError(404, 'not_found'));
       return Promise.resolve(handler(call));
     }),
   );
@@ -61,6 +67,36 @@ function renderApp(path = '/') {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe('a stopped database', () => {
+  it('a stopped database gets plain words and Get help', async () => {
+    const user = userEvent.setup();
+    let down = true;
+    const api = fakeApi({
+      'GET /api/session': () =>
+        down
+          ? apiError(503, 'db_unavailable')
+          : json(200, { setupRequired: false, user: null, csrfToken: null }),
+      'GET /api/health': () =>
+        down ? apiError(503, 'db_unavailable') : json(200, { status: 'ok', db: 'ok' }),
+      'GET /api/ops/help': () => json(200, { helper: null, links: [] }),
+    });
+    renderApp();
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent("Rampart can't reach its data");
+    expect(alert).toHaveTextContent('Wait a minute, then press Retry');
+    expect(alert).toHaveTextContent('restart the computer Rampart is on');
+    expect(alert).toHaveTextContent('Get help');
+    expect(alert).not.toHaveTextContent(/\bAPI\b/);
+    expect(bannedWordsIn(alert.textContent)).toEqual([]);
+    expect(screen.getByRole('button', { name: 'Get help' })).toBeInTheDocument();
+    expect(api.sent('GET /api/health').length).toBeGreaterThan(0);
+
+    down = false;
+    await user.click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
+  });
 });
 
 describe('Gate', () => {
@@ -108,7 +144,7 @@ describe('Gate', () => {
     });
     renderApp();
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent("Can't load your session");
+    expect(alert).toHaveTextContent("Rampart isn't answering");
     expect(screen.queryByRole('heading', { name: 'Sign in' })).not.toBeInTheDocument();
 
     fail = false;
@@ -124,12 +160,12 @@ describe('Gate', () => {
       vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))),
     );
     const down = renderApp();
-    expect(await screen.findByRole('alert')).toHaveTextContent("Can't load your session");
+    expect(await screen.findByRole('alert')).toHaveTextContent("Rampart isn't answering");
     down.unmount();
 
     fakeApi({ 'GET /api/session': () => json(200, { user: 'nope' }) });
     renderApp();
-    expect(await screen.findByRole('alert')).toHaveTextContent("Can't load your session");
+    expect(await screen.findByRole('alert')).toHaveTextContent("Rampart isn't answering");
   });
 });
 
@@ -160,7 +196,7 @@ describe('rate-limited session load', () => {
     renderApp();
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Too many requests. Try again in 30 seconds.');
-    expect(screen.queryByText(/load your session/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/isn't answering/)).not.toBeInTheDocument();
 
     // A Retry inside the wait is limited again; after the wait it loads the session.
     await user.click(within(alert).getByRole('button', { name: 'Retry' }));
@@ -205,7 +241,7 @@ describe('rate-limited session load', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Too many requests');
     code = 503;
     await user.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByText(/load your session/)).toBeInTheDocument();
+    expect(await screen.findByText(/isn't answering/)).toBeInTheDocument();
     expect(screen.queryByText(/Too many requests/)).not.toBeInTheDocument();
   });
 });
@@ -554,7 +590,7 @@ describe('session methods', () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(status()).toHaveTextContent('signed_in');
     expect(screen.getByLabelText<HTMLTextAreaElement>('Draft').value).toBe('not lost');
-    expect(screen.queryByText(/load your session/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/isn't answering/)).not.toBeInTheDocument();
   });
 });
 
@@ -864,15 +900,17 @@ describe('Gate and the first-run wizard', () => {
       { id: 'account', done: true },
       { id: 'two-step', done: true },
       { id: 'helper', done: false },
+      { id: 'backup-place', done: false },
+      { id: 'recovery-sheet', done: false },
       { id: 'trust', done: false },
     ],
     finishedAt: null,
   };
   const NOT_REQUIRED = { ...UNFINISHED, required: false, finishedAt: '2026-11-30T10:00:00.000Z' };
 
-  // Installed Rampart is only reached over https, which is where the wizard check runs.
+  // The gate asks whatever the page's address is: this run is on plain http.
   beforeEach(() => {
-    vi.stubGlobal('location', new URL('https://shop-pc/'));
+    vi.stubGlobal('location', new URL('http://localhost:3000/'));
   });
 
   it('an unfinished installed Rampart shows its admin the wizard', async () => {
@@ -882,7 +920,7 @@ describe('Gate and the first-run wizard', () => {
       'GET /api/ops/wizard': () => json(200, UNFINISHED),
     });
     const required = renderApp('/poam');
-    expect(await screen.findByText('STEP 3 OF 4')).toBeInTheDocument();
+    expect(await screen.findByText('STEP 3 OF 6')).toBeInTheDocument();
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'POA&M' })).not.toBeInTheDocument();
     expect(wizard.sent('GET /api/ops/wizard')).toHaveLength(1);
@@ -908,16 +946,23 @@ describe('Gate and the first-run wizard', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'POA&M' })).toBeInTheDocument();
     expect(contributor.sent('GET /api/ops/wizard')).toHaveLength(0);
     other.unmount();
+  });
 
-    // A page on plain http is a local run: no wizard, and no question asked.
-    vi.stubGlobal('location', new URL('http://localhost:3000/'));
-    const local = fakeApi({
-      'GET /api/session': () => json(200, SIGNED_IN),
-      'GET /api/ops/wizard': () => json(200, UNFINISHED),
-    });
-    renderApp('/poam');
-    expect(await screen.findByRole('heading', { level: 1, name: 'POA&M' })).toBeInTheDocument();
-    expect(local.sent('GET /api/ops/wizard')).toHaveLength(0);
+  it("the wizard gate never looks at the page's address", () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const src = join(here, '..');
+    const offenders: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const path = join(dir, entry.name);
+        if (entry.isDirectory()) walk(path);
+        else if (/\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) {
+          if (/location\s*\.\s*protocol/.test(readFileSync(path, 'utf8'))) offenders.push(path);
+        }
+      }
+    };
+    walk(src);
+    expect(offenders).toEqual([]);
   });
 
   it('shows plain words with Retry when the wizard check fails', async () => {

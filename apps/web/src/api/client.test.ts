@@ -406,7 +406,11 @@ describe('unauthenticated hook', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn((input: string, init: RequestInit = {}) => {
-        const handler = routes[`${init.method ?? 'GET'} ${input}`];
+        const handler =
+          routes[`${init.method ?? 'GET'} ${input}`] ??
+          (input === '/api/ops/wizard'
+            ? () => respond(JSON.stringify({ required: false, steps: [], finishedAt: null }))
+            : undefined);
         return Promise.resolve(
           handler ? handler() : respond(JSON.stringify({ status: 'ok', db: 'ok' })),
         );

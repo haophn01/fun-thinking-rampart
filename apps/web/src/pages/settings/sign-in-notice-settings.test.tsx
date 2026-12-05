@@ -29,11 +29,13 @@ function fakeApi(routes: Record<string, Handler>) {
         routes[`${call.method} ${call.path}`] ??
         (call.path === '/api/health'
           ? () => json(200, { status: 'ok', db: 'ok' })
-          : call.path === '/api/audit'
-            ? () => json(200, { events: [], nextBefore: null })
-            : call.path === '/api/users'
-              ? () => json(200, { users: [] })
-              : () => json(404, { error: { code: 'not_found', message: 'nf', requestId: 'r' } }));
+          : call.path === '/api/ops/wizard'
+            ? () => json(200, { required: false, steps: [], finishedAt: null })
+            : call.path === '/api/audit'
+              ? () => json(200, { events: [], nextBefore: null })
+              : call.path === '/api/users'
+                ? () => json(200, { users: [] })
+                : () => json(404, { error: { code: 'not_found', message: 'nf', requestId: 'r' } }));
       return Promise.resolve(handler(call));
     }),
   );

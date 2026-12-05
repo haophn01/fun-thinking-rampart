@@ -56,6 +56,9 @@ function stub({ role = 'contributor', backup = 'nogo', helper = null }: Options 
       if (path === '/api/ops/trust') {
         return Promise.resolve(json({ available: false, reason: 'not_installed' }));
       }
+      if (path === '/api/ops/wizard') {
+        return Promise.resolve(json({ required: false, steps: [], finishedAt: null }));
+      }
       return Promise.resolve(json({ status: 'ok', db: 'ok' }));
     }),
   );

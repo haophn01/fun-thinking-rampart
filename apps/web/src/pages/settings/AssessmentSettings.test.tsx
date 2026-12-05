@@ -32,7 +32,9 @@ function fakeApi(routes: Record<string, Handler>) {
         routes[key] ??
         (call.path === '/api/health'
           ? () => json(200, { status: 'ok', db: 'ok' })
-          : () => json(404, { error: { code: 'not_found', message: 'nf', requestId: 'r' } }));
+          : call.path === '/api/ops/wizard'
+            ? () => json(200, { required: false, steps: [], finishedAt: null })
+            : () => json(404, { error: { code: 'not_found', message: 'nf', requestId: 'r' } }));
       return Promise.resolve(handler(call));
     }),
   );

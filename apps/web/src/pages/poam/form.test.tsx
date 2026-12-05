@@ -61,6 +61,8 @@ function fakeApi(
       if (input === '/api/session')
         return Promise.resolve(json(200, { setupRequired: false, user: ADMIN, csrfToken: 'tok' }));
       if (input === '/api/health') return Promise.resolve(json(200, { status: 'ok', db: 'ok' }));
+      if (input === '/api/ops/wizard')
+        return Promise.resolve(json(200, { required: false, steps: [], finishedAt: null }));
       // The backup warning strip asks for the status once; it is not what this test is about.
       if (input === '/api/ops/status')
         return Promise.resolve(json(200, { answer: { kind: 'ok' }, checks: [], details: [] }));

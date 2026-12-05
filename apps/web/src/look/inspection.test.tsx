@@ -378,7 +378,9 @@ describe('pages mounted', () => {
             JSON.stringify(
               path === '/api/session'
                 ? { setupRequired: false, user: ADMIN, csrfToken: 'csrf-1' }
-                : { status: 'ok', db: 'ok' },
+                : path === '/api/ops/wizard'
+                  ? { required: false, steps: [], finishedAt: null }
+                  : { status: 'ok', db: 'ok' },
             ),
           ),
         ),
