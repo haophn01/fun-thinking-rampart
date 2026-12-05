@@ -269,6 +269,8 @@ describe('the move runbook', () => {
         /name: rampart-setup\n\s+path: \|\n\s+installer\/out\/setup\/\*\.exe\n\s+installer\/out\/setup\/\*\.sha256/,
       );
       const setup = section(runbook, '3. Setup.exe');
+      // The human merges the plan's final PR before the real move, so Setup.exe is main's.
+      expect(setup).toMatch(/^\$Branch = 'main'$/m);
       expect(setup).toContain('--name rampart-setup');
       expect(setup).toContain("'Rampart-Setup-*.exe'");
       expect(setup).toContain('Get-FileHash');
