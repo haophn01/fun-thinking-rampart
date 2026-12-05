@@ -219,6 +219,23 @@ describe("the shop's guides", () => {
       'New-NetFirewallRule',
     );
 
+    // Sprint beta-on-my-pc: what Setup changes and what uninstall leaves. The user guide says it
+    // in plain words, and its helper section says what Windows keeps, as the code does.
+    const uninstallPlain = shopText(user);
+    need('USER-GUIDE.md', uninstallPlain, '**Also delete my data**');
+    need('USER-GUIDE.md', uninstallPlain, 'Windows keeps');
+    need('USER-GUIDE.md', uninstallPlain, 'Check before you trust it');
+    const userHelper = sections(user)
+      .filter(({ heading }) => forTheHelper(heading))
+      .map(({ body }) => body)
+      .join('\n');
+    need('USER-GUIDE.md', userHelper, 'forget-accounts');
+    need('USER-GUIDE.md', userHelper, 'C:\\Windows\\ServiceProfiles');
+    need('USER-GUIDE.md', userHelper, 'ProfileList');
+    need('install-guide.md', install, '## 2. Check before you trust it');
+    need('install-guide.md', install, '### What Setup changes, exactly');
+    expect(read('installer/setup/tasks.ts')).toContain('forget-accounts');
+
     expect(problems).toEqual([]);
   });
 

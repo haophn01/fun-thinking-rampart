@@ -18,9 +18,9 @@ You need two files from the person who gave you Rampart:
 
 Save both in the same folder, for example your Downloads folder.
 
-## 2. Check that Setup is the right file
+## 2. Check before you trust it
 
-**Do this before you open Setup.** Setup isn't signed yet, so Windows can't tell you who made it. The fingerprint can. If someone swapped the file on the way to you, the fingerprint changes.
+**Do this before you open Setup.** Setup changes your computer, so make sure it is the file that was made for you. Setup is **unsigned** (it hasn't been signed yet), so Windows can't tell you who made it. The fingerprint can. If someone swapped the file on the way to you, the fingerprint changes.
 
 1. Open the **Start** menu, type `PowerShell`, and open **Windows PowerShell**.
 2. Type this, then press Enter. Change the path to where you saved the file:
@@ -33,11 +33,30 @@ Get-FileHash -Algorithm SHA256 "$env:USERPROFILE\Downloads\Rampart-Setup-1.0.0.e
 4. Open the `.exe.sha256` file in Notepad. It starts with a long line of letters and numbers. That is the fingerprint the file should have.
 5. **Compare the two.** Capital and small letters don't matter. Every character has to be the same.
 
-**If the two match,** carry on to step 3.
+**If the two match,** carry on.
 
 **If they don't match,** don't open Setup. Delete both files and get them again. If they still don't match, call the person who gave you Rampart.
 
 > **A safer way to compare:** ask the person who gave you Rampart to read you the fingerprint, or to send it another way (a text message, a phone call, a different email), and compare that with what PowerShell printed. A fingerprint that came in the same place as the file proves less, because someone who swapped one could swap both. Get the fingerprint from another way if you can.
+
+**What the Windows warning means.** When you open Setup, Windows shows **SmartScreen**: a blue box that says "Windows protected your PC", with "unknown publisher". It says this about every unsigned program, so it doesn't mean anything is wrong if the fingerprints matched. Press **More info**, then **Run anyway** (step 3 shows it).
+
+**What Setup changes.** Setup checks the computer first and changes nothing if it can't go on. Then it makes exactly these changes, and nothing else:
+
+- **Rampart's program.** Setup puts Rampart itself in `C:\Program Files\Rampart`. Uninstall removes it.
+- **The last version.** When you update Rampart, Setup keeps the old copy beside it, so it can put it back if the update fails. Uninstall removes it.
+- **Your data.** Setup makes the folder `C:\ProgramData\Rampart`, where Rampart keeps your records, with its own storage and its own logins for that storage. Uninstall keeps it, unless you tick **Also delete my data**.
+- **Where your data is.** One note in Windows that tells Rampart which folder holds your data. Uninstall keeps it, unless you tick **Also delete my data**.
+- **Rampart in Windows' list of apps.** The entry in **Settings > Apps**, so you can remove Rampart later. Uninstall removes it.
+- **Three programs that run all the time.** They keep your data, Rampart and its secure address running, and they start when the computer starts. Each has its own Windows account, with no password. Uninstall removes them.
+- **A job for putting a backup back.** Windows runs it only when Rampart asks, to put a backup back. Uninstall removes it.
+- **A rule for your shop's network.** It lets the other computers in your shop reach Rampart, and no one outside. Uninstall removes it.
+- **A trusted stamp for Rampart's address.** It lets this computer's browsers trust Rampart's address. Uninstall removes it.
+- **Two shortcuts.** One named Rampart on the desktop and one in the Start menu. Uninstall removes them.
+- **What waits for connections.** Rampart's secure address, which the other computers in your shop use, and Rampart and its storage, which only this computer can reach. It stops when Rampart does.
+- **A Microsoft add-on.** Setup installs the Visual C++ runtime that Rampart's storage needs, only if this computer doesn't have it. Uninstall leaves it.
+
+**What stays after you uninstall.** Your backups stay where you saved them: Rampart never deletes them. Setup's own log files stay, and so does the Microsoft add-on. Windows keeps a small record of each of the three programs' accounts, a folder and a line in its own list of accounts. It is Windows' own record, it holds none of your data, and Setup leaves it there on purpose.
 
 ## 3. Open Setup, and the Windows warning
 
@@ -116,3 +135,41 @@ If a restore is cut short, for example by a power cut, Rampart puts things right
 - **The pages:** Caddy serves HTTP/1.1 and HTTP/2 over TCP only: no UDP, no HTTP/3 and no `Alt-Svc` header, and it removes the `Server` and `Via` headers. A page requested over plain http gets a 308 to the https address; only `/api` on loopback answers over plain http.
 - **First admin and a restore before it:** both are taken only from this computer: loopback, or one of the PC's own addresses. A request from another computer is refused before anything is read. A restore there reads only the PC's own drives; a `\server` path is refused.
 - **A cut-short restore:** the restore task keeps `restore-journal\journal.json` in the data folder while it works, and `restore.log` beside it. Only SYSTEM and Administrators can write that folder; Rampart's account only reads it. The task repairs a cut-short restore at its next start, to the old data or the finished new data. Rampart's own start asks the task to do it and waits (rule `installed-restore-unfinished`). `restore\result.json` has the outcome (`restored`, `rolled-back`, `refused` or `not-put-back`). For `not-put-back`, check `restore-journal\restore.log` and the kept `rampart_before_restore` database before anyone uses Rampart.
+
+### What Setup changes, exactly
+
+Setup changes only what this table lists. The names are the ones the code uses, and `tests/repo/install-guide-changes.test.ts` fails when a Setup step or a script entry has no row. The first column is the same list as the plain one in step 2, row for row. `health` only reads. A `[Files]` entry for Setup's own temp folder (`{tmp}`) is gone when Setup ends, so it is no change.
+
+| What | Code names | Made by | Uninstall | With "Also delete my data" |
+| --- | --- | --- | --- | --- |
+| Rampart's program | `C:\Program Files\Rampart` (`DefaultDirName`) | `[Files]`, `configure` | removed | removed |
+| The last version | `Rampart-previous` beside it | `update.ts prepare` | removed | removed |
+| Your data | `C:\ProgramData\Rampart` (`DefaultDataDir`), its Postgres, and the logins `rampart_owner`, `rampart_app` and `rampart_backup` | `[Dirs]`, `install-file`, `ports`, `acl`, `init`, `provision`, `migrate`, `caddyfile` | kept | removed |
+| Where your data is | `HKLM\SOFTWARE\Rampart`, value `DataDir` | `[Registry]` | kept | removed |
+| Rampart in Windows' list of apps | the uninstall entry `{0EF8D47F-2113-40E7-B2A4-0D0F1CD968CF}_is1` (the AppId) | Inno Setup | removed | removed |
+| Three programs that run all the time | services `RampartPostgres`, `Rampart` and `RampartCaddy`, each under `NT SERVICE\<name>` | `register` | removed | removed |
+| A job for putting a backup back | task `\Rampart\Rampart restore` in the task folder `\Rampart` (the folder goes only when empty) | `task` | removed | removed |
+| A rule for your shop's network | firewall rule `Rampart HTTPS` | `firewall` | removed | removed |
+| A trusted stamp for Rampart's address | Caddy's local root in `LocalMachine\Root` | `trust` | removed | removed |
+| Two shortcuts | `Rampart.url` in the Start menu and on the desktop | `CreateShortcuts` | removed | removed |
+| What waits for connections | Caddy's https port (TCP only); the app and Postgres on `127.0.0.1` | `postgres`, `rampart`, `caddy` | gone | gone |
+| A Microsoft add-on | the `Visual C++ runtime`, only if it was missing | `vcredist` | kept | kept |
+
+The backup place is the wizard's, not Setup's, and uninstall never touches it.
+
+**What stays after an uninstall.**
+
+- **Always:** the backup place, Setup's own logs (`Setup Log` files in `%TEMP%`) and the Visual C++ runtime.
+- **Without "Also delete my data":** the data folder (`C:\ProgramData\Rampart` by default) and `HKLM\SOFTWARE\Rampart` with its `DataDir`.
+- **Windows' own record of the three service accounts, which Setup leaves on purpose:** the folders `C:\Windows\ServiceProfiles\RampartPostgres`, `C:\Windows\ServiceProfiles\Rampart` and `C:\Windows\ServiceProfiles\RampartCaddy`, and their `ProfileList` keys under `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList`, by SID. Windows still holds a removed service's profile loaded, so uninstall tries once, then logs "Windows still holds NT SERVICE\<name>'s profile (<SID>); it stays, and is Windows' own record of a removed service account". It holds no Rampart data, and it is not a failure.
+- **What uninstall does remove beyond the table:** the event sources `Rampart`, `RampartPostgres` and `RampartCaddy` under `HKLM\SYSTEM\CurrentControlSet\Services\EventLog\Application` (`tasks.ts forget-accounts`).
+
+**The pre-install check** is `installer/setup/check.ts`. Setup runs it before it changes anything, on a first install, a Repair and an update, and never on uninstall.
+
+- **It only reads.** Its tools are `netsh interface ipv4 show excludedportrange protocol=tcp`, `netstat -a -n -o` and, for a listener on 5432 only, `tasklist`. It also reads `config\install.json` when it is there. It writes no file, registry value or variable, and it listens on `127.0.0.1` only (a bind check for each port, and one throwaway TLS listener).
+- **It picks the ports `ports pick` will pick,** so on a first install the two name the same ports. Rampart's own recorded ports count as its own on a Repair and an update.
+- **Another Postgres on 5432** is named by its program and left alone: Setup never connects to it, stops it or reuses it. Rampart's own Postgres takes its own port in 41180-41199.
+- **An antivirus that re-signs loopback TLS** (the log names its issuer, for example Norton Web/Mail Shield) is logged only. Setup goes on.
+- **Exit 1** means no free port for one kind, or `netsh` or `netstat` failed. Setup shows one message, `noRoom` ("Setup changed nothing, because other programs on this computer are using every connection point Rampart can use ...") or `cantCheck` ("... because it couldn't check this computer ..."), then exits 1 having changed nothing.
+- **Its log lines,** in this order, in Setup's log: `check: ports https <n>, app <n>, postgres <n>` (exit 0 only); `check: skipped <n> for <kind>: reserved by Windows` or `... in use`; `check: 5432 has another program's listener: <program> (pid <n>); Setup leaves it alone`, or `check: nothing listens on 5432`; `check: loopback TLS unchanged`, `check: loopback TLS re-signed by <issuer>` or `check: loopback TLS not checked: <reason>`; last, `check: changed nothing`. No line holds a secret.
+- **If Setup stops,** send back Setup's log: `Setup Log <date> #<n>.txt` in the `%TEMP%` folder of the account that ran it (newest first), and the message Setup showed.
