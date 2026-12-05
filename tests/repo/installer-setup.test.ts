@@ -57,6 +57,7 @@ import {
   runTool as runAclTool,
   virtualAccountSid,
 } from '../../installer/setup/data-folder.ts';
+import { CHECK_WORDS } from '../../installer/setup/check.ts';
 import { isServerName } from '../../installer/setup/install-file.ts';
 import { TASK_NAME } from '../../installer/setup/tasks.ts';
 import type { ToolResult } from '../../installer/setup/run.ts';
@@ -1147,6 +1148,51 @@ function bracesInBraceComments(code: string): string[] {
   return found;
 }
 
+/** Pascal `code` with its `{ … }` and `//` comments taken out; strings are kept as they are. */
+function withoutPascalComments(code: string): string {
+  let out = '';
+  for (let at = 0; at < code.length; at++) {
+    const char = code.charAt(at);
+    if (char === "'") {
+      const end = code.indexOf("'", at + 1);
+      out += code.slice(at, end < 0 ? code.length : end + 1);
+      if (end < 0) break;
+      at = end;
+    } else if (char === '/' && code[at + 1] === '/') {
+      const end = code.indexOf('\n', at);
+      if (end < 0) break;
+      at = end - 1;
+    } else if (char === '{') {
+      const end = code.indexOf('}', at + 1);
+      if (end < 0) break;
+      at = end;
+    } else out += char;
+  }
+  return out;
+}
+
+/** The routines `from` runs, itself included, following every call to a routine of `code`. */
+function reachable(code: string, from: string): string[] {
+  const bare = withoutPascalComments(code);
+  const names = [...bare.matchAll(/^(?:procedure|function)\s+(\w+)/gim)].map((m) => m[1] ?? '');
+  const found = [from];
+  for (let at = 0; at < found.length; at++) {
+    const body = routine(bare, found[at] ?? '').replace(/^.*\n/, '');
+    for (const name of names) {
+      if (!found.includes(name) && new RegExp(`\\b${name}\\b`).test(body)) found.push(name);
+    }
+  }
+  return found;
+}
+
+/** The routines of `code` whose bodies call `name`. */
+function callersOf(code: string, name: string): string[] {
+  const bare = withoutPascalComments(code);
+  return [...bare.matchAll(/^(?:procedure|function)\s+(\w+)/gim)]
+    .map((m) => m[1] ?? '')
+    .filter((each) => new RegExp(`\\b${name}\\b`).test(routine(bare, each).replace(/^.*\n/, '')));
+}
+
 /** The lines that name `symbol` outside an `#ifdef <symbol>` branch, comments left out. */
 function outsideIfdef(text: string, symbol: string): string[] {
   const outside: string[] = [];
@@ -1238,6 +1284,9 @@ describe('the Setup script', () => {
         entry.get('destname') ?? null,
       ]),
     ).toEqual([
+      // The pre-install check's node.exe and steps, taken out into Setup's own temp folder.
+      ['{#AppFolder}\\node\\node.exe', '{tmp}\\node', null],
+      ['..\\setup\\*.ts', '{tmp}\\setup', null],
       ['{#AppFolder}\\*', '{app}', null],
       ['..\\setup\\*.ts', '{app}\\setup', null],
       ['..\\caddy\\Caddyfile.template', '{app}\\caddy', null],
@@ -1250,7 +1299,7 @@ describe('the Setup script', () => {
       ]),
       ['{#VcRedist}', '{tmp}', null],
     ]);
-    for (const entry of files.slice(0, -1)) expect(flags(entry)).toContain('ignoreversion');
+    for (const entry of files.slice(2, -1)) expect(flags(entry)).toContain('ignoreversion');
     expect(text).toMatch(/#define AppFolder AddBackslash\(SourcePath\) \+ "\.\.\\out\\Rampart"/);
     // fetch.ts's download of the pinned runtime (installer/.cache/vcredist/<its file name>).
     expect(text).toMatch(
@@ -1358,15 +1407,16 @@ describe('the Setup script', () => {
     expect(init).toMatch(
       /if UpdateUnfinished then\s+begin[^]*?if \(InstalledApp = ''\) or not RecoverUpdate\(InstalledApp, Plain\) then\s+begin[^]*?SuppressibleMsgBox\(Plain, mbCriticalError, MB_OK, IDOK\);\s+Result := False;\s+Exit;/,
     );
-    expect(init.indexOf('UpdateUnfinished')).toBeLessThan(init.indexOf("'DisplayVersion'"));
-    expect(init).toContain(
+    expect(init.indexOf('UpdateUnfinished')).toBeLessThan(init.indexOf('DecideVersion'));
+    const decide = routine(code, 'DecideVersion');
+    expect(decide).toContain(
       "RegQueryStringValue(HKLM64, UninstallKey, 'DisplayVersion', Installed)",
     );
-    expect(init).toMatch(/if Installed = '\{#AppVersion\}' then\s+begin\s+IsRepair := True;/);
-    expect(init).toMatch(
+    expect(decide).toMatch(/if Installed = '\{#AppVersion\}' then\s+begin\s+IsRepair := True;/);
+    expect(decide).toMatch(
       /if IsVersion\(Installed\) and \(CompareVersions\(Installed, '\{#AppVersion\}'\) < 0\) then\s+begin\s+if FileExists\(InstalledApp \+ '\\setup\\update\.ts'\) then\s+begin\s+IsUpdate := True;[^]*?Exit;\s+end;[^]*?FmtMessage\(CustomMessage\('TooOld'\)[^]*?Result := False;\s+Exit;\s+end;/,
     );
-    expect(init).toMatch(
+    expect(decide).toMatch(
       /FmtMessage\(CustomMessage\('OtherVersion'\)[^]*?Result := False;\s+end;\s*(?:\{[^}]*\}\s*)?$/,
     );
     // Versions compare number by number, up to four.
@@ -1580,6 +1630,108 @@ describe('the Setup script', () => {
     }
     for (const match of prepare.matchAll(/Result\s*:=\s*([^;]+);/g)) {
       expect(match[1], match[0]).toMatch(/^(?:CustomMessage\(|''$|Plain$)/);
+    }
+  });
+
+  it('Setup checks the computer before it changes anything', () => {
+    // Sprint beta-on-my-pc, contract "Setup runs the check first".
+    const text = readFileSync(scriptPath, 'utf8');
+    const code = section(text, 'Code').join('\n');
+
+    // node.exe and Setup's steps go in as entries that are never installed, under {tmp}: Inno
+    // can't expand {app} that early, and a {tmp} destination is no change to the computer. They
+    // are first in [Files], since taking a file out of a solid archive reads it from its start.
+    const files = entries(text, 'Files');
+    const kept = files.filter((entry) => flags(entry).includes('dontcopy'));
+    expect(kept.map((entry) => [entry.get('source'), entry.get('destdir')])).toEqual([
+      ['{#AppFolder}\\node\\node.exe', '{tmp}\\node'],
+      ['..\\setup\\*.ts', '{tmp}\\setup'],
+    ]);
+    expect(files.slice(0, kept.length)).toEqual(kept);
+    for (const entry of kept) expect(entry.has('destname'), entry.get('source')).toBe(false);
+    // The same node.exe and steps the install itself puts in {app}.
+    expect(files.map((entry) => entry.get('source'))).toEqual(
+      expect.arrayContaining(['{#AppFolder}\\*', '..\\setup\\*.ts']),
+    );
+    // check.ts and every file it imports are among setup\*.ts.
+    const checkSource = readFileSync(join(root, 'installer', 'setup', 'check.ts'), 'utf8');
+    const imported = [...checkSource.matchAll(/^import\s[^;]*?from\s+'(\.\/[^']+)'/gm)].map(
+      (match) => match[1] ?? '',
+    );
+    expect(imported).toEqual(['./run.ts']);
+    for (const name of imported) {
+      expect(existsSync(join(root, 'installer', 'setup', name)), name).toBe(true);
+    }
+
+    // Taken out by patterns that are those entries' own destinations (ExtractTemporaryFiles
+    // matches DestDir\DestName unexpanded, and writes to {tmp} below its `{tmp}\`), then run
+    // the way every step runs, from {tmp}: {tmp}\node\node.exe {tmp}\setup\check.ts run
+    // --data-dir <the recorded data folder>, each line it prints going to Setup's log.
+    const check = routine(code, 'CheckComputer');
+    expect([...check.matchAll(/ExtractTemporaryFiles\('([^']+)'\)/g)].map((m) => m[1])).toEqual(
+      kept.map((entry) => {
+        const source = entry.get('source') ?? '';
+        return `${entry.get('destdir') ?? ''}\\${source.slice(source.lastIndexOf('\\') + 1)}`;
+      }),
+    );
+    expect(check).toContain(
+      "Result := RunNodeIn(ExpandConstant('{tmp}'), 'check.ts', 'run' + DataDirArg, Lines, Plain);",
+    );
+    expect(routine(code, 'RunNodeIn')).toMatch(
+      /for I := 0 to GetArrayLength\(Output\.StdOut\) - 1 do\s+Log\(' {2}' \+ Output\.StdOut\[I\]\);/,
+    );
+    // A check that can't be taken out or started is caught, never Inno's own error: Setup stops
+    // as it does for a check that couldn't finish.
+    expect(check).toMatch(
+      /Result := False;\s+Plain := '';\s+try\s+ExtractTemporaryFiles\([^]*?Result := RunNodeIn\([^]*?except\s+Log\([^;]*;\s+end;/,
+    );
+    // Exit 0 goes on. Otherwise one box, with the check's own words (rampart-setup check.ts run:
+    // <words>), or the check's cantCheck when it printed none, and Setup changes nothing.
+    expect(check).toMatch(
+      /end;\s+if Result then\s+Exit;\s+if \(Plain = ''\) or \(Plain = CustomMessage\('StepFailed'\)\) then\s+Plain := CustomMessage\('CheckFailed'\);\s+Log\('[^']*'\);\s+SuppressibleMsgBox\(Plain, mbCriticalError, MB_OK, IDOK\);\s+end;/,
+    );
+    expect(check.match(/SuppressibleMsgBox|MsgBox\(/g)).toHaveLength(1);
+    expect(messagesOf(text, 'CustomMessages').get('CheckFailed')).toBe(CHECK_WORDS.cantCheck);
+
+    // When: in InitializeSetup, after the unfinished-update recovery and the version decision, so
+    // before the welcome page, on a first install, a Repair and an update alike. Its answer is
+    // Setup's: False exits 1 before anything changed. A refusal before it never runs it.
+    const init = routine(code, 'InitializeSetup');
+    expect(init).toMatch(
+      /if not DecideVersion then\s+begin\s+Result := False;\s+Exit;\s+end;\s+Result := CheckComputer;\s+end;/,
+    );
+    expect(init.indexOf('UpdateUnfinished')).toBeLessThan(init.indexOf('DecideVersion'));
+    expect(init.indexOf('DecideVersion')).toBeLessThan(init.indexOf('CheckComputer'));
+    // The version decision goes on (True) for none installed, a Repair and an update, and
+    // refuses (False) only in its two plain words.
+    const decide = withoutPascalComments(routine(code, 'DecideVersion'));
+    expect(decide).toMatch(/^function DecideVersion: Boolean;[^]*?begin\s+Result := True;/);
+    expect(decide).toMatch(/if not RegKeyExists\(HKLM64, UninstallKey\) then\s+Exit;/);
+    expect(decide).toMatch(/IsRepair := True;\s+Log\([^;]*;\s+Exit;/);
+    expect(decide).toMatch(/IsUpdate := True;\s+Log\([^;]*;\s+Exit;/);
+    expect(decide.match(/Result := False;/g)).toHaveLength(2);
+    // Only InitializeSetup runs it: never an uninstall, never a later page.
+    expect(callersOf(code, 'CheckComputer')).toEqual(['InitializeSetup']);
+    expect(callersOf(code, 'InitializeSetup')).toEqual([]);
+    for (const name of ['InitializeUninstall', 'CurUninstallStepChanged']) {
+      expect(reachable(code, name), name).not.toContain('CheckComputer');
+    }
+    // Nothing Setup runs up to and with the check uses {app} or the wizard's pages.
+    const before = reachable(code, 'InitializeSetup');
+    expect(before).toEqual(
+      expect.arrayContaining([
+        'CheckComputer',
+        'DecideVersion',
+        'RecoverUpdate',
+        'RunNodeIn',
+        'DataDirArg',
+        'DataDir',
+      ]),
+    );
+    for (const name of before) {
+      expect(withoutPascalComments(routine(code, name)), name).not.toMatch(
+        /\{app\}|\bAppDir\b|\bWizardForm\b|\bRunNode\b|\bRunStep\b/,
+      );
     }
   });
 });
