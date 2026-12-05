@@ -46,7 +46,16 @@ beforeEach(() => {
   vi.stubGlobal(
     'fetch',
     vi.fn((path: string) =>
-      Promise.resolve(new Response(JSON.stringify(answers[path] ?? { status: 'ok', db: 'ok' }))),
+      Promise.resolve(
+        new Response(
+          JSON.stringify(
+            answers[path] ??
+              (path === '/api/ops/wizard'
+                ? { required: false, steps: [], finishedAt: null }
+                : { status: 'ok', db: 'ok' }),
+          ),
+        ),
+      ),
     ),
   );
 });

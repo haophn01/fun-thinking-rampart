@@ -448,13 +448,14 @@ describe('Status page', () => {
     }
 
     // And the wizard's own screens: the helper question, and each kind of computer.
-    vi.stubGlobal('location', new URL('https://shop-pc/'));
     const wizard = (done: boolean) => ({
       required: true,
       steps: [
         { id: 'account', done: true },
         { id: 'two-step', done: true },
         { id: 'helper', done },
+        { id: 'backup-place', done },
+        { id: 'recovery-sheet', done },
         { id: 'trust', done: false },
       ],
       finishedAt: null,
@@ -486,7 +487,7 @@ describe('Status page', () => {
           <AuthedApp />
         </MemoryRouter>,
       );
-      await screen.findByText(helperDone ? 'STEP 4 OF 4' : 'STEP 3 OF 4');
+      await screen.findByText(helperDone ? 'STEP 6 OF 6' : 'STEP 3 OF 6');
       const kinds = helperDone
         ? ['Windows', 'Mac', 'iPhone or iPad', 'Android', 'Only this computer']
         : [];

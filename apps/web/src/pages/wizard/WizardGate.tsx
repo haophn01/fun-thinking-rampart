@@ -120,9 +120,17 @@ function Wizard({
   }
 
   const progress = { step: step.number, of: step.of };
+  // The trust step shows these inside its own screen; every other step shows them above itself.
+  const alerts = (
+    <>
+      {notice === null ? null : <Alert tone="info">{notice}</Alert>}
+      {failure === null ? null : <Alert tone="error">{failure}</Alert>}
+    </>
+  );
   return (
     <Frame wide>
       <div ref={holder}>
+        {step.id === 'trust' ? null : alerts}
         {step.id === 'helper' ? (
           <HelperStep key="helper" progress={progress} onSaved={saved} />
         ) : step.id === 'backup-place' ? (
@@ -135,12 +143,7 @@ function Wizard({
             progress={progress}
             primary={{ label: 'Finish', tone: 'finish', disabled: finishing }}
             onSubmit={() => void finish()}
-            notice={
-              <>
-                {notice === null ? null : <Alert tone="info">{notice}</Alert>}
-                {failure === null ? null : <Alert tone="error">{failure}</Alert>}
-              </>
-            }
+            notice={alerts}
           />
         )}
       </div>
@@ -155,9 +158,8 @@ function Wizard({
  */
 export function WizardGate({ children, frame: Frame }: WizardGateProps) {
   const { user } = useSession();
-  // Installed Rampart is reached only through its own https address, so a page on plain http is a
-  // local run that has no wizard and needs no question asked.
-  const applies = user?.role === 'admin' && window.location.protocol === 'https:';
+  // Every admin asks; a run that has no wizard answers `required: false`.
+  const applies = user?.role === 'admin';
   const [wizard, setWizard] = useState<WizardResponse | null | 'failed'>(null);
 
   const read = useCallback(async () => {

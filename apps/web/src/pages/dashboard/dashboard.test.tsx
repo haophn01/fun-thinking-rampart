@@ -133,6 +133,8 @@ function fakeApi(api: Api) {
       if (input === '/api/session')
         return Promise.resolve(json(200, { setupRequired: false, user: ADMIN, csrfToken: 'tok' }));
       if (input === '/api/health') return Promise.resolve(json(200, { status: 'ok', db: 'ok' }));
+      if (input === '/api/ops/wizard')
+        return Promise.resolve(json(200, { required: false, steps: [], finishedAt: null }));
       if (input === '/api/assessment')
         return Promise.resolve(api.assessment ? api.assessment() : json(200, assessment()));
       if (input === '/api/poam') return Promise.resolve(json(200, api.poam ?? poam()));
@@ -392,6 +394,8 @@ describe('loading and error', () => {
               error: { code: 'internal_error', message: 'POA&M down', requestId: 'req-2' },
             }),
           );
+        if (input === '/api/ops/wizard')
+          return Promise.resolve(json(200, { required: false, steps: [], finishedAt: null }));
         return Promise.resolve(json(200, { status: 'ok', db: 'ok' }));
       }),
     );

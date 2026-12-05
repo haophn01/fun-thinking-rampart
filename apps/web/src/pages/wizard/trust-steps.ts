@@ -43,8 +43,8 @@ export function trustSteps(kind: ComputerKind, facts: TrustFacts): string[] {
     case 'windows':
       return [
         'Press “Download for Windows” and save the file. Your browser may ask whether to keep this file; choose Keep. If you aren’t on that computer, send the file to it by email, on a USB stick or in a shared folder.',
-        `On the Windows computer, double-click the file ${windowsFile}. If Windows says it protected your PC, choose “More info”, then “Run anyway”.`,
-        'Windows asks once whether to add it. Choose “Yes”.',
+        `On the Windows computer, double-click the file ${windowsFile}. Windows shows “Open File - Security Warning” and says the publisher could not be verified. Choose “Run”. If Windows says it protected your PC, choose “More info”, then “Run anyway”.`,
+        'A second box, “Security Warning”, asks whether to add Rampart to this computer. Choose “Yes”.',
         `Open ${address} in your browser. A padlock next to the address means it worked.`,
       ];
     case 'mac':
