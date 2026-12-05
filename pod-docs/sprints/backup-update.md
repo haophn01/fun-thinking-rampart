@@ -361,8 +361,8 @@ O1 writes the whole contract in `contract/ops.ts`. Wave 2 adds no new shape ther
   | E1 | 3210–3219 | — | A3 | 3260–3269 | 5466 | U4 | 3210–3219 | 5471 |
   | Q2 | 3220–3229 | 5462 | A4 | 3270–3279 | 5467 | F1 | 3220–3229 | 5472 |
   | N3 | 3230–3239 | 5463 | U2 | 3280–3284 | 5468 | X3 | — | — |
-  (Wave 3: U4 and F1 moved off 5462 and 5463, which the setup-data and setup-update tests always use.)
   | R1 | 3240–3249 | 5464 | U3 | 3285–3289 | 5469 | | | |
+${NOTE}
 
   e2e uses 3810–3813 when the defaults are reserved.
 - **Scratch backup places:** a folder under your temp folder. In CI, the runner's `D:\rampart-backups` (the data folder is on C:).
