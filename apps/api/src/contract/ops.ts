@@ -453,6 +453,11 @@ export const restoreResultFileSchema = z.object({
   backupId: z.uuid().nullable(),
   at: z.iso.datetime(),
   message: z.string().min(1),
+  /**
+   * `true` when this outcome recovered a restore that was cut short (a power cut, a crash);
+   * absent otherwise, as in every file written before the restore journal.
+   */
+  cutShort: z.literal(true).optional(),
 });
 export type RestoreResultFile = z.infer<typeof restoreResultFileSchema>;
 

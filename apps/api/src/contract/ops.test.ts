@@ -711,6 +711,31 @@ describe('the ops contract', () => {
     });
   });
 
+  it('result.json may say a restore was cut short', () => {
+    const result = {
+      schema: 1,
+      outcome: 'restored',
+      backupId: BACKUP_ID,
+      at: AT,
+      message: 'Done.',
+    };
+    // Without the field, as every result before the journal: it parses, and stays without it.
+    expect(restoreResultFileSchema.parse(result)).toEqual(result);
+    expect('cutShort' in restoreResultFileSchema.parse(result)).toBe(false);
+    // With it, on each outcome a recovery writes.
+    for (const outcome of ['restored', 'rolled-back', 'refused']) {
+      const cut = { ...result, outcome, backupId: null, cutShort: true };
+      expect(restoreResultFileSchema.parse(cut), outcome).toEqual(cut);
+    }
+    // Any other value is refused: the restore task writes `true` or nothing.
+    for (const cutShort of [false, 'true', 1, null, {}]) {
+      expect(
+        restoreResultFileSchema.safeParse({ ...result, cutShort }).success,
+        JSON.stringify(cutShort),
+      ).toBe(false);
+    }
+  });
+
   it('the status checks and actions for backups and updates', () => {
     expect(STATUS_CHECKS).toEqual([
       'running',
