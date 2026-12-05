@@ -1,9 +1,14 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { sessionCookieName } from '../auth/cookie';
 import { base32Decode } from '../auth/mfa/base32';
 import { totpAt } from '../auth/mfa/totp';
 import { mfaEnrolledResponseSchema, mfaEnrollmentResponseSchema } from '../contract';
+import { openPgDb } from '../db';
+import { createLogger } from '../logger';
 import {
   ADMIN,
   HARNESS_MFA_SECRET,
@@ -14,6 +19,9 @@ import {
   type HarnessOptions,
 } from '../testing/harness';
 import { MIN_SECRET_LENGTH, expectNoSecrets } from '../testing/redaction';
+import { requireTestDatabaseUrl } from '../testing/pg/env';
+import { loadSecretKey, readSecretKey } from './secret-key';
+import { REDACTED } from './secret-values';
 
 const harnesses: Harness[] = [];
 
@@ -384,5 +392,85 @@ describe('log redaction', () => {
     expect(() => {
       expectNoSecrets([], ['x'.repeat(MIN_SECRET_LENGTH)]);
     }).not.toThrow();
+  });
+
+  it('the database password and the master key never reach a log', async () => {
+    // Made up for the test: a pool's password as Setup makes one, and one a URL must escape.
+    const poolPassword = 'G1poolPasswordFromTheKeyFile0123456789abcdefABCD'; // gitleaks:allow
+    const escapedPassword = 'g1 pool/pass@word+4417:#?'; // gitleaks:allow
+    const envKey = 'a1'.repeat(32);
+    const fileKey = 'B2C3'.repeat(16);
+    const readKey = 'c4d5'.repeat(16);
+    const folder = mkdtempSync(join(tmpdir(), 'rampart-g1-keys-'));
+    try {
+      // The master key, as each start reads it: from RAMPART_SECRET_KEY, from the key file (here
+      // written in capitals, as a person might), and only read by the data-migration tool.
+      loadSecretKey({ hosted: false, secretKeyHex: envKey, secretKeyPath: join(folder, 'none') });
+      writeFileSync(
+        join(folder, 'file.key'),
+        `${fileKey}
+`,
+      );
+      loadSecretKey({ hosted: false, secretKeyHex: null, secretKeyPath: join(folder, 'file.key') });
+      writeFileSync(join(folder, 'read.key'), readKey);
+      readSecretKey({ hosted: false, secretKeyHex: null, secretKeyPath: join(folder, 'read.key') });
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+
+    // Each pool's password, as openPgDb opens it (it connects on the first query only).
+    const server = new URL(requireTestDatabaseUrl());
+    const urls = [poolPassword, escapedPassword].map((password) => {
+      const url = new URL(server);
+      url.username = 'g1_pool_role';
+      url.password = password;
+      return url.toString();
+    });
+    for (const url of urls) await openPgDb(url, { max: 1 }).close();
+
+    // A failure that names them all, in its message, its fields and a url.
+    const named = [poolPassword, escapedPassword, envKey, fileKey, fileKey.toLowerCase(), readKey];
+    const lines: string[] = [];
+    const log = createLogger('trace', {
+      write(line: string) {
+        lines.push(line);
+      },
+    });
+    const failure = Object.assign(new Error(`could not sign in with ${named.join(' and ')}`), {
+      url: urls[1],
+      keys: named,
+    });
+    log.error({ err: failure }, 'request failed');
+    log.fatal(
+      { databaseUrl: urls[0], key: envKey.toUpperCase() },
+      `api failed to start ${urls[1]}`,
+    );
+
+    // An app's own request lines: its master key and a pool's password in a url's query.
+    const h = await harness({ logLevel: 'trace' });
+    await h.app.ready();
+    const query = `?key=${HARNESS_SECRET_KEY}&password=${encodeURIComponent(escapedPassword)}`;
+    expect((await h.app.inject({ method: 'GET', url: `/api/nothing${query}` })).statusCode).toBe(
+      404,
+    );
+    const requested = h.logs.filter((line) => line.msg === 'incoming request');
+    expect(requested.length).toBeGreaterThan(0);
+    for (const line of requested) {
+      expect((line.req as { url: string }).url).toBe(
+        `/api/nothing?key=${REDACTED}&password=${REDACTED}`,
+      );
+    }
+
+    const written = [...lines, ...h.logs.map((line) => JSON.stringify(line))];
+    expect(lines).toHaveLength(2);
+    for (const line of lines) expect(line).toContain(REDACTED);
+    const forms = [
+      ...named,
+      envKey.toUpperCase(),
+      HARNESS_SECRET_KEY,
+      encodeURIComponent(escapedPassword),
+      new URL(urls[1] ?? '').password,
+    ];
+    expectNoSecrets(written, forms);
   });
 });

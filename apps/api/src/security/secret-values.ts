@@ -23,14 +23,24 @@ let pattern: RegExp | null = null;
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/** `value` as a URL's password holds it: percent-encoded by the URL standard's own set. */
+function inUserinfo(value: string): string {
+  const url = new URL('postgres://user@host');
+  url.password = value;
+  return url.password;
+}
+
 /**
  * How `value` can sit in a written line: as it is, inside a JSON string (a quote, a backslash or
- * a control character escaped), and percent-encoded in a url, as it is and inside a JSON string.
+ * a control character escaped), and percent-encoded in a url, as a query value or as a URL's
+ * password, each as it is and inside a JSON string.
  */
 function writtenForms(value: string): string[] {
   const inJson = (text: string) => JSON.stringify(text).slice(1, -1);
-  const encoded = encodeURIComponent(value);
-  return [value, inJson(value), encoded, inJson(encoded)];
+  return [value, encodeURIComponent(value), inUserinfo(value)].flatMap((form) => [
+    form,
+    inJson(form),
+  ]);
 }
 
 /**
