@@ -16,6 +16,9 @@ import { assertSafeStartup } from './security/startup';
  */
 const MIGRATIONS_FOLDER = fileURLToPath(new URL('../db/pg/migrations', import.meta.url));
 
+/** How long a server that failed to start may take to end on its own before it is made to. */
+const FATAL_EXIT_GRACE_MS = 5_000;
+
 // Start-up order: config, the startup check (which requires DATABASE_URL, and the S3_ settings
 // when hosted), then by mode, then listen.
 // - Local and hosted: the secret key, the file store, open the Postgres pool, migrate, chain the
@@ -70,5 +73,11 @@ try {
   await app.listen({ host: config.host, port: config.port });
 } catch (error) {
   createLogger('info').fatal({ err: error }, 'api failed to start');
-  process.exit(1);
+  // Exit 1 by ending, not by process.exit: process.exit shuts Node's V8 platform down while the
+  // isolate still runs, and a background compile job waiting for a garbage collection then never
+  // ends, so the process can hang after this line (seen on Linux right after start-up). An
+  // ordinary end tears the isolate down first. If a handle left open keeps it running, it is
+  // ended with process.exit after FATAL_EXIT_GRACE_MS, once start-up's compile work is done.
+  process.exitCode = 1;
+  setTimeout(() => process.exit(1), FATAL_EXIT_GRACE_MS).unref();
 }
