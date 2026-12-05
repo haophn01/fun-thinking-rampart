@@ -11,6 +11,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -19,7 +20,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { join, win32 } from 'node:path';
+import { join, relative, win32 } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   openBackup,
@@ -30,7 +31,7 @@ import { base32Decode } from '../../apps/api/src/auth/mfa/base32.ts';
 import { totpAt } from '../../apps/api/src/auth/mfa/totp.ts';
 import { auditVerifyResponseSchema } from '../../apps/api/src/contract/audit.ts';
 import { sessionResponseSchema } from '../../apps/api/src/contract/auth.ts';
-import { CSRF_HEADER } from '../../apps/api/src/contract/common.ts';
+import { CSRF_HEADER, SESSION_COOKIE } from '../../apps/api/src/contract/common.ts';
 import { evidenceItemResponseSchema } from '../../apps/api/src/contract/evidence.ts';
 import { FILE_NAME_HEADER } from '../../apps/api/src/contract/files.ts';
 import { mfaEnrollmentResponseSchema } from '../../apps/api/src/contract/mfa.ts';
@@ -43,7 +44,20 @@ import {
   setupRestoreResponseSchema,
   statusResponseSchema,
 } from '../../apps/api/src/contract/ops.ts';
-import { JOURNAL_STEPS, type RestoreDeps } from '../../installer/setup/restore.ts';
+import { formatBackupPassword } from '../../apps/api/ops/backup/sheet.ts';
+import {
+  ADMIN_PASSWORD_FILE,
+  APP_PASSWORD_FILE,
+  BACKUP_DATABASE_PASSWORD_FILE,
+  BACKUP_PASSWORD_FILE,
+  OWNER_PASSWORD_FILE,
+} from '../../installer/setup/database.ts';
+import {
+  JOURNAL_FOLDER,
+  JOURNAL_STEPS,
+  LOG_FILE,
+  type RestoreDeps,
+} from '../../installer/setup/restore.ts';
 import { TASK_NAME } from '../../installer/setup/tasks.ts';
 import { CUT_EXIT, cutDeps, cutRefusal, parseCut } from './helpers/restore-cut.ts';
 
@@ -74,6 +88,101 @@ const RESTORE_ENDED: readonly string[] = RESTORE_STATES.filter(
   (state) => !['idle', 'staging', 'applying'].includes(state),
 );
 
+// ---------------------------------------------------------------------------------------------
+// The secrets this run held, and the log scan that looks for them.
+
+interface RunSecrets {
+  /** Every database role's password from `key\` and `key\setup\`. */
+  databasePasswords: Set<string>;
+  /** The master key, as the key file's 64 hex characters. */
+  masterKeys: Set<string>;
+  backupPasswords: Set<string>;
+  /** Each Recovery Sheet's six words, in order. */
+  sheets: string[][];
+  /** Every session cookie Rampart gave this run. */
+  sessionTokens: Set<string>;
+}
+
+const emptySecrets = (): RunSecrets => ({
+  databasePasswords: new Set(),
+  masterKeys: new Set(),
+  backupPasswords: new Set(),
+  sheets: [],
+  sessionTokens: new Set(),
+});
+
+const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** How a value can sit in a line: as it is, inside a JSON string, and percent-encoded. */
+const writtenForms = (value: string): string[] =>
+  [value, encodeURIComponent(value)].flatMap((form) => [form, JSON.stringify(form).slice(1, -1)]);
+
+/**
+ * Keys whose values are Rampart's own fixed words (a backup's kind, a journal step, a log level).
+ * The EFF list holds some of those words ("daily", "starting", "error"), so a sheet word there is
+ * Rampart's word, not the sheet's; under any other key, or in a list, it is the sheet's.
+ */
+const OWN_WORD_KEYS = new Set([
+  'level',
+  'msg',
+  'kind',
+  'step',
+  'state',
+  'outcome',
+  'command',
+  'status',
+  'action',
+  'method',
+  'code',
+  'taskCode',
+  'engineCode',
+  'type',
+  'name',
+  'reason',
+  'mode',
+  'check',
+  'answer',
+]);
+
+/** Whether `word` is a JSON string value in `text` (an escaped JSON string's too). */
+function wordAsJsonValue(text: string, word: string): boolean {
+  const quote = '\\\\?"';
+  const value = new RegExp(
+    `(?:${quote}([^"\\\\]*)${quote}\\s*:\\s*)?${quote}${escapeRegExp(word)}${quote}(?!\\s*:)`,
+    'g',
+  );
+  for (const match of text.matchAll(value)) {
+    if (!OWN_WORD_KEYS.has(match[1] ?? '')) return true;
+  }
+  return false;
+}
+
+/** What kinds of this run's secrets `text` holds, by name only: never the value. */
+function secretsIn(text: string, run: RunSecrets): string[] {
+  const found = new Set<string>();
+  const holds = (value: string) => writtenForms(value).some((form) => text.includes(form));
+  for (const password of run.databasePasswords) {
+    if (holds(password)) found.add('a database password');
+  }
+  for (const key of run.masterKeys) {
+    if (holds(key.toLowerCase()) || holds(key.toUpperCase())) found.add('the master key');
+  }
+  for (const password of run.backupPasswords) {
+    if (holds(password) || holds(formatBackupPassword(password))) {
+      found.add('the backup password');
+    }
+  }
+  for (const words of run.sheets) {
+    const inOrder = new RegExp(words.map(escapeRegExp).join('[^A-Za-z]{1,12}'), 'i');
+    if (inOrder.test(text)) found.add('the Recovery Sheet words in order');
+    if (words.some((word) => wordAsJsonValue(text, word))) {
+      found.add('a Recovery Sheet word as a JSON value');
+    }
+  }
+  for (const token of run.sessionTokens) if (holds(token)) found.add('a session token');
+  return [...found];
+}
+
 describe('the backup checks guard', () => {
   it('refuses to install anywhere but a CI windows runner', () => {
     const ci = { CI: 'true', RUNNER_OS: 'Windows' };
@@ -91,6 +200,50 @@ describe('the backup checks guard', () => {
   it('waits for every way a restore ends', () => {
     // A restore the task couldn't put back ends the wait too, rather than running out its time.
     expect(RESTORE_ENDED).toEqual(['restored', 'rolled-back', 'not-put-back', 'refused', 'failed']);
+  });
+
+  it('the log scan finds a secret however a line writes it', () => {
+    // Made-up values: none was ever a real secret.
+    const database = 'Db7Kq2Xw9Lp4Rt6Vn3Mz8Hs5Jc1Fg0Ab7Kq2Xw9Lp4Rt6Vn3'; // gitleaks:allow
+    const backup = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'; // gitleaks:allow
+    const grouped = '0123-4567-89AB-CDEF-GHJK-MNPQ-RSTV-WXYZ'; // gitleaks:allow
+    const token = 's.Qm9vL2Jhcj1iYXo+cXV4fQ'; // gitleaks:allow
+    const words = ['abacus', 'yo-yo', 'daily', 'zebra', 'fender', 'mosaic'];
+    const run = emptySecrets();
+    run.databasePasswords.add(database);
+    run.masterKeys.add('0f'.repeat(32));
+    run.backupPasswords.add(backup);
+    run.sheets.push(words);
+    run.sessionTokens.add(token);
+    const found = (text: string) => secretsIn(text, run);
+    // Nothing secret: the words alone in plain text, out of order, or as the value of a key whose
+    // values are Rampart's own words (a backup's kind is "daily").
+    expect(found('{"msg":"backup made","kind":"daily","step":"files"} abacus zebra')).toEqual([]);
+    expect(found(words.slice().reverse().join(' '))).toEqual([]);
+    expect(found('the database password is in key\\database-password')).toEqual([]);
+    // Each secret, as it is and as a log line can write it.
+    const each: [string | string[], string][] = [
+      ['a database password', `url=postgres://rampart_app:${database}@127.0.0.1`],
+      ['the master key', `key ${'0F'.repeat(32)}`],
+      ['the master key', `"key":"${'0f'.repeat(32)}"`],
+      ['the backup password', `typed ${grouped}`],
+      ['the backup password', `{"password":"${backup}"}`],
+      ['the Recovery Sheet words in order', 'abacus yo-yo daily zebra fender mosaic'],
+      [
+        ['the Recovery Sheet words in order', 'a Recovery Sheet word as a JSON value'],
+        '["abacus","yo-yo","daily","zebra","fender","mosaic"]',
+      ],
+      [
+        'the Recovery Sheet words in order',
+        '1. Abacus 2. Yo-yo 3. Daily 4. Zebra 5. Fender 6. Mosaic',
+      ],
+      ['a Recovery Sheet word as a JSON value', '{"words":{"3":"daily","5":"fender"}}'],
+      ['a Recovery Sheet word as a JSON value', 'body: {\\"word\\":\\"mosaic\\"}'],
+      ['a Recovery Sheet word as a JSON value', '["zebra"]'],
+      ['a session token', `cookie: rampart_session=${token}`],
+      ['a session token', `cookie=${encodeURIComponent(token)}`],
+    ];
+    for (const [kind, text] of each) expect(found(text), text).toEqual([kind].flat());
   });
 });
 
@@ -296,6 +449,81 @@ async function expectServing(): Promise<void> {
   expect(await waitFor(appHealth, (status) => status === 200, 180_000), serviceLogs()).toBe(200);
 }
 
+// ---------------------------------------------------------------------------------------------
+// What this run must never find in a log, and the logs it looks in.
+
+/** Every secret this file's installs held: filled as they are made, read before they go. */
+const held = emptySecrets();
+/** Set once this file installed Rampart: before that, the data folder is another file's. */
+let installedHere = false;
+
+/** The installed Rampart's secrets, from its key folder, added to the run's. */
+function rememberInstall(): void {
+  installedHere = true;
+  const read = (file: string): string => {
+    const path = win32.join(dataDir, file);
+    return existsSync(path) ? readFileSync(path, 'utf8').trim() : '';
+  };
+  const add = (into: Set<string>, files: string[]) => {
+    for (const file of files) {
+      const value = read(file);
+      if (value !== '') into.add(value);
+    }
+  };
+  add(held.databasePasswords, [
+    APP_PASSWORD_FILE,
+    BACKUP_DATABASE_PASSWORD_FILE,
+    ADMIN_PASSWORD_FILE,
+    OWNER_PASSWORD_FILE,
+  ]);
+  const key = win32.join('key', 'rampart-secret.key');
+  add(held.masterKeys, [key, `${key}.before-restore`]);
+  add(held.backupPasswords, [BACKUP_PASSWORD_FILE, `${BACKUP_PASSWORD_FILE}.before-restore`]);
+}
+
+/** Every file under `dir`, at any depth. */
+function filesUnder(dir: string): string[] {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath, entry.name));
+}
+
+/** `name` in `dir`, and the copies it rolls over to (`name.1`, …). */
+function rolled(dir: string, name: string): string[] {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter((each) => each === name || each.startsWith(`${name}.`))
+    .map((each) => win32.join(dir, each));
+}
+
+/** The data folder's logs: the services', the backup engine's and the restore task's. */
+function dataLogs(): string[] {
+  return [
+    ...filesUnder(win32.join(dataDir, 'logs')),
+    ...rolled(win32.join(dataDir, 'backup'), 'engine.log'),
+    ...rolled(win32.join(dataDir, JOURNAL_FOLDER), LOG_FILE),
+  ];
+}
+
+const keptDir = join(logDir, 'kept');
+let kept = 0;
+
+/** A copy of the data folder's logs, made before an uninstall deletes them, for the log scan. */
+function keepLogs(): void {
+  kept += 1;
+  const into = join(keptDir, String(kept));
+  for (const file of dataLogs()) cpSync(file, join(into, relative(dataDir, file)));
+}
+
+/** A log's text: UTF-16 when it starts with that byte order mark, else UTF-8. */
+function logText(file: string): string {
+  const bytes = readFileSync(file);
+  return bytes[0] === 0xff && bytes[1] === 0xfe
+    ? bytes.subarray(2).toString('utf16le')
+    : bytes.toString('utf8');
+}
+
 let runs = 0;
 
 /** Runs a Setup.exe silently; its exit code and its log (kept for the job's artifact). */
@@ -312,8 +540,15 @@ function runSetup(setupDir: string, name: string) {
   return { status: result.status, error: result.error, log: text };
 }
 
-/** Uninstalls silently, with or without "Also delete my data"; its log. */
+/**
+ * Uninstalls silently, with or without "Also delete my data"; its log. What the install held is
+ * remembered first, and its logs kept when they are about to be deleted.
+ */
 async function uninstall(deleteData: boolean): Promise<string> {
+  if (installedHere && existsSync(dataDir)) {
+    rememberInstall();
+    if (deleteData) keepLogs();
+  }
   runs += 1;
   mkdirSync(logDir, { recursive: true });
   const log = win32.join(logDir, `backup-${String(runs)}-uninstall.log`);
@@ -346,6 +581,7 @@ async function freshInstall(setupDir: string, name: string): Promise<void> {
   expect(setup.error).toBeUndefined();
   expect(setup.status, `${setup.log.slice(-8_000)}\n${serviceLogs()}`).toBe(0);
   await expectServing();
+  rememberInstall();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -390,7 +626,11 @@ function loopbackApi() {
     for (const line of response.headers.getSetCookie()) {
       const pair = line.split(';')[0] ?? '';
       const at = pair.indexOf('=');
-      if (at > 0) cookies.set(pair.slice(0, at).trim(), pair.slice(at + 1).trim());
+      if (at <= 0) continue;
+      const [name, value] = [pair.slice(0, at).trim(), pair.slice(at + 1).trim()];
+      cookies.set(name, value);
+      // The session cookie (`__Host-` over https): its value must never reach a log.
+      if (name.endsWith(SESSION_COOKIE) && value !== '') held.sessionTokens.add(value);
     }
     const text = await response.text();
     let json: unknown;
@@ -471,6 +711,7 @@ async function newSheet(api: Api): Promise<{ sheetId: string; words: string[] }>
     words: { [String(a)]: sheet.words[a - 1], [String(b)]: sheet.words[b - 1] },
   });
   expect(confirmed.status, confirmed.text).toBe(200);
+  held.sheets.push(sheet.words);
   return { sheetId: sheet.sheetId, words: sheet.words };
 }
 
@@ -763,7 +1004,9 @@ describe('backups on a CI runner', () => {
         const setup = runSetup(setupDir, V1);
         expect(setup.status, `${setup.log.slice(-8_000)}\n${serviceLogs()}`).toBe(0);
         await expectServing();
+        rememberInstall();
         await restoreBefore(file, unlock);
+        rememberInstall();
         // The task may still be ending when Rampart answers again.
         const task = await waitFor(
           () => restoreTask() ?? '(no task)',
@@ -827,6 +1070,59 @@ describe('backups on a CI runner', () => {
         fresh.sheetId,
       );
       await opens(file, { method: 'sheet', words: fresh.words });
+    },
+  );
+
+  it(
+    'no log holds a password, the key, a Recovery Sheet word or a session token',
+    { timeout: 3_600_000 },
+    async () => {
+      // An uninstall without "Also delete my data": the data folder and its logs stay.
+      const log = await uninstall(false);
+      expect(existsSync(dataDir), log.slice(-4_000)).toBe(true);
+      const setupLogs = readdirSync(logDir)
+        .filter((name) => /^backup-\d+-.+\.log$/.test(name))
+        .map((name) => join(logDir, name));
+      // The data folder's logs now, those of the installs an uninstall deleted, and every Setup's
+      // and uninstall's own log.
+      const logs = [...dataLogs(), ...filesUnder(keptDir), ...setupLogs];
+
+      // The scan has something to look for, and somewhere to look.
+      expect({
+        databasePasswords: held.databasePasswords.size >= 4,
+        masterKeys: held.masterKeys.size >= 1,
+        backupPasswords: held.backupPasswords.size >= 1,
+        sheets: held.sheets.length >= 3,
+        sessionTokens: held.sessionTokens.size >= 1,
+      }).toEqual({
+        databasePasswords: true,
+        masterKeys: true,
+        backupPasswords: true,
+        sheets: true,
+        sessionTokens: true,
+      });
+      const named = (pattern: RegExp) => logs.some((file) => pattern.test(file));
+      expect({
+        services: named(/\\logs\\Rampart\\/i),
+        engine: named(/\\backup\\engine\.log$/i),
+        restore: named(/\\restore-journal\\restore\.log$/i),
+        kept: named(/\\kept\\\d+\\logs\\Rampart\\/i),
+        setup: named(/-Rampart-Setup-1\.log$/),
+        uninstall: named(/-uninstall\.log$/),
+      }).toEqual({
+        services: true,
+        engine: true,
+        restore: true,
+        kept: true,
+        setup: true,
+        uninstall: true,
+      });
+
+      // Each secret is named by its kind, never by its value.
+      const found = logs.flatMap((file) =>
+        secretsIn(logText(file), held).map((kind) => `${file}: ${kind}`),
+      );
+      expect(found).toEqual([]);
     },
   );
 });
