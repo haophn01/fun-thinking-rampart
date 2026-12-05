@@ -1045,6 +1045,105 @@ test.describe('look', () => {
     expect([...new Set(found)], [...new Set(found)].join('\n')).toEqual([]);
   });
 
+  test('the restore screens hold the look', async ({ browser }, testInfo) => {
+    test.setTimeout(120_000);
+    const baseURL = testInfo.project.use.baseURL;
+    const found: string[] = [];
+    let checked = 0;
+
+    // This computer and another Rampart's backups: the confirm, the words, and Restoring.
+    const admin = await lookContext(browser, baseURL, storageState);
+    await routeBackups(admin);
+    const shown = BACKUPS_SHOWN as Extract<typeof BACKUPS_SHOWN, { available: true }>;
+    const withOther = {
+      ...shown,
+      backups: shown.backups.map((b, i) => (i === 1 ? { ...b, opensHere: false } : b)),
+    };
+    // Newest route wins: the list with one backup from another Rampart, and a restore that stays
+    // in progress so Restoring can be seen.
+    await admin.route(
+      (url) => url.pathname === '/api/ops/backups',
+      (route) => route.fulfill({ json: withOther }),
+    );
+    await admin.route(
+      (url) => url.pathname === '/api/ops/restore/result',
+      (route) => route.fulfill({ json: { state: 'idle', at: null, message: null } }),
+    );
+    await admin.route(
+      (url) => url.pathname === '/api/ops/restore',
+      (route) => route.fulfill({ status: 202, json: { state: 'staging' } }),
+    );
+    const adminPage = await admin.newPage();
+
+    // The Setup page on a new computer: a drive or folder, a backup, the words.
+    const fresh = await lookContext(browser, baseURL, SIGNED_OUT);
+    await fresh.route(
+      (url) => url.pathname === '/api/session',
+      (route) => route.fulfill({ json: { setupRequired: true, user: null, csrfToken: null } }),
+    );
+    await fresh.route(
+      (url) => url.pathname === '/api/setup/restore',
+      (route) => {
+        const place = new URL(route.request().url()).searchParams.get('place');
+        return route.fulfill({
+          json: {
+            available: true,
+            drives: PLACES_SHOWN.drives,
+            backups: place === null ? [] : withOther.backups,
+          },
+        });
+      },
+    );
+    const freshPage = await fresh.newPage();
+
+    for (const width of WIDTHS) {
+      await adminPage.setViewportSize({ width, height: 900 });
+      await open(adminPage, '/backups');
+      await adminPage
+        .getByRole('button', { name: /^Restore the backup from .*2026/ })
+        .first()
+        .click();
+      await expect(adminPage.getByRole('heading', { name: 'Restore this backup?' })).toBeVisible();
+      found.push(...(await measure(adminPage, width, '/backups (restore here)')));
+      checked += (await adminPage.evaluate(collectFacts)).texts.length;
+      await adminPage.getByRole('button', { name: 'Restore this backup' }).click();
+      await expect(adminPage.getByRole('heading', { name: /Restoring/ })).toBeVisible();
+      found.push(...(await measure(adminPage, width, '/backups (restoring)')));
+
+      await open(adminPage, '/backups');
+      await adminPage
+        .getByRole('button', { name: /^Restore the backup from .*2026/ })
+        .nth(1)
+        .click();
+      await expect(adminPage.getByLabel('Word 6')).toBeVisible();
+      found.push(...(await measure(adminPage, width, '/backups (restore another)')));
+      await adminPage.getByRole('button', { name: /Details for your IT helper/ }).click();
+      await expect(adminPage.getByLabel('Backup password')).toBeVisible();
+      found.push(...(await measure(adminPage, width, '/backups (restore another, details)')));
+
+      await freshPage.setViewportSize({ width, height: 900 });
+      await open(freshPage, '/');
+      await expect(freshPage.getByRole('button', { name: 'Restore from a backup' })).toBeVisible();
+      found.push(...(await measure(freshPage, width, 'setup page')));
+      await freshPage.getByRole('button', { name: 'Restore from a backup' }).click();
+      await expect(
+        freshPage.getByRole('heading', { name: 'Where are your backups?' }),
+      ).toBeVisible();
+      found.push(...(await measure(freshPage, width, 'setup restore (place)')));
+      await freshPage.getByRole('radio').first().check({ force: true });
+      await freshPage.getByRole('button', { name: 'Next' }).click();
+      await expect(freshPage.getByRole('heading', { name: 'Which backup?' })).toBeVisible();
+      found.push(...(await measure(freshPage, width, 'setup restore (backup)')));
+      await freshPage.getByRole('button', { name: 'Next' }).click();
+      await expect(freshPage.getByLabel('Word 1')).toBeVisible();
+      found.push(...(await measure(freshPage, width, 'setup restore (words)')));
+    }
+    await admin.close();
+    await fresh.close();
+    expect(checked, 'text elements checked').toBeGreaterThan(5);
+    expect([...new Set(found)], [...new Set(found)].join('\n')).toEqual([]);
+  });
+
   test('seeded workspace shows its data', async ({ browser }, testInfo) => {
     test.setTimeout(120_000);
     const context = await lookContext(browser, testInfo.project.use.baseURL, storageState);

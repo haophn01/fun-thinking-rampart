@@ -1,5 +1,6 @@
-import { PRODUCT_NAME } from '@rampart/api/contract';
-import { useState, type ReactNode } from 'react';
+import { PRODUCT_NAME, healthResponseSchema } from '@rampart/api/contract';
+import { useEffect, useState, type ReactNode } from 'react';
+import { ApiError, apiGet } from '../api/client';
 import { tooManyRequestsText } from '../api/too-many';
 import { GetHelp } from '../help/GetHelp';
 import { Alert, Button } from '../look';
@@ -36,6 +37,31 @@ function AuthFrame({ children, wide }: { children: ReactNode; wide?: boolean }) 
   );
 }
 
+/** What `/api/health` says about the data: `down` when it answers that the data can't be reached. */
+type Reach = 'checking' | 'down' | 'other';
+
+function useReach(): Reach {
+  const [reach, setReach] = useState<Reach>('checking');
+  useEffect(() => {
+    let current = true;
+    apiGet('/api/health', healthResponseSchema).then(
+      () => {
+        if (current) setReach('other');
+      },
+      (caught: unknown) => {
+        if (current)
+          setReach(
+            caught instanceof ApiError && caught.code === 'db_unavailable' ? 'down' : 'other',
+          );
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, []);
+  return reach;
+}
+
 function SessionError({
   retryAfterSeconds,
   onRetry,
@@ -44,6 +70,7 @@ function SessionError({
   onRetry: () => void;
 }) {
   usePageTitle('Unavailable');
+  const reach = useReach();
   const retry = (
     <Button className={styles.retry} onClick={onRetry}>
       Retry
@@ -58,9 +85,22 @@ function SessionError({
       </Alert>
     );
   }
+  if (reach === 'checking') return <p role="status">Loading…</p>;
+  if (reach === 'down') {
+    return (
+      <Alert tone="error" title="Rampart can't reach its data">
+        <p>Wait a minute, then press Retry.</p>
+        <p>
+          If it lasts, restart the computer Rampart is on. If that doesn’t help, press Get help at
+          the top of this page.
+        </p>
+        {retry}
+      </Alert>
+    );
+  }
   return (
-    <Alert tone="error" title="Can't load your session">
-      <p>Check that the API is running, then retry.</p>
+    <Alert tone="error" title="Rampart isn't answering">
+      <p>Wait a minute, then press Retry. If it lasts, press Get help at the top of this page.</p>
       {retry}
     </Alert>
   );

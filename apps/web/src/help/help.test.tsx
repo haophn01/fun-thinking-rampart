@@ -137,4 +137,24 @@ describe('Get help', () => {
       await screen.findByText("Couldn't load help just now. Ask the person who set up Rampart."),
     ).toBeInTheDocument();
   });
+
+  it("Get help still says who to ask when Rampart can't answer", async () => {
+    // The session can't load, and neither can help: the line still names whom to ask.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify({ error: { code: 'db_unavailable', message: 'x', requestId: 'r' } }),
+            { status: 503 },
+          ),
+        ),
+      ),
+    );
+    renderApp();
+    await userEvent.click(await screen.findByRole('button', { name: 'Get help' }));
+    expect(
+      await screen.findByText("Couldn't load help just now. Ask the person who set up Rampart."),
+    ).toBeInTheDocument();
+  });
 });

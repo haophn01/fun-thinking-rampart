@@ -314,8 +314,13 @@ describe('The first-run wizard', () => {
       'Trust-Rampart-SHOP-PC.cmd',
     );
     expect(screen.getByText('https://SHOP-PC')).toBeInTheDocument();
-    expect(screen.getByRole('list', { name: 'Steps for Windows' })).toHaveTextContent(
-      'choose Keep',
+    const windowsSteps = screen.getByRole('list', { name: 'Steps for Windows' });
+    expect(windowsSteps).toHaveTextContent('choose Keep');
+    // Windows' own boxes, in order, each with its answer; SmartScreen only if it appears.
+    expect(windowsSteps).toHaveTextContent(/“Open File - Security Warning”.*Choose “Run”/s);
+    expect(windowsSteps).toHaveTextContent(/Choose “Run”.*Security Warning.*Choose “Yes”/s);
+    expect(windowsSteps).toHaveTextContent(
+      /If Windows says it protected your PC, choose “More info”, then “Run anyway”/,
     );
 
     await user.click(screen.getByRole('radio', { name: 'Mac' }));
@@ -372,6 +377,29 @@ describe('The first-run wizard', () => {
     await user.click(await screen.findByRole('button', { name: 'Finish' }));
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't finish. Try again.");
     expect(screen.getByText('STEP 6 OF 6')).toBeInTheDocument();
+  });
+
+  it('finishing early goes back to the step not done', async () => {
+    const user = userEvent.setup();
+    let answer = SHEET_DONE;
+    stubApi({
+      'GET /api/session': SESSION,
+      'GET /api/ops/wizard': () => ({ body: answer }),
+      'GET /api/ops/trust': TRUST,
+      'POST /api/ops/wizard/steps/trust': wizard(ALL.filter((id) => id !== 'recovery-sheet')),
+      'POST /api/ops/wizard/finish': () => {
+        answer = wizard(['account', 'two-step', 'helper', 'backup-place', 'trust']);
+        return refusal('wizard_incomplete', 409, { steps: ['recovery-sheet'] });
+      },
+      'POST /api/ops/recovery-sheet': () => ({ status: 201, body: sheet() }),
+    });
+    renderApp();
+    await screen.findByText('STEP 6 OF 6');
+    await user.click(await screen.findByRole('button', { name: 'Finish' }));
+    // The step not done comes back, with a word about it, not a dead end.
+    expect(await screen.findByText('STEP 5 OF 6')).toBeInTheDocument();
+    expect(screen.getByText('One more step comes first.')).toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Primary' })).not.toBeInTheDocument();
   });
 
   it('the wizard resumes at the first step not done', async () => {

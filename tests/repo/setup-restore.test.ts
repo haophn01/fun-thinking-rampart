@@ -646,6 +646,11 @@ describe.runIf(withPackage)("restore.ts apply on the folder's Postgres", () => {
     await refused('no secret key', (staged) => {
       rmSync(join(staged.dir, 'key', 'rampart-secret.key'));
     });
+    // A backup password with no lock beside it: the computer's old lock would outlive the restore,
+    // and its backups would need a password that is no longer here.
+    await refused('a password without its lock', (staged) => {
+      rmSync(join(staged.dir, 'key', 'backup-lock.json'));
+    });
     // A link in the staged folder: SYSTEM must never follow one out of it.
     const outside = tempDir('outside');
     writeFileSync(join(outside, 'target'), 'outside');

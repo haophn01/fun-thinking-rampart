@@ -69,6 +69,8 @@ function fakeApi(view: () => Response | Promise<Response>) {
       }
       if (input === '/api/users') return Promise.resolve(json(200, { users: [] }));
       if (input === '/api/health') return Promise.resolve(json(200, { status: 'ok', db: 'ok' }));
+      if (input === '/api/ops/wizard')
+        return Promise.resolve(json(200, { required: false, steps: [], finishedAt: null }));
       return Promise.resolve(json(404, { error: { code: 'not_found', message: 'x' } }));
     }),
   );

@@ -74,6 +74,8 @@ function fakeApi() {
       if (path === '/api/session')
         return Promise.resolve(json(200, { setupRequired: false, user: ADMIN, csrfToken: 'tok' }));
       if (path === '/api/health') return Promise.resolve(json(200, { status: 'ok', db: 'ok' }));
+      if (path === '/api/ops/wizard')
+        return Promise.resolve(json(200, { required: false, steps: [], finishedAt: null }));
       if (path === '/api/users') return Promise.resolve(json(200, { users: [] }));
       if (path === '/api/assessment') return Promise.resolve(json(200, view));
       return Promise.resolve(json(404, { error: { code: 'not_found', message: 'x' } }));

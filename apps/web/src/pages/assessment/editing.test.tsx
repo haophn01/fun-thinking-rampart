@@ -97,6 +97,8 @@ function fakeApi(state: State, hooks: { put?: (call: Call) => Response | Promise
       if (input === '/api/session')
         return Promise.resolve(json(200, { setupRequired: false, user: ADMIN, csrfToken: 'tok' }));
       if (input === '/api/health') return Promise.resolve(json(200, { status: 'ok', db: 'ok' }));
+      if (input === '/api/ops/wizard')
+        return Promise.resolve(json(200, { required: false, steps: [], finishedAt: null }));
       if (input === '/api/users') return Promise.resolve(json(200, { users: state.users }));
       if (input === '/api/assessment') return Promise.resolve(json(200, view()));
       calls.push(call);

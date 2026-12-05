@@ -12,7 +12,13 @@ function stubSession(session: unknown) {
     vi.fn((path: string) =>
       Promise.resolve(
         new Response(
-          JSON.stringify(path === '/api/session' ? session : { status: 'ok', db: 'ok' }),
+          JSON.stringify(
+            path === '/api/session'
+              ? session
+              : path === '/api/ops/wizard'
+                ? { required: false, steps: [], finishedAt: null }
+                : { status: 'ok', db: 'ok' },
+          ),
         ),
       ),
     ),
