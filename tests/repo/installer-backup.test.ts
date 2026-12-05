@@ -45,6 +45,13 @@ import {
   statusResponseSchema,
 } from '../../apps/api/src/contract/ops.ts';
 import { formatBackupPassword } from '../../apps/api/ops/backup/sheet.ts';
+import { checkKeyFileLocked } from '../../apps/api/src/security/key-acl.ts';
+import {
+  parseDacl,
+  readSddl,
+  runTool as runAclTool,
+  virtualAccountSid,
+} from '../../installer/setup/data-folder.ts';
 import {
   ADMIN_PASSWORD_FILE,
   APP_PASSWORD_FILE,
@@ -524,6 +531,49 @@ function logText(file: string): string {
     : bytes.toString('utf8');
 }
 
+// ---------------------------------------------------------------------------------------------
+// The key file's lock.
+
+const keyFile = () => win32.join(dataDir, 'key', 'rampart-secret.key');
+
+/** This process's account SID, which SDDL's owner aliases resolve to. */
+function mySid(): string {
+  const out = tool(system32('whoami.exe'), ['/user', '/fo', 'csv', '/nh']).out.trim();
+  return /"(S-1-[\d-]+)"\s*$/.exec(out)?.[1] ?? '';
+}
+
+/** The key file's DACL: whether it is protected, then each entry, in one order. */
+function keyDacl(): string[] {
+  const dacl = parseDacl(readSddl(keyFile(), runAclTool), mySid());
+  expect(dacl, 'the key file has a DACL').not.toBeNull();
+  return [
+    `protected ${String(dacl?.protected)}`,
+    ...(dacl?.entries ?? [])
+      .map(({ type, flags, mask, sid }) => `${type} ${flags} ${mask.toString(16)} ${sid}`)
+      .sort(),
+  ];
+}
+
+/**
+ * The key file is locked as after install: the same DACL, and checkKeyFileLocked passes when
+ * Rampart's own account asks (whoami is all it asks about the account).
+ */
+function expectKeyLocked(installed: readonly string[] | null): void {
+  if (installed === null) throw new Error('the first check recorded no installed key lock');
+  const rampartSid = virtualAccountSid('Rampart');
+  const asRampart = {
+    run: (file: string, args: readonly string[]) => {
+      if (file.toLowerCase().endsWith('whoami.exe')) {
+        return { status: 0, stdout: `"nt service\\rampart","${rampartSid}"\r\n` };
+      }
+      const ran = spawnSync(file, [...args], { shell: false, windowsHide: true, timeout: 30_000 });
+      return { status: ran.status, stdout: ran.stdout.toString('latin1'), error: ran.error };
+    },
+  };
+  expect(checkKeyFileLocked(keyFile(), asRampart)).toEqual({ ok: true });
+  expect(keyDacl()).toEqual(installed);
+}
+
 let runs = 0;
 
 /** Runs a Setup.exe silently; its exit code and its log (kept for the job's artifact). */
@@ -883,12 +933,15 @@ describe('backups on a CI runner', () => {
   let sheet = { sheetId: '', words: [] as string[] };
   /** This install's backup password, which a restore may be unlocked with. */
   let password = '';
+  /** The key file's DACL as Setup's install left it. */
+  let installedKey: string[] | null = null;
 
   it(
     'a backup is made, unreadable, and re-locked by a new sheet',
     { timeout: 3_600_000 },
     async () => {
       await freshInstall(setupDir, V1);
+      installedKey = keyDacl();
       rmSync(PLACE, { recursive: true, force: true });
       const api = loopbackApi();
       admin = await firstAdmin(api);
@@ -1072,6 +1125,11 @@ describe('backups on a CI runner', () => {
       await opens(file, { method: 'sheet', words: fresh.words });
     },
   );
+
+  it('the key file stays locked after a restore', () => {
+    // The restore task, as SYSTEM, put the backup's key in place of the one Setup's install made.
+    expectKeyLocked(installedKey);
+  });
 
   it(
     'no log holds a password, the key, a Recovery Sheet word or a session token',
