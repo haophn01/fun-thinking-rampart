@@ -16,6 +16,11 @@ import { StatusPage } from './StatusPage';
 
 vi.setConfig({ testTimeout: 15_000 });
 
+/** A status answer as an api or a fake sends it: `restoreNotice` may be left out. */
+type StatusFake = Omit<StatusResponse, 'restoreNotice'> & {
+  restoreNotice?: StatusResponse['restoreNotice'];
+};
+
 const DETAILS = ['Version 1.0.0', 'Mode: installed', 'Data folder: C:\\ProgramData\\Rampart'];
 
 const LINES: Record<StatusCheckId, string> = {
@@ -40,7 +45,7 @@ function checksWith(
   }));
 }
 
-const OK: StatusResponse = {
+const OK: StatusFake = {
   answer: { kind: 'ok' },
   checks: checksWith(),
   details: DETAILS,
@@ -75,7 +80,7 @@ const TODO_FOR: Record<StepsId, { check: StatusCheckId; title: string; text: str
   },
 };
 
-function todo(steps: StepsId): StatusResponse {
+function todo(steps: StepsId): StatusFake {
   const { check, title, text } = TODO_FOR[steps];
   return {
     answer: {
@@ -90,7 +95,7 @@ function todo(steps: StepsId): StatusResponse {
   };
 }
 
-function linkTodo(to: '/backups' | '/backups/recovery-sheet' | '/backups/check'): StatusResponse {
+function linkTodo(to: '/backups' | '/backups/recovery-sheet' | '/backups/check'): StatusFake {
   return {
     answer: {
       kind: 'todo',
@@ -151,11 +156,11 @@ interface Extras {
  * Answers `/api/session`, `/api/ops/status` (from a queue; the last answer repeats), the update
  * check and the dismissal. Returns the status paths asked and the writes made.
  */
-function stubStatus(...answers: (StatusResponse | 'fail')[]) {
+function stubStatus(...answers: (StatusFake | 'fail')[]) {
   return stubWith({}, ...answers);
 }
 
-function stubWith(extras: Extras, ...answers: (StatusResponse | 'fail')[]) {
+function stubWith(extras: Extras, ...answers: (StatusFake | 'fail')[]) {
   for (const answer of answers) {
     if (answer !== 'fail') expect(statusResponseSchema.safeParse(answer).success).toBe(true);
   }
@@ -341,7 +346,7 @@ describe('Status page', () => {
   });
 
   it('shows — in words for a check that could not run, and a plain failure with Retry', async () => {
-    const unknown: StatusResponse = {
+    const unknown: StatusFake = {
       ...OK,
       checks: checksWith({
         'disk-encrypted': { state: 'na', line: 'Couldn’t check the disk' },

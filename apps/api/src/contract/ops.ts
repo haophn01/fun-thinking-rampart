@@ -606,14 +606,27 @@ export const statusAnswerSchema = z.discriminatedUnion('kind', [
 export type StatusAnswer = z.infer<typeof statusAnswerSchema>;
 
 /**
+ * How a restore that was cut short ended, from `result.json`: shown on the status page for 7
+ * days after it, in the restore task's own plain words.
+ */
+export const restoreNoticeSchema = restoreResultFileSchema.pick({
+  outcome: true,
+  at: true,
+  message: true,
+});
+export type RestoreNotice = z.infer<typeof restoreNoticeSchema>;
+
+/**
  * `GET /api/ops/status[?fresh=true]` (any session): the answer, every check in `STATUS_CHECKS`
- * order, and "Details for your IT helper" (the version, the mode, the ports, the names and the
- * data folder; never a password or a URL holding one).
+ * order, "Details for your IT helper" (the version, the mode, the ports, the names and the data
+ * folder; never a password or a URL holding one), and how a cut-short restore ended
+ * (`restoreNotice`: null when there is nothing to say, and an answer without it reads as null).
  */
 export const statusResponseSchema = z.object({
   answer: statusAnswerSchema,
   checks: z.array(statusCheckSchema),
   details: z.array(z.string()),
+  restoreNotice: restoreNoticeSchema.nullable().default(null),
 });
 export type StatusResponse = z.infer<typeof statusResponseSchema>;
 

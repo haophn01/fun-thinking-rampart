@@ -28,6 +28,8 @@ import {
   type Harness,
   type HarnessOptions,
 } from '../testing/harness';
+import { RESTORE_RESULT_FILE } from './restore';
+import { RESTORE_NOTICE_FILE } from './restore-notice';
 import { writeOpsSetting } from './settings';
 import { answerFor, createStatusChecks, type OpsMachine } from './status';
 
@@ -834,6 +836,98 @@ describe('the status checks', () => {
     // The lock's sheet is the setting's: GO, as before.
     writeLock(sheetOf(SHEET_ID));
     expect((await read()).state).toBe('go');
+  });
+
+  it('a restore cut short shows on the status for seven days', async () => {
+    // The file the restore route reads.
+    expect(RESTORE_NOTICE_FILE).toEqual(RESTORE_RESULT_FILE);
+    const pc = fakePc(pcSays('1', ['Private']));
+    const dir = dataFolder();
+    const { h, admin } = await world(pc.machine, { env: installedEnv(dir) });
+    const PUT_BACK =
+      'A restore was cut short before it finished, so Rampart put your data back as it was before the restore.';
+    const writeResult = (text: string) => {
+      mkdirSync(join(dir, 'restore'), { recursive: true });
+      writeFileSync(join(dir, 'restore', 'result.json'), text);
+    };
+    /** `result.json` as the restore task writes it after a recovery, at `at`. */
+    const recovered = (at: string, parts: Record<string, unknown> = {}) =>
+      JSON.stringify({
+        schema: 1,
+        outcome: 'rolled-back',
+        backupId: BACKUP_ID,
+        at,
+        message: PUT_BACK,
+        cutShort: true,
+        ...parts,
+      });
+    const noticeOf = async (client: Client = admin) =>
+      statusOf(await client.get(STATUS)).restoreNotice;
+
+    // No file: nothing to say.
+    expect(await noticeOf()).toBeNull();
+
+    // A garbled file, one of another shape, and one with a cutShort that isn't true: nothing.
+    for (const text of [
+      '{ "schema": 1, "outcome": ',
+      JSON.stringify({ schema: 1, outcome: 'half' }),
+      recovered(before(h, MINUTE), { cutShort: false }),
+      recovered(before(h, MINUTE), { at: 'yesterday' }),
+    ]) {
+      writeResult(text);
+      expect(await noticeOf(), text).toBeNull();
+    }
+
+    // A restore that wasn't cut short says nothing here: Backups tells that story.
+    writeResult(recovered(before(h, MINUTE), { cutShort: undefined }));
+    expect(await noticeOf()).toBeNull();
+
+    // Cut short a minute ago: the outcome, when, and the task's own sentence, for each outcome.
+    for (const outcome of ['restored', 'rolled-back', 'refused'] as const) {
+      const at = before(h, MINUTE);
+      writeResult(recovered(at, { outcome }));
+      expect(await noticeOf(), outcome).toEqual({ outcome, at, message: PUT_BACK });
+    }
+    // Every signed-in user sees it, as they see the page.
+    await admin.post('/api/users', CARL);
+    const carl = await h.signIn(CARL.email, CARL.password);
+    expect(await noticeOf(carl)).not.toBeNull();
+
+    // Seven days: shown until the last second, gone at seven days and after.
+    const SECOND = 1_000;
+    const shown: [string, number][] = [
+      ['7 days less 1 s', 7 * DAY - SECOND],
+      ['7 days', 7 * DAY],
+      ['7 days and 1 s', 7 * DAY + SECOND],
+      ['30 days', 30 * DAY],
+    ];
+    for (const [label, age] of shown) {
+      writeResult(recovered(before(h, age)));
+      const notice = await noticeOf();
+      if (age < 7 * DAY) expect(notice, label).not.toBeNull();
+      else expect(notice, label).toBeNull();
+    }
+
+    // A time ahead of this computer's clock (a clock put back since) counts as new.
+    writeResult(recovered(before(h, -HOUR)));
+    expect(await noticeOf()).toEqual({
+      outcome: 'rolled-back',
+      at: before(h, -HOUR),
+      message: PUT_BACK,
+    });
+
+    // The same file on a Rampart that isn't installed: nothing, whatever the folder holds.
+    const local = await world(fakePc(pcSays('1', ['Private'])).machine);
+    expect(statusOf(await local.admin.get(STATUS)).restoreNotice).toBeNull();
+
+    // Installed on a PC that isn't Windows (no probe): still shown, as installed mode decides.
+    const elsewhere = dataFolder();
+    mkdirSync(join(elsewhere, 'restore'));
+    writeFileSync(join(elsewhere, 'restore', 'result.json'), recovered(new Date().toISOString()));
+    const linux = await world(fakePc(pcSays('1', ['Private']), 'linux').machine, {
+      env: installedEnv(elsewhere),
+    });
+    expect(statusOf(await linux.admin.get(STATUS)).restoreNotice).not.toBeNull();
   });
 
   it('a missing or unreadable result file reads as nothing yet', async () => {
