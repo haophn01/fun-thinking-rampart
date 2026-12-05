@@ -1,9 +1,14 @@
 // `ports.ts pick --data-dir <dir>` (sprint installer, contract "Setup's steps"): picks the three
 // ports Rampart uses and records them as install.json's `ports`.
 //
-//   https     443, then 8443, 9443 and 10443, checked on 0.0.0.0 (other computers reach it)
-//   app       41080-41099, checked on 127.0.0.1
-//   postgres  41180-41199, checked on 127.0.0.1
+//   https     443, then 8443, 9443 and 10443
+//   app       41080-41099
+//   postgres  41180-41199
+//
+// Every candidate is bind-checked on 127.0.0.1 only, https's too (sprint beta-on-my-pc): a listen
+// on every address could make Windows ask to let node.exe through its firewall, and "Allow" would
+// add a rule that outlives Rampart. netstat already lists a listener on any address, and Caddy's
+// own start still fails Setup in plain words if the port is taken.
 //
 // A port in one of Windows' reserved ranges (`netsh interface ipv4 show excludedportrange
 // protocol=tcp`), one something listens on (`netstat -a -n -o`, IPv4 and IPv6), or one that
@@ -28,7 +33,7 @@ function range(from: number, to: number): number[] {
 }
 
 export const PORT_CHOICES = {
-  https: { host: '0.0.0.0', ports: [443, 8443, 9443, 10443], label: '443, 8443, 9443, 10443' },
+  https: { host: '127.0.0.1', ports: [443, 8443, 9443, 10443], label: '443, 8443, 9443, 10443' },
   app: { host: '127.0.0.1', ports: range(41080, 41099), label: '41080-41099' },
   postgres: { host: '127.0.0.1', ports: range(41180, 41199), label: '41180-41199' },
 } as const;
