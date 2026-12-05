@@ -459,7 +459,7 @@ describe('log redaction', () => {
     log.error({ err: failure }, 'request failed');
     log.fatal(
       { databaseUrl: urls[0], key: envKey.toUpperCase() },
-      `api failed to start ${urls[1]}`,
+      `api failed to start ${urls[1] ?? ''}`,
     );
 
     // An app's own request lines: its master key and a pool's password in a url's query.

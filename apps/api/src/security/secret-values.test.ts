@@ -77,7 +77,7 @@ describe('the log guard', () => {
     rememberSecret('');
     rememberSecret(undefined);
     rememberSecret(null);
-    rememberSecret(1234567890123456789);
+    rememberSecret(12345678901234567n);
 
     expect(redactSecrets(`${short} and ${exact}`)).toBe(`${short} and ${REDACTED}`);
     const { log, parsed } = captured();
