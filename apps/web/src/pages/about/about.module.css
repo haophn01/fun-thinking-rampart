@@ -31,6 +31,11 @@
   list-style: none;
 }
 
+/* A file or folder name stays whole, never broken at its hyphens. */
+.places code {
+  white-space: nowrap;
+}
+
 .places > li {
   display: grid;
   gap: 4px;
