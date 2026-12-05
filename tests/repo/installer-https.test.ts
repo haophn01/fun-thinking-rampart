@@ -369,7 +369,11 @@ describe('the trust downloads on an installed Rampart', () => {
  * 120 s lists each new window on the desktop (title, class, program) with a screenshot, answers
  * "Run" on the open-file warning and "Yes" on Windows' "Security Warning" question, and ends
  * once the root `-Sha1` is in this user's Root store and the file's window waits at its pause.
- * Only the processes it started are stopped. Its lines: `window: …`, `asked: …`, `done`.
+ * A posted click can be lost when it reaches a dialog still setting itself up (seen on runner
+ * image 20261123.321.1: "Open File - Security Warning" stayed open after its Run), so a box still
+ * showing 3 s after an answer is pressed again, alternating the dialog's own WM_COMMAND with the
+ * button's BM_CLICK. Only the processes it started are stopped. Its lines: `window: …`,
+ * `asked: …` (once per box), `pressed again: …`, `done`.
  */
 const WATCHER = String.raw`param([string]$Target, [string]$Shots, [string]$Sha1)
 $ErrorActionPreference = 'Stop'
@@ -399,6 +403,15 @@ public static class Desk {
     foreach (var c in Children(dialog)) {
       if (Kind(c) == "Button" && Text(c).Replace("&", "") == label) {
         return PostMessage(dialog, 0x0111, (IntPtr)GetDlgCtrlID(c), c);
+      }
+    }
+    return false;
+  }
+  // The same answer as the button itself gets a mouse click: BM_CLICK, posted to the button.
+  public static bool Click(IntPtr dialog, string label) {
+    foreach (var c in Children(dialog)) {
+      if (Kind(c) == "Button" && Text(c).Replace("&", "") == label) {
+        return PostMessage(c, 0x00F5, IntPtr.Zero, IntPtr.Zero);
       }
     }
     return false;
@@ -436,9 +449,20 @@ while ((Get-Date) -lt $until) {
     $program = (Get-Process -Id ([Desk]::Owner($h)) -ErrorAction SilentlyContinue).ProcessName
     $line = 'window: [' + $title + '] class=' + $kind + ' program=' + $program
     if (-not $seen.ContainsKey($line)) { $seen[$line] = $true; $line; $shot += 1; Shot ('trust-run-' + $shot) }
-    if ($answered.ContainsKey($key)) { continue }
-    if ($title -eq 'Security Warning' -and [Desk]::Press($h, 'Yes')) { 'asked: Security Warning'; $answered[$key] = $true }
-    elseif ($title -like 'Open File*' -and [Desk]::Press($h, 'Run')) { 'asked: ' + $title; $answered[$key] = $true }
+    $answer = if ($title -eq 'Security Warning') { 'Yes' } elseif ($title -like 'Open File*') { 'Run' } else { $null }
+    if (-not $answer) { continue }
+    if ($answered.ContainsKey($key)) {
+      # Still showing: the last press was lost. Press again, by the other route each time.
+      $last = $answered[$key]
+      if (((Get-Date) - $last.At).TotalSeconds -ge 3) {
+        $tries = $last.Tries + 1
+        $sent = if ($tries % 2 -eq 0) { [Desk]::Press($h, $answer) } else { [Desk]::Click($h, $answer) }
+        $answered[$key] = @{ At = (Get-Date); Tries = $tries }
+        'pressed again: ' + $title + ' (' + $answer + ', try ' + ($tries + 1) + ', sent ' + $sent + ')'
+      }
+      continue
+    }
+    if ([Desk]::Press($h, $answer)) { 'asked: ' + $title; $answered[$key] = @{ At = (Get-Date); Tries = 0 } }
   }
   if (Trusted) { Start-Sleep -Seconds 3; $shot += 1; Shot ('trust-run-' + $shot); break }
   Start-Sleep -Milliseconds 500
