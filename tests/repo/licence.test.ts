@@ -105,4 +105,10 @@ describe('licence and credit', () => {
     expect(body).toContain('git commit -s');
     expect(body).toContain(LICENSE_SPDX);
   });
+
+  it('the trademark policy is a marked draft', () => {
+    const trademarks = textOf('TRADEMARKS.md');
+    expect(trademarks, 'TRADEMARKS.md exists').not.toBeNull();
+    expect((trademarks ?? '').split('\n')[0]).toBe('DRAFT, not in force.');
+  });
 });
