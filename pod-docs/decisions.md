@@ -396,3 +396,9 @@ Decision:
 - The look is reused unchanged.
 
 Consequences: POA&M suggestions, evidence mapping, policy drafting and assessor Q&A come later.
+
+## 2026-12-05 — Autopilot merges one-way wave PRs in plan beta-install (the human)
+Context: pod 0.25.4's policy hands back any wave PR with a one-way slice. Wave 1 of beta-safety has three (J1 the restore journal, P1 this-PC-only setup and restore, E1 the local-subnet firewall).
+Decision: "just merge it". The orchestrator merges every wave PR of plan beta-install, one-way slices included, when every other merge criterion holds (CI green, mergeable and clean, no low confidence). Each one-way door keeps its Door line with a real undo, and its queue entry.
+
+Consequences: the final plan PR is still the human's to merge ("Wave PRs, hold final").

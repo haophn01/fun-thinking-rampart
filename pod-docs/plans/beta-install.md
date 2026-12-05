@@ -1,10 +1,9 @@
 # Plan: Beta install — safe on my own PC
+<!-- autopilot-run: started=2026-12-05T09:15:25Z sprints=1 waves=2 -->
 
 _Generated: 2026-12-05 · Status: active_
 
 Port base: 3200
-
-<!-- autopilot-run: started=2026-12-05T09:15:25Z sprints=0 waves=0 -->
 
 ## Goal
 Make Setup.exe safe for its first real install: on the human's own daily Windows PC, next to their own Postgres and Norton, with their real data. When the plan is done:
@@ -127,7 +126,7 @@ sequenceDiagram
 
 | Sprint | Goal | Status | Depends on |
 |--------|------|--------|------------|
-| beta-safety | The restore journal and recovery, first admin and restore from this PC only, loopback-only listeners and the tighter firewall rule, the security headers on every page, HTTPS only, and the log guard | planned | — |
+| beta-safety | The restore journal and recovery, first admin and restore from this PC only, loopback-only listeners and the tighter firewall rule, the security headers on every page, HTTPS only, and the log guard | done | — |
 | beta-on-my-pc | The pre-install check, the clean uninstall, "Check before you trust it", and the move rehearsal, proven on a clean Windows in CI | planned | beta-safety |
 
 ## Look
