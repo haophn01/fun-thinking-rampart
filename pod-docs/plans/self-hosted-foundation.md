@@ -1,6 +1,6 @@
 # Plan: Self-hosted foundation: Rampart on a shop's own Windows PC
 
-_Generated: 2026-11-30 · Status: active · Grilled-with: pod (fast)_
+_Generated: 2026-11-30 · Status: archived · Grilled-with: pod (fast)_
 
 Port base: 3200
 
