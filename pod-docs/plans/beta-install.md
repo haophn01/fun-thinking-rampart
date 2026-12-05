@@ -1,5 +1,5 @@
+<!-- autopilot-run: started=2026-12-05T09:15:25Z sprints=2 waves=5 -->
 # Plan: Beta install — safe on my own PC
-<!-- autopilot-run: started=2026-12-05T09:15:25Z sprints=1 waves=2 -->
 
 _Generated: 2026-12-05 · Status: active_
 
@@ -127,7 +127,7 @@ sequenceDiagram
 | Sprint | Goal | Status | Depends on |
 |--------|------|--------|------------|
 | beta-safety | The restore journal and recovery, first admin and restore from this PC only, loopback-only listeners and the tighter firewall rule, the security headers on every page, HTTPS only, and the log guard | done | — |
-| beta-on-my-pc | The pre-install check, the clean uninstall, "Check before you trust it", and the move rehearsal, proven on a clean Windows in CI | planned | beta-safety |
+| beta-on-my-pc | The pre-install check, the clean uninstall, "Check before you trust it", and the move rehearsal, proven on a clean Windows in CI | done | beta-safety |
 
 ## Look
 The human kept the app's look, **C · Inspection**, unchanged ([cmmc-l2-grc](cmmc-l2-grc.md#look), with self-hosted-foundation's gauge-panel layout B): "Reuse your existing look". This plan adds no new screen. Any new message, such as a refused restore or Setup's stop sentence, uses the existing components and words.
