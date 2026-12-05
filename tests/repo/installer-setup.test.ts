@@ -56,6 +56,7 @@ import {
   virtualAccountSid,
 } from '../../installer/setup/data-folder.ts';
 import { isServerName } from '../../installer/setup/install-file.ts';
+import { TASK_NAME } from '../../installer/setup/tasks.ts';
 import type { ToolResult } from '../../installer/setup/run.ts';
 import { runServices, SERVICE_IDS, type ServicesDeps } from '../../installer/setup/services.ts';
 
@@ -914,6 +915,7 @@ describe('build-setup.ts', () => {
         'ports',
         'configure',
         'register',
+        'task',
         'acl',
         'init',
         'postgres',
@@ -1175,6 +1177,8 @@ const STEP_CALLS: Record<string, string[]> = {
     "RegisterService('Rampart')",
     "RegisterService('RampartCaddy')",
   ],
+  // The restore task, once Rampart's account exists (its SID is in the task's rights).
+  task: ["RunStep('tasks.ts', 'register' + DataDirArg + ' --app-dir ' + Quoted(AppDir))"],
   acl: ["RunStep('data-folder.ts', 'acl' + DataDirArg)"],
   init: ["RunStep('database.ts', 'init' + DataDirArg + ' --pgsql ' + Quoted(AppDir + '\\pgsql'))"],
   postgres: ["StartService('RampartPostgres')"],
@@ -1295,10 +1299,15 @@ describe('the Setup script', () => {
       expect(existsSync(join(root, 'installer', 'setup', match[1] ?? '')), match[1]).toBe(true);
     }
     // A step is {app}\node\node.exe {app}\setup\<file> <command> …, and when it fails the shop
-    // sees its own plain words.
-    const runNode = routine(code, 'RunNode');
-    expect(runNode).toContain("ExpandConstant('{app}\\node\\node.exe')");
-    expect(runNode).toContain("Quoted(ExpandConstant('{app}\\setup\\') + FileName)");
+    // sees its own plain words. Recovering from a failed update runs the same way from the kept
+    // copy of the previous version instead.
+    expect(routine(code, 'RunNode')).toContain(
+      'Result := RunNodeIn(AppDir, FileName, Args, Lines, Plain);',
+    );
+    const runNodeIn = routine(code, 'RunNodeIn');
+    expect(runNodeIn).toContain("ExecAndCaptureOutput(Folder + '\\node\\node.exe',");
+    expect(runNodeIn).toContain("Quoted(Folder + '\\setup\\' + FileName) + ' ' + Args, Folder,");
+    expect(routine(code, 'AppDir')).toContain("Result := ExpandConstant('{app}');");
     expect(routine(code, 'RunStep')).toMatch(
       /if not RunNode\(FileName, Args, Result, Plain\) then\s+RaiseException\(Plain\);/,
     );
@@ -1332,19 +1341,42 @@ describe('the Setup script', () => {
       [...routine(code, 'ServiceId').matchAll(/'(Rampart\w*)'/g)].map((match) => match[1]),
     ).toEqual([...SERVICE_IDS]);
 
-    // Before anything changes: another installed version refuses and changes nothing, the same
-    // one is a Repair, and a Repair stops every service, dependents first, before any file is
-    // replaced and before ports pick runs (so Rampart's own ports are free and kept).
+    // Before anything changes (contract "Updates" › Setup.exe): an update that stopped part way
+    // is put back first, and Setup stops in its words if that fails. Then the installed version
+    // decides: none is a first install, the same is a Repair, an older one is an update (it needs
+    // its own setup\update.ts, or it is too old to update this way), and a newer one refuses.
+    // Each refusal changes nothing.
     expect(code).toContain(
       `UninstallKey = 'SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{${APP_ID}}_is1';`,
     );
     const init = routine(code, 'InitializeSetup');
     expect(init).toContain(
+      "RegQueryStringValue(HKLM64, UninstallKey, 'Inno Setup: App Path', InstalledApp)",
+    );
+    expect(init).toMatch(
+      /if UpdateUnfinished then\s+begin[^]*?if \(InstalledApp = ''\) or not RecoverUpdate\(InstalledApp, Plain\) then\s+begin[^]*?SuppressibleMsgBox\(Plain, mbCriticalError, MB_OK, IDOK\);\s+Result := False;\s+Exit;/,
+    );
+    expect(init.indexOf('UpdateUnfinished')).toBeLessThan(init.indexOf("'DisplayVersion'"));
+    expect(init).toContain(
       "RegQueryStringValue(HKLM64, UninstallKey, 'DisplayVersion', Installed)",
     );
     expect(init).toMatch(/if Installed = '\{#AppVersion\}' then\s+begin\s+IsRepair := True;/);
-    expect(init).toMatch(/SuppressibleMsgBox\([^]*Result := False;/);
+    expect(init).toMatch(
+      /if IsVersion\(Installed\) and \(CompareVersions\(Installed, '\{#AppVersion\}'\) < 0\) then\s+begin\s+if FileExists\(InstalledApp \+ '\\setup\\update\.ts'\) then\s+begin\s+IsUpdate := True;[^]*?Exit;\s+end;[^]*?FmtMessage\(CustomMessage\('TooOld'\)[^]*?Result := False;\s+Exit;\s+end;/,
+    );
+    expect(init).toMatch(
+      /FmtMessage\(CustomMessage\('OtherVersion'\)[^]*?Result := False;\s+end;\s*(?:\{[^}]*\}\s*)?$/,
+    );
+    // Versions compare number by number, up to four.
+    expect(routine(code, 'CompareVersions')).toMatch(/for I := 1 to 4 do/);
     const prepare = routine(code, 'PrepareToInstall');
+    // An update: the installed version's update.ts prepare stops Rampart, backs up and keeps a
+    // copy; its failure is Setup's answer, and nothing has changed.
+    expect(prepare).toMatch(
+      /if IsUpdate then\s+begin\s+if RunNode\('update\.ts', 'prepare --to \{#AppVersion\}' \+ DataDirArg \+ ' --app-dir ' \+ Quoted\(AppDir\), Lines, Plain\) then\s+UpdatePrepared := True\s+else\s+Result := Plain;\s+Exit;\s+end;/,
+    );
+    // Otherwise every service stops, dependents first, before any file is replaced and before
+    // ports pick runs (so Rampart's own ports are free and kept).
     expect([...prepare.matchAll(/StopService\('(\w+)'\)/g)].map((match) => match[1])).toEqual([
       'RampartCaddy',
       'Rampart',
@@ -1352,28 +1384,88 @@ describe('the Setup script', () => {
     ]);
     expect(prepare.indexOf('WasRunning[')).toBeGreaterThan(-1);
     expect(prepare.indexOf('WasRunning[')).toBeLessThan(prepare.indexOf('StopService('));
+    expect(prepare.indexOf('if IsUpdate then')).toBeLessThan(prepare.indexOf('WasRunning['));
 
-    // On failure: a first install takes back the services it registered, the rule and the
-    // root; a Repair starts again what was running; then Setup rolls back.
-    // The shop is told once, in the step's own plain words, then Abort (Inno's silent
-    // exception) rolls Setup back with no second message. The steps run once, however often Inno
-    // expands the key, which is always SOFTWARE\Rampart.
+    // On failure: a first install takes back the services it registered, the rule, the root and
+    // the task; a Repair starts again what was running; an update only stops Rampart, for the
+    // previous version's update.ts recover to put back once Setup ends (never Inno's own file
+    // rollback, never a Repair's undo). The shop is told once, in the step's own plain words, then
+    // Abort (Inno's silent exception) rolls Setup back with no second message, exit code 5. The
+    // steps run once, however often Inno expands the key, which is always SOFTWARE\Rampart. An
+    // update's finish is the last step.
     const setUp = routine(code, 'SetUpRampart');
     expect(setUp).toMatch(/^function SetUpRampart\(Param: String\): String;/);
     expect(setUp).toMatch(
-      /if not StepsRan then\s+begin\s+StepsRan := True;\s+try\s+RunSteps;\s+CreateShortcuts;\s+except\s+Failure := GetExceptionMessage;[^]*?if IsRepair then\s+RestartStopped\s+else\s+UndoFirstInstall;\s+SuppressibleMsgBox\(Failure, mbCriticalError, MB_OK, IDOK\);\s+Abort;\s+end;\s+end;\s+Result := RampartKey;/,
+      /if not StepsRan then\s+begin\s+StepsRan := True;\s+try\s+RunSteps;\s+CreateShortcuts;\s+if IsUpdate then\s+FinishUpdate;\s+except\s+Failure := GetExceptionMessage;[^]*?if IsUpdate then\s+StopForRecover\s+else if IsRepair then\s+RestartStopped\s+else\s+UndoFirstInstall;\s+SuppressibleMsgBox\(Failure, mbCriticalError, MB_OK, IDOK\);\s+Abort;\s+end;\s+end;\s+Result := RampartKey;/,
+    );
+    expect(routine(code, 'FinishUpdate')).toMatch(
+      /RunStep\('update\.ts', 'finish' \+ DataDirArg \+ ' --app-dir ' \+ Quoted\(AppDir\)\);\s+UpdateFinished := True;/,
+    );
+    expect(
+      [...routine(code, 'StopForRecover').matchAll(/StopService\('(\w+)'\)/g)].map((m) => m[1]),
+    ).toEqual(['RampartCaddy', 'Rampart', 'RampartPostgres']);
+    expect(routine(code, 'StopForRecover')).not.toMatch(/RestartStopped|UndoFirstInstall/);
+    // Setup's end: an update prepared but never finished (a failed step, a cancel) is put back
+    // by update.ts recover, from Rampart-previous beside the program folder once the update kept
+    // it there whole, and in its plain words when that fails.
+    expect(routine(code, 'DeinitializeSetup')).toMatch(
+      /if UpdatePrepared and not UpdateFinished then\s+if not RecoverUpdate\(InstalledApp, Plain\) then\s+SuppressibleMsgBox\(Plain, mbCriticalError, MB_OK, IDOK\);/,
+    );
+    const recoverUpdate = routine(code, 'RecoverUpdate');
+    expect(recoverUpdate).toContain('Folder := PreviousDirOf(App);');
+    expect(recoverUpdate).toContain('Pos(\'"previousDir": null\', UpdateRecord) > 0');
+    expect(recoverUpdate).toContain(
+      "Result := RunNodeIn(Folder, 'update.ts', 'recover' + DataDirArg + ' --app-dir ' + Quoted(App), Lines, Plain);",
+    );
+    expect(routine(code, 'PreviousDirOf')).toContain(
+      "Result := ExtractFileDir(RemoveBackslashUnlessRoot(App)) + '\\Rampart-previous';",
+    );
+    // A record that is there but can't be read counts as unfinished: recover then refuses it in
+    // its own words, and Setup stops.
+    const record = routine(code, 'UpdateRecord');
+    expect(record).toContain("Path := DataDir('') + '\\update\\update.json';");
+    expect(record).toMatch(
+      /if LoadStringFromFile\(Path, Raw\) then\s+Result := String\(Raw\)\s+else\s+Result := '\?';/,
+    );
+    const unfinished = routine(code, 'UpdateUnfinished');
+    expect(unfinished).toContain('Text := UpdateRecord;');
+    expect(unfinished).toMatch(
+      /Pos\('"state": "done"', Text\) = 0\) and \(Pos\('"state": "rolled-back"', Text\) = 0\)/,
     );
     const undo = routine(code, 'UndoFirstInstall');
     expect(undo).toContain('DeleteShortcuts;');
     expect(undo).toMatch(/if Registered\[I\] then\s+RemoveService\(ServiceId\(I\)\);/);
+    expect(undo).toContain("RunStepQuietly('tasks.ts', 'unregister');");
     expect(undo).toContain("RunStepQuietly('firewall.ts', 'remove' + DataDirArg);");
     expect(undo).toContain("RunStepQuietly('https.ts', 'untrust' + DataDirArg);");
     expect(routine(code, 'RestartStopped')).toMatch(/if WasRunning\[I\]/);
-
-    // Uninstall: the services go, then the rule and the root. The data folder and DataDir stay.
-    expect(routine(code, 'CurUninstallStepChanged')).toMatch(
-      /RemoveService\(ServiceId\(I\)\);[^]*UninstallStep\('firewall\.ts', 'remove' \+ DataDirArg\);[^]*UninstallStep\('https\.ts', 'untrust' \+ DataDirArg\);/,
+    expect(routine(code, 'CurPageChanged')).toContain(
+      "FmtMessage(CustomMessage('UpdateWelcome'), [InstalledVersion, '{#AppVersion}'])",
     );
+
+    // Uninstall: the services go, then the task, the rule and the root, then the previous version
+    // an update kept. The data folder and DataDir stay unless "Also delete my data" is ticked
+    // (unticked at first; /DELETEDATA=yes when silent), and then exactly the recorded folder is
+    // deleted, then its record. Backups in the backup place are never deleted.
+    expect(routine(code, 'CurUninstallStepChanged')).toMatch(
+      /RemoveService\(ServiceId\(I\)\);\s+UninstallStep\('tasks\.ts', 'unregister'\);\s+UninstallStep\('firewall\.ts', 'remove' \+ DataDirArg\);\s+UninstallStep\('https\.ts', 'untrust' \+ DataDirArg\);\s+RemovePreviousVersion;[^]*?if DeleteData then\s+DeleteDataFolder;/,
+    );
+    expect(routine(code, 'RemovePreviousVersion')).toMatch(
+      /Previous := PreviousDirOf\(AppDir\);[^]*DelTree\(Previous, True, True, True\)/,
+    );
+    expect(routine(code, 'DeleteDataFolder')).toMatch(
+      /if RunNode\('data-folder\.ts', 'remove' \+ DataDirArg, Lines, Plain\) then\s+begin\s+if not RegDeleteValue\(HKLM64, RampartKey, 'DataDir'\) then[^]*?end\s+else\s+SuppressibleMsgBox\(Plain, mbError, MB_OK, IDOK\);/,
+    );
+    expect(routine(code, 'InitializeUninstall')).toMatch(
+      /if UninstallSilent then\s+DeleteData := CompareText\(CommandLineValue\('DELETEDATA'\), 'yes'\) = 0\s+else\s+Result := AskDeleteData;/,
+    );
+    const ask = routine(code, 'AskDeleteData');
+    expect(ask).toContain("Box.Caption := CustomMessage('DeleteData');");
+    expect(ask).toContain('Box.Checked := False;');
+    expect(ask).toMatch(/DeleteData := Result and Box\.Checked;/);
+    const asked = messagesOf(text, 'CustomMessages');
+    expect(asked.get('DeleteData')).toBe('Also delete my data');
+    expect(asked.get('RemoveText')).toMatch(/backups .*never deletes? them/i);
     const recorded = entries(text, 'Registry').filter(
       (entry) => entry.get('valuename') === 'DataDir',
     );
@@ -1461,7 +1553,7 @@ describe('the Setup script', () => {
       expect(match[1], match[0]).toMatch(/^(?:FmtMessage\()?CustomMessage\(|^''$/);
     }
     for (const match of prepare.matchAll(/Result\s*:=\s*([^;]+);/g)) {
-      expect(match[1], match[0]).toMatch(/^(?:CustomMessage\(|''$)/);
+      expect(match[1], match[0]).toMatch(/^(?:CustomMessage\(|''$|Plain$)/);
     }
   });
 });
@@ -1533,7 +1625,7 @@ describe('the install guard', () => {
       const output = `${child.stdout}${child.stderr}`;
       expect(child.status, output).not.toBe(0);
       expect(output).toContain(REFUSAL);
-      expect(output).not.toMatch(/ENOENT|Rampart-Setup-1\.exe/);
+      expect(output).not.toMatch(/ENOENT|Rampart-Setup-[12]\.exe/);
       expect(readdirSync(fake)).toEqual([]);
     } finally {
       rmSync(fake, { recursive: true, force: true });
@@ -1685,6 +1777,12 @@ function firewallRule(): string | null {
   return result.status === 0 ? result.out : null;
 }
 
+/** The restore task as Task Scheduler gives it (its XML), or null when it isn't there. */
+function restoreTask(): string | null {
+  const result = tool(system32('schtasks.exe'), ['/query', '/tn', TASK_NAME, '/xml']);
+  return result.status === 0 ? result.out : null;
+}
+
 function inRootStore(sha1: string): boolean {
   return tool(system32('certutil.exe'), ['-store', 'Root', sha1]).status === 0;
 }
@@ -1832,9 +1930,10 @@ describe('Setup.exe on a CI runner', () => {
     return;
   }
   const logDir = mkdtempSync(join(tmpdir(), 'rampart-setup-logs-'));
-  const RELEASE = 'Rampart-Setup-1';
-  const OTHER = 'Rampart-Setup-2';
-  const failAt = (step: string) => `Rampart-Setup-1-fail-${step}`;
+  // Version 2 is the one these checks install; version 1, an older one, is refused over it.
+  const RELEASE = 'Rampart-Setup-2';
+  const OLDER = 'Rampart-Setup-1';
+  const failAt = (step: string) => `Rampart-Setup-2-fail-${step}`;
   const sentinelFile = win32.join(dataDir, 'files', 'n2-sentinel.txt');
   let runs = 0;
   /** The sentinel the Repair test writes, which the uninstall test finds again. */
@@ -1889,7 +1988,7 @@ describe('Setup.exe on a CI runner', () => {
 
   it('Setup.exe ships with its SHA-256', () => {
     const names = readdirSync(setupDir).sort();
-    const builds = [failAt('acl'), failAt('health'), RELEASE, OTHER];
+    const builds = [failAt('acl'), failAt('health'), RELEASE, OLDER];
     expect(names).toEqual(builds.flatMap((name) => [`${name}.exe`, `${name}.exe.sha256`]).sort());
     for (const name of builds) {
       const exe = win32.join(setupDir, `${name}.exe`);
@@ -1905,6 +2004,7 @@ describe('Setup.exe on a CI runner', () => {
     expect(rampartUninstallEntries()).toEqual([]);
     expect(existsSync(dataDir)).toBe(false);
     expect(firewallRule()).toBeNull();
+    expect(restoreTask()).toBeNull();
 
     // A first install that fails at its last step, after the rule and the root were added.
     const failed = runSetup(failAt('health'));
@@ -1921,6 +2021,7 @@ describe('Setup.exe on a CI runner', () => {
       'missing',
     ]);
     expect(firewallRule()).toBeNull();
+    expect(restoreTask(), 'the task the failed install registered').toBeNull();
     const caddyRoot = win32.join(dataDir, 'caddy', 'pki', 'authorities', 'local', 'root.crt');
     expect(existsSync(caddyRoot), 'Caddy made its root before the failure').toBe(true);
     expect(inRootStore(sha1Of(caddyRoot))).toBe(false);
@@ -1933,7 +2034,7 @@ describe('Setup.exe on a CI runner', () => {
     // A retry succeeds, on the data the failed install left.
     expectSetupOk(runSetup(RELEASE));
     await expectServing();
-    expectOneUninstallEntry('1');
+    expectOneUninstallEntry('2');
 
     // A Repair that fails after it stopped every service starts each one again.
     const before = installRecord();
@@ -1947,7 +2048,7 @@ describe('Setup.exe on a CI runner', () => {
       repair.log.indexOf('Step: vcredist'),
     );
     await expectServing();
-    expectOneUninstallEntry('1');
+    expectOneUninstallEntry('2');
     expect(installRecord().ports).toEqual(before.ports);
   });
 
@@ -1976,7 +2077,7 @@ describe('Setup.exe on a CI runner', () => {
     expect(record).toMatchObject({
       schema: 1,
       dataDir,
-      version: '1',
+      version: '2',
       database: { name: 'rampart', owner: 'rampart_owner', app: 'rampart_app' },
     });
     expect(Number.isNaN(Date.parse(record.database.createdAt))).toBe(false);
@@ -2064,6 +2165,14 @@ describe('Setup.exe on a CI runner', () => {
     ]) {
       expect(checkKeyFileLocked(file, asRampart), file).toEqual({ ok: true });
     }
+
+    // The restore task: SYSTEM runs it, only when started, by its one fixed command.
+    const task = restoreTask() ?? '(no task)';
+    expect(task).toContain('<UserId>S-1-5-18</UserId>');
+    expect(task).not.toMatch(/<(?:Time|Boot|Logon|Calendar)Trigger>/);
+    expect(task.toLowerCase()).toContain(
+      win32.join(programDir, 'setup', 'restore.ts').toLowerCase(),
+    );
 
     // The Start menu and desktop shortcuts open Rampart's address.
     const address = `https://${record.serverNames[0] ?? ''}${record.ports.https === 443 ? '' : `:${String(record.ports.https)}`}`;
@@ -2208,7 +2317,7 @@ describe('Setup.exe on a CI runner', () => {
     const pids = SERVICE_IDS.map(servicePid);
     for (const [index, pid] of pids.entries())
       expect(pid, SERVICE_IDS[index]).not.toBe(before.pids[index]);
-    expectOneUninstallEntry('1');
+    expectOneUninstallEntry('2');
 
     // A deleted app password file is made again, locked, and Rampart starts on it.
     const appPassword = PASSWORD_FILES[0] ?? '';
@@ -2231,14 +2340,16 @@ describe('Setup.exe on a CI runner', () => {
       record: readFileSync(installFile),
       version: readFileSync(win32.join(programDir, 'VERSION')),
     };
-    const result = runSetup(OTHER);
+    // An older Setup never goes back over a newer Rampart: it stops before anything changes.
+    const result = runSetup(OLDER);
     expect(result.status, result.log.slice(-4_000)).not.toBe(0);
-    expect(result.log).toContain('Rampart 1 is installed, and this Setup is 2');
-    // Nothing was stopped, replaced or written; version 1 still serves.
+    expect(result.log).toContain('Rampart 2 is installed, and this Setup is 1: changing nothing');
+    expect(result.log).not.toContain('update.ts');
+    // Nothing was stopped, replaced or written; version 2 still serves.
     expect(SERVICE_IDS.map(servicePid)).toEqual(before.pids);
     expect(readFileSync(installFile)).toEqual(before.record);
     expect(readFileSync(win32.join(programDir, 'VERSION'))).toEqual(before.version);
-    expectOneUninstallEntry('1');
+    expectOneUninstallEntry('2');
     await expectServing();
   });
 
@@ -2257,6 +2368,7 @@ describe('Setup.exe on a CI runner', () => {
       'missing',
     ]);
     expect(firewallRule(), log).toBeNull();
+    expect(restoreTask(), log).toBeNull();
     expect(inRootStore(sha1), log).toBe(false);
     expect(existsSync(programDir), log).toBe(false);
     for (const path of shortcuts) expect(existsSync(path), path).toBe(false);
