@@ -383,7 +383,8 @@ export function SetupRestore({ pollMs, onSignIn, onCancel }: SetupRestoreProps) 
     {
       value: TYPED_CHOICE,
       label: 'A folder on another computer, or another place',
-      description: 'Type it like D:\\Rampart backups, or \\\\OFFICE-PC\\Backups.',
+      // Before the first admin, only a drive in this computer or plugged into it is read.
+      description: 'Type it like D:\\Rampart backups.',
     },
   ];
 
