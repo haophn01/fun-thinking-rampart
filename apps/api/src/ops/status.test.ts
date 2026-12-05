@@ -916,9 +916,12 @@ describe('the status checks', () => {
       message: PUT_BACK,
     });
 
-    // The same file on a Rampart that isn't installed: nothing, whatever the folder holds.
-    const local = await world(fakePc(pcSays('1', ['Private'])).machine);
-    expect(statusOf(await local.admin.get(STATUS)).restoreNotice).toBeNull();
+    // A Rampart that isn't installed says nothing, even with that folder set and a fresh file.
+    writeResult(recovered(before(h, MINUTE)));
+    for (const env of [{}, { RAMPART_DATA_DIR: dir }]) {
+      const local = await world(fakePc(pcSays('1', ['Private'])).machine, { env });
+      expect(statusOf(await local.admin.get(STATUS)).restoreNotice, JSON.stringify(env)).toBeNull();
+    }
 
     // Installed on a PC that isn't Windows (no probe): still shown, as installed mode decides.
     const elsewhere = dataFolder();
