@@ -38,6 +38,7 @@ import {
   backupBytes,
   backupFileName,
   confirmSheet,
+  deriveSlotKey,
   formatBackupPassword,
   newBackupLock,
   openBackup,
@@ -969,8 +970,17 @@ describeEngine(`the backup engine${skipReason}`, () => {
       expect(await r1Accepts(install)).toBe(true);
     }
 
-    // The password stages itself as this computer's new backup password.
+    // The password stages itself as this computer's new backup password, with a lock that
+    // matches it: on a computer whose own password and lock are another install's, the staged
+    // lock is the backup's install, locked by the restored password, with no sheet (its words
+    // were never typed here, so a new sheet is made). The computer's old lock never survives.
     rmSync(staged, { recursive: true, force: true });
+    const otherPassword = 'N4OTHERPCPASSWRD0123456789ABCDEF'; // gitleaks:allow (made up)
+    writeFileSync(join(install.dataDir, 'key', 'backup-password'), otherPassword);
+    const otherLock = await withSheet(
+      await newBackupLock({ installId: randomUUID(), password: otherPassword }, COST),
+    );
+    await writeLockFile(join(install.dataDir, 'key', 'backup-lock.json'), otherLock);
     const typed = formatBackupPassword(BACKUP_PASSWORD).toLowerCase().replace(/0/g, 'o');
     const byPassword = await runEngine(
       { command: 'stage-restore', file, secret: { method: 'password', password: typed } },
@@ -978,6 +988,7 @@ describeEngine(`the backup engine${skipReason}`, () => {
     );
     ok(byPassword, 'stage-restore');
     expect(readdirSync(join(staged, 'key')).sort()).toEqual([
+      'backup-lock.json',
       'backup-password',
       'rampart-secret.key',
     ]);
@@ -986,6 +997,65 @@ describeEngine(`the backup engine${skipReason}`, () => {
       stagedRestoreSchema.parse(JSON.parse(readFileSync(join(staged, 'staged.json'), 'utf8')))
         .unlockedWith,
     ).toBe('password');
+    const reconciled = await readLockFile(join(staged, 'key', 'backup-lock.json'));
+    expect(reconciled).toMatchObject({
+      installId: install.lock.installId,
+      password: { id: install.lock.password.id },
+      sheet: null,
+      pending: null,
+    });
+    expect(reconciled?.installId).not.toBe(otherLock.installId);
+    // Its key is the restored password's, under the salt the backup's install used for every
+    // backup it made, so this lock opens them all: the backup install's own password key.
+    expect(reconciled?.password).toEqual(install.lock.password);
+    expect((await deriveSlotKey(BACKUP_PASSWORD, install.lock.password.kdf)).toString('hex')).toBe(
+      reconciled?.password.kek,
+    );
+    const stagedKeys = ['backup-lock.json', 'backup-password', 'rampart-secret.key'].map(
+      (name) => [name, readFileSync(join(staged, 'key', name))] as const,
+    );
+    if (process.platform === 'win32') expect(await r1Accepts(install)).toBe(true);
+
+    // After that restore (its keys put in place) and a new sheet, the next backup opens with the
+    // restored password and the new sheet, and Keep-14 follows the backup's install.
+    for (const [name, bytes] of stagedKeys) {
+      rmSync(join(install.dataDir, 'key', name));
+      writeFileSync(join(install.dataDir, 'key', name), bytes);
+    }
+    const restoredLock = await readLockFile(join(install.dataDir, 'key', 'backup-lock.json'));
+    if (restoredLock === null) throw new Error('the restored lock is missing');
+    expect(
+      (await runEngine({ command: 'run', reason: 'daily' }, install.ctx)).ok,
+      'no sheet yet: not set up',
+    ).toBe(false);
+    await writeLockFile(
+      join(install.dataDir, 'key', 'backup-lock.json'),
+      await withSheet(restoredLock),
+    );
+    const after = engineResultSchemas.run.parse(
+      ok(await runEngine({ command: 'run', reason: 'daily' }, install.ctx), 'run'),
+    );
+    const next = join(install.place, after.file);
+    expect((await readBackupHeader(next)).header.fixed.installId).toBe(install.lock.installId);
+    const byRestored = await openBackup(next, { method: 'password', password: BACKUP_PASSWORD });
+    expect(byRestored.slot.method).toBe('password');
+    const bySheet = await openBackup(next, { method: 'sheet', words: WORDS });
+    expect(bySheet.slot.method).toBe('sheet');
+    // Each reads to its end: every chunk's tag checks.
+    for (const opened of [byRestored, bySheet]) {
+      const kinds: string[] = [];
+      for await (const event of opened.entries) if (event.type === 'end') kinds.push(event.kind);
+      expect(kinds.at(-1)).toBe('end');
+    }
+    await expect(
+      openBackup(next, { method: 'password', password: otherPassword }),
+    ).rejects.toMatchObject({ code: 'unlock_failed' });
+    // And the re-lock reaches the backups made before the restore: each gets the new sheet.
+    const relocked = await readLockFile(join(install.dataDir, 'key', 'backup-lock.json'));
+    ok(await runEngine({ command: 'relock' }, install.ctx), 'relock');
+    const old = (await readBackupHeader(file)).header.slots.find((s) => s.method === 'sheet');
+    expect(old?.id).toBe(relocked?.sheet?.id);
+    expect(old?.id).not.toBe(install.lock.sheet?.id);
 
     // This computer's own keys stage only the key, replacing the staged backup already there.
     ok(
