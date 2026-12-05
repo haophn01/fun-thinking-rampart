@@ -520,10 +520,11 @@ function dataLogs(): string[] {
 const keptDir = join(logDir, 'kept');
 let kept = 0;
 
-/** A copy of the data folder's logs, made before an uninstall deletes them, for the log scan. */
-function keepLogs(): void {
-  kept += 1;
-  const into = join(keptDir, String(kept));
+/**
+ * A copy of the data folder's logs in the job's artifact: by default the next folder under
+ * `kept`, made before an uninstall deletes them, for the log scan.
+ */
+function keepLogs(into = join(keptDir, String(++kept))): void {
   for (const file of dataLogs()) cpSync(file, join(into, relative(dataDir, file)));
 }
 
@@ -1411,6 +1412,9 @@ describe('backups on a CI runner', () => {
         uninstall: true,
       });
 
+      // The last install's logs, the restore cuts' restore.log among them, for the job's artifact
+      // (a throwaway runner's: none of its secrets is used anywhere else).
+      keepLogs(join(logDir, 'last-install'));
       // Each secret is named by its kind, never by its value.
       const found = logs.flatMap((file) =>
         secretsIn(logText(file), held).map((kind) => `${file}: ${kind}`),
