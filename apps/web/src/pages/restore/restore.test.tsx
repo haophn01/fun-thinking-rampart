@@ -482,12 +482,19 @@ describe('restoring on a new computer', () => {
     const user = userEvent.setup();
     stubApi({
       [`GET ${SETUP_URL}`]: { available: true, drives: [], backups: [] },
-      [`GET ${SETUP_URL}?place=${encodeURIComponent('\\\\OFFICE-PC\\Backups')}`]: () =>
+      [`GET ${SETUP_URL}?place=${encodeURIComponent('E:\\Backups')}`]: () =>
         refusal('backup_not_found', 404),
     });
     render(<SetupRestore pollMs={5} onSignIn={vi.fn()} onCancel={vi.fn()} />);
-    await user.click(await screen.findByRole('radio', { name: /another computer/ }));
-    await user.type(screen.getByLabelText('The folder'), '\\\\OFFICE-PC\\Backups');
+    // Before the first admin, only this computer's own drives are read: no choice offers another
+    // computer's folder.
+    await screen.findAllByRole('radio');
+    expect(screen.queryByRole('radio', { name: /another computer|another place/i })).toBeNull();
+    expect(
+      screen.getByRole('radio', { name: 'Another folder on this computer' }),
+    ).toHaveAccessibleDescription('Type it like D:\\Rampart backups.');
+    await user.click(screen.getByRole('radio', { name: 'Another folder on this computer' }));
+    await user.type(screen.getByLabelText('The folder'), 'E:\\Backups');
     await user.click(screen.getByRole('button', { name: 'Next' }));
     expect(await screen.findByText(/can’t open that place/)).toBeInTheDocument();
   });
