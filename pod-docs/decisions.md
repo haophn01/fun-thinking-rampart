@@ -287,3 +287,91 @@ Consequences: near the end of the US day, countdowns and "due today" can be off 
   - `Confidence: low`, a failed check or a blocked merge still halts.
   - The weekly usage hold at 70% still applies: no dispatch that could pass an estimated 66%.
   - Each merged one-way wave gets its queue entry `one-way door in PR #<n> — …`, resolved as accepted under this decision.
+
+## 2026-12-04 — The Visual C++ runtime is bundled in Setup.exe (agent default — override anytime)
+Context: `VC_redist.x64.exe` may be redistributed only under Visual Studio's "Distributable Code" terms: end-user terms that protect it, an indemnity, and no Microsoft marks (`installer/COMPONENTS.md`).
+Decision: Setup bundles the pinned runtime. Nothing is distributed before publishing.
+Consequences: settle it before any Setup.exe goes to anyone. The other choice is for Setup to download the pinned URL and check its SHA-256, which needs the internet on the shop's PC.
+
+## 2026-12-04 — Status says ALL OK when every check of the PC reads "—" (agent default — override anytime)
+Context: a PC that reports nothing (no network profile, no BitLocker answer) shows only "—" tiles, and the contract says a "—" is never the answer.
+Decision: the answer is ALL OK, and each "—" tile says in words why it couldn't check.
+Consequences: a shop may see ALL OK above "Couldn't check" tiles. The other choice is an answer that says Rampart couldn't check this computer.
+
+## 2026-12-04 — A failed Setup shows one plain message and exits with code 5 (agent default — override anytime)
+Context: Inno Setup adds a second "Runtime error" box when a step fails with exit code 4.
+Decision: one box with the failed step's plain words, a rollback, and exit code 5 ("cancelled").
+Consequences: scripts that run Setup see 5, not 4, for a failed install.
+
+## 2026-12-04 — A Repair stops when another program took the database port (agent default — override anytime)
+Context: while Rampart was stopped, another program took its Postgres port.
+Decision: Repair puts the port back in install.json and stops, saying to restart the computer and run Setup again. It never moves the database to a new port.
+Consequences: a rare Repair needs a restart. Unit-tested only.
+
+## 2026-12-04 — The "Disk is encrypted" tile reads "—" rather than asking for a machine grant (agent default — override anytime)
+Context: as the Rampart service, Windows reports BitLocker protection `0` (unknown). Only an admin or an interactive user reads the real value.
+Decision: the tile reads "—" with the raw value under IT details. Setup grants no WMI read access.
+Consequences: at most shops the tile will read "—". The other choice is for Setup to grant `NT SERVICE\Rampart` read on `root\cimv2\Security\MicrosoftVolumeEncryption` (and uninstall to remove it).
+
+## 2026-12-04 — A restore that can't put things back reports `rolled-back` with a warning (agent default — override anytime)
+Context: a restore failed and then couldn't fully undo itself; the contract has no outcome for that.
+Decision: `rolled-back`, with "Rampart couldn't restore this backup, and couldn't put everything back as it was. Ask your IT helper before using Rampart."
+Consequences: the other choice is the existing `failed` state.
+
+## 2026-12-04 — A damaged backup password stops Setup; it is never replaced (agent default — override anytime)
+Context: `key\backup-password` is damaged when Setup's provision step runs.
+Decision: Setup stops with plain words and never makes a new password: older backups still need the old one, or the Recovery Sheet.
+Consequences: a Repair or update fails at that step until the file is restored.
+
+## 2026-12-04 — An update rolls back if its safety copy can't be deleted (agent default — override anytime)
+Context: the update worked, but `rampart_before_update` couldn't be dropped (for example Postgres didn't answer within 60 s).
+Decision: the update counts as failed and Setup rolls back to the previous version.
+Consequences: safe, but it undoes an update that worked. The other choice is to keep the update and show a warning.
+
+## 2026-12-04 — The backup tile turns NO GO 48 hours after setup with no backup (agent default — override anytime)
+Context: the sprint table said "—" until the first backup, but a schedule that silently died would then show "—" forever.
+Decision: NO GO "No backup has been made yet", with a link to Backups, 48 hours after setup.
+Consequences: the other choice is "—" until the first backup.
+
+## 2026-12-04 — A failed weekly backup test is retried every hour (agent default — override anytime)
+Context: the contract didn't say. Backups use an hourly retry.
+Decision: hourly, the same as backups.
+Consequences: a backup that always fails its test costs one full restore into a scratch database an hour. The other choice is every 6 or 24 hours.
+
+## 2026-12-04 — A missing or changed stored file is left out of a backup, which still runs (agent default — override anytime)
+Context: one stored file is missing or changed on disk; the contract is silent.
+Decision: leave it out, log `a stored file is missing: <sha>` in the engine log, and still make the backup.
+Consequences: a restore from that backup lacks that file, and only the engine log says so. The other choice fails the backup and turns the tile NO GO.
+
+## 2026-12-04 — After a password-only restore, backups wait for a new Recovery Sheet (agent default — override anytime)
+Context: the sheet's words were never typed on this computer.
+Decision: backups stop, and Status says "Backups are waiting for a new Recovery Sheet", with a todo that opens the sheet's page. Making the sheet re-locks the old backups.
+Consequences: the other choice is to keep backing up, locked to the password alone, until a sheet is made.
+
+## 2026-12-04 — The public-release defaults (agent default — override anytime)
+Context: the cui-and-open planner's four questions, none blocking.
+Decision:
+1. `pod-docs/` stays out of the public snapshot.
+2. The 7(b) wording as in `LICENSE`, and `AGPL-3.0-only`.
+3. The LGPL source is offered as the exact upstream links and SHA-256 in `THIRD-PARTY-NOTICES.md`, with no offer text.
+4. Caddy's compiled-in Go modules are covered by a link to Caddy's release SBOM.
+
+Consequences: all four are to be settled before publishing or before any Setup.exe goes to anyone.
+
+## 2026-12-04 — CUI files: installed only, the checklist while on, files kept when off (agent default — override anytime)
+Context: the cui-and-open sprint's shop-facing defaults.
+Decision:
+- CUI files can be turned on only in an installed Rampart.
+- The stricter checklist shows when turning on and while on, and the hardening guide repeats it.
+- Turning it off keeps CUI files already stored readable.
+- The credit footer is on every page, and About is at `/about`, not in the nav.
+
+Consequences: each is a small change to override.
+
+## 2026-12-04 — The FIPS gap and the helper's sheet copy are stated, not solved (agent default — override anytime)
+Context: sealed CUI files use AES-256-GCM through standard Node, with no FIPS-validated module on Windows. A helper holding a Recovery Sheet copy can restore a backup, which holds the key and every CUI file.
+Decision:
+- `docs/hardening-guide.md` and `docs/ssp-rampart.md` tell the shop to settle FIPS with its C3PAO and never to claim it.
+- The helper, ESP and SSP texts say a helper's sheet copy is access to CUI when CUI files are on: list the helper in the personnel and media controls, or keep both copies in the shop.
+
+Consequences: the wizard's "print two copies, one for your helper" has no CUI-on variant yet.
