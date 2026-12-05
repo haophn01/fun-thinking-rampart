@@ -19,12 +19,12 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { createServer as createHttpServer, type Server } from 'node:http';
-import { createServer as createHttpsServer, request as httpsRequest } from 'node:https';
+import { createServer as createHttpServer, request as httpRequest, type Server } from 'node:http';
+import { createServer as createHttpsServer } from 'node:https';
 import { hostname, networkInterfaces, tmpdir } from 'node:os';
 import { join, win32 } from 'node:path';
 import { getCACertificates } from 'node:tls';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { base32Decode } from '../../apps/api/src/auth/mfa/base32.ts';
 import { totpAt } from '../../apps/api/src/auth/mfa/totp.ts';
 import { sessionResponseSchema } from '../../apps/api/src/contract/auth.ts';
@@ -1843,47 +1843,71 @@ interface CaddyAnswer {
   body: string;
 }
 
+/** The GET `viaCaddy` runs in a fresh node: its status, raw headers and body, as JSON. */
+const CADDY_GET = `
+import { request } from 'node:https';
+import { getCACertificates } from 'node:tls';
+const { CADDY_HOST: host = '', CADDY_PORT: port = '', CADDY_PATH: path = '/' } = process.env;
+const sent = request(
+  { host, servername: host, port: Number(port), path, method: 'GET',
+    ca: getCACertificates('system'), agent: false, timeout: 60000 },
+  (response) => {
+    const chunks = [];
+    response.on('data', (chunk) => chunks.push(chunk));
+    response.on('end', () => {
+      process.stdout.write(JSON.stringify({ status: response.statusCode,
+        raw: response.rawHeaders, body: Buffer.concat(chunks).toString('utf8') }));
+    });
+  },
+);
+sent.on('timeout', () => sent.destroy(new Error('no answer in 60 s')));
+sent.on('error', (error) => { process.stderr.write(String(error)); process.exitCode = 1; });
+sent.end();
+`;
+
 /**
  * GET `path` at Rampart's https address by its first server name, as another computer's browser
  * would: TLS checked against the system store alone, and every header kept as sent, so a header
- * sent twice is seen twice.
+ * sent twice is seen twice. In a fresh node, as `httpsHealth` is: node reads the system store
+ * once per process, and this one read it before Setup trusted Rampart's root.
  */
-function viaCaddy(path: string): Promise<CaddyAnswer> {
+function viaCaddy(path: string): CaddyAnswer {
   const record = installRecord();
-  const host = record.serverNames[0] ?? '';
-  return new Promise((done, fail) => {
-    const request = httpsRequest(
-      {
-        host,
-        servername: host,
-        port: record.ports.https,
-        path,
-        method: 'GET',
-        ca: getCACertificates('system'),
-        agent: false,
-        timeout: 60_000,
-      },
-      (response) => {
-        const chunks: Buffer[] = [];
-        response.on('data', (chunk: Buffer) => chunks.push(chunk));
-        response.on('end', () => {
-          const raw = response.rawHeaders;
-          const headers: [string, string][] = [];
-          for (let at = 0; at + 1 < raw.length; at += 2) {
-            headers.push([(raw[at] ?? '').toLowerCase(), raw[at + 1] ?? '']);
-          }
-          done({
-            status: response.statusCode ?? 0,
-            headers,
-            body: Buffer.concat(chunks).toString('utf8'),
-          });
-        });
-        response.on('error', fail);
-      },
-    );
-    request.on('timeout', () => request.destroy(new Error(`no answer from ${host} in 60 s`)));
-    request.on('error', fail);
-    request.end();
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', CADDY_GET], {
+    env: {
+      ...process.env,
+      CADDY_HOST: record.serverNames[0] ?? '',
+      CADDY_PORT: String(record.ports.https),
+      CADDY_PATH: path,
+    },
+    encoding: 'utf8',
+    timeout: 120_000,
+    windowsHide: true,
+  });
+  expect(result.status, `${result.stdout}${result.stderr}`).toBe(0);
+  const answer = JSON.parse(result.stdout) as { status: number; raw: string[]; body: string };
+  const headers: [string, string][] = [];
+  for (let at = 0; at + 1 < answer.raw.length; at += 2) {
+    headers.push([(answer.raw[at] ?? '').toLowerCase(), answer.raw[at + 1] ?? '']);
+  }
+  return { status: answer.status, headers, body: answer.body };
+}
+
+/**
+ * A plain-http request to Rampart on loopback, on a connection of its own: a pooled one would
+ * outlive the restarts the checks after it make. Its status and Location header.
+ */
+function plainHttp(url: string, method: 'GET' | 'HEAD') {
+  return new Promise<{ status: number; location: string | undefined }>((done, fail) => {
+    const sent = httpRequest(url, { method, agent: false, timeout: 60_000 }, (response) => {
+      response.resume();
+      response.on('end', () => {
+        done({ status: response.statusCode ?? 0, location: response.headers.location });
+      });
+    });
+    sent.on('timeout', () => sent.destroy(new Error(`no answer from ${url} in 60 s`)));
+    sent.on('error', fail);
+    sent.end();
   });
 }
 
@@ -2100,6 +2124,14 @@ describe('Setup.exe on a CI runner', () => {
     return;
   }
   const logDir = mkdtempSync(join(tmpdir(), 'rampart-setup-logs-'));
+  /** What listens on port 80 before any check installs anything: the runner's own, if any. */
+  let portEightyBefore: string[] = [];
+  beforeAll(() => {
+    portEightyBefore = sockets()
+      .filter(({ port }) => port === 80)
+      .map((socket) => `${socket.protocol} ${socket.local}:80 pid ${String(socket.pid)}`)
+      .sort();
+  });
   // Version 2 is the one these checks install; version 1, an older one, is refused over it.
   const RELEASE = 'Rampart-Setup-2';
   const OLDER = 'Rampart-Setup-1';
@@ -2318,7 +2350,7 @@ describe('Setup.exe on a CI runner', () => {
     const paths = new Map(processes().map(({ pid, path }) => [pid, path.toLowerCase()]));
     const programOf = (socket: Socket) => paths.get(socket.pid) ?? `(pid ${String(socket.pid)})`;
     const shown = (socket: Socket) =>
-      `${socket.protocol} ${socket.local}:${String(socket.port)} ${programOf(socket)}`;
+      `${socket.protocol} ${socket.local}:${String(socket.port)} ${programOf(socket) || `pid ${String(socket.pid)}`}`;
     const all = sockets();
     // Every socket of a process run from the program folder, TCP and UDP, IPv4 and IPv6.
     const ours = all.filter((socket) =>
@@ -2341,7 +2373,15 @@ describe('Setup.exe on a CI runner', () => {
     expect(
       all.filter((socket) => socket.protocol === 'UDP' && socket.port === https).map(shown),
     ).toEqual([]);
-    expect(all.filter((socket) => socket.port === 80).map(shown)).toEqual([]);
+    // Port 80: nothing of Rampart's, and nothing that wasn't there before any install. (Windows
+    // itself, pid 4, can hold it for http.sys on a runner, as it can on a shop's PC.)
+    expect(ours.filter((socket) => socket.port === 80).map(shown)).toEqual([]);
+    expect(
+      all
+        .filter(({ port }) => port === 80)
+        .map((socket) => `${socket.protocol} ${socket.local}:80 pid ${String(socket.pid)}`)
+        .sort(),
+    ).toEqual(portEightyBefore);
     // Rampart and its database are there, on loopback.
     const listening = (program: string) =>
       ours
@@ -2432,21 +2472,16 @@ describe('Setup.exe on a CI runner', () => {
       const plain = `http://127.0.0.1:${String(record.ports.app)}`;
 
       // A page over plain http on the app port is sent to the https address, path and query kept.
-      for (const method of ['GET', 'HEAD']) {
-        const answer = await fetch(`${plain}/status?from=plain`, {
-          method,
-          redirect: 'manual',
-          signal: AbortSignal.timeout(60_000),
-        });
+      for (const method of ['GET', 'HEAD'] as const) {
+        const answer = await plainHttp(`${plain}/status?from=plain`, method);
         expect(answer.status, method).toBe(308);
-        expect(answer.headers.get('location'), method).toBe(`${address}/status?from=plain`);
+        expect(answer.location, method).toBe(`${address}/status?from=plain`);
       }
       // The api on loopback still answers over plain http, for Setup and the restore task.
-      const health = await fetch(`${plain}/api/health`, { signal: AbortSignal.timeout(60_000) });
-      expect(health.status).toBe(200);
+      expect((await plainHttp(`${plain}/api/health`, 'GET')).status).toBe(200);
 
       // Through Caddy the page answers, each of the app's headers once, and nothing names Caddy.
-      const page = await viaCaddy('/status');
+      const page = viaCaddy('/status');
       expect(page.status, page.body).toBe(200);
       const appHeaders: Record<string, string> = {
         'content-security-policy':
@@ -2485,7 +2520,7 @@ describe('Setup.exe on a CI runner', () => {
             120_000,
           ),
         ).toBe('stopped');
-        const down = await viaCaddy('/status');
+        const down = viaCaddy('/status');
         expect(down.status, down.body.slice(0, 2_000)).toBe(502);
         expect(down.body).toBe(offline);
         const offlineHeaders: Record<string, string> = {
