@@ -37,6 +37,8 @@ export const SETUP_STEPS = [
   'ports',
   'configure',
   'register',
+  // The restore task (sprint backup-update), once Rampart's account exists.
+  'task',
   'acl',
   'init',
   'postgres',

@@ -6,8 +6,8 @@
 // The restore task (`\Rampart\Rampart restore`, tasks.ts) runs it as SYSTEM once the backup
 // engine has unpacked a backup into `<dataDir>\restore\staged\`: `staged.json`, `database.dump`
 // (a pg_dump custom archive), `files\<2 hex>\<sha256>` and `key\` (`rampart-secret.key`, and
-// `backup-lock.json` or `backup-password` when the backup was opened with the words or the
-// password). It puts that backup in place of Rampart's data, in the contract's ten steps:
+// `backup-lock.json` when the backup was opened with the words, or `backup-password` with its
+// `backup-lock.json` when it was opened with the password). It puts that backup in place of Rampart's data, in the contract's ten steps:
 //
 //   1. check staged.json, the dump and every file's name against its SHA-256, or refuse;
 //   2. refuse a backup whose data is newer than this build's migrations;
@@ -507,6 +507,12 @@ function checkStaged(dataDir: string): Staged {
       throw new Refusal(DAMAGED, [`${path} is empty or too big`]);
     }
     keys.push({ name, rights, bytes: readFileSync(path) });
+  }
+  // The engine stages a backup password with the lock it opens (the backup's install, that
+  // password, no sheet). Without it, this computer's old lock would stay, locking every later
+  // backup with a password that is no longer here.
+  if (names.includes('backup-password') && !names.includes('backup-lock.json')) {
+    throw new Refusal(DAMAGED, [`${win32.join(keyDir, 'backup-password')} has no lock beside it`]);
   }
   return { dir, record, dump, files, keys };
 }

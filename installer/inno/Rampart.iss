@@ -8,11 +8,20 @@
 ; account. Its steps are the Node scripts in installer/setup/, run by the folder's own node.exe in
 ; the order of sprint installer's contract ("The Setup.exe flow"), while Inno expands the DataDir
 ; [Registry] entry's key, after every file, so a failure rolls Setup back:
-;  - a failed first install removes the services, the firewall rule and the root it added, and
-;    keeps the data folder, so a retry succeeds;
-;  - a failed Repair (the same version again) starts every service that was running before.
-; Another installed version stops Setup before anything changes. Uninstall removes the services,
-; the rule and the root, and keeps the data folder and HKLM\SOFTWARE\Rampart\DataDir.
+;  - a failed first install removes the services, the restore task, the firewall rule and the
+;    root it added, and keeps the data folder, so a retry succeeds;
+;  - a failed Repair (the same version again) starts every service that was running before;
+;  - a failed update (sprint backup-update, contract "Updates") stops Rampart, and once Setup
+;    ends, the previous version's own setup\update.ts recover puts that version and its data
+;    back from the copies prepare kept (Rampart-previous beside the program folder, and a copy
+;    of the data), never trusting Inno's own file rollback.
+; An older installed version is updated: the installed version's update.ts prepare backs up and
+; keeps those copies before any file is replaced, and the new version's update.ts finish is the
+; last step. An update that stopped part way is put back before anything else. A newer installed
+; version, or one too old to have update.ts, stops Setup before anything changes. Uninstall
+; removes the services, the task, the rule, the root and Rampart-previous, and keeps the data
+; folder and HKLM\SOFTWARE\Rampart\DataDir unless "Also delete my data" is ticked
+; (/DELETEDATA=yes when silent). It never deletes the backups in the backup place.
 ;
 ; The pages are plain: welcome, working, then finish with Rampart's address. No word from
 ; PLAIN_WORDS_BANNED (apps/api/src/contract/ops.ts) is on them; tests/repo/installer-setup.test.ts
@@ -86,6 +95,14 @@ SetupAborted=Setup didn't finish. Your data is safe.%n%nRestart the computer, th
 [CustomMessages]
 RepairWelcome=Rampart is already on this computer. Setup will repair it and keep all of your data.%n%nIt takes a few minutes, and Rampart is closed while it runs.
 OtherVersion=Rampart %1 is already on this computer, and this Setup is for Rampart %2. Setup changed nothing.%n%nAsk your IT helper about moving to another version.
+UpdateWelcome=Setup will update Rampart %1 to Rampart %2 and keep all of your data.%n%nIt saves a backup first. If the update doesn't finish, Setup puts Rampart and your data back as they were. It takes a few minutes, and Rampart is closed while it runs.
+TooOld=Rampart %1 on this computer is too old to update this way, so Setup changed nothing.%n%nAsk your IT helper how to move to Rampart %2.
+RemoveTitle=Remove Rampart
+RemoveText=Rampart will be removed from this computer.%n%nYour backups stay where Rampart saved them: removing Rampart never deletes them.
+DeleteData=Also delete my data
+DeleteDataNote=This deletes everything Rampart keeps on this computer. Only a backup can bring it back.
+RemoveButton=Remove
+CancelButton=Cancel
 CloseFailed=Setup couldn't close Rampart to repair it. Restart the computer, then run Setup again.
 StepFailed=Setup couldn't finish. Restart the computer, then run Setup again. If it happens again, ask your IT helper.
 ToolFailed=Setup couldn't finish (code %1). Restart the computer, then run Setup again. If it happens again, ask your IT helper.
@@ -157,6 +174,14 @@ var
   RestartLater: Boolean;
   { SetUpRampart has run the steps: Inno may expand the key it returns more than once. }
   StepsRan: Boolean;
+  { An older version is installed: this run updates it. }
+  IsUpdate: Boolean;
+  { The installed version, and its program folder, from its uninstall entry. }
+  InstalledVersion, InstalledApp: String;
+  { update.ts prepare has run; until finish has too, Setup's end puts the previous version back. }
+  UpdatePrepared, UpdateFinished: Boolean;
+  { Uninstall's "Also delete my data". }
+  DeleteData: Boolean;
 
 { The data folder: the one recorded by an earlier install, or else this build's default. }
 function DataDir(Param: String): String;
@@ -236,21 +261,21 @@ begin
 end;
 
 {
-  Runs one of Setup's steps, the program folder's node\node.exe on setup\<FileName> <Args>,
+  Runs one of Setup's steps from a program folder, its node\node.exe on setup\<FileName> <Args>,
   hidden, and waits. Its output goes to Setup's log (a step never prints a secret) and its stdout lines to
   Lines. True when it exits 0; otherwise Plain is the step's own plain words for the shop, from
   its first line: rampart-setup <file> <command>: <plain words>.
 }
-function RunNode(const FileName, Args: String; var Lines: TArrayOfString; var Plain: String): Boolean;
+function RunNodeIn(const Folder, FileName, Args: String; var Lines: TArrayOfString; var Plain: String): Boolean;
 var
   Code, I: Integer;
   Output: TExecOutput;
   Line: String;
 begin
   Plain := CustomMessage('StepFailed');
-  Log('Running ' + FileName + ' ' + Args);
-  if not ExecAndCaptureOutput(ExpandConstant('{app}\node\node.exe'),
-    Quoted(ExpandConstant('{app}\setup\') + FileName) + ' ' + Args, AppDir, SW_HIDE,
+  Log('Running ' + FileName + ' ' + Args + ' from ' + Folder);
+  if not ExecAndCaptureOutput(Folder + '\node\node.exe',
+    Quoted(Folder + '\setup\' + FileName) + ' ' + Args, Folder, SW_HIDE,
     ewWaitUntilTerminated, Code, Output) then
   begin
     Log(Format('%s could not be started: %s', [FileName, SysErrorMessage(Code)]));
@@ -275,6 +300,12 @@ begin
         Break;
       end;
     end;
+end;
+
+{ One of Setup's steps from this program folder. }
+function RunNode(const FileName, Args: String; var Lines: TArrayOfString; var Plain: String): Boolean;
+begin
+  Result := RunNodeIn(AppDir, FileName, Args, Lines, Plain);
 end;
 
 { A step that must work: its stdout lines, or it fails Setup with the step's plain words. }
@@ -560,6 +591,8 @@ begin
   RegisterService('RampartPostgres');
   RegisterService('Rampart');
   RegisterService('RampartCaddy');
+  BeginStep('task');
+  RunStep('tasks.ts', 'register' + DataDirArg + ' --app-dir ' + Quoted(AppDir));
 
   ShowStatus('StatusData');
   BeginStep('acl');
@@ -635,16 +668,20 @@ begin
   DeleteFile(ExpandConstant('{autodesktop}\Rampart.url'));
 end;
 
-{ A failed first install: the services it registered, the rule and the root go; the data stays. }
+{
+  A failed first install: the services it registered, the task, the rule and the root go; the
+  data stays.
+}
 procedure UndoFirstInstall;
 var
   I: Integer;
 begin
-  Log('Undoing the first install: its services, its firewall rule and its root');
+  Log('Undoing the first install: its services, its task, its firewall rule and its root');
   DeleteShortcuts;
   for I := ServiceCount - 1 downto 0 do
     if Registered[I] then
       RemoveService(ServiceId(I));
+  RunStepQuietly('tasks.ts', 'unregister');
   RunStepQuietly('firewall.ts', 'remove' + DataDirArg);
   RunStepQuietly('https.ts', 'untrust' + DataDirArg);
   { The service files configure rendered: Setup didn't install them, so its rollback wouldn't. }
@@ -652,12 +689,85 @@ begin
     DeleteFile(AppDir + '\services\' + ServiceId(I) + '.xml');
 end;
 
+{ Where an update keeps the previous version: Rampart-previous, beside the program folder App. }
+function PreviousDirOf(const App: String): String;
+begin
+  Result := ExtractFileDir(RemoveBackslashUnlessRoot(App)) + '\Rampart-previous';
+end;
+
+{
+  The data folder's update record (update.ts writes update\update.json), or '' when there is
+  none. One that is there but can't be read is a record no Setup can trust: it reads as '?'.
+}
+function UpdateRecord: String;
+var
+  Path: String;
+  Raw: AnsiString;
+begin
+  Result := '';
+  Path := DataDir('') + '\update\update.json';
+  if not FileExists(Path) then
+    Exit;
+  if LoadStringFromFile(Path, Raw) then
+    Result := String(Raw)
+  else
+    Result := '?';
+end;
+
+{ An update stopped before it was done or put back: the next Setup recovers it first. }
+function UpdateUnfinished: Boolean;
+var
+  Text: String;
+begin
+  Text := UpdateRecord;
+  Result :=(Text <> '') and (Pos('"state": "done"', Text) = 0) and (Pos('"state": "rolled-back"', Text) = 0);
+end;
+
+{
+  update.ts recover for the program folder App: Rampart and its data put back as they were
+  before the update. It runs from the previous version kept beside App once the update kept it
+  whole, and from App itself while it hadn't (the files were never replaced then). False, with the
+  step's plain words in Plain, when it couldn't.
+}
+function RecoverUpdate(const App: String; var Plain: String): Boolean;
+var
+  Lines: TArrayOfString;
+  Folder: String;
+begin
+  Folder := PreviousDirOf(App);
+  if (Pos('"previousDir": null', UpdateRecord) > 0) or not FileExists(Folder + '\setup\update.ts') then
+    Folder := App;
+  Log('Putting the version of Rampart from before the update back, from ' + Folder);
+  Result := RunNodeIn(Folder, 'update.ts', 'recover' + DataDirArg + ' --app-dir ' + Quoted(App), Lines, Plain);
+end;
+
+{ An update's last step, the new version's update.ts finish: the copy goes, and it is recorded. }
+procedure FinishUpdate;
+begin
+  Log('Step: finish');
+  RunStep('update.ts', 'finish' + DataDirArg + ' --app-dir ' + Quoted(AppDir));
+  UpdateFinished := True;
+end;
+
+{
+  A failed update: Rampart stops, dependents first, so Inno's file rollback and then recover find
+  nothing held open. Nothing is started again here: recover does that once it has put the
+  previous version back (DeinitializeSetup).
+}
+procedure StopForRecover;
+begin
+  Log('The update failed: stopping Rampart, for the previous version to be put back');
+  StopService('RampartCaddy');
+  StopService('Rampart');
+  StopService('RampartPostgres');
+end;
+
 {
   The DataDir [Registry] entry's key, SOFTWARE\Rampart. Expanding it the first time runs Setup's
-  steps, then writes the shortcuts, with every file already in place. A failure undoes this run's
-  changes and tells the shop once, in the step's own plain words. Then Abort, Inno's silent
-  exception, reaches its install loop, which rolls the files back without a second message
-  (Setup's exit code is then 5).
+  steps, then writes the shortcuts, then on an update finishes it, with every file already in
+  place. A failure undoes this run's changes (an update's are undone once Setup ends) and tells
+  the shop once, in the step's own plain words. Then Abort, Inno's silent exception, reaches its
+  install loop, which rolls the files back without a second message (Setup's exit code is then 5).
 }
 function SetUpRampart(Param: String): String;
 var
@@ -669,10 +779,14 @@ begin
     try
       RunSteps;
       CreateShortcuts;
+      if IsUpdate then
+        FinishUpdate;
     except
       Failure := GetExceptionMessage;
       Log('Setup failed: ' + Failure);
-      if IsRepair then
+      if IsUpdate then
+        StopForRecover
+      else if IsRepair then
         RestartStopped
       else
         UndoFirstInstall;
@@ -683,20 +797,113 @@ begin
   Result := RampartKey;
 end;
 
-{ Before anything changes: another installed version stops Setup; the same one is a Repair. }
+{ Numbers joined by single dots, as Setup's versions are (build-setup.ts --version). }
+function IsVersion(const S: String): Boolean;
+var
+  I: Integer;
+begin
+  Result := (S <> '') and (S[1] <> '.') and (S[Length(S)] <> '.');
+  if not Result then
+    Exit;
+  { S[1] is a digit, so a dot always has a character before it. }
+  for I := 1 to Length(S) do
+    if S[I] = '.' then
+    begin
+      if S[I - 1] = '.' then
+        Result := False;
+    end
+    else if (S[I] < '0') or (S[I] > '9') then
+      Result := False;
+end;
+
+{ The number in version S at P, moving P past it and its dot; 0 once S has no more. }
+function NextVersionPart(const S: String; var P: Integer): Integer;
+var
+  Digits: String;
+begin
+  Digits := '';
+  while (P <= Length(S)) and (S[P] >= '0') and (S[P] <= '9') do
+  begin
+    Digits := Digits + S[P];
+    P := P + 1;
+  end;
+  if (P <= Length(S)) and (S[P] = '.') then
+    P := P + 1;
+  Result := StrToIntDef(Digits, 0);
+end;
+
+{ Below zero when version A is older than B, zero when the same, above zero when newer. }
+function CompareVersions(const A, B: String): Integer;
+var
+  I, PA, PB, NA, NB: Integer;
+begin
+  Result := 0;
+  PA := 1;
+  PB := 1;
+  for I := 1 to 4 do
+  begin
+    NA := NextVersionPart(A, PA);
+    NB := NextVersionPart(B, PB);
+    if NA <> NB then
+    begin
+      if NA < NB then
+        Result := -1
+      else
+        Result := 1;
+      Exit;
+    end;
+  end;
+end;
+
+{
+  Before anything changes: an update that stopped part way is put back first, and Setup stops in
+  its words if it can't be. Then the installed version decides: none is a first install, the same
+  one is a Repair, an older one is an update (it needs its own setup\update.ts, or it is too old
+  to update this way), and a newer one stops Setup. Each refusal changes nothing.
+}
 function InitializeSetup: Boolean;
 var
-  Installed: String;
+  Installed, Plain: String;
 begin
   Result := True;
+  if RegQueryStringValue(HKLM64, UninstallKey, 'Inno Setup: App Path', InstalledApp) then
+    InstalledApp := RemoveBackslashUnlessRoot(Trim(InstalledApp))
+  else
+    InstalledApp := '';
+  if UpdateUnfinished then
+  begin
+    Log('An earlier update of Rampart did not finish: putting it back before anything else');
+    Plain := CustomMessage('StepFailed');
+    if (InstalledApp = '') or not RecoverUpdate(InstalledApp, Plain) then
+    begin
+      SuppressibleMsgBox(Plain, mbCriticalError, MB_OK, IDOK);
+      Result := False;
+      Exit;
+    end;
+  end;
   if not RegKeyExists(HKLM64, UninstallKey) then
     Exit;
   if not RegQueryStringValue(HKLM64, UninstallKey, 'DisplayVersion', Installed) then
     Installed := '';
+  InstalledVersion := Installed;
   if Installed = '{#AppVersion}' then
   begin
     IsRepair := True;
     Log('Rampart {#AppVersion} is installed: this Setup repairs it');
+    Exit;
+  end;
+  if IsVersion(Installed) and (CompareVersions(Installed, '{#AppVersion}') < 0) then
+  begin
+    if FileExists(InstalledApp + '\setup\update.ts') then
+    begin
+      IsUpdate := True;
+      Log(Format('Rampart %s is installed: this Setup updates it to {#AppVersion}', [Installed]));
+      Exit;
+    end;
+    Log(Format('Rampart %s is installed, with no update.ts in %s: changing nothing', [Installed, InstalledApp]));
+    SuppressibleMsgBox(FmtMessage(CustomMessage('TooOld'), [Installed, '{#AppVersion}']),
+      mbCriticalError, MB_OK, IDOK);
+    Result := False;
     Exit;
   end;
   Log(Format('Rampart %s is installed, and this Setup is {#AppVersion}: changing nothing', [Installed]));
@@ -706,16 +913,40 @@ begin
 end;
 
 {
-  Before any file is replaced: every service is stopped, dependents first, so no file is held
-  open and Rampart's own ports are free when ports pick looks at them. What was running is
-  recorded, so a failed Repair can start it again.
+  Setup's end: an update prepared but never finished (a failed step, a cancel) is put back by
+  update.ts recover, after Inno's own rollback, which it never trusts.
+}
+procedure DeinitializeSetup;
+var
+  Plain: String;
+begin
+  if UpdatePrepared and not UpdateFinished then
+    if not RecoverUpdate(InstalledApp, Plain) then
+      SuppressibleMsgBox(Plain, mbCriticalError, MB_OK, IDOK);
+end;
+
+{
+  Before any file is replaced. An update: the installed version's own update.ts prepare stops
+  Rampart, backs up, and keeps a copy of the data and of the program folder; when it fails it
+  has changed nothing, and its words are Setup's answer. Otherwise every service is stopped,
+  dependents first, so no file is held open and Rampart's own ports are free when ports pick
+  looks at them. What was running is recorded, so a failed Repair can start it again.
 }
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   I: Integer;
-  State: String;
+  State, Plain: String;
+  Lines: TArrayOfString;
 begin
   Result := '';
+  if IsUpdate then
+  begin
+    if RunNode('update.ts', 'prepare --to {#AppVersion}' + DataDirArg + ' --app-dir ' + Quoted(AppDir), Lines, Plain) then
+      UpdatePrepared := True
+    else
+      Result := Plain;
+    Exit;
+  end;
   for I := 0 to ServiceCount - 1 do
   begin
     State := ServiceState(ServiceId(I));
@@ -733,6 +964,8 @@ procedure CurPageChanged(CurPageID: Integer);
 begin
   if (CurPageID = wpWelcome) and IsRepair then
     WizardForm.WelcomeLabel2.Caption := CustomMessage('RepairWelcome')
+  else if (CurPageID = wpWelcome) and IsUpdate then
+    WizardForm.WelcomeLabel2.Caption := FmtMessage(CustomMessage('UpdateWelcome'), [InstalledVersion, '{#AppVersion}'])
   else if (CurPageID = wpFinished) and (Address <> '') then
     WizardForm.FinishedLabel.Caption := FmtMessage(CustomMessage('FinishedText'), [Address]);
 end;
@@ -758,7 +991,143 @@ begin
     SuppressibleMsgBox(Plain, mbError, MB_OK, IDOK);
 end;
 
-{ Before the files go: the services are stopped and removed, then the rule and the root. }
+{ A /NAME=value on the command line, or '' when it isn't there. }
+function CommandLineValue(const Name: String): String;
+var
+  I: Integer;
+  Prefix: String;
+begin
+  Result := '';
+  Prefix := '/' + Name + '=';
+  for I := 1 to ParamCount do
+    if CompareText(Copy(ParamStr(I), 1, Length(Prefix)), Prefix) = 0 then
+      Result := Copy(ParamStr(I), Length(Prefix) + 1, Length(ParamStr(I)));
+end;
+
+{
+  Uninstall's one question, before anything is removed: "Also delete my data", unticked. Remove
+  goes on; Cancel (or closing it) stops the uninstall and changes nothing.
+}
+function AskDeleteData: Boolean;
+var
+  Form: TSetupForm;
+  Text, Note: TNewStaticText;
+  Box: TNewCheckBox;
+  Remove, Cancel: TNewButton;
+begin
+  { The form keeps its height: nothing in it grows. It centers itself on the screen. }
+  Form := CreateCustomForm(ScaleX(440), ScaleY(220), False, True);
+  try
+    Form.Caption := CustomMessage('RemoveTitle');
+
+    Text := TNewStaticText.Create(Form);
+    Text.Parent := Form;
+    Text.AutoSize := False;
+    Text.WordWrap := True;
+    Text.Left := ScaleX(16);
+    Text.Top := ScaleY(16);
+    Text.Width := Form.ClientWidth - ScaleX(32);
+    Text.Height := ScaleY(72);
+    Text.Caption := CustomMessage('RemoveText');
+
+    Box := TNewCheckBox.Create(Form);
+    Box.Parent := Form;
+    Box.Left := ScaleX(16);
+    Box.Top := ScaleY(96);
+    Box.Width := Form.ClientWidth - ScaleX(32);
+    Box.Height := ScaleY(20);
+    Box.Caption := CustomMessage('DeleteData');
+    Box.Checked := False;
+
+    Note := TNewStaticText.Create(Form);
+    Note.Parent := Form;
+    Note.AutoSize := False;
+    Note.WordWrap := True;
+    Note.Left := ScaleX(36);
+    Note.Top := ScaleY(120);
+    Note.Width := Form.ClientWidth - ScaleX(52);
+    Note.Height := ScaleY(40);
+    Note.Caption := CustomMessage('DeleteDataNote');
+
+    Cancel := TNewButton.Create(Form);
+    Cancel.Parent := Form;
+    Cancel.Width := ScaleX(88);
+    Cancel.Height := ScaleY(26);
+    Cancel.Left := Form.ClientWidth - ScaleX(16) - Cancel.Width;
+    Cancel.Top := Form.ClientHeight - ScaleY(16) - Cancel.Height;
+    Cancel.Caption := CustomMessage('CancelButton');
+    Cancel.ModalResult := mrCancel;
+    Cancel.Cancel := True;
+
+    Remove := TNewButton.Create(Form);
+    Remove.Parent := Form;
+    Remove.Width := ScaleX(88);
+    Remove.Height := ScaleY(26);
+    Remove.Left := Cancel.Left - ScaleX(8) - Remove.Width;
+    Remove.Top := Cancel.Top;
+    Remove.Caption := CustomMessage('RemoveButton');
+    Remove.ModalResult := mrOk;
+    Remove.Default := True;
+
+    Form.ActiveControl := Remove;
+    Result := Form.ShowModal = mrOk;
+    DeleteData := Result and Box.Checked;
+  finally
+    Form.Free;
+  end;
+end;
+
+{ Before uninstall: whether "Also delete my data" is ticked. Silent, /DELETEDATA=yes ticks it. }
+function InitializeUninstall: Boolean;
+begin
+  Result := True;
+  if UninstallSilent then
+    DeleteData := CompareText(CommandLineValue('DELETEDATA'), 'yes') = 0
+  else
+    Result := AskDeleteData;
+  if DeleteData then
+    Log('Uninstall deletes Rampart''s data folder too')
+  else
+    Log('Uninstall keeps Rampart''s data folder');
+  Log('Backups in the backup place are never deleted');
+end;
+
+{ The previous version an update kept beside the program folder (Rampart-previous). }
+procedure RemovePreviousVersion;
+var
+  Previous: String;
+begin
+  Previous := PreviousDirOf(AppDir);
+  if not DirExists(Previous) then
+    Exit;
+  Log('Removing ' + Previous);
+  if not DelTree(Previous, True, True, True) then
+    Log(Previous + ' could not be removed');
+end;
+
+{
+  "Also delete my data": data-folder.ts remove deletes exactly the recorded data folder, then its
+  record goes. When it can't, the shop is told in its words, and the record stays for a retry.
+}
+procedure DeleteDataFolder;
+var
+  Lines: TArrayOfString;
+  Plain: String;
+begin
+  if RunNode('data-folder.ts', 'remove' + DataDirArg, Lines, Plain) then
+  begin
+    if not RegDeleteValue(HKLM64, RampartKey, 'DataDir') then
+      Log('The DataDir value could not be deleted');
+    RegDeleteKeyIfEmpty(HKLM64, RampartKey);
+  end
+  else
+    SuppressibleMsgBox(Plain, mbError, MB_OK, IDOK);
+end;
+
+{
+  Before the files go: the services are stopped and removed, then the task, the rule, the root
+  and the previous version an update kept, then, when asked, the data folder.
+}
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   I: Integer;
@@ -767,6 +1136,10 @@ begin
     Exit;
   for I := ServiceCount - 1 downto 0 do
     RemoveService(ServiceId(I));
+  UninstallStep('tasks.ts', 'unregister');
   UninstallStep('firewall.ts', 'remove' + DataDirArg);
   UninstallStep('https.ts', 'untrust' + DataDirArg);
+  RemovePreviousVersion;
+  if DeleteData then
+    DeleteDataFolder;
 end;

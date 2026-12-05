@@ -44,16 +44,20 @@ Setup needs an administrator and x64 Windows 10 1809 (build 17763) or later. Its
 - **The data folder:** a first install uses `C:\ProgramData\Rampart` (`{commonappdata}\Rampart`). It records the folder as `HKLM\SOFTWARE\Rampart\DataDir`, and every later Setup uses the recorded folder, whatever its own default is.
 - **The steps** run while Inno expands the `DataDir` `[Registry]` entry's key (`{code:SetUpRampart}`), after every file, so a failure rolls Setup back. Inno 6 swallows a failure in any `BeforeInstall`, `AfterInstall` or `Check` function and goes on installing, so the steps can't run from one. A failure shows the step's own plain words once, then Setup rolls back and exits with code 5:
   1. `vcredist ensure`, `install-file write`, `ports pick`, then `services configure` (the service files and the address).
-  2. The three services are registered, so their virtual accounts exist.
+  2. The three services are registered, so their virtual accounts exist, then `tasks register` adds the restore task (`\Rampart\Rampart restore`: SYSTEM runs `setup\restore.ts apply` when Rampart's own account starts it, and never on a schedule).
   3. `data-folder acl` and `database init`.
   4. RampartPostgres starts, then `database provision` and `database migrate`.
   5. Rampart starts, and Setup waits for its health on loopback.
   6. `https caddyfile`, RampartCaddy starts, then `https trust`.
   7. `firewall allow`, then Setup waits for `https://<first name>:<port>/api/health`, trusting the system store alone.
   8. Setup writes the Start menu and desktop shortcut "Rampart" (`Rampart.url`), which open the address.
-- **Another installed version:** Setup stops before anything changes and says so. The same version is a **Repair**: Setup stops RampartCaddy, Rampart and RampartPostgres before it replaces any file, so the ports Rampart's own services held are free and kept, then runs every step again. Once the cluster exists, its Postgres port never changes: if `ports pick` moved it, `configure` puts the cluster's port back in `install.json` and Setup stops.
+  9. On an update, `update.ts finish`.
+- **An older installed version** that has `setup\update.ts` is an **update**: the welcome page says Setup keeps the data and saves a backup first. Before it replaces any file, the installed version's own `update.ts prepare --to <version>` stops Rampart, makes a backup (none when backups aren't set up yet), copies the database to `rampart_before_update` and the program folder to `Rampart-previous` beside it. Then every step runs, and `update.ts finish` drops the copy. `Rampart-previous` stays until the next update.
+- **A failed update:** Setup stops Rampart, rolls back its own file changes and exits with code 5, then runs `Rampart-previous\setup\update.ts recover`, which puts the previous program folder, database and settings back and starts Rampart again. The Updates tile then says the update didn't work and Rampart went back.
+- **An unfinished update** (Setup or the PC stopped halfway): the next Setup, of any version, runs `recover` first, before it compares versions, so the previous version is back before anything else changes.
+- **Another installed version** (newer, or too old to have `update.ts`): Setup stops before anything changes and says so. The same version is a **Repair**: Setup stops RampartCaddy, Rampart and RampartPostgres before it replaces any file, so the ports Rampart's own services held are free and kept, then runs every step again. Once the cluster exists, its Postgres port never changes: if `ports pick` moved it, `configure` puts the cluster's port back in `install.json` and Setup stops.
 - **On failure:** a failed first install removes the services, the firewall rule and the root it added, and keeps the data folder, so a retry succeeds. A failed Repair starts every service that was running before.
-- **Uninstall:** stops and removes the three services, then removes the firewall rule and the root. It removes the program folder and the shortcuts, and keeps the data folder and the `DataDir` value, so a reinstall finds the data again.
+- **Uninstall:** asks first, with "Also delete my data" unticked. It stops and removes the three services and the restore task, then removes the firewall rule, the root and `Rampart-previous`. It removes the program folder and the shortcuts, and keeps the data folder and the `DataDir` value, so a reinstall finds the data again. With "Also delete my data" ticked (`/DELETEDATA=yes` when silent), `data-folder remove` deletes the data folder and Setup deletes `DataDir`. Backups are never deleted: they are outside the data folder.
 
 ### The services
 
@@ -72,14 +76,18 @@ The `package` job in `.github/workflows/pod-ci.yml` runs on `windows-latest`, wi
 1. Build the repo, then restore `installer/.cache` keyed on `components.json`.
 2. Run `fetch.ts`, then `assemble.ts`.
 3. Run `tests/repo/installer-folder.test.ts` and every `tests/repo/setup-*.test.ts` on the folder.
-4. Install Inno Setup, and build Setup.exe at versions 1 and 2, and version 1's two fail-at builds (`health` and `acl`).
-5. Run `tests/repo/installer-setup.test.ts` with `RAMPART_SETUP_DIR`. On the runner it fails a first install and retries it, fails a Repair, checks the services, HTTPS, the firewall rule, the trusted root, the listeners, `install.json` and the ACLs, kills the database and Rampart's node process, repairs over a running install (twice, once with the app's password file deleted), refuses version 2, and uninstalls and reinstalls.
+4. Install Inno Setup, and build Setup.exe at versions 1 and 2, and version 2's two fail-at builds (`health` and `acl`).
+5. Run `tests/repo/installer-setup.test.ts` with `RAMPART_SETUP_DIR`. On the runner it installs version 2: it fails a first install and retries it, fails a Repair, checks the services, the restore task, HTTPS, the firewall rule, the trusted root, the listeners, `install.json` and the ACLs, kills the database and Rampart's node process, repairs over a running install (twice, once with the app's password file deleted), refuses version 1 over it, and uninstalls and reinstalls.
 6. Upload the release Setup.exe files and their `.sha256`, kept for 7 days.
+
+The `backup-update` job runs beside it on its own `windows-latest` runner, within 60 minutes. It builds the app folder and Setup.exe the same way, at versions 1 and 2 and version 2 failing at `rampart` (after migrate), then:
+
+1. `tests/repo/installer-update.test.ts`: version 1 with its backups set up through the api; a failed update to 2 put back (exit 5, the same rows and audit chain); an update stopped after `prepare` put back by the next Setup; then a good update that backs up first and keeps `Rampart-previous`.
+2. `tests/repo/installer-backup.test.ts`: a fresh version 1, the wizard's backup steps through the api with the place `D:\rampart-backups`, a first backup with no plain text in it, a new Recovery Sheet the old words no longer open, the restore test, then uninstall with "Also delete my data" and a restore onto a fresh install by the restore task, once with the sheet's words and once with the backup password.
+3. Upload each Setup's and uninstall's log, kept for 7 days.
 
 ## Not yet
 
 These belong to later sprints:
 
-- updates from one version to the next (backup-update's update runner); this Setup refuses any other installed version
-- uninstall's "also delete my data" (backup-update)
 - code signing, so SmartScreen doesn't warn about Setup.exe

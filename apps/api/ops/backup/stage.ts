@@ -43,7 +43,12 @@ import { openBackup } from './stream';
  *   key\rampart-secret.key
  *   key\backup-lock.json  with the words: the backup's sheet adopted, with this computer's
  *                         password slot, so the restored Rampart locks backups with both
- *   key\backup-password   with the password: it is adopted as this computer's
+ *   key\backup-password   with the password: it is adopted as this computer's, and
+ *   key\backup-lock.json  beside it: the backup's install, locked by that password, with no
+ *                         sheet, so this computer's old lock (another password's, another
+ *                         install's) never outlives the restore. The sheet's words were never
+ *                         typed here, so the shop makes a new sheet; the next backup, and the
+ *                         re-lock of the old ones, then use the restored password and that sheet.
  *
  * Each key file is made empty, locked to this account and Administrators, then written.
  */
@@ -192,6 +197,20 @@ export async function stageRestore(
       });
   }
   const password = secret.method === 'password' ? normalizeBackupPassword(secret.password) : null;
+  if (password !== null && slot.method === 'password') {
+    // The slot's own salt: the backup's install locked every backup with it, so this lock opens
+    // them all (a restore on this computer, the re-lock of each to the new sheet).
+    const passwordKek = (await deriveSlotKey(password, slot.kdf)).toString('hex');
+    job.secrets.push(passwordKek);
+    adopt = () =>
+      lockFileSchema.parse({
+        schema: 1,
+        installId: header.fixed.installId,
+        password: { id: slot.id, kdf: slot.kdf, kek: passwordKek },
+        sheet: null,
+        pending: null,
+      });
+  }
   stopIfAborted(job);
   await job.phase('unlocked');
 
