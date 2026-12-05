@@ -222,7 +222,34 @@ describe('the ops contract', () => {
       ],
       details: ['Version 1.0.0', 'Mode: installed', 'Data folder: C:\\ProgramData\\Rampart'],
     };
-    expect(statusResponseSchema.parse(status)).toEqual(status);
+    // A status without `restoreNotice` (an older api, or a fake) reads it as null.
+    expect(statusResponseSchema.parse(status)).toEqual({ ...status, restoreNotice: null });
+    const notice = {
+      outcome: 'rolled-back',
+      at: AT,
+      message:
+        'A restore was cut short before it finished, so Rampart put your data back as it was before the restore.',
+    };
+    for (const outcome of ['restored', 'rolled-back', 'refused']) {
+      const withNotice = { ...status, restoreNotice: { ...notice, outcome } };
+      expect(statusResponseSchema.parse(withNotice), outcome).toEqual(withNotice);
+    }
+    expect(statusResponseSchema.parse({ ...status, restoreNotice: null })).toEqual({
+      ...status,
+      restoreNotice: null,
+    });
+    for (const bad of [
+      { ...notice, outcome: 'half' },
+      { ...notice, at: 'yesterday' },
+      { ...notice, message: '' },
+      { outcome: 'restored', at: AT },
+      'A restore was cut short.',
+    ]) {
+      expect(
+        statusResponseSchema.safeParse({ ...status, restoreNotice: bad }).success,
+        JSON.stringify(bad),
+      ).toBe(false);
+    }
     expect(statusQuerySchema.parse({ fresh: 'true' })).toEqual({ fresh: true });
     expect(statusQuerySchema.parse({})).toEqual({ fresh: false });
     expect(statusQuerySchema.safeParse({ fresh: '1' }).success).toBe(false);
@@ -709,6 +736,31 @@ describe('the ops contract', () => {
       at: AT,
       resultAt: null,
     });
+  });
+
+  it('result.json may say a restore was cut short', () => {
+    const result = {
+      schema: 1,
+      outcome: 'restored',
+      backupId: BACKUP_ID,
+      at: AT,
+      message: 'Done.',
+    };
+    // Without the field, as every result before the journal: it parses, and stays without it.
+    expect(restoreResultFileSchema.parse(result)).toEqual(result);
+    expect('cutShort' in restoreResultFileSchema.parse(result)).toBe(false);
+    // With it, on each outcome a recovery writes.
+    for (const outcome of ['restored', 'rolled-back', 'refused']) {
+      const cut = { ...result, outcome, backupId: null, cutShort: true };
+      expect(restoreResultFileSchema.parse(cut), outcome).toEqual(cut);
+    }
+    // Any other value is refused: the restore task writes `true` or nothing.
+    for (const cutShort of [false, 'true', 1, null, {}]) {
+      expect(
+        restoreResultFileSchema.safeParse({ ...result, cutShort }).success,
+        JSON.stringify(cutShort),
+      ).toBe(false);
+    }
   });
 
   it('the status checks and actions for backups and updates', () => {

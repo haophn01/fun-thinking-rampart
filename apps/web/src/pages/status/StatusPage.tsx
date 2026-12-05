@@ -218,6 +218,13 @@ export function StatusPage() {
           {dismissFailed ? <Alert tone="error">{DISMISS_FAILED}</Alert> : null}
         </div>
       ) : null}
+      {status.restoreNotice !== null ? (
+        // How a restore that was cut short ended, in the restore task's words: calm, unless it
+        // couldn't tell what happened.
+        <Alert tone={status.restoreNotice.outcome === 'refused' ? 'error' : 'info'}>
+          <p>{status.restoreNotice.message}</p>
+        </Alert>
+      ) : null}
       <GaugeGrid label="Checks">
         {status.checks.map((check) => (
           <GaugeTile key={check.id} state={check.state} line={check.line} />

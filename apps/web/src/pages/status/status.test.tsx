@@ -16,6 +16,11 @@ import { StatusPage } from './StatusPage';
 
 vi.setConfig({ testTimeout: 15_000 });
 
+/** A status answer as an api or a fake sends it: `restoreNotice` may be left out. */
+type StatusFake = Omit<StatusResponse, 'restoreNotice'> & {
+  restoreNotice?: StatusResponse['restoreNotice'];
+};
+
 const DETAILS = ['Version 1.0.0', 'Mode: installed', 'Data folder: C:\\ProgramData\\Rampart'];
 
 const LINES: Record<StatusCheckId, string> = {
@@ -40,7 +45,7 @@ function checksWith(
   }));
 }
 
-const OK: StatusResponse = {
+const OK: StatusFake = {
   answer: { kind: 'ok' },
   checks: checksWith(),
   details: DETAILS,
@@ -75,7 +80,7 @@ const TODO_FOR: Record<StepsId, { check: StatusCheckId; title: string; text: str
   },
 };
 
-function todo(steps: StepsId): StatusResponse {
+function todo(steps: StepsId): StatusFake {
   const { check, title, text } = TODO_FOR[steps];
   return {
     answer: {
@@ -90,7 +95,7 @@ function todo(steps: StepsId): StatusResponse {
   };
 }
 
-function linkTodo(to: '/backups' | '/backups/recovery-sheet' | '/backups/check'): StatusResponse {
+function linkTodo(to: '/backups' | '/backups/recovery-sheet' | '/backups/check'): StatusFake {
   return {
     answer: {
       kind: 'todo',
@@ -151,11 +156,11 @@ interface Extras {
  * Answers `/api/session`, `/api/ops/status` (from a queue; the last answer repeats), the update
  * check and the dismissal. Returns the status paths asked and the writes made.
  */
-function stubStatus(...answers: (StatusResponse | 'fail')[]) {
+function stubStatus(...answers: (StatusFake | 'fail')[]) {
   return stubWith({}, ...answers);
 }
 
-function stubWith(extras: Extras, ...answers: (StatusResponse | 'fail')[]) {
+function stubWith(extras: Extras, ...answers: (StatusFake | 'fail')[]) {
   for (const answer of answers) {
     if (answer !== 'fail') expect(statusResponseSchema.safeParse(answer).success).toBe(true);
   }
@@ -341,7 +346,7 @@ describe('Status page', () => {
   });
 
   it('shows — in words for a check that could not run, and a plain failure with Retry', async () => {
-    const unknown: StatusResponse = {
+    const unknown: StatusFake = {
       ...OK,
       checks: checksWith({
         'disk-encrypted': { state: 'na', line: 'Couldn’t check the disk' },
@@ -415,6 +420,72 @@ describe('Status page', () => {
     renderStatus();
     await userEvent.click(await screen.findByRole('button', { name: 'Show me how' }));
     expect(screen.queryByRole('button', { name: 'OK, got it' })).not.toBeInTheDocument();
+  });
+
+  it('the status page says how a cut-short restore ended', async () => {
+    // The restore task's sentences (contract "The restore journal"), with the outcome each has.
+    const notices: { outcome: 'restored' | 'rolled-back' | 'refused'; message: string }[] = [
+      {
+        outcome: 'rolled-back',
+        message:
+          'A restore was cut short before it finished, so Rampart put your data back as it was before the restore.',
+      },
+      {
+        outcome: 'rolled-back',
+        message: 'A restore was cut short before it changed anything, so your data is as it was.',
+      },
+      {
+        outcome: 'restored',
+        message:
+          "A restore was cut short after the backup's data was in place, so Rampart finished it: you're using the backup made 2026-12-01.",
+      },
+      {
+        outcome: 'refused',
+        message:
+          "A restore was cut short, and Rampart couldn't tell how far it got, so it changed nothing more. Ask your IT helper before using Rampart.",
+      },
+    ];
+    for (const base of [OK, todo('network-private')]) {
+      for (const { outcome, message } of notices) {
+        const label = `${base.answer.kind} ${outcome}: ${message}`;
+        stubStatus({
+          ...base,
+          restoreNotice: { outcome, at: '2026-12-04T10:00:00.000Z', message },
+        });
+        const view = renderStatus();
+        const sentence = await screen.findByText(message);
+        // One sentence, in a look control that says it calmly, or as an alert when the task
+        // couldn't tell what happened.
+        const box = sentence.closest('[role]');
+        expect(box, label).not.toBeNull();
+        expect(box?.getAttribute('role'), label).toBe(outcome === 'refused' ? 'alert' : 'status');
+        expect(box?.textContent, label).toBe(message);
+        // Under the answer, above the tiles.
+        const answer = screen.getByRole('region', { name: /ALL OK|1 THING TO DO/ });
+        const tiles = screen.getByRole('list', { name: 'Checks' });
+        expect(
+          answer.compareDocumentPosition(sentence) & Node.DOCUMENT_POSITION_FOLLOWING,
+          label,
+        ).toBeTruthy();
+        expect(
+          sentence.compareDocumentPosition(tiles) & Node.DOCUMENT_POSITION_FOLLOWING,
+          label,
+        ).toBeTruthy();
+        expect(bannedWordsIn(mainText(view.container)), label).toEqual([]);
+        view.unmount();
+      }
+    }
+
+    // Nothing to say (null), or an answer without the field: no sentence, and no box for one.
+    for (const answer of [{ ...OK, restoreNotice: null }, OK]) {
+      stubStatus(answer);
+      const view = renderStatus();
+      await screen.findByRole('list', { name: 'Checks' });
+      expect(screen.queryByText(/cut short/)).not.toBeInTheDocument();
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      view.unmount();
+    }
   });
 
   it('no technical words on the main screens', async () => {
