@@ -237,11 +237,15 @@ Read-Part 'firewall rules' {
   }
 }
 
+# Each store opened read-only through .NET: the Cert: drive isn't there in every session.
 foreach ($store in @('Root', 'CA', 'My')) {
   Read-Part ('certificates in LocalMachine\' + $store) {
-    foreach ($certificate in Get-ChildItem -LiteralPath ('Cert:\LocalMachine\' + $store)) {
+    $opened = New-Object System.Security.Cryptography.X509Certificates.X509Store($store, 'LocalMachine')
+    $opened.Open('ReadOnly, OpenExistingOnly')
+    foreach ($certificate in @($opened.Certificates)) {
       Add-Entry 'certificate' ('LocalMachine\' + $store + ' ' + $certificate.Thumbprint) @($certificate.Subject, $certificate.Issuer) @()
     }
+    $opened.Close()
   }
 }
 

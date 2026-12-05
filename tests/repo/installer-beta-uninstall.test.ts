@@ -348,6 +348,8 @@ describe('the leftover scan', () => {
       expect(match[1], match[0]).toMatch(/, \$false$/);
     }
     expect(SCAN_SCRIPT).toContain("OpenBaseKey('LocalMachine', 'Registry64')");
+    expect(SCAN_SCRIPT).toContain("$opened.Open('ReadOnly, OpenExistingOnly')");
+    expect(SCAN_SCRIPT).not.toMatch(/ReadWrite|MaxAllowed|Get-ChildItem -LiteralPath \('Cert:/);
 
     if (process.platform !== 'win32') return;
     // On this Windows, run as CI's job runs it: every place is read, and only `--out` is written.
@@ -612,16 +614,25 @@ describe('Setup.exe uninstall on a CI runner', () => {
    * comparison, also written to the job's logs with the churn.
    */
   async function settle(expected: string[]): Promise<Comparison> {
-    const last = await waitFor(
-      () => compareSnapshots(baseline, takeSnapshot(), marks),
-      (comparison) => JSON.stringify(ids(comparison)) === JSON.stringify(expected),
+    const { comparison: last, problems } = await waitFor(
+      () => {
+        const after = takeSnapshot();
+        return { comparison: compareSnapshots(baseline, after, marks), problems: after.problems };
+      },
+      ({ comparison }) => JSON.stringify(ids(comparison)) === JSON.stringify(expected),
       180_000,
     );
     scans += 1;
     mkdirSync(logDir, { recursive: true });
+    const record = {
+      leftovers: last.leftovers.map(describeLeftover),
+      unread: problems,
+      added: last.added,
+      removed: last.removed,
+    };
     writeFileSync(
       win32.join(logDir, `scan-${String(scans)}.json`),
-      `${JSON.stringify({ leftovers: last.leftovers.map(describeLeftover), added: last.added, removed: last.removed }, null, 1)}\n`,
+      `${JSON.stringify(record, null, 1)}\n`,
     );
     return last;
   }
@@ -631,6 +642,14 @@ describe('Setup.exe uninstall on a CI runner', () => {
   let recorded: Installed | null = null;
 
   beforeAll(async () => {
+    // A baseline that missed a whole place would hide every leftover there.
+    for (const kind of ENTRY_KINDS) {
+      const count = baseline.entries.filter((each) => each.kind === kind).length;
+      expect(
+        count,
+        `${kind} in the baseline; unread: ${baseline.problems.join(' | ')}`,
+      ).toBeGreaterThan(0);
+    }
     if (existsSync(win32.join(programDir, 'unins000.exe'))) await uninstall(true);
     expect(existsSync(dataDir), 'a data folder no uninstall deleted').toBe(false);
   }, 1_200_000);
@@ -646,7 +665,7 @@ describe('Setup.exe uninstall on a CI runner', () => {
       `folder-item ${dataDir}`,
       `registry-key HKEY_LOCAL_MACHINE\\SOFTWARE\\Rampart`,
     ]);
-    expect(found.leftovers.map(describeLeftover).sort(), log.slice(-6_000)).toEqual([
+    expect(found.leftovers.map(describeLeftover).sort(), log.slice(-2_000)).toEqual([
       `folder-item ${dataDir} (its name Rampart holds rampart)`,
       'registry-key HKEY_LOCAL_MACHINE\\SOFTWARE\\Rampart (its name Rampart holds rampart)',
     ]);
@@ -682,7 +701,7 @@ describe('Setup.exe uninstall on a CI runner', () => {
 
       const log = await uninstall(true);
       const found = await settle([]);
-      expect(found.leftovers.map(describeLeftover), log.slice(-6_000)).toEqual([]);
+      expect(found.leftovers.map(describeLeftover), log.slice(-2_000)).toEqual([]);
       expect(existsSync(dataDir)).toBe(false);
       expect(regValue(rampartKey, 'DataDir')).toBeNull();
     },
