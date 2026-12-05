@@ -244,7 +244,9 @@ jobs:
   # version 1, fails and is put back, and finishes an interrupted update's rollback first
   # (tests/repo/installer-update.test.ts). Then a backup made through the api, re-locked by a new
   # Recovery Sheet, and restored by the restore task onto a fresh install with the words and with
-  # the backup password, into D:\rampart-backups (tests/repo/installer-backup.test.ts). The same
+  # the backup password, into D:\rampart-backups, and a restore cut short at each step of the
+  # restore journal, as a power cut leaves it, then a scan of every log for the run's secrets
+  # (tests/repo/installer-backup.test.ts, with tests/repo/helpers/restore-cut.ts). The same
   # guard as the package job: they refuse to run anywhere CI=true and RUNNER_OS=Windows aren't
   # both set.
   backup-update:

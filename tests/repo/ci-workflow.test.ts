@@ -641,7 +641,7 @@ describe('pod-ci workflow', () => {
     expect(backups['runs-on']).toBe('windows-latest');
     expect(backups.strategy).toBeUndefined();
     expect(backups.needs).toBeUndefined();
-    expect(backups['timeout-minutes']).toBe(60);
+    // Its time limit: 'the backup-update job has time for the restore cuts'.
     expect(backups.permissions).toEqual({ contents: 'read' });
     expect(backups.env).toBeUndefined();
     expect(backups.services).toBeUndefined();
@@ -680,6 +680,30 @@ describe('pod-ci workflow', () => {
     expect(logs?.with?.name).toBe('backup-update-logs');
     expect(String(logs?.with?.path).trim()).toBe('test-results/backup-update/');
     expect(logs?.with?.['retention-days']).toBe(7);
+  });
+
+  it('the backup-update job has time for the restore cuts', () => {
+    const backups = job('backup-update');
+    // Updates and backups, then a restore cut short at each of the restore journal's eight steps:
+    // each a restore, the three services restarted as a PC boots, and the restore task's
+    // recovery. With the cuts the job took about 18 minutes (each cut about 30 s; their timings
+    // land in the job's logs as restore-cut-seconds.json), so 60 minutes leaves over three times
+    // that, as the package job has.
+    expect(backups['timeout-minutes']).toBe(60);
+    // The cuts run inside the backup tests' own step, on its Setup.exe files: restore-cut.ts is a
+    // helper those tests start, not a test file vitest picks up.
+    const order = actions(backups.steps);
+    const backupTests = 'pnpm exec vitest run --project repo tests/repo/installer-backup.test.ts';
+    expect(order.filter((action) => action.includes('vitest'))).toEqual([
+      'pnpm exec vitest run --project repo tests/repo/installer-update.test.ts',
+      backupTests,
+    ]);
+    const step = backups.steps?.[order.indexOf(backupTests)];
+    expect(Object.keys(step?.env ?? {})).toEqual(['RAMPART_SETUP_DIR']);
+    expect(String(step?.env?.RAMPART_SETUP_DIR)).toMatch(/installer\\out\\setup$/);
+    const helpers = readdirSync(join(import.meta.dirname, 'helpers'));
+    expect(helpers).toContain('restore-cut.ts');
+    expect(helpers.filter((name) => name.endsWith('.test.ts'))).toEqual([]);
   });
 
   it('clean-windows job proves the runtime step', () => {
