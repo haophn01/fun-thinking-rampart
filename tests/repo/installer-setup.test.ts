@@ -1911,6 +1911,18 @@ function plainHttp(url: string, method: 'GET' | 'HEAD') {
   });
 }
 
+/** RED PROBE (one CI round only): `check` must fail; its failure is printed for the log. */
+function redOnce(label: string, check: () => void): void {
+  let red = '';
+  try {
+    check();
+  } catch (error) {
+    red = error instanceof Error ? error.message : String(error);
+  }
+  console.log(`RED PROBE ${label}: ${red || '(stayed green)'}`);
+  expect(red, `${label} stayed green`).not.toBe('');
+}
+
 /** Each value `answer` sent for the header `name`. */
 const headerValues = (answer: CaddyAnswer, name: string) =>
   answer.headers.filter(([each]) => each === name).map(([, value]) => value);
@@ -2389,6 +2401,15 @@ describe('Setup.exe on a CI runner', () => {
         .map(({ port }) => port);
     expect(listening('node\\node.exe')).toContain(record.ports.app);
     expect(listening('pgsql\\bin\\postgres.exe')).toContain(record.ports.postgres);
+    redOnce('our loopback sockets, read as beyond', () => {
+      expect(ours.filter((socket) => !caddyHttps(socket)).map(shown)).toEqual([]);
+    });
+    redOnce('UDP is read', () => {
+      expect(all.filter((socket) => socket.protocol === 'UDP').map(shown)).toEqual([]);
+    });
+    redOnce('a port that listens (445)', () => {
+      expect(all.filter((socket) => socket.port === 445).map(shown)).toEqual([]);
+    });
   });
 
   it('Postgres takes logins from this computer only', { timeout: 300_000 }, async () => {
@@ -2498,6 +2519,14 @@ describe('Setup.exe on a CI runner', () => {
         expect(headerValues(page, name), name).toEqual([value]);
       }
       for (const name of NEVER_SENT) expect(headerValues(page, name), name).toEqual([]);
+      redOnce('the local CSP, without upgrade-insecure-requests', () => {
+        expect(headerValues(page, 'content-security-policy')).toEqual([
+          (appHeaders['content-security-policy'] ?? '').replace('; upgrade-insecure-requests', ''),
+        ]);
+      });
+      redOnce('content-type counted as never sent', () => {
+        expect(headerValues(page, 'content-type')).toEqual([]);
+      });
 
       // With Rampart stopped, Caddy answers with its own page, under its own headers: the CSP
       // lets in only the page's one style block, by the hash of the page as installed.
@@ -2536,6 +2565,15 @@ describe('Setup.exe on a CI runner', () => {
           expect(headerValues(down, name), name).toEqual([value]);
         }
         for (const name of NEVER_SENT) expect(headerValues(down, name), name).toEqual([]);
+        redOnce('another style hash', () => {
+          const other = createHash('sha256').update('x').digest('base64');
+          expect(headerValues(down, 'content-security-policy')).toEqual([
+            offlineHeaders['content-security-policy']?.replace(styleHash, other),
+          ]);
+        });
+        redOnce('the proxied page, not the offline one', () => {
+          expect(down.status).toBe(200);
+        });
       } finally {
         // Started again whatever the checks found, for the checks after this one.
         tool(system32('sc.exe'), ['start', 'Rampart']);
