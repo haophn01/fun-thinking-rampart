@@ -36,9 +36,22 @@ export const sessionResponseSchema = z.object({
   signInNotice: signInNoticeSchema.nullable().default(null),
   /** What two-step sign-in still needs: only the MFA, lock and sign-out routes answer until `none`. */
   mfa: mfaStateSchema.default('none'),
+  /**
+   * `false` while an installed Rampart needs its first admin and the request isn't from the PC it
+   * is installed on: setup and restore are refused here, and the Setup page says where to go.
+   * Absent otherwise, and an answer without it means "here".
+   */
+  setupHere: z.literal(false).optional(),
 });
 /** As parsed: the sec-auth and sec-mfa fields are always present (defaults fill old answers). */
 export type SessionResponse = z.infer<typeof sessionResponseSchema>;
+
+/**
+ * Why an installed Rampart refuses `POST /api/setup` (403 `forbidden`) from another computer
+ * while no user exists, and what the Setup page says there instead of its form.
+ */
+export const SETUP_ON_THIS_COMPUTER =
+  'Make the first admin on the computer Rampart is installed on.';
 
 /** `POST /api/setup`: the first admin. */
 export const setupRequestSchema = z.strictObject({
