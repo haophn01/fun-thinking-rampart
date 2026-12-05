@@ -46,6 +46,7 @@ export const ERROR_CODES = [
   'restore_newer_version',
   'restore_unavailable',
   'restore_task_failed',
+  'cui_files_unavailable',
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];
@@ -140,6 +141,8 @@ export const ERROR_STATUS = {
   restore_unavailable: 404,
   /** The restore was staged, but the Windows task that applies it wouldn't start. */
   restore_task_failed: 500,
+  /** Changing the CUI files setting outside a Rampart installed by Setup. */
+  cui_files_unavailable: 404,
 } as const satisfies Record<ErrorCode, number>;
 
 /** The fixed message the api sends, and the web may show as is, for these codes. */

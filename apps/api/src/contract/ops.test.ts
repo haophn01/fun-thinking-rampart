@@ -3,6 +3,9 @@ import {
   AUDIT_ACTIONS,
   AUDIT_ENTITY_TYPES,
   BACKUP_PLACE_REFUSALS,
+  CUI_ASSET_NOTE,
+  CUI_CHECKLIST,
+  CUI_FILES_URL,
   ENGINE_COMMANDS,
   ENGINE_ERROR_CODES,
   ERROR_CODES,
@@ -28,6 +31,8 @@ import {
   backupRunResponseSchema,
   backupSlotSchema,
   backupsResponseSchema,
+  cuiFilesRequestSchema,
+  cuiFilesResponseSchema,
   engineProgressSchema,
   engineResultLineSchema,
   engineResultSchemas,
@@ -72,6 +77,7 @@ const BACKUP_ID = '6f1c1e2a-3b4c-4d5e-8f60-718293a4b5c6';
 const INSTALL_ID = '0a1b2c3d-4e5f-4a6b-9c7d-8e9f0a1b2c3d';
 const SHEET_ID = '11111111-2222-4333-8444-555555555555';
 const FILE = 'Rampart-backup-20261203T101500Z.rampart';
+const USER_ID = '3c9d2f4e-8a1b-4c7d-9e2f-5a6b7c8d9e0f';
 const HELPER = { name: 'Dana Ruiz', phone: '+1 (555) 010-2000', email: 'dana@example.com' };
 
 describe('the ops contract', () => {
@@ -108,9 +114,14 @@ describe('the ops contract', () => {
     ]);
 
     // The two error codes and the audit names the ops api adds (the backup sprint's come after).
-    expect(ERROR_CODES.slice(-12, -10)).toEqual(['wizard_incomplete', 'trust_unavailable']);
+    const wizardCode = ERROR_CODES.indexOf('wizard_incomplete');
+    expect(ERROR_CODES.slice(wizardCode, wizardCode + 2)).toEqual([
+      'wizard_incomplete',
+      'trust_unavailable',
+    ]);
     expect([ERROR_STATUS.wizard_incomplete, ERROR_STATUS.trust_unavailable]).toEqual([409, 404]);
-    expect(AUDIT_ACTIONS.slice(-12, -9)).toEqual([
+    const helperAction = AUDIT_ACTIONS.indexOf('ops.helper_updated');
+    expect(AUDIT_ACTIONS.slice(helperAction, helperAction + 3)).toEqual([
       'ops.helper_updated',
       'ops.wizard_step_done',
       'ops.wizard_finished',
@@ -271,8 +282,10 @@ describe('the ops contract', () => {
       'Your helper can now open your backups. Name them in your SSP as someone with access to your backups.',
     );
 
-    // The new error codes, last and in order, each with its status.
-    expect(Object.fromEntries(ERROR_CODES.slice(-10).map((c) => [c, ERROR_STATUS[c]]))).toEqual({
+    // The new error codes, in order, each with its status (cui-and-open's come after them).
+    const backupCodes = ERROR_CODES.indexOf('backup_place_unusable');
+    const codes = ERROR_CODES.slice(backupCodes, backupCodes + 10);
+    expect(Object.fromEntries(codes.map((c) => [c, ERROR_STATUS[c]]))).toEqual({
       backup_place_unusable: 400,
       backups_not_ready: 409,
       backup_busy: 409,
@@ -284,7 +297,8 @@ describe('the ops contract', () => {
       restore_unavailable: 404,
       restore_task_failed: 500,
     });
-    expect(AUDIT_ACTIONS.slice(-9)).toEqual([
+    const backupActions = AUDIT_ACTIONS.indexOf('ops.backup_place_changed');
+    expect(AUDIT_ACTIONS.slice(backupActions, backupActions + 9)).toEqual([
       'ops.backup_place_changed',
       'ops.backup_started',
       'ops.recovery_sheet_started',
@@ -739,6 +753,79 @@ describe('the ops contract', () => {
       expect(statusCheckSchema.safeParse({ id, state: 'na', line: 'x', details: [] }).success).toBe(
         true,
       );
+    }
+  });
+
+  it('the CUI files setting and its words', () => {
+    // Its error code and its audit action.
+    expect(ERROR_CODES).toContain('cui_files_unavailable');
+    expect(ERROR_STATUS.cui_files_unavailable).toBe(404);
+    expect(AUDIT_ACTIONS).toContain('ops.cui_files_changed');
+    expect(AUDIT_ENTITY_TYPES).toContain('ops_settings');
+    expect(CUI_FILES_URL).toBe('/api/ops/cui-files');
+
+    // The stored setting: on or off, when, and by whom.
+    const setting = { on: true, changedAt: AT, changedBy: USER_ID };
+    expect(opsSettingSchemas.cuiFiles.parse(setting)).toEqual(setting);
+    expect(opsSettingSchemas.cuiFiles.parse({ ...setting, on: false })).toEqual({
+      ...setting,
+      on: false,
+    });
+    for (const bad of [
+      { ...setting, on: 'true' },
+      { ...setting, changedAt: 'yesterday' },
+      { ...setting, changedBy: '' },
+      { on: true, changedAt: AT },
+      null,
+    ]) {
+      expect(opsSettingSchemas.cuiFiles.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+    }
+
+    // GET's answer: whether it can be turned on here, whether it is on, and since when.
+    for (const answer of [
+      { available: true, on: true, changedAt: AT },
+      { available: false, on: false, changedAt: null },
+    ]) {
+      expect(cuiFilesResponseSchema.parse(answer)).toEqual(answer);
+    }
+    expect(cuiFilesResponseSchema.safeParse({ available: true, on: true }).success).toBe(false);
+
+    // PUT's body: on only with `understood`, off on its own. Nothing else.
+    expect(cuiFilesRequestSchema.parse({ on: true, understood: true })).toEqual({
+      on: true,
+      understood: true,
+    });
+    expect(cuiFilesRequestSchema.parse({ on: false })).toEqual({ on: false });
+    for (const bad of [
+      { on: true },
+      { on: true, understood: false },
+      { on: false, understood: true },
+      { on: false, understood: false },
+      { on: 'true', understood: true },
+      { on: true, understood: 'yes' },
+      { on: true, understood: true, extra: 1 },
+      { understood: true },
+      {},
+      null,
+    ]) {
+      expect(cuiFilesRequestSchema.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+    }
+
+    // The words: the note before it is turned on, and the stricter checklist.
+    expect(CUI_ASSET_NOTE).toBe(
+      'With this on, Rampart keeps CUI. Your assessment then counts this computer as a CUI Asset: ' +
+        'all 110 requirements apply to it, to its backups and to the people who look after it. ' +
+        'Tell your assessor before you turn it on.',
+    );
+    expect(CUI_CHECKLIST).toEqual([
+      'BitLocker on for the drive Rampart keeps its data on.',
+      "Microsoft Defender on, and files scanned before you add them, because Rampart's CUI files are locked and can't be scanned.",
+      'Admin accounts on this computer only for the people who need them.',
+      'Backup drives handled like CUI: labelled, and locked away when not in use.',
+      'This computer listed in your SSP as a CUI Asset.',
+    ]);
+    for (const text of [CUI_ASSET_NOTE, ...CUI_CHECKLIST]) {
+      expect(bannedWordsIn(text), text).toEqual([]);
     }
   });
 

@@ -498,6 +498,14 @@ export const updateDismissedSchema = z.object({
   resultAt: z.iso.datetime().nullable(),
 });
 
+/** The CUI files setting as stored: on or off, when it last changed, and who changed it. */
+export const cuiFilesSettingSchema = z.object({
+  on: z.boolean(),
+  changedAt: z.iso.datetime(),
+  changedBy: z.string().min(1).max(64),
+});
+export type CuiFilesSetting = z.infer<typeof cuiFilesSettingSchema>;
+
 /** The value stored under each `ops_settings` key, as JSON. */
 export const opsSettingSchemas = {
   /** The shop's helper, or null once cleared. */
@@ -525,6 +533,8 @@ export const opsSettingSchemas = {
   }),
   /** The last failed update the shop said OK to. */
   updateDismissed: updateDismissedSchema,
+  /** Whether CUI evidence items may hold files (sealed with the master key). No row is off. */
+  cuiFiles: cuiFilesSettingSchema,
 } as const;
 export type OpsSettingKey = keyof typeof opsSettingSchemas;
 export type OpsSettingValue<K extends OpsSettingKey> = z.infer<(typeof opsSettingSchemas)[K]>;
@@ -850,3 +860,44 @@ export type UpdateCheckResponse = z.infer<typeof updateCheckResponseSchema>;
 
 /** `POST /api/ops/updates/dismiss`: the dismissal as stored. */
 export const updateDismissResponseSchema = updateDismissedSchema;
+
+// ---------- CUI files ----------
+
+/** `GET` (any signed-in user) and `PUT` (admin, installed only) of the CUI files setting. */
+export const CUI_FILES_URL = '/api/ops/cui-files';
+
+/**
+ * `GET /api/ops/cui-files`, and `PUT`'s answer. `available`: this Rampart was installed by Setup,
+ * so an admin can change the setting here. `changedAt` is null while it has never been set.
+ */
+export const cuiFilesResponseSchema = z.object({
+  available: z.boolean(),
+  on: z.boolean(),
+  changedAt: z.iso.datetime().nullable(),
+});
+export type CuiFilesResponse = z.infer<typeof cuiFilesResponseSchema>;
+
+/** `PUT /api/ops/cui-files`: on only once the admin has read `CUI_ASSET_NOTE`; off as it is. */
+export const cuiFilesRequestSchema = z.union([
+  z.strictObject({ on: z.literal(true), understood: z.literal(true) }),
+  z.strictObject({ on: z.literal(false) }),
+]);
+export type CuiFilesRequest = z.infer<typeof cuiFilesRequestSchema>;
+
+/** Shown before CUI files are turned on: what keeping CUI means for this computer. */
+export const CUI_ASSET_NOTE =
+  'With this on, Rampart keeps CUI. Your assessment then counts this computer as a CUI Asset: ' +
+  'all 110 requirements apply to it, to its backups and to the people who look after it. ' +
+  'Tell your assessor before you turn it on.';
+
+/**
+ * The stricter checklist, shown when CUI files are turned on and while they stay on. The hardening
+ * guide carries the same list.
+ */
+export const CUI_CHECKLIST: readonly string[] = [
+  'BitLocker on for the drive Rampart keeps its data on.',
+  "Microsoft Defender on, and files scanned before you add them, because Rampart's CUI files are locked and can't be scanned.",
+  'Admin accounts on this computer only for the people who need them.',
+  'Backup drives handled like CUI: labelled, and locked away when not in use.',
+  'This computer listed in your SSP as a CUI Asset.',
+];

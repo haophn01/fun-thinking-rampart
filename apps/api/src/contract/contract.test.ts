@@ -112,6 +112,7 @@ describe('api contract', () => {
       'restore_newer_version',
       'restore_unavailable',
       'restore_task_failed',
+      'cui_files_unavailable',
     ]);
     expect(ERROR_STATUS.file_refused).toBe(415);
 
