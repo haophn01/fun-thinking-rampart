@@ -684,11 +684,12 @@ describe('pod-ci workflow', () => {
 
   it('the backup-update job has time for the restore cuts', () => {
     const backups = job('backup-update');
-    // About 10 minutes of updates and backups, then a restore cut short at each of the restore
-    // journal's eight steps: each a restore, the three services restarted as a PC boots, and the
-    // restore task's recovery, a few minutes apiece. The cuts' own timings land in the job's
-    // logs (restore-cut-seconds.json).
-    expect(backups['timeout-minutes']).toBe(90);
+    // Updates and backups, then a restore cut short at each of the restore journal's eight steps:
+    // each a restore, the three services restarted as a PC boots, and the restore task's
+    // recovery. With the cuts the job took about 18 minutes (each cut about 30 s; their timings
+    // land in the job's logs as restore-cut-seconds.json), so 60 minutes leaves over three times
+    // that, as the package job has.
+    expect(backups['timeout-minutes']).toBe(60);
     // The cuts run inside the backup tests' own step, on its Setup.exe files: restore-cut.ts is a
     // helper those tests start, not a test file vitest picks up.
     const order = actions(backups.steps);

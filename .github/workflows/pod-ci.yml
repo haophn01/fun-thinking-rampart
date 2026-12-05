@@ -252,7 +252,7 @@ jobs:
   backup-update:
     name: backup-update (windows)
     runs-on: windows-latest
-    timeout-minutes: 90
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
