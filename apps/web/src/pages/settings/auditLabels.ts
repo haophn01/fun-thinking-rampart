@@ -62,6 +62,7 @@ export const ACTION_LABELS: Record<AuditAction, string> = {
   'ops.restore_started': 'Restore started',
   'ops.update_checked': 'Checked for updates',
   'ops.update_failure_dismissed': 'Update problem dismissed',
+  'ops.cui_files_changed': 'CUI files setting changed',
 };
 
 export const ENTITY_LABELS: Record<AuditEntityType, string> = {

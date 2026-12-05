@@ -327,7 +327,7 @@ describe('AuditLog', () => {
   });
 
   it('every backup and update action has a label', async () => {
-    // backup-update appends nine actions, last and in this order, each with its own label.
+    // backup-update appends nine actions, in this order, each with its own label.
     const backups = {
       'ops.backup_place_changed': 'Backup place changed',
       'ops.backup_started': 'Backup started',
@@ -340,7 +340,10 @@ describe('AuditLog', () => {
       'ops.update_failure_dismissed': 'Update problem dismissed',
     };
     const actions: Record<string, string | undefined> = ACTION_LABELS;
-    expect(AUDIT_ACTIONS.slice(-Object.keys(backups).length)).toEqual(Object.keys(backups));
+    const first = AUDIT_ACTIONS.indexOf('ops.backup_place_changed');
+    expect(AUDIT_ACTIONS.slice(first, first + Object.keys(backups).length)).toEqual(
+      Object.keys(backups),
+    );
     for (const [action, label] of Object.entries(backups)) {
       expect(actions[action], action).toBe(label);
     }
@@ -362,6 +365,27 @@ describe('AuditLog', () => {
     Object.values(backups).forEach((label, index) => {
       expect(within(rows[index] as HTMLElement).getByText(label)).toBeInTheDocument();
     });
+  });
+
+  it('every CUI files action has a label', async () => {
+    const actions: Record<string, string | undefined> = ACTION_LABELS;
+    expect(AUDIT_ACTIONS).toContain('ops.cui_files_changed');
+    expect(actions['ops.cui_files_changed']).toBe('CUI files setting changed');
+
+    // The log shows it by its label, on the ops setting it changed.
+    const events = [
+      event(1, {
+        action: 'ops.cui_files_changed',
+        entityType: 'ops_settings',
+        entityId: 'cuiFiles',
+        before: null,
+        after: { on: true, changedAt: '2026-12-04T10:00:00.000Z', changedBy: 'u1' },
+      }),
+    ];
+    fakeApi({ ...BASE, 'GET /api/audit': () => json(200, { events, nextBefore: null }) });
+    await renderSettings();
+    const [row] = await screen.findAllByRole('listitem', EVENT_ROW);
+    expect(within(row as HTMLElement).getByText('CUI files setting changed')).toBeInTheDocument();
   });
 
   it('section order', async () => {

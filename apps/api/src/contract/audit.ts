@@ -63,6 +63,7 @@ export const AUDIT_ACTIONS = [
   'ops.restore_started',
   'ops.update_checked',
   'ops.update_failure_dismissed',
+  'ops.cui_files_changed',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
