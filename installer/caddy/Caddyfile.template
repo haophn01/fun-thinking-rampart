@@ -19,12 +19,26 @@
 
 @@SITE_ADDRESSES@@ {
 	tls internal
+	# Rampart's answers pass through as it sent them, its security headers included: Caddy adds
+	# none of its own and takes away only the Server header it would add.
+	header -Server
 	reverse_proxy 127.0.0.1:@@APP_PORT@@
 	# Rampart isn't answering: a plain page that says what to do, with the error's status kept.
+	# Its headers are Caddy's own, and its CSP lets in only the page's one style block, by hash.
+	# Permissions-Policy is the app's PERMISSIONS_POLICY (tests/repo/setup-machine.test.ts).
 	handle_errors 502 503 504 {
 		root * "@@OFFLINE_DIR@@"
 		rewrite * /index.html
-		header Cache-Control "no-store"
+		header {
+			Content-Security-Policy "default-src 'none'; style-src '@@OFFLINE_STYLE_HASH@@'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+			Strict-Transport-Security "max-age=31536000; includeSubDomains"
+			X-Content-Type-Options "nosniff"
+			X-Frame-Options "DENY"
+			Referrer-Policy "no-referrer"
+			Permissions-Policy "camera=(), geolocation=(), microphone=(), payment=(), usb=()"
+			Cache-Control "no-store"
+			-Server
+		}
 		file_server {
 			status {err.status_code}
 		}
