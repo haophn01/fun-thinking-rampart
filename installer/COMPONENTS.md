@@ -97,8 +97,11 @@ All terms below were checked 2026-11-29.
     The package ships `commandlinetools_3rd_party_licenses.txt` unchanged. The two LGPL libraries
     (`libintl-9.dll`, `libiconv-2.dll`) ship as separate DLLs that Postgres loads at run time, so
     a user can replace them; conveying them in object form also means offering their
-    corresponding source (GPL-3.0 §6, which LGPL-3.0 §4 points to). The third-party notices
-    (sprint cui-and-open) must carry that offer, or a link to the exact sources EDB built from.
+    corresponding source (GPL-3.0 §6, which LGPL-3.0 §4 points to). The third-party notices,
+    [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md) at the repo root, name both libraries
+    with the version in each DLL's version resource (`libintl-9.dll` is GNU gettext 0.19.8 and
+    `libiconv-2.dll` is GNU libiconv 1.15), the upstream source's URL and its SHA-256. They write
+    no offer text: how the source is offered is the publishing plan's job.
     Terms: <https://www.gnu.org/licenses/lgpl-3.0.html>, checked 2026-11-29.
   - **Nothing in these terms forbids bundling.**
 
