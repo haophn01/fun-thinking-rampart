@@ -1,6 +1,6 @@
 # Sprint: CUI files and open source: encrypted CUI files, the move off Docker, licence and credit, notices, the public-snapshot audit, and the guides
 
-_From plan: pod-docs/plans/self-hosted-foundation.md · Slug: cui-and-open · Status: active · Generated: 2026-12-04_
+_From plan: pod-docs/plans/self-hosted-foundation.md · Slug: cui-and-open · Status: archived · Generated: 2026-12-04_
 <!-- autopilot-run: started=2026-12-04T19:02:46-08:00 sprints=1 waves=2 -->
 
 ## Status board
@@ -11,10 +11,10 @@ _From plan: pod-docs/plans/self-hosted-foundation.md · Slug: cui-and-open · St
 | 1 | M1 | The move off Docker: `backup.js export`, packing by storage key, the runbook | cui-and-open-m1 | #103 | merged | medium | — |
 | 1 | G1 | Licence and credit: LICENSE with the 7(b) term, DCO, trademark draft, footer and About | cui-and-open-g1 | #103 | merged | medium | — |
 | 1 | H1 | The public-snapshot audit: history and files, the snapshot list and its guard test | cui-and-open-h1 | #103 | merged | high | — |
-| 2 | W1 | Screens: the CUI files setting and files on CUI evidence | cui-and-open-screens | — | dispatched | — | C1 |
-| 2 | N1 | Third-party notices: the file, and the app folder's licences | cui-and-open-n1 | — | dispatched | — | G1 |
-| 2 | X1 | Docs for the shop: USER-GUIDE.md, the install guide, the brief, feature details | cui-and-open-x1 | — | dispatched | — | C1, M1, G1, H1 |
-| 2 | X2 | Docs for the helper and the assessor: helper's guide, hardening guide, SSP and ESP texts, SECURITY.md | cui-and-open-x2 | — | dispatched | — | C1, G1, H1 |
+| 2 | W1 | Screens: the CUI files setting and files on CUI evidence | cui-and-open-screens | #104 | merged | high | C1 |
+| 2 | N1 | Third-party notices: the file, and the app folder's licences | cui-and-open-n1 | #104 | merged | medium | G1 |
+| 2 | X1 | Docs for the shop: USER-GUIDE.md, the install guide, the brief, feature details | cui-and-open-x1 | #104 | merged | medium | C1, M1, G1, H1 |
+| 2 | X2 | Docs for the helper and the assessor: helper's guide, hardening guide, SSP and ESP texts, SECURITY.md | cui-and-open-x2 | #104 | merged | medium | C1, G1, H1 |
 
 ## Shared contract
 
@@ -326,3 +326,41 @@ The human runs it. No agent runs any of it. It uses placeholders set once at the
 - **Depends on:** C1, G1, H1
 - **One-way door:** none
 - **Model:** sonnet
+
+## Sprint summary
+
+- **Synced with merge-target:** up to date. This plan's branch `self-hosted-foundation` is the merge-target, and nothing merged into it from elsewhere during the sprint.
+- **Slices shipped:**
+  - **Wave 1:** C1, M1, G1 and H1. PR #103 (b44b563), auto-merged under the decision of 2026-12-04 (C1 one-way). All 10 checks passed on the first push.
+  - **Wave 2:** W1, N1, X1 and X2. PR #104 (e1f5113), auto-merged.
+- **Queue entries:** 14 for this sprint, all in `pod-docs/handoff-queue.md`. Two notes were settled by wave fixes: M1's duplicated `buildMigrations`, and X1's allowances for files not yet landed.
+  - **For the human, before publishing:**
+    - the planner's four questions and its shop-facing defaults;
+    - H1's history audit: gitleaks has never scanned the full history, never push this history publicly, and `pod-docs/` stays out;
+    - G1's licence review: the 7(b) term, AGPL-3.0-only, and the draft trademark policy;
+    - X2's FIPS wording and the helper's sheet copy when CUI files are on;
+    - N1's two LGPL source hashes, and the stray `D:\tmp_n1_install.log`.
+  - **For the sprint-planner:**
+    - C1's hand-offs (the untested race between the pre-check and the transaction; CUI files on S3);
+    - H1's guard rules;
+    - G1's footer position;
+    - M1's `export` outside `ENGINE_COMMANDS`, and its runbook placeholders;
+    - W1's notes;
+    - N1's `setup-https` port defaults;
+    - X1's Docker appendix.
+- **Slice log** (one-way: C1):
+  - **C1:** opus · high · one-way · test-first yes · runtime: installed mode from the built dist with a restart; the data folder checked for plaintext · time lost: none.
+  - **M1:** opus · medium · test-first yes (one red was a ZodError) · runtime: the runbook's own PowerShell blocks on a scratch Docker install; export staged back with words and password · not checked: the icacls grant, Setup.exe, the browser restore · time lost: none.
+  - **G1:** opus · medium · test-first yes · runtime: footer and About on the production path at 375 and 1280 px · PENDING: the credit on the gate's frame (wave fix) · time lost: none.
+  - **H1:** opus · high · test-first yes · runtime: the guard on the real snapshot, a planted address caught without printing it · time lost: none.
+  - **W1:** sonnet · high · test-first yes · runtime: installed mode from source behind Caddy; a real upload sealed on disk and downloaded, at 375 and 1280 px · time lost: none.
+  - **N1:** sonnet · medium · test-first yes · runtime: `installer-folder` on a real assembled folder (4 of 4, 0 skipped) · time lost: none.
+  - **X1:** sonnet · medium · test-first yes · runtime: n/a (docs; red against planted bad citations) · time lost: none.
+  - **X2:** sonnet · medium · test-first yes · runtime: n/a (docs) · time lost: none.
+  - **Wave 1 fix:**
+    - the gate's own frame carries the credit too (be5169b), so the 7(b) term holds on the wizard, the lock, two-step setup and sign-in;
+    - one `buildMigrations` for restore and export (9bdc7f3).
+  - **Wave 2 fix:**
+    - X1's citation tests check every file now that all of them exist (8a03b4c);
+    - with CUI files off, a CUI item "takes no new file" rather than "holds no file", because it may hold one kept from before (7337db8). The live check found it.
+- **Agent tokens (each agent's own estimate):** C1 about 322k, M1 450k, G1 211k, H1 216k, W1 330k, N1 150k, X1 330k and X2 170k.

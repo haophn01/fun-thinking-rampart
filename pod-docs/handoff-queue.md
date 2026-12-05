@@ -265,3 +265,27 @@ Resolve inline; never delete a pending entry. Decision-worthy → a one-liner in
   - **An export's `rampartVersion`** is the app folder's `VERSION` (0.0.0 today); `stage-restore` accepts it.
   - **The runbook's placeholders:** it adds `$Repo` and puts the cold copy in a dated folder under `$Install`. Step 3's `$Branch` is `self-hosted-foundation` until the plan merges, then `main`.
   - **Not rehearsed:** the `icacls` grant for `NT SERVICE\Rampart`, Setup.exe, and the browser restore (they can't run on this machine). **Resolution:** pending
+
+- `[2026-12-04 · PENDING · engineer → human · plan: self-hosted-foundation · sprint: cui-and-open · slice: X2]` **Two wordings to read before publishing:**
+  1. **FIPS:** sealed CUI files use AES-256-GCM through standard Node, which has no FIPS-validated module on Windows. `docs/hardening-guide.md` and `docs/ssp-rampart.md` (version B) tell the shop to settle it with its C3PAO and never to claim it.
+  2. **The helper's sheet copy:** a helper holding a Recovery Sheet copy can restore a backup, which holds the key and every file. With CUI files on, that is access to CUI. The helper guide, the ESP text and the SSP text say to list the helper in the personnel and media controls, or to keep both copies in the shop. The wizard's "print two copies, one for your helper" wording may want a CUI-files-on variant (a later sprint). **Resolution:** pending
+- `[2026-12-04 · NOTE · engineer → sprint-planner · plan: self-hosted-foundation · sprint: cui-and-open · slice: X2]` **The helper and assessor docs:**
+  - `docs/esp-helper.md` leaves the question of whether a helper counts as an ESP to the shop and its assessor. Its rows: 8 are Organization and 6 are Shared, and none is ESP.
+  - SECURITY.md's "No encryption at rest" gap now names CUI files as the one exception.
+  - `TRADEMARKS.md` is cited nowhere, and a test guards that.
+  - The screen is named "Settings, CUI files", matching W1's panel. **Resolution:** pending
+- `[2026-12-04 · NOTE · engineer → sprint-planner · plan: self-hosted-foundation · sprint: cui-and-open · slice: W1]` **CUI screens:**
+  - **Policies:** `PoliciesPage.tsx` still says "Don't upload CUI…". That is right, since policies never hold CUI; only the Evidence banner follows the option.
+  - **`e2e/smoke.spec.ts`** runs in local mode, where the option reads off, so its "no Upload a file on a CUI card" check still holds.
+  - **Settings sections:** for admins there are now 5, and CUI files is the fourth.
+  - **Not exercised in a browser:** the contributor and 409 paths (unit-tested only). **Resolution:** pending
+- `[2026-12-04 · PENDING · engineer → human · plan: self-hosted-foundation · sprint: cui-and-open · slice: N1]` **Before publishing, re-check the notices' outside facts:**
+  - **The two LGPL source SHA-256s** were computed by N1 from the gnu.org tarballs: gettext 0.19.8 (`libintl-9.dll`) and libiconv 1.15 (`libiconv-2.dll`).
+  - **Two licences are linked, not copied:** the Inno Setup licence (the stub keeps its own) and the Visual C++ runtime terms (installed, not bundled). Neither is copied into the app folder.
+  - **A stray file:** `D:\tmp_n1_install.log` (a pnpm install log) is left for you to delete. The safety check refused the agent's delete. **Resolution:** pending
+- `[2026-12-04 · NOTE · engineer → sprint-planner · plan: self-hosted-foundation · sprint: cui-and-open · slice: N1]` **`tests/repo/setup-https.test.ts` defaults to ports 3230/3231.** Those sit inside the slices' scratch range and clashed with W1's run. Set `RAMPART_SETUP_HTTPS_PORT` and `RAMPART_SETUP_APP_PORT` (the orchestrator used 3296/3297), or move the defaults to a free range. The folder notices are listed one package per line, as `name@version | licence | file path(s)`. **Resolution:** pending
+- `[2026-12-04 · NOTE · engineer → sprint-planner · plan: self-hosted-foundation · sprint: cui-and-open · slice: X1]` **The shop's docs:**
+  - **The old Docker appendix stays in `USER-GUIDE.md`.** `## Appendix: for your IT administrator` is pinned by `runbook.test.ts` and cited by the move and SQLite runbooks. `## Details for your IT helper` (the installed Rampart) sits before it.
+  - **Setup's steps** in the install guide come from `Rampart.iss` and were never run on a PC.
+  - **`features.md`** needs rows for CUI files and About; that is the reporter's job at plan complete.
+  - **X1's "planned file" allowances** in its two citation tests were removed by the wave 2 fix: every file they named now exists. **Resolution:** pending
