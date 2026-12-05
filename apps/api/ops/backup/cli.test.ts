@@ -362,6 +362,17 @@ describe('the engine CLI', () => {
     const ran = engine(['run', '--data-dir', dataDir, '--reason', 'daily']);
     runs.push(ran);
     expect(answerOf(ran, 'run')).toMatchObject({ ok: false, code: 'database_unreachable' });
+    // A line naming the master key: here the backup role is named by the key itself (in capitals;
+    // the file holds it in small letters), so the line saying who the run signed in as names it.
+    // The engine remembered the key as it read it, so the line holds [Redacted] instead.
+    const keyNamed = engine(['run', '--data-dir', dataDir, '--reason', 'daily'], {
+      env: {
+        RAMPART_BACKUP_DATABASE_URL: `postgres://${MASTER_HEX.toUpperCase()}@127.0.0.1:3249/rampart`,
+      },
+    });
+    runs.push(keyNamed);
+    expect(answerOf(keyNamed, 'run')).toMatchObject({ ok: false, code: 'database_unreachable' });
+    expect(keyNamed.stderr).toContain('Details: signing in as [Redacted] on 127.0.0.1:3249');
 
     // Failed unlocks: wrong words, and a wrong password typed grouped, in small letters.
     const wrongWords = [...RECORD.words.slice(0, 5), 'abacus'];
@@ -391,7 +402,8 @@ describe('the engine CLI', () => {
     expect(answerOf(byPath, 'stage-restore')).toMatchObject({ ok: false, code: 'not_found' });
 
     const log = readFileSync(join(dataDir, 'backup', 'engine.log'), 'utf8');
-    expect(log).toMatch(/ run database_unreachable\n/);
+    expect(log.match(/ run database_unreachable\n/g)).toHaveLength(2);
+    expect(log).toContain('Details: signing in as [Redacted] on 127.0.0.1:3249');
     expect(log.match(/ stage-restore unlock_failed\n/g)).toHaveLength(2);
     expect(log).toContain(`Details: ${join(place, '[Redacted]')}.rampart is not a file`);
     const said = everything(runs, dataDir);

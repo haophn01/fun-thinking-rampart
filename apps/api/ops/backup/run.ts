@@ -4,6 +4,7 @@ import { readFile, rename, rm, stat, statfs } from 'node:fs/promises';
 import { join } from 'node:path';
 import type postgres from 'postgres';
 import type { BackupKind, EngineResult } from '../../src/contract';
+import { rememberKeyFile } from '../../src/security/secret-values';
 import {
   EngineError,
   MESSAGES,
@@ -206,6 +207,8 @@ export async function runBackup(job: EngineJob, reason: BackupKind): Promise<Eng
       `key\\rampart-secret.key: ${detailOf(error)}`,
     ]);
   }
+  // The log guard hides the key from every line written after this.
+  rememberKeyFile(key);
   const version = await rampartVersion(job.paths);
   const handle = await connect(login);
   // Set inside the transaction: the .partial being written, until it is renamed or removed.

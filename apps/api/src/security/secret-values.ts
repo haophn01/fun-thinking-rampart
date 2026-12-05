@@ -73,3 +73,16 @@ export function redactSecrets(text: string): string {
   const found = currentPattern();
   return found === null || text === '' ? text : text.replace(found, REDACTED);
 }
+
+/**
+ * Remembers a master key file's contents (64 hex characters and perhaps a newline) as the key
+ * can be written: as the file holds it, in small letters and in capitals. For a reader that takes
+ * the file's bytes as they are, as the backup engine does (`secret-key.ts` remembers the key it
+ * loads itself).
+ */
+export function rememberKeyFile(contents: Buffer): void {
+  const text = contents.toString('latin1').trim();
+  rememberSecret(text);
+  rememberSecret(text.toLowerCase());
+  rememberSecret(text.toUpperCase());
+}
