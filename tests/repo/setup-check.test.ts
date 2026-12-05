@@ -290,16 +290,17 @@ async function listenOn(
 
 /**
  * A re-signing proxy, as some antivirus is: it ends each loopback TLS connection with its own
- * certificate and opens its own TLS connection to where the client meant to go.
+ * certificate and opens its own TLS connection to where the client meant to go. `accepted`
+ * counts the TCP connections it took. Not finished handshakes: under TLS 1.3 the client is done
+ * first, and the probe reads the certificate and closes before the proxy's side completes.
  */
 async function resigningProxy(
   certificate: { cert: string; key: string },
   target: () => number,
-): Promise<{ port: number; carried: () => number }> {
-  let carried = 0;
+): Promise<{ port: number; accepted: () => number }> {
+  let accepted = 0;
   const open = new Set<Socket>();
   const server = createTlsServer(certificate, (client) => {
-    carried += 1;
     open.add(client);
     const upstream = connectTls({ host: LOOPBACK, port: target(), rejectUnauthorized: false });
     open.add(upstream);
@@ -308,6 +309,10 @@ async function resigningProxy(
     client.on('close', () => upstream.destroy());
     client.pipe(upstream);
     upstream.pipe(client);
+  });
+  server.on('connection', (socket: Socket) => {
+    accepted += 1;
+    open.add(socket);
   });
   server.on('tlsClientError', (_error, socket) => socket.destroy());
   await new Promise<void>((done) => server.listen(0, LOOPBACK, done));
@@ -320,7 +325,7 @@ async function resigningProxy(
         });
       }),
   );
-  return { port: (server.address() as AddressInfo).port, carried: () => carried };
+  return { port: (server.address() as AddressInfo).port, accepted: () => accepted };
 }
 
 const later = (ms: number) =>
@@ -821,8 +826,9 @@ describe('the pre-install check', () => {
     expect(resigned).toEqual(
       direct.kind === 'unchanged' ? { kind: 're-signed', issuer: 'Example Web Shield' } : direct,
     );
-    // On a clean path the proxy carried it (an antivirus in the way answers before it does).
-    if (direct.kind === 'unchanged') expect(proxy.carried()).toBe(1);
+    // On a clean path the probe's one connection went to the proxy. (An antivirus in the way
+    // may answer the probe before it connects onwards, if at all.)
+    if (direct.kind === 'unchanged') expect(proxy.accepted()).toBe(1);
 
     // A listener that never handshakes: not checked after 10 s, on the test's clock.
     const silent = await listenOn(LOOPBACK, 0);
