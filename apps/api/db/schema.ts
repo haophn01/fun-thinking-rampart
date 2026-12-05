@@ -28,7 +28,7 @@ const isoNow = sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`;
 
 /**
  * Text compared without case, so the unique index and every `email = ?` lookup treat
- * A@x.com and a@x.com as the same address.
+ * A@example.com and a@example.com as the same address.
  */
 const nocaseText = customType<{ data: string }>({
   dataType: () => 'text COLLATE NOCASE',

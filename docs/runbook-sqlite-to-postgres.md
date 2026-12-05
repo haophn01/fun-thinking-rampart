@@ -19,10 +19,10 @@ What keeps the data safe:
 - **Start every new window with these lines,** with your four folders: the Rampart checkout, the install's own folder (outside the checkout), the folder for backups, and the folder for the old SQLite build.
 
 ```powershell
-$Repo = 'D:\Projects\Fun_Thinking'
-$Install = 'D:\Projects\Rampart-install'
-$Backups = 'D:\Projects\Rampart-backups'
-$OldBuild = 'D:\Projects\Rampart-sqlite-final'
+$Repo = 'D:\Rampart\source'
+$Install = 'D:\Rampart\install'
+$Backups = 'D:\Rampart\backups'
+$OldBuild = 'D:\Rampart\sqlite-final'
 $env:Path = "$Install\bin;$env:Path"
 Set-Location $Repo
 ```
