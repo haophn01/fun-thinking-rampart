@@ -3,6 +3,7 @@ import { BrowserRouter, Route, Routes } from 'react-router';
 import { ChangePasswordPage } from './auth/ChangePasswordPage';
 import { Gate } from './auth/Gate';
 import { SessionProvider } from './auth/session';
+import { AboutPage } from './pages/about/AboutPage';
 import { AssessmentPage } from './pages/assessment/AssessmentPage';
 import { BackupsRoutes } from './pages/backups/BackupsPage';
 import { DashboardPage } from './pages/dashboard/DashboardPage';
@@ -53,6 +54,8 @@ export function AppRoutes() {
         <Route path="/account/password" element={<ChangePasswordPage />} />
         {/* Adding a computer later: the wizard's last step, with no counter. Not a nav tab. */}
         <Route path="/trust" element={<TrustPage />} />
+        {/* The credit and the licence: linked from the footer, not a nav tab. */}
+        <Route path="/about" element={<AboutPage />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
