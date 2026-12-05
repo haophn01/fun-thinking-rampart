@@ -36,6 +36,17 @@ const CUI_OPEN_DOCS = [
   'pod-docs/feature-details/updates.md',
   INSTALLED_DOC,
 ] as const;
+/** The heading of SECURITY.md's section for the closed window, the journal and the guard. */
+const SECURITY_HEADING = '### Before the first admin, a cut-short restore and the log guard';
+/** The beta-safety sprint's docs: the brief, four feature docs and SECURITY.md. */
+const BETA_SAFETY_DOCS = [
+  BRIEF,
+  INSTALLED_DOC,
+  'pod-docs/feature-details/backups.md',
+  'pod-docs/feature-details/first-run-wizard.md',
+  'pod-docs/feature-details/status-page.md',
+  'SECURITY.md',
+] as const;
 /** Where an error code, or any other snake_case name a doc cites, must be written in the code. */
 const CODE_FOLDERS = ['apps/api', 'apps/web/src', 'installer'];
 /** Names a doc may write that are not in the code: a GitHub event and a Caddy option. */
@@ -139,6 +150,19 @@ function sourceText(): string {
   };
   for (const folder of CODE_FOLDERS) walk(folder);
   return parts.join('\n');
+}
+
+/**
+ * SECURITY.md's section for this sprint, up to the next `## `: the rest of the file names tests
+ * with `;` inside their names, which the reference check can't split, so only this part is held
+ * to it.
+ */
+function securitySection(): string {
+  const text = read('SECURITY.md');
+  const start = text.indexOf(SECURITY_HEADING);
+  expect(start, `SECURITY.md has "${SECURITY_HEADING}"`).toBeGreaterThan(-1);
+  const end = text.indexOf('\n## ', start + 1);
+  return text.slice(start, end === -1 ? undefined : end);
 }
 
 describe('the installed-mode docs', () => {
@@ -426,6 +450,161 @@ describe('the installed-mode docs', () => {
       if (!backups.includes(phrase)) problems.push(`backups.md: does not say ${phrase}`);
     }
     expect(read('pod-docs/feature-details/evidence.md')).toContain('cui-files.md');
+
+    expect(problems).toEqual([]);
+  });
+
+  it('the beta-safety docs cite only what exists', () => {
+    const corpus = sourceText();
+    const { staticIds, runtimeIds } = definedInstalledRules();
+    const defined = new Set([...staticIds, ...runtimeIds]);
+    const problems: string[] = [];
+
+    for (const doc of BETA_SAFETY_DOCS) {
+      const text = doc === 'SECURITY.md' ? securitySection() : read(doc);
+      for (const path of backticked(text).filter(looksLikeRepoPath).filter(startsAtRepoRoot)) {
+        if (GENERATED_PREFIXES.some((prefix) => path.startsWith(prefix))) continue;
+        const problem = pathProblem(path);
+        if (problem !== null) problems.push(`${doc}: ${problem}`);
+      }
+      for (const m of text.matchAll(/\]\((?!https?:|#)([^)#\s]+)(?:#[^)]*)?\)/g)) {
+        const target = m[1] ?? '';
+        if (!existsSync(join(root, dirname(doc), target))) {
+          problems.push(`${doc}: ${target}: link target does not exist`);
+        }
+      }
+      for (const ref of testRefs(text)) {
+        const full = join(root, ref.file);
+        if (!existsSync(full) || !statSync(full).isFile()) {
+          problems.push(`${doc}: ${ref.file}: test file does not exist`);
+          continue;
+        }
+        const source = readFileSync(full, 'utf8');
+        if (!["'", '"', '`'].some((q) => source.includes(`${q}${ref.name}${q}`))) {
+          problems.push(`${doc}: ${ref.file}: no test named "${ref.name}"`);
+        }
+      }
+      for (const token of new Set(
+        backticked(text).filter((t) => /^[a-z]+(?:_[a-z0-9]+)+$/.test(t)),
+      )) {
+        if (!NOT_CODE_NAMES.has(token) && !corpus.includes(token)) {
+          problems.push(`${doc}: ${token} is not in the code`);
+        }
+      }
+      for (const id of namedRules(text)) {
+        if (!defined.has(id) && !NOT_RULES.has(id)) {
+          problems.push(`${doc}: ${id} is not a startup rule`);
+        }
+      }
+    }
+
+    // What the docs say about wave 1 is what the code pins: every fact below is written in the
+    // code, and every doc that owes it says it.
+    const code = (path: string): string => read(path);
+    const facts: { doc: string; phrase: string; inCode: string; file: string }[] = [
+      ...[INSTALLED_DOC, 'pod-docs/feature-details/backups.md', BRIEF, 'SECURITY.md'].map(
+        (doc) => ({
+          doc,
+          phrase: 'restore-journal',
+          inCode: "'restore-journal'",
+          file: 'installer/setup/restore.ts',
+        }),
+      ),
+      ...[INSTALLED_DOC, 'pod-docs/feature-details/backups.md', 'SECURITY.md'].map((doc) => ({
+        doc,
+        phrase: 'journal.json',
+        inCode: "'journal.json'",
+        file: 'installer/setup/restore.ts',
+      })),
+      ...['pod-docs/feature-details/backups.md', 'pod-docs/feature-details/status-page.md'].map(
+        (doc) => ({
+          doc,
+          phrase: 'not-put-back',
+          inCode: "'not-put-back'",
+          file: 'installer/setup/restore.ts',
+        }),
+      ),
+      {
+        doc: 'pod-docs/feature-details/backups.md',
+        phrase: 'Another folder on this computer',
+        inCode: "'Another folder on this computer'",
+        file: 'apps/web/src/pages/restore/RestoreFlow.tsx',
+      },
+      {
+        doc: 'pod-docs/feature-details/backups.md',
+        phrase: 'taskCode',
+        inCode: 'taskCode',
+        file: 'apps/api/src/ops/restore.ts',
+      },
+      {
+        doc: 'pod-docs/feature-details/backups.md',
+        phrase: 'engineCode',
+        inCode: 'engineCode',
+        file: 'apps/api/src/ops/restore.ts',
+      },
+      {
+        doc: 'pod-docs/feature-details/first-run-wizard.md',
+        phrase: 'Make the first admin on the computer Rampart is installed on.',
+        inCode: 'Make the first admin on the computer Rampart is installed on.',
+        file: 'apps/api/src/contract/auth.ts',
+      },
+      {
+        doc: 'pod-docs/feature-details/status-page.md',
+        phrase: 'restoreNotice',
+        inCode: 'restoreNotice',
+        file: 'apps/api/src/ops/status.ts',
+      },
+      {
+        doc: INSTALLED_DOC,
+        phrase: 'remoteip=localsubnet',
+        inCode: 'remoteip=localsubnet',
+        file: 'installer/setup/firewall.ts',
+      },
+      {
+        doc: INSTALLED_DOC,
+        phrase: 'protocols h1 h2',
+        inCode: 'protocols h1 h2',
+        file: 'installer/caddy/Caddyfile.template',
+      },
+      {
+        doc: INSTALLED_DOC,
+        phrase: 'apps/api/src/security/https-only.ts',
+        inCode: 'registerHttpsOnly',
+        file: 'apps/api/src/security/https-only.ts',
+      },
+      {
+        doc: INSTALLED_DOC,
+        phrase: 'apps/api/src/security/this-computer.ts',
+        inCode: 'isThisComputer',
+        file: 'apps/api/src/security/this-computer.ts',
+      },
+      {
+        doc: 'SECURITY.md',
+        phrase: 'apps/api/src/security/secret-values.ts',
+        inCode: 'rememberSecret',
+        file: 'apps/api/src/security/secret-values.ts',
+      },
+    ];
+    for (const { doc, phrase, inCode, file } of facts) {
+      if (!code(file).includes(inCode)) problems.push(`${file}: does not hold ${inCode}`);
+      const written = doc === 'SECURITY.md' ? securitySection() : read(doc);
+      if (!written.includes(phrase)) problems.push(`${doc}: does not say ${phrase}`);
+    }
+    // The brief tells whoever runs the api tests that the database must check passwords.
+    if (!/checks? passwords/i.test(read(BRIEF))) {
+      problems.push(`${BRIEF}: does not say the tests need a Postgres that checks passwords`);
+    }
+    expect(read('apps/api/src/auth/mfa/cli.test.ts')).toContain('trust');
+    // The words a restore says when it couldn't put everything back, as the docs quote them.
+    expect(read('installer/setup/restore.ts')).toContain(
+      'Ask your IT helper before using Rampart.',
+    );
+    // Not one doc still offers a network folder to a restore before the first admin.
+    for (const doc of BETA_SAFETY_DOCS) {
+      if (/A folder on another computer, or another place/.test(read(doc))) {
+        problems.push(`${doc}: still names the old typed choice`);
+      }
+    }
 
     expect(problems).toEqual([]);
   });
