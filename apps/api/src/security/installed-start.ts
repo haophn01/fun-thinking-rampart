@@ -1,9 +1,10 @@
-import { readFileSync } from 'node:fs';
+import { lstatSync, readFileSync } from 'node:fs';
 import { join, posix, win32 } from 'node:path';
 import { describeFileStore, openFileStore, type FileStore } from '../../storage';
 import { checkAppRole, readSchemaLevel, type SchemaLevel } from '../../db/pg/roles';
 import type { Config } from '../config';
 import { openPgDb, ping, type AppDb, type PgHandle } from '../db';
+import { RESTORE_TASK_NAME, createRestoreTask, type RestoreTaskStart } from '../ops/runners';
 import { readDatabaseUrl } from './database-url';
 import { checkKeyFileLocked, type KeyLockCheck } from './key-acl';
 import { loadSecretKey, SecretKeyFileError } from './secret-key';
@@ -15,14 +16,18 @@ import { loadSecretKey, SecretKeyFileError } from './secret-key';
 // owner, so here the database is only checked.
 //
 //  1. installed-data-dir            <dataDir>/config/install.json names this data folder
-//  2. installed-key-unreadable      the key is read, or created locked (`loadSecretKey`)
-//  3. installed-key-not-locked      only this account and Administrators can open it
-//  4. installed-file-store          the folder under <dataDir>/files opens; `file store opened`
-//  5. installed-database-password   <dataDir>/key/database-password is locked and well formed
-//  6. installed-database-unreachable  the pool opens on DATABASE_URL with that password and
+//  2. installed-restore-unfinished  no restore journal, or one at its last step (`starting`):
+//                                   either way a journal starts the restore task, which puts a
+//                                   cut-short restore right; before the key, which a restore cut
+//                                   at `keys` can leave missing
+//  3. installed-key-unreadable      the key is read, or created locked (`loadSecretKey`)
+//  4. installed-key-not-locked      only this account and Administrators can open it
+//  5. installed-file-store          the folder under <dataDir>/files opens; `file store opened`
+//  6. installed-database-password   <dataDir>/key/database-password is locked and well formed
+//  7. installed-database-unreachable  the pool opens on DATABASE_URL with that password and
 //                                   answers; a database still starting is waited for, up to 60 s
-//  7. installed-limited-role        DATABASE_URL is the app's limited role (`checkAppRole`)
-//  8. installed-schema-not-current  the database holds exactly this build's migrations
+//  8. installed-limited-role        DATABASE_URL is the app's limited role (`checkAppRole`)
+//  9. installed-schema-not-current  the database holds exactly this build's migrations
 //
 // DATABASE_URL names the app role with no password (the static rule
 // installed-database-url-no-password): the service's settings are readable beside it, so the
@@ -31,6 +36,7 @@ import { loadSecretKey, SecretKeyFileError } from './secret-key';
 /** The installed start's rules, in the order they are checked. */
 export const INSTALLED_START_RULE_IDS = [
   'installed-data-dir',
+  'installed-restore-unfinished',
   'installed-key-unreadable',
   'installed-key-not-locked',
   'installed-file-store',
@@ -95,15 +101,33 @@ export function sameFolder(a: string, b: string, platform: NodeJS.Platform): boo
   return posix.resolve(a) === posix.resolve(b);
 }
 
-/** The one log call the installed start makes itself, besides the key's: a pino logger fits. */
+/** The log calls the installed start makes itself, besides the key's: a pino logger fits. */
 export interface StartLog {
   info(fields: Record<string, unknown>, message: string): void;
+  warn(fields: Record<string, unknown>, message: string): void;
 }
+
+/** Where the restore task journals a restore while it runs (J1's `installer/setup/restore.ts`). */
+export function restoreJournalPath(dataDir: string): string {
+  return join(dataDir, 'restore-journal', 'journal.json');
+}
+
+/** What the start says while a cut-short restore is being put right (contract wording). */
+export const RESTORE_UNFINISHED =
+  'a restore was cut short and Rampart is putting your data right; it will start by itself in ' +
+  "a few minutes. If it hasn't started in 10 minutes, ask your IT helper";
 
 /** What the installed start runs at each step; tests swap in their own to see the order. */
 export interface InstalledStartSteps {
   /** The text of install.json; throws as `readFileSync` does. */
   readInstallFile: (path: string) => string;
+  /**
+   * The text of the restore journal; throws as `readFileSync` does, and also when the path is
+   * not one plain file (a folder, a link, or a file with a second name).
+   */
+  readRestoreJournal: (path: string) => string;
+  /** Starts the restore task (`schtasks /run`); answers whether Windows started it. */
+  startRestoreTask: () => Promise<RestoreTaskStart>;
   loadSecretKey: (config: Config, log: StartLog) => Buffer;
   checkKeyFileLocked: (path: string) => KeyLockCheck;
   openFileStore: (config: Config) => Promise<FileStore>;
@@ -118,6 +142,15 @@ export interface InstalledStartSteps {
 
 const REAL_STEPS: InstalledStartSteps = {
   readInstallFile: (path) => readFileSync(path, 'utf8'),
+  readRestoreJournal: (path) => {
+    const stat = lstatSync(path);
+    if (!stat.isFile() || stat.nlink !== 1) {
+      throw Object.assign(new Error(`${path} is not one plain file`), { code: 'NOT_PLAIN_FILE' });
+    }
+    return readFileSync(path, 'utf8');
+  },
+  // `%SystemRoot%` is read when the task is started, never at import.
+  startRestoreTask: () => createRestoreTask({ systemRoot: process.env.SystemRoot }).start(),
   loadSecretKey: (config, log) => loadSecretKey(config, log),
   checkKeyFileLocked: (path) => checkKeyFileLocked(path),
   openFileStore: (config) => openFileStore(config),
@@ -417,6 +450,95 @@ function schemaDetail({ state, applied, expected }: SchemaLevel): string {
   }
 }
 
+/** The steps the restore task writes, in order; `starting` is its last (all data in place). */
+const JOURNAL_STEPS: ReadonlySet<unknown> = new Set([
+  'stopping',
+  'renaming',
+  'creating',
+  'restoring',
+  'files',
+  'keys',
+  'starting',
+  'rolling-back',
+]);
+
+/**
+ * What the journal at `path` says: none (no file there), the last step, or a restore that isn't
+ * finished. A journal that can't be read or trusted counts as unfinished: only the restore task
+ * may decide what it means.
+ */
+function journalState(
+  read: InstalledStartSteps['readRestoreJournal'],
+  path: string,
+): 'none' | 'last-step' | 'unfinished' {
+  let text: string;
+  try {
+    text = read(path);
+  } catch (error) {
+    // No file there: none at the path, or a file where its folder goes (Windows says ENOENT for
+    // that, POSIX ENOTDIR), where no journal can be written. Anything else can't be read.
+    const code = errorCode(error);
+    return code === 'ENOENT' || code === 'ENOTDIR' ? 'none' : 'unfinished';
+  }
+  let parsed: unknown;
+  try {
+    // A UTF-8 BOM, as some Windows tools write one, is not part of the JSON.
+    parsed = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
+  } catch {
+    return 'unfinished';
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return 'unfinished';
+  const { schema, step } = parsed as Record<string, unknown>;
+  if (schema !== 1 || !JOURNAL_STEPS.has(step)) return 'unfinished';
+  return step === 'starting' ? 'last-step' : 'unfinished';
+}
+
+/** The restore task's answer, with a starter that throws read as one that failed. */
+async function startTask(start: InstalledStartSteps['startRestoreTask']): Promise<boolean> {
+  try {
+    return (await start()).ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * installed-restore-unfinished: a restore journal at `<dataDir>/restore-journal/journal.json`
+ * means the restore task was cut short (a power cut, a crash). Only the task, as SYSTEM, can put
+ * the data right, so any journal starts it once. At its last step (`starting`, every part of the
+ * backup in place) the start goes on, with one warning line if the task won't start; at any other
+ * step, or when the journal can't be read or trusted, the start is refused, before the key, the
+ * file store or the database are touched. Only an installed Rampart looks.
+ */
+export async function checkUnfinishedRestore(
+  config: Config,
+  log: StartLog,
+  steps: Partial<Pick<InstalledStartSteps, 'readRestoreJournal' | 'startRestoreTask'>> = {},
+): Promise<void> {
+  if (!config.installed || config.dataDir === null) return;
+  const { readRestoreJournal, startRestoreTask } = { ...REAL_STEPS, ...steps };
+  const path = restoreJournalPath(config.dataDir);
+  const state = journalState(readRestoreJournal, path);
+  if (state === 'none') return;
+  const started = await startTask(startRestoreTask);
+  if (state === 'last-step') {
+    if (!started) {
+      log.warn(
+        { task: RESTORE_TASK_NAME, journal: path },
+        "a restore was cut short at its last step, and the restore task that finishes it won't start",
+      );
+    }
+    return;
+  }
+  throw new InstalledStartError(
+    'installed-restore-unfinished',
+    started
+      ? RESTORE_UNFINISHED
+      : `a restore was cut short, and Rampart couldn't start the task that puts your data right ` +
+          `(${RESTORE_TASK_NAME}); ask your IT helper to run Setup again and choose Repair`,
+  );
+}
+
 /**
  * Runs the installed checks in order, stopping at the first failure: an `InstalledStartError`
  * for a broken rule, or the database's own error from a check after the pool opened. Nothing
@@ -445,6 +567,8 @@ export async function startInstalled(
       `${installFile} ${fileProblem}, so this isn't the folder Rampart was installed in; ${ADVICE}`,
     );
   }
+
+  await checkUnfinishedRestore(config, log, steps);
 
   let secretKey: Buffer;
   try {
