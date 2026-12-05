@@ -133,5 +133,24 @@ describe('derived keys are separate', () => {
     const b = deriveKeys(OTHER_KEY);
     expect(a.mfaSecret.equals(b.mfaSecret)).toBe(false);
     expect(a.recoveryCode.equals(b.recoveryCode)).toBe(false);
+    expect(a.cuiFile.equals(b.cuiFile)).toBe(false);
+  });
+
+  it('the CUI file key is its own', async () => {
+    const { hkdfSync } = await import('node:crypto');
+    const keys = deriveKeys(KEY);
+    // 32 bytes, the same every time for one master key.
+    expect(keys.cuiFile).toHaveLength(32);
+    expect(keys.cuiFile.equals(deriveKeys(Buffer.from(KEY)).cuiFile)).toBe(true);
+    // Its own key: not the master, and neither of the other two uses' keys.
+    expect(keys.cuiFile.equals(KEY)).toBe(false);
+    expect(keys.cuiFile.equals(keys.mfaSecret)).toBe(false);
+    expect(keys.cuiFile.equals(keys.recoveryCode)).toBe(false);
+    // HKDF-SHA-256, empty salt, info `rampart cui-file v1`: pinned, since every sealed CUI file
+    // needs this exact key to open.
+    const expected = Buffer.from(
+      hkdfSync('sha256', KEY, Buffer.alloc(0), 'rampart cui-file v1', 32),
+    );
+    expect(keys.cuiFile.equals(expected)).toBe(true);
   });
 });
