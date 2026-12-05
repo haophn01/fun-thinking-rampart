@@ -7,10 +7,10 @@ _From plan: pod-docs/plans/self-hosted-foundation.md · Slug: cui-and-open · St
 
 | Wave | Slice | Title | Branch | PR | Status | Confidence | Depends on |
 |------|-------|-------|--------|----|--------|------------|------------|
-| 1 | C1 | CUI files: the sealed store, the setting, migration 0003, evidence and diagrams | cui-and-open-c1 | — | pending | — | — |
-| 1 | M1 | The move off Docker: `backup.js export`, packing by storage key, the runbook | cui-and-open-m1 | — | pending | — | — |
-| 1 | G1 | Licence and credit: LICENSE with the 7(b) term, DCO, trademark draft, footer and About | cui-and-open-g1 | — | pending | — | — |
-| 1 | H1 | The public-snapshot audit: history and files, the snapshot list and its guard test | cui-and-open-h1 | — | pending | — | — |
+| 1 | C1 | CUI files: the sealed store, the setting, migration 0003, evidence and diagrams | cui-and-open-c1 | — | dispatched | — | — |
+| 1 | M1 | The move off Docker: `backup.js export`, packing by storage key, the runbook | cui-and-open-m1 | — | dispatched | — | — |
+| 1 | G1 | Licence and credit: LICENSE with the 7(b) term, DCO, trademark draft, footer and About | cui-and-open-g1 | — | dispatched | — | — |
+| 1 | H1 | The public-snapshot audit: history and files, the snapshot list and its guard test | cui-and-open-h1 | — | dispatched | — | — |
 | 2 | W1 | Screens: the CUI files setting and files on CUI evidence | cui-and-open-w1 | — | pending | — | C1 |
 | 2 | N1 | Third-party notices: the file, and the app folder's licences | cui-and-open-n1 | — | pending | — | G1 |
 | 2 | X1 | Docs for the shop: USER-GUIDE.md, the install guide, the brief, feature details | cui-and-open-x1 | — | pending | — | C1, M1, G1, H1 |
