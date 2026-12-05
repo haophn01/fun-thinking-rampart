@@ -1248,7 +1248,6 @@ describe.runIf(withPackage)('the restore journal', () => {
     const inst = install('untrusted');
     const live = ['live-1'];
     const outside = tempDir('untrusted-outside');
-    writeFileSync(join(outside, 'target.json'), '{"schema":1}');
     const good = {
       schema: 1,
       backupId: randomUUID(),
@@ -1258,6 +1257,9 @@ describe.runIf(withPackage)('the restore journal', () => {
       added: [],
       keys: [],
     };
+    // A journal that would be trusted on its own: only its second name makes it untrustworthy.
+    const target = JSON.stringify(good);
+    writeFileSync(join(outside, 'target.json'), target);
     const kinds: Record<string, () => void> = {
       'a junction': () => {
         symlinkSync(outside, journalFile(inst), 'junction');
@@ -1314,7 +1316,7 @@ describe.runIf(withPackage)('the restore journal', () => {
         label,
       ).toEqual([`journal.unreadable-${stamp}.json`]);
       expect(readdirSync(outside), label).toEqual(['target.json']);
-      expect(readFileSync(join(outside, 'target.json'), 'utf8'), label).toBe('{"schema":1}');
+      expect(readFileSync(join(outside, 'target.json'), 'utf8'), label).toBe(target);
       expect(existsSync(staged.dir), label).toBe(false);
       expect(result(inst), label).toEqual({
         schema: 1,
@@ -1367,6 +1369,21 @@ describe.runIf(withPackage)('the restore journal', () => {
     expect(snapshot(inst)).toEqual(before);
     expectRecovered(inst, first, 'leftover', 'rolled-back', SENTENCES.putBack);
     expect(existsSync(temp)).toBe(false);
+
+    // Cut at `starting`, with another backup staged since: the cut one is finished, and since
+    // staged\ no longer says when the cut one was made, the sentence names no date.
+    const second = stage(inst, ['backup-2'], live);
+    const atStart = await apply(inst, { checkpoint: cutAt('starting') });
+    expect(atStart.cut).toBe(true);
+    writeFileSync(
+      join(second.dir, 'staged.json'),
+      JSON.stringify({ ...second.record, backupId: randomUUID() }),
+    );
+    const finished = await apply(inst);
+    expect(finished.code, finished.lines.join('\n')).toBe(0);
+    expect(finished.events).toEqual(['start Rampart']);
+    expect(rowsOf(inst)).toBe('backup-2');
+    expectRecovered(inst, second, 'undated', 'restored', RECOVERY_SENTENCES.finishedUndated);
   });
 
   it("an earlier restore's kept keys never come back", SPAWNED, async () => {
@@ -1551,6 +1568,15 @@ describe.runIf(withPackage)('the restore journal', () => {
       expect(fresh.split('\n').filter(Boolean).length).toBeGreaterThanOrEqual(next.errLines.length);
       expect(statSync(log).size).toBeLessThanOrEqual(1024 * 1024);
     }
+
+    // A restore that finishes writes its sentence there too.
+    stage(inst, ['backup-2'], ['live-1']);
+    const restored = await apply(inst);
+    expect(restored.code, restored.lines.join('\n')).toBe(0);
+    const said = restored.lines.at(-1) ?? '';
+    expect(said).toMatch(/^rampart-setup restore\.ts apply: Rampart was restored/);
+    const last = readFileSync(log, 'utf8').trimEnd().split('\n').at(-1) ?? '';
+    expect(stamped.exec(last)?.[2]).toBe(said);
   });
 });
 

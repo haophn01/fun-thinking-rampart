@@ -1608,9 +1608,7 @@ async function apply(options: Options, given: RestoreDeps): Promise<number> {
   const found = readJournal(win32.join(journalDir, JOURNAL_FILE));
   if (found.kind === 'untrusted') return untrusted(options, deps, journalDir, found.details);
   if (found.kind === 'trusted') {
-    const code = await recover(options, deps, journalDir, found.journal);
-    removeStaged(options.dataDir, deps);
-    return code;
+    return recover(options, deps, journalDir, found.journal);
   }
   return restore(options, deps, journalDir);
 }
