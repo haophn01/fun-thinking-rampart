@@ -802,7 +802,7 @@ describe('the pre-install check', () => {
     expect(issuer.length).toBeLessThanOrEqual(120);
     expect(issuer.startsWith('Shield')).toBe(true);
     // eslint-disable-next-line no-control-regex
-    expect(issuer).not.toMatch(/[ --]/);
+    expect(issuer).not.toMatch(/[\u0000-\u001f\u007f-\u009f]/);
 
     // Live. Direct, on a clean path (CI's runners), the certificate that arrives is the probe's
     // own. Some antivirus re-signs every loopback connection (Norton does on the dev machine), so
