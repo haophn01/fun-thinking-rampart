@@ -1365,6 +1365,8 @@ async function r1Accepts(install: Install): Promise<boolean> {
   for (const name of ['database-admin-password', 'database-owner-password']) {
     writeFileSync(join(install.dataDir, 'key', 'setup', name), randomBytes(20).toString('hex'));
   }
+  // Setup makes the restore journal's folder (sprint beta-safety); without it apply refuses.
+  mkdirSync(join(install.dataDir, 'restore-journal'), { recursive: true });
   const errors: string[] = [];
   const code = await r1.runRestore(['apply', '--data-dir', install.dataDir, '--app-dir', app], {
     run: (file: string) =>
