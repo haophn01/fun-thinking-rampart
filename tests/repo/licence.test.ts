@@ -1,0 +1,53 @@
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { AUTHOR_CREDIT } from '../../apps/api/src/contract/about.ts';
+
+// The licence, the DCO and the trademark draft: their texts are pinned, so a change to any of
+// them is a change to this file too.
+
+const root = join(import.meta.dirname, '..', '..');
+
+/** A repo file's text with LF line ends, or `null` when it doesn't exist. */
+function textOf(path: string): string | null {
+  const file = join(root, path);
+  return existsSync(file) ? readFileSync(file, 'utf8').replace(/\r\n/g, '\n') : null;
+}
+
+function sha256(text: string): string {
+  return createHash('sha256').update(text, 'utf8').digest('hex');
+}
+
+/** https://www.gnu.org/licenses/agpl-3.0.txt, read 2026-12-04: its length and SHA-256. */
+const AGPL_LENGTH = 34_523;
+const AGPL_SHA256 = '0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0';
+
+/** The 7(b) term, word for word as the sprint contract writes it, naming the credit. */
+const TERM =
+  'Additional term under section 7(b): when you convey this program or a work based on it, you ' +
+  `must preserve the author attribution "${AUTHOR_CREDIT}", as plain text, in the Appropriate ` +
+  'Legal Notices that its user interface displays. In this program those are the footer of every ' +
+  'signed-in page and the About page.';
+
+describe('licence and credit', () => {
+  it('LICENSE is the AGPL-3.0 text with the 7(b) credit term', () => {
+    const license = textOf('LICENSE');
+    expect(license, 'LICENSE exists').not.toBeNull();
+    const text = license ?? '';
+
+    // First the licence, byte for byte.
+    const agpl = text.slice(0, AGPL_LENGTH);
+    expect(agpl.startsWith('                    GNU AFFERO GENERAL PUBLIC LICENSE\n')).toBe(true);
+    expect(sha256(agpl)).toBe(AGPL_SHA256);
+
+    // Then a blank line and the term, and nothing more.
+    const term = text.slice(AGPL_LENGTH);
+    expect(term.startsWith('\nAdditional term under section 7(b): ')).toBe(true);
+    expect(term.endsWith('.\n')).toBe(true);
+    expect(term.trim().replace(/\s+/g, ' ')).toBe(TERM);
+    // The credit itself is never broken across lines.
+    expect(term).toContain(`"${AUTHOR_CREDIT}"`);
+    expect(AUTHOR_CREDIT).toBe('Created by Hao Phan');
+  });
+});

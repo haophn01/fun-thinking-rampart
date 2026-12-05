@@ -26,3 +26,4 @@ export * from './ssp';
 export * from './ssp-data';
 export * from './ssp-lint';
 export * from './ops';
+export * from './about';
