@@ -180,6 +180,7 @@ describe('the installed-mode docs', () => {
     const { staticIds, runtimeIds } = definedInstalledRules();
     expect(runtimeIds).toEqual([
       'installed-data-dir',
+      'installed-restore-unfinished',
       'installed-key-unreadable',
       'installed-key-not-locked',
       'installed-file-store',
