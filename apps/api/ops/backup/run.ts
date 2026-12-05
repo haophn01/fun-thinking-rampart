@@ -83,7 +83,7 @@ export async function countTables(sql: postgres.Sql | Tx): Promise<Record<string
 }
 
 /** The migrations the database records: how many, and the SHA-256 of their hashes in order. */
-async function schemaStamp(tx: Tx): Promise<BackupManifest['schema']> {
+export async function schemaStamp(tx: Tx): Promise<BackupManifest['schema']> {
   const [present] = await tx<{ found: boolean }[]>`
     select to_regclass('drizzle.__drizzle_migrations') is not null as found`;
   const hashes =
@@ -99,19 +99,23 @@ async function schemaStamp(tx: Tx): Promise<BackupManifest['schema']> {
   };
 }
 
-/** The stored files the rows name: evidence and policy versions, by SHA-256. */
-async function referencedFiles(tx: Tx): Promise<string[]> {
+/**
+ * The stored files the rows name: evidence and policy versions, by storage key. A key names the
+ * bytes the store holds, which are a sealed CUI file's ciphertext rather than its plaintext (whose
+ * hash is the row's sha256), so each file is packed, and checked, as the bytes it is.
+ */
+export async function referencedFiles(tx: Tx): Promise<string[]> {
   const [found] = await tx<{ evidence: boolean; policy: boolean }[]>`
     select to_regclass('public.evidence_version') is not null as evidence,
       to_regclass('public.policy_version') is not null as policy`;
   const parts: string[] = [];
   if (found?.evidence === true) {
-    parts.push('select sha256 from evidence_version where sha256 is not null');
+    parts.push('select storage_key from evidence_version where storage_key is not null');
   }
-  if (found?.policy === true) parts.push('select sha256 from policy_version');
+  if (found?.policy === true) parts.push('select storage_key from policy_version');
   if (parts.length === 0) return [];
-  const rows = await tx.unsafe<{ sha256: string }[]>(`${parts.join(' union ')} order by 1`);
-  return rows.map(({ sha256 }) => sha256).filter((sha) => HEX_64.test(sha));
+  const rows = await tx.unsafe<{ storage_key: string }[]>(`${parts.join(' union ')} order by 1`);
+  return rows.map(({ storage_key: key }) => key).filter((key) => HEX_64.test(key));
 }
 
 /** `path`'s SHA-256 and size, or null when it can't be read. */
@@ -131,16 +135,17 @@ async function hashFile(path: string): Promise<{ sha256: string; bytes: number }
 }
 
 /**
- * The referenced files that are there and whole, in SHA-256 order. One missing or changed on
- * disk is left out and named in the log: the backup still holds everything else.
+ * The referenced files that are there and whole, in storage-key order: each key is its stored
+ * bytes' SHA-256. One missing or changed on disk is left out and named in the log: the backup
+ * still holds everything else.
  */
-async function storedFiles(job: EngineJob, shas: string[]): Promise<BackupManifest['files']> {
+async function storedFiles(job: EngineJob, keys: string[]): Promise<BackupManifest['files']> {
   const files: BackupManifest['files'] = [];
-  for (const sha256 of shas) {
+  for (const key of keys) {
     stopIfAborted(job);
-    const found = await hashFile(join(job.paths.files, sha256.slice(0, 2), sha256));
-    if (found === null) job.details.push(`a stored file is missing: ${sha256}`);
-    else if (found.sha256 !== sha256) job.details.push(`a stored file has changed: ${sha256}`);
+    const found = await hashFile(join(job.paths.files, key.slice(0, 2), key));
+    if (found === null) job.details.push(`a stored file is missing: ${key}`);
+    else if (found.sha256 !== key) job.details.push(`a stored file has changed: ${key}`);
     else files.push(found);
   }
   return files;

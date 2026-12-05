@@ -151,6 +151,13 @@ describe('where the engine suite runs', () => {
   });
 });
 
+/** How many migrations this build has: the journal's entries, so a new migration needs no edit. */
+const MIGRATIONS = (
+  JSON.parse(
+    readFileSync(new URL('../../db/pg/migrations/meta/_journal.json', import.meta.url), 'utf8'),
+  ) as { entries: unknown[] }
+).entries.length;
+
 const MASTER_HEX = createHash('sha256').update('e2 test master key').digest('hex');
 const MASTER = Buffer.from(MASTER_HEX, 'hex');
 const BACKUP_PASSWORD = 'E2TESTPASSWRD0123456789ABCDEFGHJ'; // gitleaks:allow (made up for the tests)
@@ -549,8 +556,8 @@ describeEngine(`the backup engine${skipReason}`, () => {
     expect(manifest.tables.assessment).toBe(1);
     expect(manifest.tables.evidence_link).toBe(0);
     expect(manifest.tables.audit_event).toBe(5);
-    expect(manifest.tables['drizzle.__drizzle_migrations']).toBe(3);
-    expect(manifest.schema.applied).toBe(3);
+    expect(manifest.tables['drizzle.__drizzle_migrations']).toBe(MIGRATIONS);
+    expect(manifest.schema.applied).toBe(MIGRATIONS);
 
     // Every referenced file, then the key, each byte for byte.
     expect(entries.map((entry) => entry.kind)).toEqual([
@@ -614,6 +621,51 @@ describeEngine(`the backup engine${skipReason}`, () => {
       expect(manifest.files.map((f) => f.sha256)).toEqual([kept]);
     },
   );
+
+  it('a backup packs each stored file by its storage key', { timeout: 300_000 }, async () => {
+    const install = await makeInstall('keyed');
+    // A version whose stored bytes aren't its plaintext, as a sealed CUI file's: the row's sha256
+    // and size are the plaintext's, and storage_key names the bytes the store holds.
+    const plain = Buffer.from(`the plaintext a user sees ${randomUUID()}`);
+    const stored = Buffer.concat([Buffer.from('RCUI'), Buffer.from([1]), randomBytes(64)]);
+    const storageKey = sha256(stored);
+    expect(storageKey).not.toBe(sha256(plain));
+    mkdirSync(join(install.dataDir, 'files', storageKey.slice(0, 2)), { recursive: true });
+    writeFileSync(join(install.dataDir, 'files', storageKey.slice(0, 2), storageKey), stored);
+    const sql = adminSql(install.database);
+    await sql`
+      insert into evidence_version
+        (evidence_id, version, contains_cui, file_name, size, sha256, storage_key, created_by,
+         created_at)
+      values ('e1', 2, false, 'sealed.txt', ${plain.length}, ${sha256(plain)}, ${storageKey},
+        'u1', '2026-12-02T10:00:00.000Z')`;
+
+    const result = engineResultSchemas.run.parse(
+      ok(await runEngine({ command: 'run', reason: 'manual' }, install.ctx), 'run'),
+    );
+    const { manifest, entries } = await entriesOf(join(install.place, result.file), install.lock);
+
+    // The manifest and the entry name the stored bytes; the plaintext's hash is in neither.
+    const expected = new Map([...install.files.entries(), [storageKey, stored]]);
+    expect(manifest.files).toEqual(
+      [...expected.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([key, bytes]) => ({ sha256: key, bytes: bytes.length })),
+    );
+    expect(JSON.stringify(manifest)).not.toContain(sha256(plain));
+    const files = entries.filter((entry) => entry.kind === 'file');
+    expect(files.map((entry) => entry.name).sort()).toEqual([...expected.keys()].sort());
+    for (const entry of files) {
+      const bytes = expected.get(entry.name) ?? Buffer.alloc(0);
+      expect(entry.bytes.equals(bytes), entry.name).toBe(true);
+    }
+
+    // The weekly test restores that backup and finds it whole.
+    const tested = engineResultSchemas.test.parse(
+      ok(await runEngine({ command: 'test' }, install.ctx), 'test'),
+    );
+    expect(tested).toMatchObject({ backupId: result.backupId, files: expected.size });
+  });
 
   it('nothing in a backup file reads without a secret', { timeout: 300_000 }, async () => {
     const install = await makeInstall('sealed');

@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import {
   copyFileSync,
   existsSync,
@@ -21,6 +21,7 @@ import {
   engineResultSchemas,
   type EngineCommand,
 } from '../../src/contract';
+import { exportAnswerSchema } from './export';
 import {
   confirmSheet,
   formatBackupPassword,
@@ -266,5 +267,66 @@ describe('the engine CLI', () => {
       expect(said.toLowerCase().includes(secret.toLowerCase()), secret).toBe(false);
     }
     expect(readdirSync(join(dataDir, 'restore'))).toEqual(['staged']);
+  });
+
+  it('export runs without a data folder', { timeout: 300_000 }, () => {
+    // `export` reads the install's own settings (DATABASE_URL, the file store, the key) from the
+    // window it runs in, as a local or hosted Rampart does: it takes --out and --pg-bin, and no
+    // --data-dir. Its last line is its own answer, for the command `export`.
+    const out = tempDir('out');
+    const keyDir = tempDir('key');
+    const keyPath = join(keyDir, 'rampart-secret.key');
+    const keyHex = randomBytes(32).toString('hex');
+    writeFileSync(keyPath, `${keyHex}\n`);
+    const settings = {
+      SECRET_KEY_PATH: keyPath,
+      STORAGE_PATH: join(keyDir, 'files'),
+      DATABASE_URL: `postgres://rampart:${DB_PASSWORD}@127.0.0.1:3259/rampart`,
+    };
+    const runs: Run[] = [];
+    const exported = (args: string[], env: Record<string, string> = settings) => {
+      const run = engine(['export', ...args], { env });
+      runs.push(run);
+      const answer = exportAnswerSchema.parse(run.last);
+      expect(answer.command).toBe('export');
+      expect(run.status, `${run.stdout}${run.stderr}`).toBe(answer.ok ? 0 : 1);
+      for (const earlier of run.lines.slice(0, -1)) {
+        engineProgressSchema.parse(JSON.parse(earlier));
+      }
+      return { run, answer };
+    };
+
+    // With its flags and no data folder it gets as far as the data, which isn't there.
+    const down = exported(['--out', out]);
+    expect(down.answer).toMatchObject({ ok: false, code: 'database_unreachable' });
+    expect(down.run.stderr).toMatch(/^Details: /m);
+    const withBin = exported(['--out', out, '--pg-bin', tempDir('bin')]);
+    expect(withBin.answer).toMatchObject({ ok: false, code: 'database_unreachable' });
+
+    // Started the wrong way: each is `internal`, saying what was wrong.
+    const wrong: [string[], string][] = [
+      [['--out', out, '--data-dir', tempDir('data')], 'export takes no --data-dir'],
+      [[], '--out must be an absolute folder'],
+      [['--out', 'backups'], '--out must be an absolute folder'],
+      [['--out', out, '--pg-bin', 'bin'], '--pg-bin must be an absolute folder'],
+      [['--out', out, 'extra'], 'export takes no'],
+    ];
+    for (const [args, problem] of wrong) {
+      const refused = exported(args);
+      expect(refused.answer, args.join(' ')).toMatchObject({ ok: false, code: 'internal' });
+      expect(refused.run.stderr, args.join(' ')).toContain(problem);
+    }
+
+    // Without the install's settings in the window, it says so.
+    const unset = exported(['--out', out], {});
+    expect(unset.answer).toMatchObject({ ok: false, code: 'internal' });
+    expect(unset.run.stderr).toContain('DATABASE_URL is not set');
+
+    // It wrote nothing anywhere: no backup, no log, and nothing beside the key.
+    expect(readdirSync(out)).toEqual([]);
+    expect(readdirSync(keyDir)).toEqual(['rampart-secret.key']);
+    const said = runs.flatMap((run) => [run.stdout, run.stderr]).join('\n');
+    expect(said).not.toContain(DB_PASSWORD);
+    expect(said.toLowerCase()).not.toContain(keyHex);
   });
 });
