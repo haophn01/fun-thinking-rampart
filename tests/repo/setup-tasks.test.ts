@@ -278,7 +278,6 @@ describe.runIf(process.platform === 'win32')('tasks.ts', () => {
       argv: string[] = ['forget-accounts'],
     ) => {
       const calls: { file: string; args: readonly string[]; script: string }[] = [];
-      const naps: number[] = [];
       const out = io();
       const deps: TasksDeps = {
         run: (file, args) => {
@@ -292,11 +291,10 @@ describe.runIf(process.platform === 'win32')('tasks.ts', () => {
           );
         },
         rampartSid: () => RAMPART_SID,
-        sleep: (ms) => naps.push(ms),
         ...out,
       };
       const code = await runTasks(argv, deps);
-      return { code, calls, naps, text: out.lines.join('\n') };
+      return { code, calls, text: out.lines.join('\n') };
     };
 
     // Each of the three accounts: its service is gone, then one script, for its own SID and its
@@ -347,7 +345,7 @@ describe.runIf(process.platform === 'win32')('tasks.ts', () => {
       );
     }
     expect(done.text).toMatch(/NT SERVICE\\RampartCaddy/);
-    expect(done.naps).toEqual([]);
+    expect(done.text).toMatch(/nothing was left of Rampart's service accounts$/);
 
     // A service that is still there keeps everything of its account; the others go on.
     const still = await attempt((file, args) =>
@@ -371,24 +369,37 @@ describe.runIf(process.platform === 'win32')('tasks.ts', () => {
     expect(unsure.code).toBe(1);
     expect(unsure.calls.filter(({ file }) => file === POWERSHELL)).toEqual([]);
 
-    // A profile Windows still has loaded is asked again, a second apart, then given up on.
-    let asked = 0;
-    const later = await attempt((file, _args, script) => {
-      if (file !== POWERSHELL || !script.includes(virtualAccountSid('Rampart'))) return undefined;
-      asked += 1;
-      return asked < 3 ? ok('source absent\r\nprofile loaded\r\n') : undefined;
-    });
-    expect(later.code, later.text).toBe(0);
-    expect(later.naps).toEqual([1_000, 1_000]);
-    const stuck = await attempt((file, _args, script) =>
-      file === POWERSHELL && script.includes(virtualAccountSid('RampartCaddy'))
-        ? { status: 0, stdout: 'source absent\r\nprofile loaded\r\n', stderr: 'held by pid 4' }
+    // A profile Windows still holds is tried once, unloaded and looked up again by the script
+    // itself, then left: one line names the account and its SID, and that is no failure.
+    const caddy = virtualAccountSid('RampartCaddy');
+    const held = await attempt((file, _args, script) =>
+      file === POWERSHELL && script.includes(caddy)
+        ? { status: 0, stdout: 'source removed\r\nprofile loaded\r\n', stderr: 'reg unload: 1' }
         : undefined,
     );
-    expect(stuck.code).toBe(1);
-    expect(stuck.naps).toHaveLength(29);
-    // The log says what PowerShell said last, so an IT helper can see why.
-    expect(stuck.text).toMatch(/Details: .*RampartCaddy.*still in use.*held by pid 4/);
+    expect(held.code, held.text).toBe(0);
+    expect(held.calls.filter(({ script }) => script.includes(caddy))).toHaveLength(1);
+    expect(held.text.split('\n').filter((line) => line.includes('Windows still holds'))).toEqual([
+      `rampart-setup tasks.ts forget-accounts: NT SERVICE\\RampartCaddy: event source removed; Windows still holds NT SERVICE\\RampartCaddy's profile (${caddy}); it stays, and is Windows' own record of a removed service account`,
+    ]);
+    expect(held.text).toMatch(/NT SERVICE\\Rampart: event source removed, profile removed/);
+    expect(held.text).toMatch(/nothing else was left of Rampart's service accounts$/);
+    expect(held.text).not.toMatch(/nothing was left/);
+    // All three held: still no failure, three lines; held beside a real failure: still a failure.
+    const allHeld = await attempt((file) =>
+      file === POWERSHELL ? ok('source absent\r\nprofile loaded\r\n') : undefined,
+    );
+    expect(allHeld.code, allHeld.text).toBe(0);
+    expect(allHeld.text.match(/Windows still holds/g)).toHaveLength(3);
+    const heldAndStill = await attempt((file, args, script) => {
+      if (file === SC && args[1] === 'RampartPostgres') return ok('STATE : 4  RUNNING\r\n');
+      return file === POWERSHELL && script.includes(caddy)
+        ? ok('source absent\r\nprofile loaded\r\n')
+        : undefined;
+    });
+    expect(heldAndStill.code).toBe(1);
+    expect(heldAndStill.text).toMatch(/Windows still holds NT SERVICE\\RampartCaddy's profile/);
+    expect(heldAndStill.text).toMatch(/Details: .*RampartPostgres/);
 
     // Nothing to remove is done; PowerShell failing or saying something else is a failure.
     const nothing = await attempt((file) =>

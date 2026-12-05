@@ -27,8 +27,10 @@
 // service's virtual account: its profile (the folder under %SystemRoot%\ServiceProfiles and its
 // ProfileList entry, through Windows' own Win32_UserProfile, found by that SID alone), and the
 // Application event source WinSW registered under the service's name (that one key, never what is
-// under it). A service that is still there keeps all of it, and so does a profile Windows still
-// has loaded, after 30 s of asking.
+// under it). A service that is still there keeps all of it. A profile Windows still holds loaded
+// (it does, after a service is removed, until it restarts) is tried once, with its hives unloaded
+// first, then left where it is: one line says so, naming the account and its SID, and that alone
+// is no failure. It is Windows' own record of a removed account; Setup never forces it out.
 //
 // schtasks.exe, sc.exe and powershell.exe run from System32 by absolute path, with argument arrays
 // and no shell; PowerShell runs a fixed script, given whole as -EncodedCommand. Node 24
@@ -239,9 +241,6 @@ function linesOf(result: ToolResult): string[] {
 /** sc.exe's exit code for a service that doesn't exist. */
 const NO_SUCH_SERVICE = 1060;
 
-/** How many times a loaded profile is asked about, a second apart. */
-export const PROFILE_TRIES = 30;
-
 // ---------- the commands ----------
 
 export interface TasksDeps {
@@ -250,12 +249,6 @@ export interface TasksDeps {
   rampartSid: () => string;
   out: (line: string) => void;
   err: (line: string) => void;
-  /** Waits `ms`; a blocking wait when Setup runs it. */
-  sleep?: (ms: number) => void;
-}
-
-function blockingSleep(ms: number): void {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
 const ASK_HELPER = 'ask your IT helper';
@@ -379,45 +372,49 @@ function removeFolder(deps: TasksDeps): void {
   }
 }
 
+/** What forget-accounts found of one account: done, a profile Windows holds, or a problem. */
+type Forgotten = 'done' | 'held' | { problem: string };
+
 /**
- * What one account's script did, or why it didn't: `removed` and `absent` per part, or `loaded`
- * for a profile Windows has open.
+ * One account's script, run once: its event source and its profile gone, or the profile Windows
+ * still holds, said so and left.
  */
-function forgetAccount(service: Service, deps: TasksDeps): string | null {
+function forgetAccount(service: Service, deps: TasksDeps): Forgotten {
   const account = `NT SERVICE\\${service}`;
   const query = deps.run(systemTool('sc.exe'), ['query', service]);
   if (query.status !== NO_SUCH_SERVICE) {
-    return `${account}: kept, since the ${service} service is still there (${toolFailure('sc', query)})`;
+    return {
+      problem: `${account}: kept, since the ${service} service is still there (${toolFailure('sc', query)})`,
+    };
   }
-  const sleep = deps.sleep ?? blockingSleep;
-  for (let tries = 1; ; tries++) {
-    const result = runScript(deps.run, accountScript(service));
-    const said = linesOf(result);
-    const source = /^source (removed|absent)$/.exec(said[0] ?? '')?.[1];
-    const profile = /^profile (removed .+|absent|loaded)$/.exec(said[1] ?? '')?.[1];
-    if (result.status !== 0 || said.length !== 2 || source === undefined || profile === undefined) {
-      return `${account}: ${toolFailure('powershell', result)}`;
-    }
-    if (profile !== 'loaded') {
-      deps.out(
-        `rampart-setup ${FILE} forget-accounts: ${account}: event source ${source}, profile ${profile}`,
-      );
-      return null;
-    }
-    if (tries >= PROFILE_TRIES) {
-      return `${account}: its profile is still in use after ${String(PROFILE_TRIES)} tries (${toolFailure('powershell', result)})`;
-    }
-    sleep(1_000);
+  const result = runScript(deps.run, accountScript(service));
+  const said = linesOf(result);
+  const source = /^source (removed|absent)$/.exec(said[0] ?? '')?.[1];
+  const profile = /^profile (removed .+|absent|loaded)$/.exec(said[1] ?? '')?.[1];
+  if (result.status !== 0 || said.length !== 2 || source === undefined || profile === undefined) {
+    return { problem: `${account}: ${toolFailure('powershell', result)}` };
   }
+  const prefix = `rampart-setup ${FILE} forget-accounts: ${account}: event source ${source}`;
+  if (profile === 'loaded') {
+    deps.out(
+      `${prefix}; Windows still holds ${account}'s profile (${virtualAccountSid(service)}); it stays, and is Windows' own record of a removed service account`,
+    );
+    return 'held';
+  }
+  deps.out(`${prefix}, profile ${profile}`);
+  return 'done';
 }
 
 function forgetAccounts(argv: readonly string[], deps: TasksDeps): void {
   if (argv.length > 0) throw new StepError(WRONG, [USAGE]);
-  const problems = SERVICES.map((service) => forgetAccount(service, deps)).filter(
-    (problem) => problem !== null,
-  );
+  const results = SERVICES.map((service) => forgetAccount(service, deps));
+  const problems = results.flatMap((each) => (typeof each === 'object' ? [each.problem] : []));
   if (problems.length > 0) throw new StepError(NOT_ALL_REMOVED, problems);
-  deps.out(`rampart-setup ${FILE} forget-accounts: nothing was left of Rampart's service accounts`);
+  deps.out(
+    results.includes('held')
+      ? `rampart-setup ${FILE} forget-accounts: nothing else was left of Rampart's service accounts`
+      : `rampart-setup ${FILE} forget-accounts: nothing was left of Rampart's service accounts`,
+  );
 }
 
 /** Runs one command; the exit code. */
