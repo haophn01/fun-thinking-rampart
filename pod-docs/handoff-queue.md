@@ -220,3 +220,15 @@ Resolve inline; never delete a pending entry. Decision-worthy → a one-liner in
   - **Why:** the sheet's words were never typed on this computer.
   - **What the shop sees:** the Status page says "Backups are waiting for a new Recovery Sheet", and its todo opens the sheet's page.
   - **Value in use:** wait for a new sheet. The other choice is to keep backing up locked to the password alone, with no sheet, until one is made. **Resolution:** pending
+- `[2026-12-04 · PENDING · sprint-planner → human · plan: self-hosted-foundation · sprint: cui-and-open]` **Four questions before the public release.** None blocks a slice; each has a safe default in use:
+  1. **Does `pod-docs/` go into the public repo?** Default: left out of the snapshot. H1's report recommends, and lists the tests that read `pod-docs/`.
+  2. **The 7(b) wording, and `AGPL-3.0-only` vs `-or-later`.** Default: the sprint doc's wording and `-only`. Review before publishing; publishing isn't in this sprint.
+  3. **How the LGPL source for `libintl-9.dll`/`libiconv-2.dll` is offered.** Default: the notices give the exact upstream source links and SHA-256, and invent no offer text. Settle it before any `Setup.exe` goes to anyone, with the Visual C++ runtime entry.
+  4. **Caddy's compiled-in Go modules.** Default: a link to Caddy's release SBOM, not shipped licence texts. Confirm that's enough before release. **Resolution:** pending
+- `[2026-12-04 · PENDING · sprint-planner → human · plan: self-hosted-foundation · sprint: cui-and-open]` **Shop-facing defaults in cui-and-open** (override anytime):
+  - CUI files can be turned on only in an installed Rampart.
+  - "The stricter checklist" shows when the option is turned on and while it stays on, and the hardening guide repeats it.
+  - Turning it off keeps existing CUI files readable.
+  - The credit footer is on signed-in pages, and About is at `/about`, not in the nav.
+
+  **After the sprint, you run the move runbook** (`docs/runbook-move-to-installer.md`). No agent touches your live install. **Resolution:** pending
