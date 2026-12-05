@@ -14,6 +14,22 @@ const INSTALLER_DOCS = [
   'pod-docs/feature-details/status-page.md',
   'pod-docs/feature-details/setup-and-sign-in.md',
 ] as const;
+/** The backup-update sprint's docs: the brief and the six feature docs it touches or adds. */
+const BACKUP_DOCS = [
+  BRIEF,
+  INSTALLED_DOC,
+  'pod-docs/feature-details/first-run-wizard.md',
+  'pod-docs/feature-details/status-page.md',
+  'pod-docs/feature-details/backups.md',
+  'pod-docs/feature-details/updates.md',
+  'pod-docs/feature-details/setup-and-sign-in.md',
+] as const;
+/** The two docs this sprint adds keep the feature-details layout. */
+const NEW_DOCS = ['pod-docs/feature-details/backups.md', 'pod-docs/feature-details/updates.md'];
+/** Where an error code, or any other snake_case name a doc cites, must be written in the code. */
+const CODE_FOLDERS = ['apps/api', 'apps/web/src', 'installer'];
+/** Names a doc may write that are not in the code: a GitHub event and a Caddy option. */
+const NOT_CODE_NAMES = new Set(['pull_request', 'skip_install_trust']);
 /** Folders the build makes and git ignores: a doc may name them, and a clean clone has none. */
 const GENERATED_PREFIXES = [
   'installer/.cache',
@@ -95,6 +111,24 @@ function definedInstalledRules(): { staticIds: string[]; runtimeIds: string[] } 
   const codes = /const INSTALLED_START_RULE_IDS = \[([^\]]*)\]/.exec(runtimeSource)?.[1] ?? '';
   const runtimeIds = [...codes.matchAll(/'([a-z0-9-]+)'/g)].map((m) => m[1] ?? '');
   return { staticIds, runtimeIds };
+}
+
+/** The text of every source file under `CODE_FOLDERS`, joined, for "is this name in the code". */
+function sourceText(): string {
+  const parts: string[] = [];
+  const walk = (dir: string): void => {
+    for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
+      const path = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) {
+        if (['node_modules', 'dist', 'data', '.cache', 'out'].includes(entry.name)) continue;
+        walk(path);
+      } else if (/\.(ts|tsx|iss|sql)$/.test(entry.name)) {
+        parts.push(readFileSync(join(root, path), 'utf8'));
+      }
+    }
+  };
+  for (const folder of CODE_FOLDERS) walk(folder);
+  return parts.join('\n');
 }
 
 describe('the installed-mode docs', () => {
@@ -199,6 +233,71 @@ describe('the installed-mode docs', () => {
         if (!["'", '"', '`'].some((q) => source.includes(`${q}${ref.name}${q}`))) {
           problems.push(`${doc}: ${ref.file}: no test named "${ref.name}"`);
         }
+      }
+      for (const id of namedRules(text)) {
+        if (!defined.has(id) && !NOT_RULES.has(id)) {
+          problems.push(`${doc}: ${id} is not a startup rule`);
+        }
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+
+  it('the backup and update docs cite only what exists', () => {
+    const corpus = sourceText();
+    const problems: string[] = [];
+    for (const doc of NEW_DOCS) {
+      if (!existsSync(join(root, doc))) {
+        problems.push(`${doc}: does not exist`);
+        continue;
+      }
+      for (const heading of [
+        'What it is',
+        'How it works',
+        "Why it's this way",
+        'Watch out',
+        'Tests',
+        'History',
+      ]) {
+        if (!read(doc).includes(`\n## ${heading}\n`)) problems.push(`${doc}: no "## ${heading}"`);
+      }
+    }
+    const { staticIds, runtimeIds } = definedInstalledRules();
+    const defined = new Set([...staticIds, ...runtimeIds]);
+    for (const doc of BACKUP_DOCS) {
+      if (!existsSync(join(root, doc))) continue;
+      const text = read(doc);
+      // Words that were true before this sprint and are now wrong.
+      for (const stale of [
+        /(?:are|is) sprint backup-update's/i,
+        /aren't on the branch/i,
+        /isn't on the branch/i,
+        /refuses any other installed version/i,
+      ]) {
+        if (stale.test(text)) problems.push(`${doc}: still says ${String(stale)}`);
+      }
+      for (const path of backticked(text).filter(looksLikeRepoPath).filter(startsAtRepoRoot)) {
+        if (GENERATED_PREFIXES.some((prefix) => path.startsWith(prefix))) continue;
+        const problem = pathProblem(path);
+        if (problem !== null) problems.push(`${doc}: ${problem}`);
+      }
+      for (const ref of testRefs(text)) {
+        const full = join(root, ref.file);
+        if (!existsSync(full) || !statSync(full).isFile()) {
+          problems.push(`${doc}: ${ref.file}: test file does not exist`);
+          continue;
+        }
+        const source = readFileSync(full, 'utf8');
+        if (!["'", '"', '`'].some((q) => source.includes(`${q}${ref.name}${q}`))) {
+          problems.push(`${doc}: ${ref.file}: no test named "${ref.name}"`);
+        }
+      }
+      // An error code (or any other snake_case name) is written somewhere in the code.
+      for (const token of new Set(
+        backticked(text).filter((t) => /^[a-z]+(?:_[a-z0-9]+)+$/.test(t)),
+      )) {
+        if (!NOT_CODE_NAMES.has(token) && !corpus.includes(token))
+          problems.push(`${doc}: ${token} is not in the code`);
       }
       for (const id of namedRules(text)) {
         if (!defined.has(id) && !NOT_RULES.has(id)) {
