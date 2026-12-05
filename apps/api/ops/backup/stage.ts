@@ -5,6 +5,7 @@ import { isAbsolute, join, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stagedRestoreSchema, type EngineResult, type EngineSecret } from '../../src/contract';
 import { lockKeyFile } from '../../src/security/key-acl';
+import { rememberKeyFile } from '../../src/security/secret-values';
 import {
   EngineError,
   MESSAGES,
@@ -245,7 +246,11 @@ export async function stageRestore(
           await out.close();
           out = null;
         }
-        if (event.type === 'end' && event.kind === 'key') key = Buffer.concat(keyParts);
+        if (event.type === 'end' && event.kind === 'key') {
+          key = Buffer.concat(keyParts);
+          // The backup's master key: the log guard hides it from every line written after this.
+          rememberKeyFile(key);
+        }
       }
     } finally {
       await out?.close();

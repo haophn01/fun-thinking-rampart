@@ -21,6 +21,8 @@ import {
   engineResultSchemas,
   type EngineCommand,
 } from '../../src/contract';
+import { redactSecrets } from '../../src/security/secret-values';
+import { runEngine } from './engine';
 import { exportAnswerSchema } from './export';
 import {
   confirmSheet,
@@ -31,6 +33,7 @@ import {
   startSheet,
   writeLockFile,
 } from './index';
+import { sampleBytes } from './testing/make-sample';
 
 // The engine as the app's runner and Setup's update step run it: `node backup.js <command>
 // --data-dir <dir> [--parent-pid <pid>] [args]`, the secret only on stdin. Every run must end
@@ -428,5 +431,23 @@ describe('the engine CLI', () => {
     for (const secret of secrets) {
       expect(said.toLowerCase().includes(secret.toLowerCase()), secret).toBe(false);
     }
+  });
+
+  it("stage-restore hides the backup's own key from every later line", async () => {
+    // The sample's key entry, as make-sample.ts made it: once staging reads it, the log guard
+    // replaces it in any line, in either case. Before, nothing in this process knew it.
+    const keyHex = sampleBytes('key')(32).toString('hex');
+    expect(redactSecrets(`key ${keyHex}`)).toBe(`key ${keyHex}`);
+    const dataDir = dataFolder();
+    const place = tempDir('place');
+    const file = join(place, 'Rampart-backup-20261203T000000Z.rampart');
+    copyFileSync(SAMPLE, file);
+    const staged = await runEngine(
+      { command: 'stage-restore', file, secret: { method: 'sheet', words: RECORD.words } },
+      { dataDir, env: {}, keyCost: { N: 2 ** 14 } },
+    );
+    expect(staged.ok, JSON.stringify(staged)).toBe(true);
+    expect(redactSecrets(`key ${keyHex}`)).toBe('key [Redacted]');
+    expect(redactSecrets(keyHex.toUpperCase())).toBe('[Redacted]');
   });
 });
