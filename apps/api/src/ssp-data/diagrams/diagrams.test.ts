@@ -1,9 +1,12 @@
 import { createHash } from 'node:crypto';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
-import { assessment, auditEvent, diagramLink } from '../../db/tables';
-import { first } from '../../db';
-import { jpegOf, pngOf } from '../../../ssp/testing/docx-text';
+import { and, eq } from 'drizzle-orm';
+import { assessment, auditEvent, diagramLink, evidenceVersion } from '../../db/tables';
+import { first, writeTx } from '../../db';
+import { writeOpsSetting } from '../../ops/settings';
+import { docxText, jpegOf, pngOf } from '../../../ssp/testing/docx-text';
+import { createMemoryStore, type MemoryFileStore } from '../../../storage';
 import {
   CSRF_HEADER,
   auditPageSchema,
@@ -34,6 +37,11 @@ async function world(): Promise<{ h: Harness; admin: Client }> {
 }
 
 const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+
+async function activeId(h: Harness): Promise<string> {
+  const row = first(await h.db.select({ id: assessment.id }).from(assessment).limit(1));
+  return row?.id ?? '';
+}
 
 function diagramOf(response: LightMyRequestResponse, status = 200): DiagramLink {
   expect(response.statusCode, response.body).toBe(status);
@@ -171,6 +179,83 @@ describe('diagram links', () => {
     // Each file's bytes are checked once: corrupted stored files change nothing in the list.
     for (const key of h.store.keys()) h.store.corrupt(key);
     expect(await list(admin)).toEqual(listed);
+  });
+
+  it('a diagram that is a CUI file is listed but never read or embedded', async () => {
+    // A store that records every read, so a read of the CUI file's sealed bytes would show.
+    const memory = createMemoryStore();
+    const reads: string[] = [];
+    const store: MemoryFileStore = {
+      ...memory,
+      get: (key, sha) => {
+        reads.push(key);
+        return memory.get(key, sha);
+      },
+    };
+    const h = await createHarness({ store });
+    harnesses.push(h);
+    const admin = await h.setupAdmin();
+    const actorUserId = admin.user?.id ?? '';
+    await writeTx(h.db, (tx) =>
+      writeOpsSetting(
+        tx,
+        'cuiFiles',
+        { on: true, changedAt: START.toISOString(), changedBy: actorUserId },
+        'ops.cui_files_changed',
+        { actorUserId, at: START, requestId: 'seed', log: h.app.log },
+      ),
+    );
+
+    // The same picture, once on a CUI item (sealed) and once on a plain item.
+    const cui = await evidence(admin, 'Enclave drawing', true);
+    await uploadBytes(admin, cui, PNG, 'enclave.png');
+    const plain = await evidence(admin, 'Office network', false);
+    await uploadBytes(admin, plain, PNG, 'office.png');
+    const sealedKey = first(
+      await h.db
+        .select({ key: evidenceVersion.storageKey })
+        .from(evidenceVersion)
+        .where(and(eq(evidenceVersion.evidenceId, cui.id), eq(evidenceVersion.version, 1))),
+    )?.key;
+    expect(sealedKey).toMatch(/^[0-9a-f]{64}$/);
+    expect(sealedKey).not.toBe(sha256(PNG));
+
+    // It resolves to the file's name and SHA-256, and is never embeddable, newest or pinned.
+    const cuiLink = await link(admin, cui, { caption: 'Enclave' });
+    expect(cuiLink.evidence).toEqual({ id: cui.id, title: 'Enclave drawing', containsCui: true });
+    expect(cuiLink.resolved).toEqual({
+      version: 1,
+      kind: 'file',
+      fileName: 'enclave.png',
+      size: PNG.length,
+      sha256: sha256(PNG),
+      location: null,
+      createdAt: START.toISOString(),
+    });
+    expect(cuiLink.embeddable).toBe(false);
+    const pinned = await link(admin, cui, { caption: 'Enclave, pinned', version: 1 });
+    expect(pinned.embeddable).toBe(false);
+    const plainLink = await link(admin, plain, { caption: 'Office' });
+    expect(plainLink.embeddable).toBe(true);
+
+    const listed = await list(admin);
+    expect(listed.find((d) => d.id === cuiLink.id)).toEqual(cuiLink);
+    expect(listed.filter((d) => d.embeddable).map((d) => d.id)).toEqual([plainLink.id]);
+    const loaded = await loadDiagramLinks(h.db, await activeId(h));
+    expect(loaded.find((d) => d.id === cuiLink.id)?.embeddable).toBe(false);
+
+    // The pre-export check and the export: the SSP names the file and its SHA-256.
+    expect((await admin.get('/api/ssp/lint')).statusCode).toBe(200);
+    const exported = await admin.get('/api/ssp/export');
+    expect(exported.statusCode, exported.body).toBe(200);
+    const text = docxText(new Uint8Array(exported.rawPayload));
+    expect(text).toContain(
+      `Enclave — Network diagram: Enclave drawing v1, contains CUI, enclave.png, SHA-256 ${sha256(PNG)}`,
+    );
+
+    // The plain picture was read for its verdict and its embed; the sealed bytes never were.
+    expect(reads).toContain(sha256(PNG));
+    expect(reads).not.toContain(sealedKey);
   });
 
   it('embeddable follows the bytes, not the name', async () => {
