@@ -6,6 +6,7 @@ import {
   openSync,
   readdirSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -321,6 +322,18 @@ describe('the installed start', () => {
       expect(run.calls, label).toEqual(STEPS.filter((step) => step !== 'readRestoreJournal'));
       expect(run.tasks, label).toEqual([]);
     }
+
+    // POSIX says ENOTDIR for a file where the journal folder goes: no journal there either.
+    const notDir = recorder(config);
+    await startInstalled(config, notDir.log, {
+      migrationsFolder: 'migrations',
+      steps: {
+        ...notDir.healthy,
+        ...notDir.journalSays(Object.assign(new Error('ENOTDIR: journal'), { code: 'ENOTDIR' })),
+      },
+    });
+    expect(notDir.calls).toEqual([...STEPS]);
+    expect(notDir.tasks).toEqual([]);
 
     // Each step failing in turn: the start rejects with that step's failure, and no later step
     // runs. The pool, once open, is closed again.
@@ -992,8 +1005,22 @@ describe('the restore journal', () => {
         },
       ],
     ];
+    // A link to a journal at its last step, where this account may make one (POSIX, or Windows
+    // with Developer Mode): a link is not the journal.
+    const linked = tempDir();
+    mkdirSync(join(linked, 'restore-journal'));
+    writeFileSync(join(linked, 'elsewhere.json'), journal('starting'));
+    let canLink = true;
+    try {
+      symlinkSync(join(linked, 'elsewhere.json'), restoreJournalPath(linked), 'file');
+    } catch {
+      canLink = false;
+    }
+    if (canLink) {
+      real.push(['a link', () => undefined]);
+    }
     for (const [label, make] of real) {
-      const here = tempDir();
+      const here = label === 'a link' ? linked : tempDir();
       const at = installedConfig(here);
       make(restoreJournalPath(here));
       const run = recorder(at);
