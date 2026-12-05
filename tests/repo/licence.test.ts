@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { AUTHOR_CREDIT } from '../../apps/api/src/contract/about.ts';
+import { AUTHOR_CREDIT, LICENSE_SPDX } from '../../apps/api/src/contract/about.ts';
 
 // The licence, the DCO and the trademark draft: their texts are pinned, so a change to any of
 // them is a change to this file too.
@@ -49,5 +49,32 @@ describe('licence and credit', () => {
     // The credit itself is never broken across lines.
     expect(term).toContain(`"${AUTHOR_CREDIT}"`);
     expect(AUTHOR_CREDIT).toBe('Created by Hao Phan');
+  });
+
+  it('every package names the licence', () => {
+    // The root and every workspace package, found on disk so a new one is checked too.
+    const manifests = [
+      'package.json',
+      ...['apps', 'packages'].flatMap((parent) =>
+        readdirSync(join(root, parent), { withFileTypes: true })
+          .filter((entry) => entry.isDirectory())
+          .map((entry) => `${parent}/${entry.name}/package.json`)
+          .filter((path) => existsSync(join(root, path))),
+      ),
+    ];
+    expect(manifests).toEqual(
+      expect.arrayContaining([
+        'package.json',
+        'apps/api/package.json',
+        'apps/web/package.json',
+        'packages/catalog/package.json',
+        'packages/rules/package.json',
+      ]),
+    );
+    expect(LICENSE_SPDX).toBe('AGPL-3.0-only');
+    for (const path of manifests) {
+      const manifest = JSON.parse(textOf(path) ?? '{}') as { license?: unknown };
+      expect(manifest.license, path).toBe(LICENSE_SPDX);
+    }
   });
 });
