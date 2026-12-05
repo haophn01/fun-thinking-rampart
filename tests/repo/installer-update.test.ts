@@ -673,13 +673,5 @@ describe('updates on a CI runner', () => {
     const key = win32.join(dataDir, 'key', 'rampart-secret.key');
     expect(keyAclProblems(key)).toEqual([]);
     expect(checkKeyFileLocked(key, asRampart)).toEqual({ ok: true });
-    // RED PROBE (one CI round only): Rampart's account alone.
-    const probeDacl = parseDacl(readSddl(key, runAclTool), currentSid(runAclTool));
-    const rampartAlone = [
-      { sid: virtualAccountSid('Rampart'), rights: 'F' as const, inherit: false },
-    ];
-    expect
-      .soft(probeDacl === null ? ['no DACL'] : aclProblems(probeDacl, rampartAlone), 'probe: alone')
-      .toEqual([]);
   });
 });

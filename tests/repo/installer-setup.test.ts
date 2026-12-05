@@ -2349,10 +2349,6 @@ describe('Setup.exe on a CI runner', () => {
         .map(({ port }) => port);
     expect(listening('node\\node.exe')).toContain(record.ports.app);
     expect(listening('pgsql\\bin\\postgres.exe')).toContain(record.ports.postgres);
-    // RED PROBE (one CI round only): each check pointed where it must find something.
-    expect.soft(ours.map(shown), 'probe: our loopback sockets, read as beyond').toEqual([]);
-    expect.soft(all.filter((s) => s.protocol === 'UDP').map(shown), 'probe: UDP').toEqual([]);
-    expect.soft(all.filter((s) => s.port === 445).map(shown), 'probe: port 445').toEqual([]);
   });
 
   it('Postgres takes logins from this computer only', { timeout: 300_000 }, async () => {
@@ -2395,10 +2391,6 @@ describe('Setup.exe on a CI runner', () => {
     }
     // The same login on loopback works: the refusals were the address alone.
     expect(psql('select 1')).toBe('1');
-    // RED PROBE (one CI round only): the old values, and a refusal where there is none.
-    expect.soft(psql('show listen_addresses'), 'probe: listen everywhere').toBe('*');
-    expect.soft(hba, 'probe: any address').toContain('host all all 0.0.0.0/0 scram-sha-256');
-    expect.soft(psqlAt('127.0.0.1', 'select 1').out, 'probe: loopback refused').toMatch(/refused/i);
   });
 
   it(
@@ -2426,19 +2418,6 @@ describe('Setup.exe on a CI runner', () => {
       ]);
       // So no rule of Rampart's lets in a public network.
       expect(rules.filter(({ profile }) => /Public|Any/i.test(profile))).toEqual([]);
-      // RED PROBE (one CI round only): the rule as it was before E1, and on every profile.
-      expect
-        .soft(
-          rules.map((rule) => rule.remoteAddress),
-          'probe: any address',
-        )
-        .toEqual(['Any']);
-      expect
-        .soft(
-          rules.map((rule) => rule.profile),
-          'probe: any profile',
-        )
-        .toEqual(['Any']);
     },
   );
 
@@ -2461,8 +2440,6 @@ describe('Setup.exe on a CI runner', () => {
         });
         expect(answer.status, method).toBe(308);
         expect(answer.headers.get('location'), method).toBe(`${address}/status?from=plain`);
-        // RED PROBE (one CI round only): the page as plain http served it before E1.
-        expect.soft(answer.status, `probe: ${method} served plain`).toBe(200);
       }
       // The api on loopback still answers over plain http, for Setup and the restore task.
       const health = await fetch(`${plain}/api/health`, { signal: AbortSignal.timeout(60_000) });
@@ -2486,9 +2463,6 @@ describe('Setup.exe on a CI runner', () => {
         expect(headerValues(page, name), name).toEqual([value]);
       }
       for (const name of NEVER_SENT) expect(headerValues(page, name), name).toEqual([]);
-      // RED PROBE (one CI round only): HTTP/3 offered, and Caddy named.
-      expect.soft(headerValues(page, 'alt-svc'), 'probe: alt-svc').toEqual(['h3=":443"']);
-      expect.soft(headerValues(page, 'server'), 'probe: server').toEqual(['Caddy']);
 
       // With Rampart stopped, Caddy answers with its own page, under its own headers: the CSP
       // lets in only the page's one style block, by the hash of the page as installed.
@@ -2527,14 +2501,6 @@ describe('Setup.exe on a CI runner', () => {
           expect(headerValues(down, name), name).toEqual([value]);
         }
         for (const name of NEVER_SENT) expect(headerValues(down, name), name).toEqual([]);
-        // RED PROBE (one CI round only): another style hash, and Caddy named.
-        const otherHash = createHash('sha256').update('x').digest('base64');
-        expect
-          .soft(headerValues(down, 'content-security-policy'), 'probe: another hash')
-          .toEqual([
-            `default-src 'none'; style-src 'sha256-${otherHash}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
-          ]);
-        expect.soft(headerValues(down, 'server'), 'probe: server').toEqual(['Caddy']);
       } finally {
         // Started again whatever the checks found, for the checks after this one.
         tool(system32('sc.exe'), ['start', 'Rampart']);
@@ -2559,22 +2525,6 @@ describe('Setup.exe on a CI runner', () => {
     await expectServing();
     expectLocked('after a Repair');
     expect(keyHash()).toBe(before);
-    // RED PROBE (one CI round only): Rampart's account alone, and the check as RampartCaddy.
-    const probeDacl = parseDacl(readSddl(key, runAclTool), currentSid(runAclTool));
-    const rampartAlone = [
-      { sid: virtualAccountSid('Rampart'), rights: 'F' as const, inherit: false },
-    ];
-    expect
-      .soft(probeDacl === null ? ['no DACL'] : aclProblems(probeDacl, rampartAlone), 'probe: alone')
-      .toEqual([]);
-    const caddySid = virtualAccountSid('RampartCaddy');
-    const asCaddy = {
-      run: (file: string, args: readonly string[]) =>
-        file.toLowerCase().endsWith('whoami.exe')
-          ? { status: 0, stdout: `"nt service\\rampartcaddy","${caddySid}"\r\n` }
-          : asRampart.run(file, args),
-    };
-    expect.soft(checkKeyFileLocked(key, asCaddy), 'probe: as RampartCaddy').toEqual({ ok: true });
   });
 
   // The status page's PC checks, as a shop gets them: the installed Rampart runs the probe itself,
