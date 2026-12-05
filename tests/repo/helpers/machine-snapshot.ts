@@ -173,6 +173,51 @@ export function describeLeftover({ entry, reason }: Leftover): string {
   return `${entry.kind} ${entry.id} (${reason})`;
 }
 
+/** One entry, by its kind and its exact id. */
+export interface EntryRef {
+  kind: EntryKind;
+  id: string;
+}
+
+const PROFILE_LIST =
+  'HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList';
+
+/**
+ * What Windows keeps of Rampart's three removed service accounts: each one's profile folder,
+ * <systemRoot>\ServiceProfiles\<id>, and its ProfileList key, by the SID derived from the
+ * service's name. Windows holds a service account's profile loaded after its service is removed,
+ * until it restarts, and won't remove a loaded profile; CI showed that unloading its two hives
+ * doesn't free it either. Forcing it out could damage Windows' own record of accounts, so
+ * uninstall leaves these, and tasks.ts forget-accounts says so in its log (sprint beta-on-my-pc,
+ * U1: the orchestrator's safe default, the human's to change). Exactly these six, by exact id.
+ */
+export function windowsKeepsProfiles(systemRoot: string): EntryRef[] {
+  return SERVICE_IDS.flatMap((service): EntryRef[] => [
+    { kind: 'folder-item', id: win32.join(systemRoot, 'ServiceProfiles', service) },
+    { kind: 'registry-key', id: `${PROFILE_LIST}\\${serviceSid(service)}` },
+  ]);
+}
+
+/** {@link windowsKeepsProfiles} on this PC. */
+export const WINDOWS_KEEPS_PROFILES: readonly EntryRef[] = windowsKeepsProfiles(
+  process.env.SystemRoot ?? 'C:\\Windows',
+);
+
+/**
+ * `leftovers` split: those `keeps` names, by kind and exact id (case aside), and the rest, which
+ * the uninstall checks require to be exactly what they expect.
+ */
+export function setAsideWhatWindowsKeeps(
+  leftovers: readonly Leftover[],
+  keeps: readonly EntryRef[] = WINDOWS_KEEPS_PROFILES,
+): { kept: Leftover[]; rest: Leftover[] } {
+  const kept = new Set(keeps.map((each) => keyOf({ ...each, names: [], paths: [] })));
+  return {
+    kept: leftovers.filter(({ entry }) => kept.has(keyOf(entry))),
+    rest: leftovers.filter(({ entry }) => !kept.has(keyOf(entry))),
+  };
+}
+
 // ---------- reading this PC ----------
 
 /**

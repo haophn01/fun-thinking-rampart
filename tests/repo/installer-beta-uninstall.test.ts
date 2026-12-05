@@ -8,7 +8,9 @@
 // folder of Setup.exe files and RAMPART_BASELINE to the scan the job took before anything
 // installed). With RAMPART_SETUP_DIR set anywhere else the file fails before anything runs:
 // nothing installs on a developer's machine. The checks start by uninstalling any Rampart with
-// "Also delete my data", and leave none behind. Their Setup and uninstall logs, and each scan's
+// "Also delete my data", and leave none behind, except what Windows keeps of the three removed
+// service accounts' profiles until it restarts (machine-snapshot.ts's WINDOWS_KEEPS_PROFILES):
+// exactly those, each one the uninstall's log says it left. Their Setup and uninstall logs, and each scan's
 // differences, go to test-results/beta-pc/ for the job's artifact.
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -29,15 +31,19 @@ import {
   ENTRY_KINDS,
   SCAN_SCRIPT,
   SERVICE_IDS,
+  WINDOWS_KEEPS_PROFILES,
   compareSnapshots,
   describeLeftover,
   rampartMarks,
   rampartReason,
   readSnapshot,
   serviceSid,
+  setAsideWhatWindowsKeeps,
   takeSnapshot,
-  type Comparison,
+  windowsKeepsProfiles,
+  type Leftover,
   type Entry,
+  type EntryRef,
   type Marks,
   type Snapshot,
 } from './helpers/machine-snapshot.ts';
@@ -295,6 +301,60 @@ describe('the leftover scan', () => {
     expect(serviceSid('Rampart')).toBe(
       'S-1-5-80-1434577199-3492376752-224043170-21764410-2736751054',
     );
+    // What Windows keeps of the three removed accounts: six entries, computed from the services'
+    // names with Setup's own SID computation, never copied.
+    const profileList =
+      'HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList';
+    const keeps = (systemRoot: string) =>
+      SERVICES.flatMap((id) => [
+        `folder-item ${systemRoot}\\ServiceProfiles\\${id}`,
+        `registry-key ${profileList}\\${virtualAccountSid(id)}`,
+      ]).sort();
+    const named = (refs: readonly EntryRef[]) => refs.map(({ kind, id }) => `${kind} ${id}`).sort();
+    expect(named(windowsKeepsProfiles('D:\\Win'))).toEqual(keeps('D:\\Win'));
+    expect(named(WINDOWS_KEEPS_PROFILES)).toEqual(keeps(process.env.SystemRoot ?? 'C:\\Windows'));
+    expect(WINDOWS_KEEPS_PROFILES).toHaveLength(6);
+    // Only those six are set aside, by kind and exact id: a profile of any other name or SID, or
+    // the same name in another place, stays a leftover.
+    const profileOf = (service: string): Entry[] => [
+      entry('folder-item', `C:\\Windows\\ServiceProfiles\\${service}`, [service]),
+      entry(
+        'registry-key',
+        `${profileList}\\${serviceSid(service)}`,
+        [],
+        [`C:\\Windows\\ServiceProfiles\\${service}`],
+      ),
+    ];
+    const rampartSidNow = serviceSid('Rampart');
+    const nearMisses = [
+      ...profileOf('RampartOld'),
+      entry('folder-item', 'C:\\Windows\\ServiceProfiles\\Rampart.bak', ['Rampart.bak']),
+      entry('folder-item', 'C:\\Windows\\ServiceProfiles2\\Rampart', ['Rampart']),
+      entry('registry-key', `${profileList}\\${rampartSidNow}.bak`),
+      entry('registry-key', `${profileList}.bak\\${rampartSidNow}`),
+      entry('registry-key', 'C:\\Windows\\ServiceProfiles\\Rampart', ['Rampart']),
+      entry('folder-item', `${profileList}\\${rampartSidNow}`, [rampartSidNow]),
+      entry('folder-item', 'C:\\ProgramData\\Rampart', ['Rampart']),
+    ];
+    const kept = [
+      ...profileOf('Rampart'),
+      ...profileOf('RampartPostgres'),
+      entry('folder-item', 'c:\\windows\\serviceprofiles\\rampartcaddy', ['rampartcaddy']),
+      entry('registry-key', `${profileList}\\${serviceSid('RampartCaddy')}`),
+    ];
+    const split = setAsideWhatWindowsKeeps(
+      compareSnapshots(snapshot([]), snapshot([...kept, ...nearMisses]), MARKS).leftovers,
+      windowsKeepsProfiles('C:\\Windows'),
+    );
+    expect(split.kept.map(({ entry: each }) => each)).toEqual(kept);
+    expect(split.rest.map(({ entry: each }) => each)).toEqual(
+      nearMisses.filter((each) => each.id !== `${profileList}\\${serviceSid('RampartOld')}`),
+    );
+    expect(setAsideWhatWindowsKeeps([], windowsKeepsProfiles('C:\\Windows'))).toEqual({
+      kept: [],
+      rest: [],
+    });
+
     // The marks on a PC: Setup's default folders, from the environment.
     expect(
       rampartMarks({ ProgramW6432: 'D:\\Apps', ProgramFiles: 'C:\\X', ProgramData: 'E:\\Data' }),
@@ -589,8 +649,28 @@ async function installAndServe(setupDir: string): Promise<void> {
   expect(await waitFor(appHealth, (status) => status === 200, 180_000)).toBe(200);
 }
 
-const ids = (comparison: Comparison) =>
-  comparison.leftovers.map(({ entry: each }) => `${each.kind} ${each.id}`).sort();
+const ids = (leftovers: readonly Leftover[]) =>
+  leftovers.map(({ entry: each }) => `${each.kind} ${each.id}`).sort();
+
+/** Rampart's leftovers after an uninstall: what Windows keeps of its accounts, and the rest. */
+interface Settled {
+  kept: Leftover[];
+  rest: Leftover[];
+}
+
+/**
+ * Each profile Windows kept is one the uninstall's log says it left, by its account's SID: a
+ * profile left without a word, or left by anything else, fails.
+ */
+function expectSaidHeld(kept: readonly Leftover[], log: string): void {
+  for (const { entry: each } of kept) {
+    if (each.kind !== 'registry-key') continue;
+    const sid = each.id.slice(each.id.lastIndexOf('\\') + 1);
+    expect(log).toContain(
+      `'s profile (${sid}); it stays, and is Windows' own record of a removed service account`,
+    );
+  }
+}
 
 describe('Setup.exe uninstall on a CI runner', () => {
   // Throws outside a CI windows runner when RAMPART_SETUP_DIR is set: the file fails here,
@@ -609,23 +689,28 @@ describe('Setup.exe uninstall on a CI runner', () => {
   let scans = 0;
 
   /**
-   * Scans until Rampart's leftovers are `expected` (Windows lets go of a removed service, and of
-   * its account's profile, a little after the uninstaller ends), up to 3 minutes; the last
-   * comparison, also written to the job's logs with the churn.
+   * Scans until Rampart's leftovers, with what Windows keeps of its removed accounts set aside
+   * (WINDOWS_KEEPS_PROFILES, exactly), are `expected` (Windows lets go of a removed service a
+   * little after the uninstaller ends), up to 3 minutes; the last scan's, also written to the
+   * job's logs with the churn.
    */
-  async function settle(expected: string[]): Promise<Comparison> {
+  async function settle(expected: string[]): Promise<Settled> {
     const { comparison: last, problems } = await waitFor(
       () => {
         const after = takeSnapshot();
         return { comparison: compareSnapshots(baseline, after, marks), problems: after.problems };
       },
-      ({ comparison }) => JSON.stringify(ids(comparison)) === JSON.stringify(expected),
+      ({ comparison }) =>
+        JSON.stringify(ids(setAsideWhatWindowsKeeps(comparison.leftovers).rest)) ===
+        JSON.stringify(expected),
       180_000,
     );
     scans += 1;
     mkdirSync(logDir, { recursive: true });
+    const split = setAsideWhatWindowsKeeps(last.leftovers);
     const record = {
-      leftovers: last.leftovers.map(describeLeftover),
+      leftovers: split.rest.map(describeLeftover),
+      windowsKeeps: split.kept.map(describeLeftover),
       unread: problems,
       added: last.added,
       removed: last.removed,
@@ -634,7 +719,7 @@ describe('Setup.exe uninstall on a CI runner', () => {
       win32.join(logDir, `scan-${String(scans)}.json`),
       `${JSON.stringify(record, null, 1)}\n`,
     );
-    return last;
+    return split;
   }
 
   /** What the first check recorded, for the second to find again. */
@@ -665,10 +750,11 @@ describe('Setup.exe uninstall on a CI runner', () => {
       `folder-item ${dataDir}`,
       `registry-key HKEY_LOCAL_MACHINE\\SOFTWARE\\Rampart`,
     ]);
-    expect(found.leftovers.map(describeLeftover).sort(), log.slice(-2_000)).toEqual([
+    expect(found.rest.map(describeLeftover).sort(), log.slice(-2_000)).toEqual([
       `folder-item ${dataDir} (its name Rampart holds rampart)`,
       'registry-key HKEY_LOCAL_MACHINE\\SOFTWARE\\Rampart (its name Rampart holds rampart)',
     ]);
+    expectSaidHeld(found.kept, log);
     // The data folder, with the marker intact, and its record: DataDir, and nothing else.
     expect(readFileSync(marker, 'utf8')).toBe(markerText);
     expect(existsSync(win32.join(dataDir, 'data', 'PG_VERSION'))).toBe(true);
@@ -701,7 +787,8 @@ describe('Setup.exe uninstall on a CI runner', () => {
 
       const log = await uninstall(true);
       const found = await settle([]);
-      expect(found.leftovers.map(describeLeftover), log.slice(-2_000)).toEqual([]);
+      expect(found.rest.map(describeLeftover), log.slice(-2_000)).toEqual([]);
+      expectSaidHeld(found.kept, log);
       expect(existsSync(dataDir)).toBe(false);
       expect(regValue(rampartKey, 'DataDir')).toBeNull();
     },
