@@ -49,6 +49,8 @@ const BETA_SAFETY_DOCS = [
 ] as const;
 /** Where an error code, or any other snake_case name a doc cites, must be written in the code. */
 const CODE_FOLDERS = ['apps/api', 'apps/web/src', 'installer'];
+/** The `move-rehearsal` job is named as planned until its slice is merged. */
+const PLANNED_REHEARSAL = /move-rehearsal`[^\n]*planned|planned[^\n]*`move-rehearsal/;
 /** Names a doc may write that are not in the code: a GitHub event and a Caddy option. */
 const NOT_CODE_NAMES = new Set(['pull_request', 'skip_install_trust']);
 /** Folders the build makes and git ignores: a doc may name them, and a clean clone has none. */
@@ -605,6 +607,80 @@ describe('the installed-mode docs', () => {
         problems.push(`${doc}: still names the old typed choice`);
       }
     }
+
+    expect(problems).toEqual([]);
+  });
+
+  it('the beta-on-my-pc docs cite only what exists', () => {
+    const corpus = sourceText();
+    const problems: string[] = [];
+    const docs = [BRIEF, INSTALLED_DOC, 'installer/README.md', 'docs/install-guide.md'] as const;
+
+    for (const doc of docs) {
+      const text = read(doc);
+      for (const path of backticked(text).filter(looksLikeRepoPath).filter(startsAtRepoRoot)) {
+        if (GENERATED_PREFIXES.some((prefix) => path.startsWith(prefix))) continue;
+        const problem = pathProblem(path);
+        if (problem !== null) problems.push(`${doc}: ${problem}`);
+      }
+      for (const ref of testRefs(text)) {
+        const full = join(root, ref.file);
+        if (!existsSync(full) || !statSync(full).isFile()) {
+          problems.push(`${doc}: ${ref.file}: test file does not exist`);
+          continue;
+        }
+        const source = readFileSync(full, 'utf8');
+        if (!["'", '"', '`'].some((q) => source.includes(`${q}${ref.name}${q}`))) {
+          problems.push(`${doc}: ${ref.file}: no test named "${ref.name}"`);
+        }
+      }
+      for (const token of new Set(
+        backticked(text).filter((t) => /^[a-z]+(?:_[a-z0-9]+)+$/.test(t)),
+      )) {
+        if (!NOT_CODE_NAMES.has(token) && !corpus.includes(token)) {
+          problems.push(`${doc}: ${token} is not in the code`);
+        }
+      }
+    }
+
+    // The CI jobs the docs name: `beta-pc` is in the workflow; `move-rehearsal` is too, or the doc
+    // says it is planned.
+    const workflow = read('.github/workflows/pod-ci.yml');
+    expect(workflow).toMatch(/^ {2}beta-pc:/m);
+    const hasRehearsal = /^ {2}move-rehearsal:/m.test(workflow);
+    for (const doc of [BRIEF, 'installer/README.md']) {
+      const text = read(doc);
+      if (!text.includes('`beta-pc`')) problems.push(`${doc}: does not name the beta-pc job`);
+      if (!text.includes('`move-rehearsal`')) {
+        problems.push(`${doc}: does not name the move-rehearsal job`);
+      } else if (!hasRehearsal && !PLANNED_REHEARSAL.test(text)) {
+        problems.push(
+          `${doc}: move-rehearsal is not in the workflow, and the doc doesn't say planned`,
+        );
+      }
+    }
+
+    // What each doc says about the check and uninstall is written in the code.
+    const check = read('installer/setup/check.ts');
+    const tasks = read('installer/setup/tasks.ts');
+    expect(check).toContain('CHECK_WORDS');
+    expect(tasks).toContain('forget-accounts');
+    expect(tasks).toContain("Windows still holds ${account}'s profile");
+    for (const [doc, phrases] of [
+      ['installer/README.md', ['installer/setup/check.ts', 'forget-accounts', 'ServiceProfiles']],
+      [
+        INSTALLED_DOC,
+        ['installer/setup/check.ts', 'tests/repo/setup-check.test.ts', 'forget-accounts'],
+      ],
+      [BRIEF, ['installer/setup/check.ts', 'beta-pc', 'machine-snapshot']],
+    ] as const) {
+      const text = read(doc);
+      for (const phrase of phrases) {
+        if (!text.includes(phrase)) problems.push(`${doc}: does not say ${phrase}`);
+      }
+    }
+    expect(read('tests/repo/helpers/machine-snapshot.ts')).toContain('--out');
+    expect(existsSync(join(root, 'tests/repo/installer-beta-uninstall.test.ts'))).toBe(true);
 
     expect(problems).toEqual([]);
   });

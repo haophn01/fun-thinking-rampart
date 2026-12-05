@@ -82,12 +82,14 @@ A copy of everything is saved every night to a place you choose, such as a USB d
 Your IT helper, or you, does this once, on the computer where Rampart will live. The full steps, with the Windows warning you will see, are in **docs/install-guide.md**. In short:
 
 1. Get the Setup file, `Rampart-Setup-<version>.exe`, and its matching `.sha256` file from the person who gave you Rampart.
-2. Check that the file is the right one (the install guide shows how).
+2. **Check before you trust it:** check that the file is the right one (the install guide shows how, and lists everything Setup changes on your computer).
 3. Open the Setup file. Windows asks if you trust it, because Setup isn't signed yet. The install guide says what to press.
 4. Setup says "Set up Rampart". Press through it. It takes a few minutes, and your computer may ask for permission once.
 5. When it says **Rampart is ready**, it shows an address. Write it down. Press **Open Rampart**. A shortcut called Rampart is also on the desktop and in the Start menu.
 
 Rampart is installed in `C:\Program Files\Rampart`. Everything you put into it is kept in `C:\ProgramData\Rampart`. You never need to open either folder.
+
+**Taking Rampart off.** Open **Settings > Apps** in Windows, find **Rampart** and remove it. Windows asks first. Your data stays on the computer, so a later Setup finds it again. Tick **Also delete my data** only if you mean to delete everything Rampart keeps on this computer: only a backup brings it back. Your backups are never deleted. Windows keeps a small record of the three programs' accounts, and Setup leaves it there on purpose. The install guide lists what is removed and what stays.
 
 **Everyone else in the shop** opens the address in a web browser on their own computer, once they are on the shop's own network. A computer that joins from somewhere else, such as through a VPN, needs your IT helper to let it in first. The first time, each computer needs to be told it can trust Rampart. The setup wizard in Part 4 shows how.
 
@@ -365,7 +367,7 @@ This part is for the person who looks after the computer Rampart is on. It uses 
 
 **Update.** A Setup of a newer version updates the installed one: it makes a backup first, keeps the old program as `Rampart-previous` beside `C:\Program Files\Rampart` and a copy of the database, then replaces and starts the new one. If any step fails, `update.ts recover` from the old copy puts the old version back, and Setup exits with code 5. A Setup of an older version is refused, and so is one for a Rampart too old to update this way (Setup says so, and changes nothing). `Rampart-previous` and the database copy stay until the next update, so keep free disk space for them. The Setup file is **unsigned**: check its SHA-256 as `docs/install-guide.md` says.
 
-**Uninstall.** Open **Settings › Apps** in Windows, find **Rampart** and remove it. Setup removes the three services, the restore task, the firewall rule, the trusted root and `Rampart-previous`. It **keeps the data folder**, so a reinstall finds the data. Tick **Also delete my data** only if you mean to delete everything Rampart keeps on this computer; only a backup brings it back. **Backups in the backup place are never deleted.**
+**Uninstall.** Open **Settings › Apps** in Windows, find **Rampart** and remove it. Setup removes the three services, the restore task and its `\Rampart` task folder (only when empty), the firewall rule, the trusted root, the shortcuts, the event sources `Rampart`, `RampartPostgres` and `RampartCaddy`, and `Rampart-previous`. It **keeps the data folder** and `HKLM\SOFTWARE\Rampart` (`DataDir`), so a reinstall finds the data. Tick **Also delete my data** only if you mean to delete everything Rampart keeps on this computer; only a backup brings it back. **Backups in the backup place are never deleted**, and Setup's own logs and the Visual C++ runtime stay. **What stays, by default:** Windows keeps the three service accounts' profiles, the folders `C:\Windows\ServiceProfiles\RampartPostgres`, `\Rampart` and `\RampartCaddy` and their `ProfileList` keys, by SID, because it still holds a removed service's profile loaded (`tasks.ts forget-accounts` logs "Windows still holds NT SERVICE\<name>'s profile (<SID>); it stays, and is Windows' own record of a removed service account"). It is recorded as a default, holds no Rampart data and is no failure. The table of every change is in `docs/install-guide.md`, under "What Setup changes, exactly".
 
 **Backups by hand.** The engine is `app\api\dist\backup.js`, run with the bundled `node\node.exe`. `list` reads only the headers of the backups in a folder and is safe to run any time:
 
