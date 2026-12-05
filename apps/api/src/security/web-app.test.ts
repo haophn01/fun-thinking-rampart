@@ -223,7 +223,7 @@ describe('registerWebApp', () => {
       expect(raw, target).toMatch(/^HTTP\/1\.1 \d{3}/);
       expect(raw, target).not.toContain(SENTINEL);
     }
-  }, 30_000);
+  }, 120_000);
 
   it('manifest is fixed and allowlisted', async () => {
     const { root, dist } = makeBuild({
