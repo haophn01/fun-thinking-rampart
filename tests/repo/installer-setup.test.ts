@@ -1445,13 +1445,37 @@ describe('the Setup script', () => {
       "FmtMessage(CustomMessage('UpdateWelcome'), [InstalledVersion, '{#AppVersion}'])",
     );
 
-    // Uninstall: the services go, then the task, the rule and the root, then the previous version
-    // an update kept. The data folder and DataDir stay unless "Also delete my data" is ticked
-    // (unticked at first; /DELETEDATA=yes when silent), and then exactly the recorded folder is
-    // deleted, then its record. Backups in the backup place are never deleted.
-    expect(routine(code, 'CurUninstallStepChanged')).toMatch(
-      /RemoveService\(ServiceId\(I\)\);\s+UninstallStep\('tasks\.ts', 'unregister'\);\s+UninstallStep\('firewall\.ts', 'remove' \+ DataDirArg\);\s+UninstallStep\('https\.ts', 'untrust' \+ DataDirArg\);\s+RemovePreviousVersion;[^]*?if DeleteData then\s+DeleteDataFolder;/,
+    // Uninstall: the services go, then the task and its folder, then what Windows made for the
+    // services' accounts, then the rule and the root, then the previous version an update kept.
+    // The data folder and DataDir stay unless "Also delete my data" is ticked (unticked at first;
+    // /DELETEDATA=yes when silent), and then exactly the recorded folder is deleted, then its
+    // record. Backups in the backup place are never deleted.
+    const uninstalling = routine(code, 'CurUninstallStepChanged');
+    expect(uninstalling).toMatch(
+      /for I := ServiceCount - 1 downto 0 do\s+RemoveService\(ServiceId\(I\)\);\s+UninstallStep\('tasks\.ts', 'unregister'\);\s+UninstallStep\('tasks\.ts', 'forget-accounts'\);\s+UninstallStep\('firewall\.ts', 'remove' \+ DataDirArg\);\s+UninstallStep\('https\.ts', 'untrust' \+ DataDirArg\);\s+RemovePreviousVersion;\s+if DeleteData then\s+DeleteDataFolder;\s+end;/,
     );
+    // Every removal names its target exactly: a service by its id, a step's own fixed command,
+    // and never a wildcard, a pattern or a folder of its own choosing.
+    for (const name of [
+      'CurUninstallStepChanged',
+      'RemoveService',
+      'RemovePreviousVersion',
+      'DeleteDataFolder',
+      'UninstallStep',
+    ]) {
+      expect(routine(code, name), name).not.toMatch(/[*?]|FindFirst|DelTree\((?!Previous,)/);
+    }
+    expect(routine(code, 'RemoveService')).toMatch(/RunTool\(ScExe, 'delete ' \+ Id\);/);
+    expect(
+      [...uninstalling.matchAll(/UninstallStep\('([\w-]+\.ts)', '([\w-]+)'/g)].map(
+        (m) => `${m[1] ?? ''} ${m[2] ?? ''}`,
+      ),
+    ).toEqual([
+      'tasks.ts unregister',
+      'tasks.ts forget-accounts',
+      'firewall.ts remove',
+      'https.ts untrust',
+    ]);
     expect(routine(code, 'RemovePreviousVersion')).toMatch(
       /Previous := PreviousDirOf\(AppDir\);[^]*DelTree\(Previous, True, True, True\)/,
     );
