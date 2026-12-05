@@ -18,6 +18,7 @@ import { respond } from '../respond';
 import type { ApiDeps } from '../routes';
 import { attachmentDisposition } from '../uploads/upload';
 import { registerBackupRoutes } from './backup-routes';
+import { listDrives } from './places-probe';
 import { registerRestoreRoutes } from './restore-routes';
 import {
   finishWizard,
@@ -77,7 +78,12 @@ function sendDownload(reply: FastifyReply, text: string, fileName: string, conte
  * for any signed-in user; then the backup routes and the restore and update routes.
  */
 export function registerOpsRoutes(app: FastifyInstance, deps: ApiDeps): void {
-  const status = createStatusChecks({ config: deps.config, machine: deps.machine, now: deps.now });
+  const status = createStatusChecks({
+    config: deps.config,
+    machine: deps.machine,
+    now: deps.now,
+    db: deps.db,
+  });
 
   app.get('/api/ops/help', { config: { public: true } }, async (request) =>
     respond(helpResponseSchema, {
@@ -138,5 +144,8 @@ export function registerOpsRoutes(app: FastifyInstance, deps: ApiDeps): void {
   });
 
   registerBackupRoutes(app, deps);
-  registerRestoreRoutes(app, deps);
+  // A new computer's restore offers this PC's drives, as the backup place step does.
+  registerRestoreRoutes(app, deps, () =>
+    listDrives({ platform: deps.machine.platform, log: app.log }),
+  );
 }

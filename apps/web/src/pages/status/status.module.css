@@ -59,3 +59,11 @@
 .detailTitle {
   color: var(--rp-graphite);
 }
+
+/* Check for updates and the answer it gives, under the tiles. */
+.updates,
+.dismiss {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+}

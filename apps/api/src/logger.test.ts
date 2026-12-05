@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { sql } from 'drizzle-orm';
 import { DrizzleQueryError } from 'drizzle-orm/errors';
 import { pino } from 'pino';
@@ -5,8 +7,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { CSRF_HEADER } from './contract';
 import { user } from './db/tables';
 import { AppError } from './errors';
-import { REDACT_PATHS, createLogger } from './logger';
+import { REDACT_PATHS, createLogger, describeDatabaseError } from './logger';
 import { createHarness, type Harness } from './testing/harness';
+import { requireTestDatabaseUrl } from './testing/pg/env';
 
 const harnesses: Harness[] = [];
 afterEach(async () => {
@@ -274,5 +277,70 @@ describe('database errors', () => {
     const asPino = (error: Error): unknown =>
       JSON.parse(JSON.stringify(pino.stdSerializers.err(error))) as unknown;
     expect(lines.slice(-2).map((line) => line.err)).toEqual([asPino(plain), asPino(wrapped)]);
+  });
+
+  // Spawns reset-mfa (tsx); Windows CI needs far more than vitest's 30 s.
+  it('describeDatabaseError gives the logged fields', { timeout: 120_000 }, async () => {
+    const h = await createHarness({ logLevel: 'silent' });
+    harnesses.push(h);
+    const refused = (promise: Promise<unknown>): Promise<unknown> =>
+      promise.then(
+        () => null,
+        (error: unknown) => error,
+      );
+    // A row the role check refuses, and a value the server can't read as a number.
+    const notARole: string = 'superuser';
+    const failed = await refused(
+      h.db.insert(user).values({
+        id: 'e2-row-id-5521',
+        email: 'e2-row-5521@example.com',
+        displayName: 'E2 Row 5521',
+        role: notARole as 'admin',
+        passwordHash: 'e2-not-a-hash-5521',
+      }),
+    );
+    const unreadable = await refused(h.db.execute(sql`select ${'e2-not-a-number-5521'}::int`));
+    const server = (failed as DrizzleQueryError).cause;
+    const databaseErrors = [failed, server, unreadable, (unreadable as Error).cause];
+
+    // Each is described exactly as the logger logs it, and holds none of its values.
+    const { log, lines } = captured();
+    for (const error of databaseErrors) log.error({ err: error }, 'logged');
+    expect(databaseErrors.map((error) => describeDatabaseError(error))).toEqual(
+      lines.map((line) => line.err),
+    );
+    expect(describeDatabaseError(failed)).toEqual({
+      type: 'DrizzleQueryError',
+      errorCode: '23514',
+      constraint: 'user_role_check',
+      table: 'user',
+    });
+    expect(JSON.stringify(databaseErrors.map((e) => describeDatabaseError(e)))).not.toMatch(
+      /e2-|superuser|insert into/,
+    );
+
+    // Anything else is not a database error, even one that holds one: it keeps its own message.
+    const wrapped = new AppError('db_unavailable', 'The database is not available', {
+      cause: failed,
+    });
+    for (const other of [new Error('plain'), wrapped, 'text', null, { message: 'like' }]) {
+      expect(describeDatabaseError(other)).toBeNull();
+    }
+
+    // reset-mfa prints a failure by the same fields: here, a database that doesn't exist.
+    const missing = new URL(requireTestDatabaseUrl());
+    missing.pathname = '/rampart_e2_no_such_database';
+    const reset = spawnSync(
+      process.execPath,
+      ['--import', 'tsx', 'src/auth/mfa/cli.ts', 'e2@example.com'],
+      {
+        cwd: fileURLToPath(new URL('..', import.meta.url)),
+        encoding: 'utf8',
+        env: { PATH: process.env.PATH ?? '', DATABASE_URL: missing.toString() },
+        timeout: 60_000,
+      },
+    );
+    expect(reset.status, `${reset.stdout}${reset.stderr}`).toBe(1);
+    expect(reset.stderr).toContain(": database error 3D000: the database doesn't exist\n");
   });
 });

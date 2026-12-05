@@ -164,15 +164,10 @@ export type WizardStepId = (typeof WIZARD_STEP_IDS)[number];
 export type WizardStep = WizardStepId;
 
 /**
- * The steps the wizard shows and needs before it finishes, in order. Four until the screens for
- * `backup-place` and `recovery-sheet` exist; then it becomes `WIZARD_STEP_IDS`.
+ * The steps the wizard shows and needs before it finishes, in order: every step. Look a step up
+ * by its id, never by its position or the count.
  */
-export const WIZARD_STEPS = [
-  'account',
-  'two-step',
-  'helper',
-  'trust',
-] as const satisfies readonly WizardStepId[];
+export const WIZARD_STEPS = WIZARD_STEP_IDS;
 
 /**
  * The steps `POST /api/ops/wizard/steps/:step` marks done. The backup steps are marked by their

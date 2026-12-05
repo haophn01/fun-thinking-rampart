@@ -1,0 +1,37 @@
+/* The backup warning strip: Sheet with a Signal Red rule, like the connection alert. */
+.strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin: 16px 48px 0;
+  padding: 12px 16px;
+  border: var(--rp-rule) solid var(--rp-red);
+  background: var(--rp-sheet);
+  color: var(--rp-ink);
+}
+
+.line {
+  font-weight: 600;
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--rp-control-min);
+  color: var(--rp-blue);
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.link:focus-visible {
+  outline: var(--rp-focus-width) solid var(--rp-ink);
+  outline-offset: var(--rp-focus-offset);
+}
+
+@media (max-width: 767px) {
+  .strip {
+    margin: 16px 16px 0;
+  }
+}

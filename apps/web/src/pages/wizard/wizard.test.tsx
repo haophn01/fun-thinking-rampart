@@ -1,9 +1,16 @@
 import {
+  BACKUP_PLACE_REFUSALS,
   TRUST_ROOT_URL,
   TRUST_WINDOWS_URL,
+  WIZARD_STEPS,
+  backupPlacesResponseSchema,
   bannedWordsIn,
+  recoverySheetCreatedSchema,
+  recoverySheetStateSchema,
   trustResponseSchema,
   wizardResponseSchema,
+  type BackupPlacesResponse,
+  type RecoverySheetCreated,
   type TrustResponse,
   type WizardResponse,
   type WizardStep,
@@ -40,7 +47,7 @@ const STATUS_OK = {
   details: ['Version 1.0.0'],
 };
 
-const ALL: WizardStep[] = ['account', 'two-step', 'helper', 'trust'];
+const ALL: WizardStep[] = [...WIZARD_STEPS];
 
 /** A wizard answer with the given steps done. */
 function wizard(done: WizardStep[], finished = false): WizardResponse {
@@ -54,7 +61,40 @@ function wizard(done: WizardStep[], finished = false): WizardResponse {
 }
 const FRESH = wizard(['account', 'two-step']);
 const HELPER_DONE = wizard(['account', 'two-step', 'helper']);
+const PLACE_DONE = wizard(['account', 'two-step', 'helper', 'backup-place']);
+/** Every step but trust: the wizard's last screen is next. */
+const SHEET_DONE = wizard(['account', 'two-step', 'helper', 'backup-place', 'recovery-sheet']);
 const FINISHED = wizard(ALL, true);
+
+/** The drives this PC sees: a disk, two USB drives and a mapped folder on another computer. */
+const DRIVES: BackupPlacesResponse = backupPlacesResponseSchema.parse({
+  drives: [
+    { root: 'C:\\', label: 'Windows', kind: 'disk', freeBytes: 2e11, totalBytes: 5e11 },
+    { root: 'E:\\', label: 'BACKUP', kind: 'usb', freeBytes: 58e9, totalBytes: 64e9 },
+    { root: 'F:\\', label: '', kind: 'usb', freeBytes: null, totalBytes: null },
+    { root: 'Z:\\', label: 'Office', kind: 'network', freeBytes: 1e12, totalBytes: 2e12 },
+  ],
+});
+
+const WORDS = ['acorn', 'blanket', 'cactus', 'dolphin', 'ember', 'fiddle'];
+const SHEET_ID = '6f1f7d1e-2c3b-4f5a-9e8d-1a2b3c4d5e6f';
+/** A new sheet's answer: six words, its QR code, and words 2 and 5 to type back. */
+function sheet(words = WORDS, sheetId = SHEET_ID): RecoverySheetCreated {
+  return recoverySheetCreatedSchema.parse({
+    sheetId,
+    words,
+    qr: { path: 'M0 0h7v7h-7z M14 0h7v7h-7z M0 14h7v7h-7z', size: 21 },
+    confirm: [2, 5],
+  });
+}
+const ACTIVE_SHEET = recoverySheetStateSchema.parse({
+  state: 'active',
+  activeSince: '2026-12-03T10:00:00.000Z',
+  checkedAt: '2026-12-03T10:00:00.000Z',
+  checkDue: false,
+  checkPosition: 4,
+  helperCopyAt: null,
+});
 
 interface Call {
   method: string;
@@ -142,17 +182,18 @@ describe('The first-run wizard', () => {
         return { body: HELPER_DONE };
       },
       'GET /api/ops/trust': TRUST,
+      'GET /api/ops/backups/places': DRIVES,
     });
     const first = renderApp();
 
-    // Step 3 of 4: one question, one primary button, Someone helps us recommended.
+    // Step 3 of 6: one question, one primary button, Someone helps us recommended.
     expect(
       await screen.findByRole('heading', {
         level: 1,
         name: 'Does someone help you with your computers?',
       }),
     ).toBeInTheDocument();
-    expect(screen.getByText('STEP 3 OF 4')).toBeInTheDocument();
+    expect(screen.getByText('STEP 3 OF 6')).toBeInTheDocument();
     expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '3');
     const choices = screen.getByRole('radiogroup');
     expect(within(choices).getAllByRole('radio')).toHaveLength(2);
@@ -185,13 +226,13 @@ describe('The first-run wizard', () => {
     expect(screen.getByLabelText('Their phone number')).toHaveAttribute('aria-invalid', 'true');
     expect(api.sent('PUT /api/ops/helper')).toHaveLength(1);
 
-    // Fixed: it saves through PUT, then the wizard moves to step 4.
+    // Fixed: it saves through PUT, then the wizard moves to step 4, where backups go.
     await user.clear(screen.getByLabelText('Their phone number'));
     await user.type(screen.getByLabelText('Their phone number'), '555 123 4567');
     await user.clear(screen.getByLabelText('Their email address'));
     await user.type(screen.getByLabelText('Their email address'), 'sam@example.com');
     await user.click(screen.getByRole('button', { name: 'Next' }));
-    expect(await screen.findByText('STEP 4 OF 4')).toBeInTheDocument();
+    expect(await screen.findByText('STEP 4 OF 6')).toBeInTheDocument();
     expect(api.sent('PUT /api/ops/helper')[1]?.body).toEqual({
       name: 'Sam Rivera',
       phone: '555 123 4567',
@@ -204,11 +245,11 @@ describe('The first-run wizard', () => {
     // "No one yet" marks the step done, and shows no fields.
     wizardNow = FRESH;
     const skip = renderApp();
-    await screen.findByText('STEP 3 OF 4');
+    await screen.findByText('STEP 3 OF 6');
     await user.click(screen.getByRole('radio', { name: /No one yet/ }));
     expect(screen.queryByLabelText('Their name')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Next' }));
-    expect(await screen.findByText('STEP 4 OF 4')).toBeInTheDocument();
+    expect(await screen.findByText('STEP 4 OF 6')).toBeInTheDocument();
     expect(api.sent('POST /api/ops/wizard/steps/helper')).toHaveLength(1);
     expect(api.sent('PUT /api/ops/helper')).toHaveLength(2);
     skip.unmount();
@@ -221,12 +262,12 @@ describe('The first-run wizard', () => {
       'PUT /api/ops/helper': () => refusal('internal_error', 500),
     });
     renderApp();
-    await screen.findByText('STEP 3 OF 4');
+    await screen.findByText('STEP 3 OF 6');
     await user.type(screen.getByLabelText('Their name'), 'Sam');
     await user.type(screen.getByLabelText('Their phone number'), '555 123 4567');
     await user.click(screen.getByRole('button', { name: 'Next' }));
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't save. Try again.");
-    expect(screen.getByText('STEP 3 OF 4')).toBeInTheDocument();
+    expect(screen.getByText('STEP 3 OF 6')).toBeInTheDocument();
   });
 
   it('the trust step gives each kind of computer its download and steps', async () => {
@@ -238,15 +279,15 @@ describe('The first-run wizard', () => {
     expect(trustResponseSchema.safeParse(TRUST).success).toBe(true);
     const api = stubApi({
       'GET /api/session': SESSION,
-      'GET /api/ops/wizard': HELPER_DONE,
+      'GET /api/ops/wizard': SHEET_DONE,
       'GET /api/ops/trust': () => ({ body: trust }),
       'GET /api/ops/status': STATUS_OK,
-      'POST /api/ops/wizard/steps/trust': wizard(['account', 'two-step', 'helper', 'trust']),
+      'POST /api/ops/wizard/steps/trust': wizard(ALL),
       'POST /api/ops/wizard/finish': FINISHED,
     });
     renderApp();
 
-    expect(await screen.findByText('STEP 4 OF 4')).toBeInTheDocument();
+    expect(await screen.findByText('STEP 6 OF 6')).toBeInTheDocument();
     // Not ready yet: plain words, and Check again asks again.
     expect(await screen.findByText(/isn't ready to add other computers yet/)).toBeInTheDocument();
     trust = TRUST;
@@ -322,47 +363,268 @@ describe('The first-run wizard', () => {
     const user = userEvent.setup();
     stubApi({
       'GET /api/session': SESSION,
-      'GET /api/ops/wizard': wizard(['account', 'two-step', 'helper']),
+      'GET /api/ops/wizard': SHEET_DONE,
       'GET /api/ops/trust': TRUST,
       'POST /api/ops/wizard/steps/trust': () => refusal('internal_error', 500),
     });
     renderApp();
-    await screen.findByText('STEP 4 OF 4');
+    await screen.findByText('STEP 6 OF 6');
     await user.click(await screen.findByRole('button', { name: 'Finish' }));
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't finish. Try again.");
-    expect(screen.getByText('STEP 4 OF 4')).toBeInTheDocument();
+    expect(screen.getByText('STEP 6 OF 6')).toBeInTheDocument();
   });
 
   it('the wizard resumes at the first step not done', async () => {
-    stubApi({
-      'GET /api/session': SESSION,
-      'GET /api/ops/wizard': FRESH,
-      'GET /api/ops/trust': TRUST,
-    });
-    const first = renderApp();
-    expect(await screen.findByText('STEP 3 OF 4')).toBeInTheDocument();
-    first.unmount();
-
-    // A reload with the helper done opens the trust step.
-    stubApi({
-      'GET /api/session': SESSION,
-      'GET /api/ops/wizard': HELPER_DONE,
-      'GET /api/ops/trust': TRUST,
-    });
-    const reloaded = renderApp('/settings');
-    expect(await screen.findByText('STEP 4 OF 4')).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Settings' })).not.toBeInTheDocument();
-    reloaded.unmount();
+    // Each reload opens the first step not done, counted out of all six.
+    const cases: [WizardResponse, string, string][] = [
+      [FRESH, 'STEP 3 OF 6', 'Does someone help you with your computers?'],
+      [HELPER_DONE, 'STEP 4 OF 6', 'Where should Rampart save backups?'],
+      [PLACE_DONE, 'STEP 5 OF 6', 'Your Recovery Sheet'],
+      // The sheet confirmed but the place not saved: the place comes first.
+      [
+        wizard(['account', 'two-step', 'helper', 'recovery-sheet']),
+        'STEP 4 OF 6',
+        'Where should Rampart save backups?',
+      ],
+      [SHEET_DONE, 'STEP 6 OF 6', 'Which other computers will use Rampart?'],
+    ];
+    for (const [answer, counter, title] of cases) {
+      stubApi({
+        'GET /api/session': SESSION,
+        'GET /api/ops/wizard': answer,
+        'GET /api/ops/trust': TRUST,
+        'GET /api/ops/backups/places': DRIVES,
+        'POST /api/ops/recovery-sheet': () => ({ status: 201, body: sheet() }),
+      });
+      const shown = renderApp('/settings');
+      expect(await screen.findByText(counter), counter).toBeInTheDocument();
+      expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuemax', '6');
+      expect(screen.getByRole('heading', { level: 1, name: title })).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Settings' })).not.toBeInTheDocument();
+      shown.unmount();
+    }
 
     // Trust done but not finished: still the last step, to press Finish.
     stubApi({
       'GET /api/session': SESSION,
-      'GET /api/ops/wizard': wizard(['account', 'two-step', 'helper', 'trust']),
+      'GET /api/ops/wizard': wizard(ALL),
       'GET /api/ops/trust': TRUST,
     });
     renderApp();
-    expect(await screen.findByText('STEP 4 OF 4')).toBeInTheDocument();
+    expect(await screen.findByText('STEP 6 OF 6')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Finish' })).toBeInTheDocument();
+  });
+
+  it('the backup place step offers the USB drive first and explains a refusal', async () => {
+    const user = userEvent.setup();
+    let refuse: string | null = 'not_writable';
+    let wizardNow = HELPER_DONE;
+    let drives: BackupPlacesResponse = { drives: [] };
+    const api = stubApi({
+      'GET /api/session': SESSION,
+      'GET /api/ops/wizard': () => ({ body: wizardNow }),
+      'GET /api/ops/backups/places': () => ({ body: drives }),
+      'PUT /api/ops/backups/place': (call: Call) => {
+        if (refuse !== null) return refusal('backup_place_unusable', 400, { reason: refuse });
+        wizardNow = PLACE_DONE;
+        return {
+          body: { place: { ...(call.body as object), savedAt: '2026-12-03T10:00:00.000Z' } },
+        };
+      },
+      'POST /api/ops/recovery-sheet': () => ({ status: 201, body: sheet() }),
+    });
+    renderApp();
+
+    // No USB drive plugged in: it says so, and the typed choices are there.
+    expect(await screen.findByText('STEP 4 OF 6')).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Where should Rampart save backups?' }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText(/No USB drive found/)).toBeInTheDocument();
+    const values = () =>
+      within(screen.getByRole('radiogroup'))
+        .getAllByRole('radio')
+        .map((radio) => radio.getAttribute('value'));
+    expect(values()).toEqual(['network', 'folder']);
+
+    // Plugged in, Look again: each USB drive first, the first one recommended and chosen.
+    drives = DRIVES;
+    await user.click(screen.getByRole('button', { name: 'Look again' }));
+    await waitFor(() => {
+      expect(values()).toEqual(['usb:E:\\', 'usb:F:\\', 'network', 'folder']);
+    });
+    expect(screen.getByRole('radio', { name: /USB drive E: \(BACKUP\)/ })).toBeChecked();
+    expect(screen.getByRole('radio', { name: /USB drive F:/ })).not.toBeChecked();
+    expect(within(screen.getByRole('radiogroup')).getAllByText('Recommended')).toHaveLength(1);
+    expect(
+      within(screen.getByRole('radiogroup'))
+        .getAllByRole('radio')[0]
+        ?.closest('[data-recommended]'),
+    ).not.toBeNull();
+    expect(screen.getByRole('radio', { name: /A folder on another computer/ })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /Another place/ })).toBeInTheDocument();
+    // The PC's own disk and its mapped folder aren't offered as drives.
+    expect(screen.queryByRole('radio', { name: /C:|Z:/ })).not.toBeInTheDocument();
+
+    // Next saves the USB drive's folder. A refusal reads in plain words, and the step stays.
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Rampart can't save files in that place.",
+    );
+    expect(api.sent('PUT /api/ops/backups/place')[0]?.body).toEqual({
+      kind: 'usb',
+      path: 'E:\\Rampart backups',
+    });
+    expect(screen.getByText('STEP 4 OF 6')).toBeInTheDocument();
+
+    // A typed place: nothing typed is caught before sending.
+    await user.click(screen.getByRole('radio', { name: /Another place/ }));
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('Type the folder.')).toBeInTheDocument();
+    expect(api.sent('PUT /api/ops/backups/place')).toHaveLength(1);
+
+    // Every reason has its own plain words, never the code and never a technical word.
+    await user.type(screen.getByLabelText('The folder'), 'D:\\Rampart backups');
+    const said = new Set<string>();
+    for (const reason of BACKUP_PLACE_REFUSALS) {
+      refuse = reason;
+      const before = api.sent('PUT /api/ops/backups/place').length;
+      await user.click(screen.getByRole('button', { name: 'Next' }));
+      await waitFor(() => {
+        expect(api.sent('PUT /api/ops/backups/place')).toHaveLength(before + 1);
+      });
+      expect(api.sent('PUT /api/ops/backups/place').at(-1)?.body).toEqual({
+        kind: 'folder',
+        path: 'D:\\Rampart backups',
+      });
+      const alert = await screen.findByRole('alert');
+      await waitFor(() => {
+        expect(said.has(alert.textContent)).toBe(false);
+      });
+      const text = alert.textContent;
+      expect(text, reason).not.toContain(reason);
+      expect(text, reason).toMatch(/^Rampart can/);
+      expect(bannedWordsIn(text), `${reason}: ${text}`).toEqual([]);
+      said.add(text);
+    }
+    expect(said.size).toBe(BACKUP_PLACE_REFUSALS.length);
+
+    // A folder on another computer has its own field, then Next saves and moves on.
+    refuse = null;
+    await user.click(screen.getByRole('radio', { name: /A folder on another computer/ }));
+    await user.type(
+      screen.getByLabelText('The folder on the other computer'),
+      '\\\\OFFICE\\Backups',
+    );
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('STEP 5 OF 6')).toBeInTheDocument();
+    expect(api.sent('PUT /api/ops/backups/place').at(-1)?.body).toEqual({
+      kind: 'network',
+      path: '\\\\OFFICE\\Backups',
+    });
+  });
+
+  it('the Recovery Sheet step prints, then asks two words back', async () => {
+    const user = userEvent.setup();
+    const print = vi.fn();
+    vi.stubGlobal('print', print);
+    let wrong: number[] | null = [5];
+    let wizardNow = PLACE_DONE;
+    let made = 0;
+    const NEXT_WORDS = ['gadget', 'harbor', 'igloo', 'jigsaw', 'kettle', 'lantern'];
+    const NEXT_ID = '7a2b3c4d-5e6f-4a1b-8c9d-0e1f2a3b4c5d';
+    const api = stubApi({
+      'GET /api/session': SESSION,
+      'GET /api/ops/wizard': () => ({ body: wizardNow }),
+      'POST /api/ops/recovery-sheet': () => {
+        made += 1;
+        return { status: 201, body: made === 1 ? sheet() : sheet(NEXT_WORDS, NEXT_ID) };
+      },
+      'POST /api/ops/recovery-sheet/confirm': () => {
+        if (wrong !== null) return refusal('recovery_words_wrong', 400, { positions: wrong });
+        wizardNow = SHEET_DONE;
+        return { body: ACTIVE_SHEET };
+      },
+      'GET /api/ops/trust': TRUST,
+    });
+    const first = renderApp();
+
+    // The sheet: the ink band, the six numbered words, the QR code and the two sentences.
+    expect(await screen.findByText('STEP 5 OF 6')).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Your Recovery Sheet' }),
+    ).toBeInTheDocument();
+    const words = await screen.findByRole('list', { name: 'Your six words' });
+    expect(
+      within(words)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(WORDS.map((word, i) => `${String(i + 1)} ${word}`));
+    expect(screen.getByText('KEEP THIS SAFE')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /QR code/ })).toBeInTheDocument();
+    expect(screen.getByText('Anyone with these words can open your backups.')).toBeInTheDocument();
+    expect(screen.getByText('Keep it where you keep important papers.')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Print two copies: one for your safe. You can give the second to the person who helps you.',
+      ),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Print' }));
+    expect(print).toHaveBeenCalledTimes(1);
+
+    // Next asks for words 2 and 5. Nothing typed is caught before sending.
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Type two words from your sheet' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('STEP 5 OF 6')).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Your six words' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('Type word 2.')).toBeInTheDocument();
+    expect(api.sent('POST /api/ops/recovery-sheet/confirm')).toHaveLength(0);
+
+    // A wrong word says which one.
+    await user.type(screen.getByLabelText('Word 2'), 'blanket');
+    await user.type(screen.getByLabelText('Word 5'), 'emblem');
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(
+      await screen.findByText("That isn't word 5 on your sheet. Look again."),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Word 5')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText('Word 2')).not.toHaveAttribute('aria-invalid', 'true');
+    expect(api.sent('POST /api/ops/recovery-sheet/confirm')[0]?.body).toEqual({
+      sheetId: SHEET_ID,
+      words: { '2': 'blanket', '5': 'emblem' },
+    });
+
+    // The sheet can be shown again without making a new one.
+    await user.click(screen.getByRole('button', { name: 'Show the sheet again' }));
+    expect(await screen.findByRole('list', { name: 'Your six words' })).toHaveTextContent('ember');
+    expect(made).toBe(1);
+    first.unmount();
+
+    // A reload makes a new sheet: the words are never fetched again.
+    const reloaded = renderApp();
+    const fresh = await screen.findByRole('list', { name: 'Your six words' });
+    expect(fresh).toHaveTextContent('harbor');
+    expect(fresh).not.toHaveTextContent('blanket');
+    expect(made).toBe(2);
+    expect(
+      api.calls.filter((call) => call.method === 'GET' && call.path.includes('recovery-sheet')),
+    ).toEqual([]);
+
+    // The right two words confirm the new sheet, and the wizard moves on.
+    wrong = null;
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await user.type(await screen.findByLabelText('Word 2'), 'harbor');
+    await user.type(screen.getByLabelText('Word 5'), 'kettle');
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('STEP 6 OF 6')).toBeInTheDocument();
+    expect(api.sent('POST /api/ops/recovery-sheet/confirm').at(-1)?.body).toEqual({
+      sheetId: NEXT_ID,
+      words: { '2': 'harbor', '5': 'kettle' },
+    });
+    reloaded.unmount();
   });
 
   it('/trust shows the same step without a counter', async () => {
@@ -394,7 +656,7 @@ describe('The first-run wizard', () => {
     let fail = true;
     stubApi({
       'GET /api/session': SESSION,
-      'GET /api/ops/wizard': HELPER_DONE,
+      'GET /api/ops/wizard': SHEET_DONE,
       'GET /api/ops/trust': () => (fail ? refusal('internal_error', 500) : { body: TRUST }),
     });
     renderApp();
@@ -416,13 +678,42 @@ describe('The first-run wizard', () => {
       'GET /api/ops/trust': TRUST,
     });
     const helperScreen = renderApp();
-    await screen.findByText('STEP 3 OF 4');
+    await screen.findByText('STEP 3 OF 6');
     expect(bannedWordsIn(mainText(helperScreen.container))).toEqual([]);
     helperScreen.unmount();
 
+    // Where backups go, with each choice's field open.
     stubApi({
       'GET /api/session': SESSION,
       'GET /api/ops/wizard': HELPER_DONE,
+      'GET /api/ops/backups/places': DRIVES,
+    });
+    const placeScreen = renderApp();
+    await screen.findByRole('radio', { name: /USB drive E:/ });
+    for (const name of [/USB drive E:/, /A folder on another computer/, /Another place/]) {
+      await user.click(screen.getByRole('radio', { name }));
+      const text = mainText(placeScreen.container);
+      expect(bannedWordsIn(text), text).toEqual([]);
+    }
+    placeScreen.unmount();
+
+    // The Recovery Sheet, then its two words.
+    stubApi({
+      'GET /api/session': SESSION,
+      'GET /api/ops/wizard': PLACE_DONE,
+      'POST /api/ops/recovery-sheet': () => ({ status: 201, body: sheet() }),
+    });
+    const sheetScreen = renderApp();
+    await screen.findByRole('list', { name: 'Your six words' });
+    expect(bannedWordsIn(mainText(sheetScreen.container))).toEqual([]);
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByLabelText('Word 2');
+    expect(bannedWordsIn(mainText(sheetScreen.container))).toEqual([]);
+    sheetScreen.unmount();
+
+    stubApi({
+      'GET /api/session': SESSION,
+      'GET /api/ops/wizard': SHEET_DONE,
       'GET /api/ops/trust': TRUST,
     });
     const trustScreen = renderApp();
