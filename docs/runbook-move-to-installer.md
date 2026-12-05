@@ -149,7 +149,7 @@ if ($Unlock) { notepad $Unlock } else { "STOP: there is no unlock file in $Move"
 Then on Rampart's Setup page, in the browser Setup opened:
 
 1. Choose **Restore from a backup**.
-2. Choose **A folder on another computer, or another place**, and type the folder `$Move` names.
+2. Choose **Another folder on this computer**, and type the folder `$Move` names.
 3. Choose the backup: the file step 4's OK line names.
 4. Type the six words from the unlock file, and restore.
 

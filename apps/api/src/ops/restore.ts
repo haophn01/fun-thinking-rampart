@@ -76,6 +76,33 @@ export function checkedPlace(path: string, platform: NodeJS.Platform): string {
   return path;
 }
 
+/**
+ * Whether `path` is on a drive in this computer or plugged into it: a lettered `X:\…` path whose
+ * drive `drives` (this PC's drive list) reports as a USB drive or a disk. A shared folder
+ * (`\\server\share`), a `\\?\` or `\\.\` path, a network drive and a letter the list doesn't
+ * name are not. Off Windows the list is empty, so nothing is.
+ */
+export function onLocalDrive(path: string, drives: readonly BackupDrive[]): boolean {
+  const letter = /^([A-Za-z]):\\/.exec(path)?.[1]?.toUpperCase();
+  if (letter === undefined) return false;
+  return drives.some(
+    (drive) => drive.root === `${letter}:\\` && (drive.kind === 'usb' || drive.kind === 'disk'),
+  );
+}
+
+export const LOCAL_DRIVES_ONLY =
+  'Before the first admin exists, Rampart restores only from a drive in this computer or plugged into it.';
+
+/**
+ * `path` as a place to restore from before the first admin exists: 404 `restore_unavailable`
+ * unless it is on one of this computer's own drives (`onLocalDrive`), then Windows' rules for a
+ * folder (`checkedPlace`), since a lettered path is a Windows one. Nothing reads it first.
+ */
+export function checkedLocalPlace(path: string, drives: readonly BackupDrive[]): string {
+  if (!onLocalDrive(path, drives)) throw new AppError('restore_unavailable', LOCAL_DRIVES_ONLY);
+  return checkedPlace(path, 'win32');
+}
+
 /** The lock file under the data folder (this computer's keys), or null when there is none. */
 export function lockFilePath(dataDir: string): string {
   return join(dataDir, 'key', 'backup-lock.json');
@@ -223,7 +250,8 @@ export function createRestoreRunner(options: RestoreRunnerOptions): RestoreRunne
       return { ok: true };
     }
     fail(folder, answer.message);
-    log.warn({ code: answer.code }, 'restore task did not start');
+    // Not `code`: the log guard hides every `code` (a TOTP code is one), and the IT helper needs it.
+    log.warn({ taskCode: answer.code }, 'restore task did not start');
     return { ok: false, message: answer.message };
   }
 
@@ -282,7 +310,7 @@ export function createRestoreRunner(options: RestoreRunnerOptions): RestoreRunne
       // The rest happens after the 202: the result route says how it went.
       void staging.then(async (answer) => {
         if (!answer.ok) {
-          log.warn({ code: answer.code }, 'restore staging failed after unlocking');
+          log.warn({ engineCode: answer.code }, 'restore staging failed after unlocking');
           fail(folder, answer.code === 'internal' ? MESSAGES.stagingFailed : answer.message);
           return;
         }

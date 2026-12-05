@@ -15,12 +15,14 @@ import {
 } from '../../src/contract';
 import type { PgHandle } from '../../db/pg/client';
 import { describeDatabaseError } from '../../src/logger';
+import { redactSecrets, rememberSecret } from '../../src/security/secret-values';
 import { EngineBusyError, takeEngineLock, watchParent } from './engine-lock';
 import { listBackups, relockAll } from './folder';
 import { BackupError } from './format';
 import { readLockFile, type BackupLock, type KeyCost } from './lock-file';
 import { BACKUP_ROLE, loginFromUrl, openPool, type PgLogin } from './pg-tools';
 import { runBackup } from './run';
+import { formatBackupPassword, normalizeBackupPassword } from './sheet';
 import { stageRestore } from './stage';
 import { updateEngineState } from './state';
 import { testNewest } from './test-restore';
@@ -32,7 +34,8 @@ import { testNewest } from './test-restore';
  * plain words for the shop. Earlier lines are progress (`{"phase":"…"}`). What went wrong for an
  * IT helper goes on stderr as `Details:` lines and into `<dataDir>\backup\engine.log`, since the
  * app's runner keeps no stderr. No line and no log ever holds a Recovery Sheet word, a password,
- * a key or a database password.
+ * a key or a database password: each such line goes through the log guard (`secret-values.ts`),
+ * and the job's own secrets are blanked from its details (`blank`).
  *
  * The commands: `run` (back up, then keep 14: `run.ts`, `retention.ts`), `test` (the weekly test
  * restore: `test-restore.ts`), `relock`, `list` and `stage-restore` (`stage.ts`).
@@ -198,6 +201,19 @@ function makeJob(ctx: EngineContext): EngineJob {
     secrets: [],
     testing: null,
   };
+}
+
+/**
+ * Remembers `value` for the log guard. A backup password is remembered in every form a line could
+ * hold it: as typed, normalized, and grouped with dashes.
+ */
+function rememberForms(value: string): void {
+  rememberSecret(value);
+  const password = normalizeBackupPassword(value);
+  if (password !== null) {
+    rememberSecret(password);
+    rememberSecret(formatBackupPassword(password));
+  }
 }
 
 /** Throws the parent-gone error once the signal has aborted. */
@@ -480,9 +496,15 @@ async function recordFailure(
   }
 }
 
-/** `text` with every secret the job knows of blanked out. */
+/**
+ * `text` with every secret the job knows of blanked out: each is remembered for the log guard
+ * (a backup password in each of its forms: a line may hold it as typed, normalized or grouped),
+ * which replaces it, and one too short to remember (a typed word) is blanked here. The job's
+ * pools remembered their passwords as they opened (`openPgDb`).
+ */
 function blank(text: string, job: EngineJob): string {
-  let out = text;
+  for (const secret of job.secrets) rememberForms(secret);
+  let out = redactSecrets(text);
   for (const secret of job.secrets) {
     if (secret.length >= 4) out = out.split(secret).join('***');
   }

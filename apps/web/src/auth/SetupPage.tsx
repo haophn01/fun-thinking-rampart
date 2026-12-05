@@ -1,5 +1,6 @@
 import {
   PRODUCT_NAME,
+  SETUP_ON_THIS_COMPUTER,
   displayNameSchema,
   emailSchema,
   passwordSchema,
@@ -72,6 +73,11 @@ export function SetupPage({ restore }: { restore?: RestoreTuning | undefined } =
         setErrors({ password: TOO_COMMON });
         return;
       }
+      // Only the computer Rampart is installed on can make the first admin: the api says so.
+      if (error instanceof ApiError && error.code === 'forbidden') {
+        setFailure(SETUP_ON_THIS_COMPUTER);
+        return;
+      }
       setFailure(
         error instanceof ApiError && error.code === 'network_error'
           ? "Can't reach the API. Check that it is running, then try again."
@@ -88,6 +94,21 @@ export function SetupPage({ restore }: { restore?: RestoreTuning | undefined } =
       setValues((current) => ({ ...current, [name]: value }));
     },
   });
+
+  // At another computer, before the first admin: where to go instead, and nothing to fill in.
+  if (session.setupElsewhere) {
+    return (
+      <div className={styles.intro}>
+        <p className={styles.kicker}>First run</p>
+        <h1>Set up {PRODUCT_NAME}</h1>
+        <p>{SETUP_ON_THIS_COMPUTER}</p>
+        <p>
+          Open {PRODUCT_NAME} on that computer to set it up, or to restore a backup. Once the first
+          admin exists, you can sign in from here.
+        </p>
+      </div>
+    );
+  }
 
   if (restoring) {
     return (

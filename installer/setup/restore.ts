@@ -27,11 +27,22 @@
 // Nothing changes before step 4. A refusal (steps 1 and 2, or Rampart's data not where it should
 // be) leaves Rampart running and records `refused`; a failure after step 4 drops the new
 // database, renames the old one back, puts the key files back, removes the files it added,
-// starts Rampart and records `rolled-back`. Either way it writes `<dataDir>\restore\result.json`
-// (`{ schema: 1, outcome, backupId, at, message }`, the message in plain words for the shop) and
+// starts Rampart and records `rolled-back` (`not-put-back` when the put-back fails too). Either
+// way it writes `<dataDir>\restore\result.json` (`{ schema: 1, outcome, backupId, at, message }`,
+// the message in plain words for the shop) and
 // deletes `staged\`. Rampart's own account can write `staged\`, and this runs as SYSTEM: nothing
 // in it may be a link or a junction (SYSTEM would follow it out of the folder), and it is checked
 // again once Rampart is stopped, since until then Rampart's account can still change it.
+//
+// The journal (sprint beta-safety): before steps 3 to 10 each run, `<dataDir>\restore-journal\
+// journal.json` names the step (`stopping` … `starting`), with the files step 8 adds and the keys
+// step 9 replaces; `rolling-back` before a put-back. Only SYSTEM and Administrators can write that
+// folder. When a power cut stops a restore, the next run finds the journal before anything else
+// and recovers instead of restoring: nothing changed before `renaming`; from `creating` to `keys`
+// it puts the old data, keys and files back; at `starting` it finishes the restore once Rampart is
+// healthy on the new data. A journal it can't trust is moved aside and nothing changes. Every
+// recovery records `cutShort: true`. Every output line also goes to `restore.log` there (1 MiB,
+// then `restore.log.1`), with its UTC time.
 //
 // Postgres's tools come from <app>\pgsql\bin and run by absolute path with argument arrays and no
 // shell; passwords reach them only through PGPASSWORD or DATABASE_URL, never an argument or an
@@ -41,6 +52,7 @@
 // `Details:` lines.
 import { createHash, randomBytes } from 'node:crypto';
 import {
+  appendFileSync,
   closeSync,
   existsSync,
   fsyncSync,
@@ -546,34 +558,292 @@ function portOf(record: Record<string, unknown>, kind: 'postgres' | 'app'): numb
   return port;
 }
 
-// ---------- steps 4 to 10, and putting things back ----------
+// ---------- the journal (sprint beta-safety, contract "The restore journal") ----------
 
-interface Context {
+/** `<dataDir>\restore-journal\`: Setup makes it, SYSTEM writes it, Rampart's account only reads. */
+export const JOURNAL_FOLDER = 'restore-journal';
+export const JOURNAL_FILE = 'journal.json';
+/** Every stderr line of `apply`, with its UTC time, beside the journal. */
+export const LOG_FILE = 'restore.log';
+const LOG_CAP = 1024 * 1024;
+const MAX_JOURNAL = 1024 * 1024;
+/** How long a recovery waits for Postgres to answer after the PC starts again. */
+const PG_WAIT_MS = 120_000;
+
+/** Each is written before the step it names runs, in this order; `rolling-back` before a put-back. */
+export const JOURNAL_STEPS = [
+  'stopping',
+  'renaming',
+  'creating',
+  'restoring',
+  'files',
+  'keys',
+  'starting',
+  'rolling-back',
+] as const;
+export type JournalStep = (typeof JOURNAL_STEPS)[number];
+
+interface Journal {
+  schema: 1;
+  backupId: string;
+  startedAt: string;
+  at: string;
+  step: JournalStep;
+  /** The staged files that weren't in files\ when step 8 began: the ones a put-back removes. */
+  added: string[];
+  /** The key files step 9 replaces; `kept` when one was there, to come back from `.before-restore`. */
+  keys: { name: string; kept: boolean }[];
+}
+
+const CUT_PUT_BACK =
+  'A restore was cut short before it finished, so Rampart put your data back as it was before the restore.';
+const CUT_NOTHING_CHANGED =
+  'A restore was cut short before it changed anything, so your data is as it was.';
+const CUT_FINISHED_UNDATED =
+  "A restore was cut short after the backup's data was in place, so Rampart finished it.";
+const CUT_COULDNT_TELL =
+  "A restore was cut short, and Rampart couldn't tell how far it got, so it changed nothing more. Ask your IT helper before using Rampart.";
+
+/** The words result.json gets after a restore that was cut short (shown on the Status page). */
+export const RECOVERY_SENTENCES = {
+  putBack: CUT_PUT_BACK,
+  nothingChanged: CUT_NOTHING_CHANGED,
+  finished: (made: string) =>
+    `A restore was cut short after the backup's data was in place, so Rampart finished it: you're using the backup made ${made}.`,
+  /** When the staged backup no longer says when it was made. */
+  finishedUndated: CUT_FINISHED_UNDATED,
+  couldntTell: CUT_COULDNT_TELL,
+  notPutBack: NOT_PUT_BACK,
+} as const;
+
+/** A power cut a test made through `checkpoint`: nothing after it runs, not even a put-back. */
+class Cut extends Error {}
+
+/** Rethrows a Cut, so no `catch` treats a power cut as a failure to put back. */
+function passCut(error: unknown): void {
+  if (error instanceof Cut) throw error;
+}
+
+/** The entry at `path` itself, never what a link points to; null when there is none. */
+function entryAt(path: string): Stats | null {
+  try {
+    return lstatSync(path);
+  } catch (error) {
+    if (codeOf(error) === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+/** Why the journal's folder can't be used (missing, a link, not a folder); null when it can. */
+function journalFolderProblem(dir: string): string | null {
+  let stat: Stats | null;
+  try {
+    stat = entryAt(dir);
+  } catch (error) {
+    return `${dir} can't be read (${codeOf(error)})`;
+  }
+  if (stat === null) return `${dir} is missing; Setup's Repair makes it`;
+  if (stat.isSymbolicLink()) return `${dir} is a link or a junction`;
+  if (!stat.isDirectory()) return `${dir} is not a folder`;
+  return null;
+}
+
+/** Deletes `.<name>.<pid>.<random>.tmp` beside `name` in `folder`: a copy a cut left halfway. */
+function removeTemps(folder: string, name: string): void {
+  let names: string[];
+  try {
+    names = readdirSync(folder);
+  } catch {
+    return;
+  }
+  const temp = new RegExp(`^\\.${name.replace(/\./g, '\\.')}\\.\\d+\\.[0-9a-f]{12}\\.tmp$`);
+  for (const found of names.filter((each) => temp.test(each))) {
+    try {
+      rmSync(win32.join(folder, found), { force: true });
+    } catch {
+      // A folder by that name isn't ours to delete; it changes nothing Rampart reads.
+    }
+  }
+}
+
+/** Writes the journal through a temp file in its folder, flushed, then renamed; then the checkpoint. */
+function writeJournal(dir: string, journal: Journal, deps: RestoreDeps): void {
+  const path = win32.join(dir, JOURNAL_FILE);
+  const temp = tempBeside(path);
+  try {
+    const fd = openSync(temp, 'wx');
+    try {
+      writeFileSync(fd, `${JSON.stringify(journal, null, 2)}\n`, 'utf8');
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(temp, path);
+  } finally {
+    rmSync(temp, { force: true });
+  }
+  if (deps.checkpoint === undefined) return;
+  try {
+    deps.checkpoint(journal.step);
+  } catch (error) {
+    throw new Cut(`cut short at ${journal.step}`, { cause: error });
+  }
+}
+
+type Found =
+  | { kind: 'none' }
+  | { kind: 'trusted'; journal: Journal }
+  | { kind: 'untrusted'; details: string[] };
+
+const KEY_NAMES: readonly string[] = KEY_FILES.map(({ name }) => name);
+
+function isTime(value: unknown): value is string {
+  return typeof value === 'string' && !Number.isNaN(Date.parse(value));
+}
+
+/** The journal, if there is one, and whether it can be trusted to say how far a restore got. */
+function readJournal(path: string): Found {
+  const distrust = (what: string): Found => ({ kind: 'untrusted', details: [`${path} ${what}`] });
+  let stat: Stats | null;
+  try {
+    stat = entryAt(path);
+  } catch (error) {
+    return distrust(`can't be read (${codeOf(error)})`);
+  }
+  if (stat === null) return { kind: 'none' };
+  if (stat.isSymbolicLink()) return distrust('is a link or a junction');
+  if (!stat.isFile()) return distrust('is not a file');
+  if (stat.nlink !== 1) return distrust('has another name (a hard link)');
+  if (stat.size > MAX_JOURNAL) return distrust('is too big');
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(path, 'utf8').replace(/^\uFEFF/, ''));
+  } catch (error) {
+    return distrust(
+      error instanceof SyntaxError ? 'is not JSON' : `can't be read (${codeOf(error)})`,
+    );
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return distrust('is not a JSON object');
+  }
+  const { schema, backupId, startedAt, at, step, added, keys } = parsed as Record<string, unknown>;
+  if (schema !== 1) return distrust('is not schema 1');
+  if (!JOURNAL_STEPS.some((known) => known === step))
+    return distrust('names no step Rampart knows');
+  if (typeof backupId !== 'string' || !UUID.test(backupId)) return distrust('names no backup');
+  if (!isTime(startedAt) || !isTime(at)) return distrust('has no times');
+  if (
+    !Array.isArray(added) ||
+    added.some((sha) => typeof sha !== 'string' || !HEX64.test(sha)) ||
+    new Set(added).size !== added.length
+  ) {
+    return distrust("lists a file that is not one of Rampart's");
+  }
+  const listed: Journal['keys'] = [];
+  if (!Array.isArray(keys)) return distrust('lists no keys');
+  for (const key of keys as unknown[]) {
+    const { name, kept } = (typeof key === 'object' && key !== null ? key : {}) as Record<
+      string,
+      unknown
+    >;
+    if (typeof name !== 'string' || !KEY_NAMES.includes(name) || typeof kept !== 'boolean') {
+      return distrust("lists a key file Rampart doesn't keep");
+    }
+    if (listed.some((each) => each.name === name)) return distrust(`lists ${name} twice`);
+    listed.push({ name, kept });
+  }
+  return {
+    kind: 'trusted',
+    journal: {
+      schema: 1,
+      backupId: backupId.toLowerCase(),
+      startedAt,
+      at,
+      step: step as JournalStep,
+      added: added as string[],
+      keys: listed,
+    },
+  };
+}
+
+/** Moves an untrusted journal aside as `journal.unreadable-<UTC time>.json`, never over another. */
+function moveAside(dir: string, path: string, now: Date): string {
+  const stamp = now
+    .toISOString()
+    .replace(/[-:]/g, '')
+    .replace(/\.\d{3}Z$/, 'Z');
+  for (let count = 1; count <= 1000; count += 1) {
+    const name = `journal.unreadable-${stamp}${count === 1 ? '' : `-${String(count)}`}.json`;
+    if (entryAt(win32.join(dir, name)) !== null) continue;
+    renameSync(path, win32.join(dir, name));
+    return name;
+  }
+  throw new StepError(CUT_COULDNT_TELL, [`${dir} holds too many unreadable journals`]);
+}
+
+/**
+ * One line of restore.log: its UTC time and the line (whose passwords are already masked, as on
+ * stderr); at 1 MiB the file moves to restore.log.1 and a new one begins.
+ */
+function logLine(dir: string, line: string, now: Date): void {
+  try {
+    const entry = `${now.toISOString()} ${line}\n`;
+    const path = win32.join(dir, LOG_FILE);
+    const stat = entryAt(path);
+    const plain = stat !== null && stat.isFile() && !stat.isSymbolicLink() && stat.nlink === 1;
+    if (stat !== null && (!plain || stat.size + Buffer.byteLength(entry) > LOG_CAP)) {
+      rmSync(`${path}.1`, { force: true });
+      renameSync(path, `${path}.1`);
+    }
+    appendFileSync(path, entry, { encoding: 'utf8', mode: 0o600 });
+  } catch {
+    // A log that can't be written never stops a restore or a put-back.
+  }
+}
+
+/** `deps` whose every output line also goes to restore.log. */
+function logging(deps: RestoreDeps, dir: string): RestoreDeps {
+  return {
+    ...deps,
+    out: (line) => {
+      deps.out(line);
+      logLine(dir, line, deps.now());
+    },
+    err: (line) => {
+      deps.err(line);
+      logLine(dir, line, deps.now());
+    },
+  };
+}
+
+// ---------- steps 4 to 10 ----------
+
+/** What every run that may change the data needs: no staged backup in it. */
+interface Base {
   options: Options;
   deps: RestoreDeps;
   pg: Pg;
+  healthUrl: string;
+  journalDir: string;
+}
+
+interface Context extends Base {
   staged: Staged;
   me: string;
-  healthUrl: string;
 }
 
-/** What steps 4 to 10 changed, so a failure can put it back. */
-interface Undo {
-  renamed: boolean;
-  /** Files added to <dataDir>\files. */
-  added: string[];
-  /** Key files replaced; `kept` when an old one was moved to `.before-restore`. */
-  keys: { name: string; kept: boolean }[];
-  started: boolean;
-}
+const MAKE_ROOM = "Rampart couldn't make room for the backup's data.";
 
-function swapDatabase(ctx: Context, undo: Undo): void {
-  const { pg } = ctx;
-  const plain = "Rampart couldn't make room for the backup's data.";
-  // 4: the live data is renamed, never dropped; an older kept copy goes.
-  if (!databasesNow(pg, plain).has(DATABASE)) {
-    throw new StepError(plain, [`${DATABASE} is gone; ${KEPT_DATABASE} is kept as it is`]);
+/** Before step 4 changes anything: the live data must still be there. */
+function liveThere(ctx: Context): void {
+  if (!databasesNow(ctx.pg, MAKE_ROOM).has(DATABASE)) {
+    throw new StepError(MAKE_ROOM, [`${DATABASE} is gone; ${KEPT_DATABASE} is kept as it is`]);
   }
+}
+
+/** 4: the live data is renamed, never dropped; an older kept copy goes. */
+function renameLive(ctx: Context): void {
+  const { pg } = ctx;
   must(
     pg,
     'postgres',
@@ -584,15 +854,18 @@ function swapDatabase(ctx: Context, undo: Undo): void {
       `ALTER DATABASE ${DATABASE} RENAME TO ${KEPT_DATABASE};`,
       '',
     ].join('\n'),
-    plain,
+    MAKE_ROOM,
   );
-  const now = databasesNow(pg, plain);
-  undo.renamed = now.has(KEPT_DATABASE) && !now.has(DATABASE);
-  if (!undo.renamed) throw new StepError(plain, [`${DATABASE} wasn't renamed`]);
+  const now = databasesNow(pg, MAKE_ROOM);
+  if (!now.has(KEPT_DATABASE) || now.has(DATABASE)) {
+    throw new StepError(MAKE_ROOM, [`${DATABASE} wasn't renamed`]);
+  }
+}
 
-  // 5: a new, empty database, reachable only by the app and the backup role.
+/** 5: a new, empty database, reachable only by the app and the backup role. */
+function createNew(ctx: Context): void {
   must(
-    pg,
+    ctx.pg,
     'postgres',
     'postgres',
     [
@@ -601,7 +874,7 @@ function swapDatabase(ctx: Context, undo: Undo): void {
       `GRANT CONNECT ON DATABASE ${DATABASE} TO ${APP}, ${BACKUP_ROLE};`,
       '',
     ].join('\n'),
-    plain,
+    MAKE_ROOM,
   );
 }
 
@@ -665,7 +938,19 @@ function tempBeside(path: string): string {
   );
 }
 
-function addFiles(ctx: Context, undo: Undo): void {
+/** Where a stored file lives in the data folder's files\. */
+function storedFile(dataDir: string, sha: string): string {
+  return win32.join(dataDir, 'files', sha.slice(0, 2), sha);
+}
+
+/** Before step 8: the staged files the data folder doesn't hold, which it adds. */
+function missingFiles(ctx: Context): string[] {
+  return [...ctx.staged.files.keys()].filter(
+    (sha) => entryAt(storedFile(ctx.options.dataDir, sha)) === null,
+  );
+}
+
+function addFiles(ctx: Context): void {
   const plain = "One of Rampart's saved files didn't match the backup.";
   const store = win32.join(ctx.options.dataDir, 'files');
   const folder = (path: string) => {
@@ -696,15 +981,33 @@ function addFiles(ctx: Context, undo: Undo): void {
       }
       if (fileSha256(temp) !== sha) throw new StepError(plain, [`${temp} was copied wrong`]);
       renameSync(temp, target);
-      undo.added.push(target);
     } finally {
       rmSync(temp, { force: true });
     }
   }
 }
 
-function replaceKeys(ctx: Context, undo: Undo): void {
-  const plain = "Rampart couldn't put the backup's keys in place.";
+const KEYS_PLAIN = "Rampart couldn't put the backup's keys in place.";
+
+/**
+ * Before step 9: every key an earlier restore kept goes, so a `.before-restore` a put-back finds
+ * is always this restore's; then each staged key, `kept` when there is one to replace.
+ */
+function keysToReplace(ctx: Context): Journal['keys'] {
+  const keyDir = win32.join(ctx.options.dataDir, 'key');
+  try {
+    for (const name of KEY_NAMES)
+      rmSync(win32.join(keyDir, `${name}.before-restore`), { force: true });
+    return ctx.staged.keys.map(({ name }) => ({
+      name,
+      kept: entryAt(win32.join(keyDir, name)) !== null,
+    }));
+  } catch (error) {
+    throw new StepError(KEYS_PLAIN, [`${keyDir}: ${codeOf(error)}`]);
+  }
+}
+
+function replaceKeys(ctx: Context): void {
   const keyDir = win32.join(ctx.options.dataDir, 'key');
   for (const { name, rights, bytes } of ctx.staged.keys) {
     const target = win32.join(keyDir, name);
@@ -726,22 +1029,14 @@ function replaceKeys(ctx: Context, undo: Undo): void {
       fsyncSync(fd);
       closeSync(fd);
       fd = null;
-      let hadOld = false;
-      try {
-        lstatSync(target);
-        hadOld = true;
-      } catch (error) {
-        if (codeOf(error) !== 'ENOENT') throw error;
-      }
-      if (hadOld) {
+      if (entryAt(target) !== null) {
         rmSync(kept, { force: true });
         renameSync(target, kept);
       }
-      undo.keys.push({ name, kept: hadOld });
       renameSync(temp, target);
     } catch (error) {
-      if (error instanceof StepError) throw new StepError(plain, error.details);
-      throw new StepError(plain, [`${target}: ${codeOf(error)}`]);
+      if (error instanceof StepError) throw new StepError(KEYS_PLAIN, error.details);
+      throw new StepError(KEYS_PLAIN, [`${target}: ${codeOf(error)}`]);
     } finally {
       if (fd !== null) closeSync(fd);
       rmSync(temp, { force: true });
@@ -749,8 +1044,8 @@ function replaceKeys(ctx: Context, undo: Undo): void {
   }
 }
 
-async function waitHealth(ctx: Context): Promise<void> {
-  const { deps, healthUrl } = ctx;
+async function waitHealth(base: Base): Promise<void> {
+  const { deps, healthUrl } = base;
   const start = deps.now().getTime();
   for (;;) {
     let last: string;
@@ -770,23 +1065,42 @@ async function waitHealth(ctx: Context): Promise<void> {
   }
 }
 
-/** Puts back what steps 4 to 10 changed; the problems it couldn't fix (empty when none). */
-async function putBack(ctx: Context, undo: Undo): Promise<string[]> {
-  const { pg, deps } = ctx;
+// ---------- putting things back ----------
+
+/**
+ * The contract's roll back, from what the journal lists: `rolling-back` is written, Rampart is
+ * stopped, the old data renamed back, each listed key put back and each added file removed. Every
+ * part can run twice with the same end state. The problems it couldn't fix (empty when none).
+ */
+async function rollBack(base: Base, journal: Journal): Promise<string[]> {
+  const { pg, deps, options } = base;
   const problems: string[] = [];
   const attempt = async (what: string, fn: () => void | Promise<void>) => {
     try {
       await fn();
     } catch (error) {
+      passCut(error);
       const details = error instanceof StepError ? error.details : [codeOf(error)];
       problems.push(`${what}: ${error instanceof Error ? error.message : String(error)}`);
       problems.push(...details);
     }
   };
-  if (undo.started) await attempt(`stopping ${SERVICE}`, () => deps.services.stop(SERVICE));
-  if (undo.renamed) {
-    await attempt('putting the data back', () => {
-      const plain = "Rampart couldn't put its data back.";
+  try {
+    writeJournal(
+      base.journalDir,
+      { ...journal, step: 'rolling-back', at: deps.now().toISOString() },
+      deps,
+    );
+  } catch (error) {
+    passCut(error);
+    // The journal as it was still says what to put back, so the put-back goes on.
+    deps.err(`Details: the journal couldn't record the put-back (${codeOf(error)})`);
+  }
+  await attempt(`stopping ${SERVICE}`, () => deps.services.stop(SERVICE));
+  await attempt('putting the data back', () => {
+    const plain = "Rampart couldn't put its data back.";
+    const now = databasesNow(pg, plain);
+    if (now.has(KEPT_DATABASE)) {
       must(
         pg,
         'postgres',
@@ -799,28 +1113,45 @@ async function putBack(ctx: Context, undo: Undo): Promise<string[]> {
         ].join('\n'),
         plain,
       );
-    });
-  }
-  const keyDir = win32.join(ctx.options.dataDir, 'key');
-  for (const { name, kept } of [...undo.keys].reverse()) {
+    } else if (!now.has(DATABASE)) {
+      throw new StepError(plain, [`neither ${DATABASE} nor ${KEPT_DATABASE} exists`]);
+    }
+    // Only `rampart` there: the data is already back.
+  });
+  const keyDir = win32.join(options.dataDir, 'key');
+  for (const { name, kept } of [...journal.keys].reverse()) {
     await attempt(`putting ${name} back`, () => {
       const target = win32.join(keyDir, name);
-      rmSync(target, { force: true });
-      if (kept) renameSync(`${target}.before-restore`, target);
+      const before = `${target}.before-restore`;
+      if (!kept) rmSync(target, { force: true });
+      else if (entryAt(before) !== null) {
+        rmSync(target, { force: true });
+        renameSync(before, target);
+      }
+      // A kept key with no `.before-restore` was never moved: it is still the one in place.
+      removeTemps(keyDir, name);
     });
   }
-  for (const path of undo.added) {
-    await attempt(`removing ${path}`, () => {
+  for (const sha of journal.added) {
+    await attempt(`removing ${sha}`, () => {
+      const path = storedFile(options.dataDir, sha);
       rmSync(path, { force: true });
+      removeTemps(win32.dirname(path), sha);
     });
   }
-  await attempt(`starting ${SERVICE}`, () => deps.services.start(SERVICE));
   return problems;
 }
 
 // ---------- result.json ----------
 
-type Outcome = 'restored' | 'rolled-back' | 'refused';
+/**
+ * The contract's restore outcomes (`RESTORE_OUTCOMES`): `not-put-back` is a failure whose
+ * put-back failed too, NOT_PUT_BACK's case, which every screen shows as an error.
+ */
+type Outcome = 'restored' | 'rolled-back' | 'not-put-back' | 'refused';
+const OUTCOMES: readonly Outcome[] = ['restored', 'rolled-back', 'not-put-back', 'refused'];
+const isOutcome = (value: unknown): value is Outcome =>
+  (OUTCOMES as readonly unknown[]).includes(value);
 
 function writeResult(
   dataDir: string,
@@ -828,15 +1159,41 @@ function writeResult(
   backupId: string | null,
   at: Date,
   message: string,
+  cutShort = false,
 ): void {
   const path = win32.join(dataDir, 'restore', 'result.json');
   const temp = tempBeside(path);
-  const record = { schema: 1, outcome, backupId, at: at.toISOString(), message };
+  const record = {
+    schema: 1,
+    outcome,
+    backupId,
+    at: at.toISOString(),
+    message,
+    ...(cutShort ? { cutShort: true } : {}),
+  };
   try {
     writeFileSync(temp, `${JSON.stringify(record, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
     renameSync(temp, path);
   } finally {
     rmSync(temp, { force: true });
+  }
+}
+
+/** A result.json naming the journal's backup, dated after it began: that run ended. */
+function resultEnded(dataDir: string, journal: Journal): Outcome | null {
+  try {
+    const path = win32.join(dataDir, 'restore', 'result.json');
+    const found = JSON.parse(readFileSync(path, 'utf8').replace(/^\uFEFF/, '')) as unknown;
+    if (typeof found !== 'object' || found === null) return null;
+    const { outcome, backupId, at } = found as Record<string, unknown>;
+    const ended =
+      backupId === journal.backupId &&
+      isTime(at) &&
+      Date.parse(at) >= Date.parse(journal.startedAt) &&
+      isOutcome(outcome);
+    return ended ? outcome : null;
+  } catch {
+    return null;
   }
 }
 
@@ -858,6 +1215,8 @@ export interface RestoreDeps {
   err: (line: string) => void;
   now: () => Date;
   sleep: (ms: number) => Promise<void>;
+  /** Tests only: runs after each journal write; a test cuts the run by throwing. */
+  checkpoint?: (step: JournalStep) => void;
 }
 
 function report(deps: RestoreDeps, plain: string, details: readonly string[]): void {
@@ -870,24 +1229,32 @@ function detailsOf(error: unknown): readonly string[] {
   return [error instanceof Error ? `${error.name} ${codeOf(error)}` : 'unknown'];
 }
 
-/** The checks before anything changes (steps 1 and 2, and the live data being there). */
-function prepare(options: Options, deps: RestoreDeps): Context {
-  const record = readInstallFile(options.dataDir);
-  const app = appFolder(options.appDir);
-  const staged = checkStaged(options.dataDir);
-  checkSchema(app, staged.record);
+/** Postgres's address and the two passwords, and Rampart's health address, from install.json. */
+function connect(
+  options: Options,
+  record: Record<string, unknown>,
+): { port: number; app: number; admin: string; owner: string } {
   const password = (file: string) => {
     const found = readPasswordFile(win32.join(options.dataDir, file));
     if (found === null) throw new Refusal(CANT_START, [`${file} is missing`]);
     return found;
   };
-  const pg: Pg = {
-    app,
+  return {
     port: portOf(record, 'postgres'),
-    run: deps.run,
+    app: portOf(record, 'app'),
     admin: password(ADMIN_PASSWORD_FILE),
     owner: password(OWNER_PASSWORD_FILE),
   };
+}
+
+/** The checks before anything changes (steps 1 and 2, and the live data being there). */
+function prepare(options: Options, deps: RestoreDeps, journalDir: string): Context {
+  const record = readInstallFile(options.dataDir);
+  const app = appFolder(options.appDir);
+  const staged = checkStaged(options.dataDir);
+  checkSchema(app, staged.record);
+  const found = connect(options, record);
+  const pg: Pg = { app, port: found.port, run: deps.run, admin: found.admin, owner: found.owner };
   if (!databasesNow(pg, CANT_START).has(DATABASE)) {
     throw new Refusal(LIVE_MISSING, [
       `${DATABASE} doesn't exist; ${KEPT_DATABASE} may hold the data`,
@@ -899,51 +1266,286 @@ function prepare(options: Options, deps: RestoreDeps): Context {
     pg,
     staged,
     me: currentSid(deps.run),
-    healthUrl: `http://127.0.0.1:${String(portOf(record, 'app'))}/api/health`,
+    healthUrl: `http://127.0.0.1:${String(found.app)}/api/health`,
+    journalDir,
   };
 }
 
-async function apply(options: Options, deps: RestoreDeps): Promise<number> {
-  const stagedDir = win32.join(options.dataDir, 'restore', 'staged');
-  const finish = (outcome: Outcome, backupId: string | null, message: string): void => {
-    try {
-      writeResult(options.dataDir, outcome, backupId, deps.now(), message);
-    } catch (error) {
-      report(deps, "Rampart couldn't record how the restore went.", [codeOf(error)]);
-    }
-    rmSync(stagedDir, { recursive: true, force: true });
-  };
+/** The staged backup's id, for a refusal's result.json; null when staged.json can't say. */
+function stagedBackupId(dataDir: string): string | null {
+  try {
+    return readRecord(win32.join(dataDir, 'restore', 'staged', 'staged.json')).backupId;
+  } catch {
+    return null;
+  }
+}
 
+/** When the staged backup of `backupId` was made (YYYY-MM-DD); null when staged\ can't say. */
+function stagedMade(dataDir: string, backupId: string): string | null {
+  try {
+    const restore = win32.join(dataDir, 'restore');
+    plainFolder(restore);
+    plainFolder(win32.join(restore, 'staged'));
+    const record = readRecord(win32.join(restore, 'staged', 'staged.json'));
+    return record.backupId === backupId
+      ? new Date(record.createdAt).toISOString().slice(0, 10)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function removeStaged(dataDir: string, deps: RestoreDeps): void {
+  const dir = win32.join(dataDir, 'restore', 'staged');
+  try {
+    rmSync(dir, { recursive: true, force: true });
+  } catch (error) {
+    report(deps, "Rampart couldn't delete the unpacked backup.", [`${dir}: ${codeOf(error)}`]);
+  }
+}
+
+/**
+ * How a run ends once its data is where it will stay: result.json, then staged\ and the journal
+ * go (staged\ first, so no later run restores it again), then Rampart is started.
+ */
+async function endRun(
+  base: Base,
+  end: { outcome: Outcome; backupId: string | null; message: string; cutShort: boolean },
+  startRampart: boolean,
+): Promise<void> {
+  const { deps, options } = base;
+  try {
+    writeResult(options.dataDir, end.outcome, end.backupId, deps.now(), end.message, end.cutShort);
+  } catch (error) {
+    report(deps, "Rampart couldn't record how the restore went.", [codeOf(error)]);
+  }
+  removeStaged(options.dataDir, deps);
+  try {
+    rmSync(win32.join(base.journalDir, JOURNAL_FILE), { force: true });
+  } catch (error) {
+    report(deps, end.message, [`the journal couldn't be deleted (${codeOf(error)})`]);
+  }
+  if (!startRampart) return;
+  try {
+    await deps.services.start(SERVICE);
+  } catch (error) {
+    report(deps, end.message, [`${SERVICE} didn't start`, ...detailsOf(error)]);
+  }
+}
+
+/** Puts back what the journal lists and ends the run: `words`, or NOT_PUT_BACK on a problem. */
+async function rollBackAndEnd(
+  base: Base,
+  journal: Journal,
+  words: string,
+  details: readonly string[],
+  cutShort: boolean,
+): Promise<number> {
+  const problems = await rollBack(base, journal);
+  const putBack = problems.length === 0;
+  const message = putBack ? words : NOT_PUT_BACK;
+  report(base.deps, message, [...details, ...problems]);
+  await endRun(
+    base,
+    {
+      outcome: putBack ? 'rolled-back' : 'not-put-back',
+      backupId: journal.backupId,
+      message,
+      cutShort,
+    },
+    true,
+  );
+  return 1;
+}
+
+/** Which of Rampart's two databases exist, waiting up to 120 s for Postgres to answer. */
+async function reachData(base: Base): Promise<Set<string>> {
+  const { deps } = base;
+  const start = deps.now().getTime();
+  for (;;) {
+    try {
+      return databasesNow(base.pg, CANT_START);
+    } catch (error) {
+      if (deps.now().getTime() - start >= PG_WAIT_MS) throw error;
+    }
+    await deps.sleep(1_000);
+  }
+}
+
+/** A journal it can't trust: nothing changes, it is moved aside, and result.json says so. */
+function untrusted(
+  options: Options,
+  deps: RestoreDeps,
+  journalDir: string,
+  details: string[],
+): number {
+  report(deps, CUT_COULDNT_TELL, details);
+  try {
+    writeResult(options.dataDir, 'refused', null, deps.now(), CUT_COULDNT_TELL, true);
+  } catch (error) {
+    report(deps, "Rampart couldn't record how the restore went.", [codeOf(error)]);
+  }
+  removeStaged(options.dataDir, deps);
+  try {
+    const name = moveAside(journalDir, win32.join(journalDir, JOURNAL_FILE), deps.now());
+    deps.err(`Details: the journal was moved aside as ${name}`);
+  } catch (error) {
+    report(deps, CUT_COULDNT_TELL, [`the journal couldn't be moved aside (${codeOf(error)})`]);
+  }
+  return 1;
+}
+
+/** A journal left by a restore that was cut short: its step's recovery, then staged\ goes. */
+async function recover(
+  options: Options,
+  deps: RestoreDeps,
+  journalDir: string,
+  journal: Journal,
+): Promise<number> {
+  const { backupId } = journal;
+  const ended = resultEnded(options.dataDir, journal);
+  if (ended !== null) {
+    // The run wrote how it ended and was cut before it deleted the journal.
+    removeStaged(options.dataDir, deps);
+    rmSync(win32.join(journalDir, JOURNAL_FILE), { force: true });
+    deps.err(`Details: the restore of ${backupId} had ended (${ended}); its journal is deleted`);
+    return ended === 'restored' ? 0 : 1;
+  }
+
+  // Postgres and the passwords; until they answer nothing changes, and the journal stays for
+  // the next run (Rampart's start runs this task again while the journal is there).
+  let base: Base;
+  let databases: Set<string> | null = null;
+  try {
+    const record = readInstallFile(options.dataDir);
+    const app = appFolder(options.appDir);
+    const found = connect(options, record);
+    base = {
+      options,
+      deps,
+      pg: { app, port: found.port, run: deps.run, admin: found.admin, owner: found.owner },
+      healthUrl: `http://127.0.0.1:${String(found.app)}/api/health`,
+      journalDir,
+    };
+    if (journal.step !== 'stopping') databases = await reachData(base);
+  } catch (error) {
+    passCut(error);
+    report(deps, CANT_START, [`a restore was cut short at ${journal.step}`, ...detailsOf(error)]);
+    try {
+      writeResult(options.dataDir, 'refused', null, deps.now(), CANT_START, true);
+    } catch (again) {
+      report(deps, "Rampart couldn't record how the restore went.", [codeOf(again)]);
+    }
+    removeStaged(options.dataDir, deps);
+    return 1;
+  }
+
+  const cut = [`a restore was cut short at ${journal.step}`];
+  const nothingChanged = async () => {
+    report(deps, CUT_NOTHING_CHANGED, cut);
+    await endRun(
+      base,
+      { outcome: 'rolled-back', backupId, message: CUT_NOTHING_CHANGED, cutShort: true },
+      true,
+    );
+    return 1;
+  };
+  switch (journal.step) {
+    case 'stopping':
+      return nothingChanged();
+    case 'renaming':
+      // `rampart` there is the live data (an older kept copy may be beside it): leave both.
+      return databases?.has(DATABASE) === true
+        ? nothingChanged()
+        : rollBackAndEnd(base, journal, CUT_PUT_BACK, cut, true);
+    case 'starting': {
+      // All the backup's data was in place: finish it, if Rampart gets healthy on it.
+      try {
+        await deps.services.start(SERVICE);
+        await waitHealth(base);
+      } catch (error) {
+        passCut(error);
+        return rollBackAndEnd(base, journal, CUT_PUT_BACK, [...cut, ...detailsOf(error)], true);
+      }
+      const made = stagedMade(options.dataDir, backupId);
+      const message = made === null ? CUT_FINISHED_UNDATED : RECOVERY_SENTENCES.finished(made);
+      await endRun(base, { outcome: 'restored', backupId, message, cutShort: true }, false);
+      deps.out(`rampart-setup ${FILE} apply: ${message}`);
+      return 0;
+    }
+    default:
+      return rollBackAndEnd(base, journal, CUT_PUT_BACK, cut, true);
+  }
+}
+
+/** A refusal before Rampart stopped: result.json says why, and staged\ goes. */
+function refuse(
+  options: Options,
+  deps: RestoreDeps,
+  plain: string,
+  details: readonly string[],
+): number {
+  report(deps, plain, details);
+  try {
+    writeResult(options.dataDir, 'refused', stagedBackupId(options.dataDir), deps.now(), plain);
+  } catch (error) {
+    report(deps, "Rampart couldn't record how the restore went.", [codeOf(error)]);
+  }
+  removeStaged(options.dataDir, deps);
+  return 1;
+}
+
+/** A staged restore, journalled step by step. */
+async function restore(options: Options, deps: RestoreDeps, journalDir: string): Promise<number> {
   // 1, 2, and the live data there: a refusal changes nothing and leaves Rampart running.
   let ctx: Context;
   try {
-    ctx = prepare(options, deps);
+    ctx = prepare(options, deps, journalDir);
   } catch (error) {
-    const plain = error instanceof Refusal ? error.message : CANT_START;
-    report(deps, plain, detailsOf(error));
-    let backupId: string | null = null;
-    try {
-      backupId = readRecord(win32.join(stagedDir, 'staged.json')).backupId;
-    } catch {
-      // No staged.json to name the backup.
-    }
-    finish('refused', backupId, plain);
-    return 1;
+    return refuse(
+      options,
+      deps,
+      error instanceof Refusal ? error.message : CANT_START,
+      detailsOf(error),
+    );
   }
   const { backupId } = ctx.staged.record;
+  const startedAt = deps.now().toISOString();
+  let journal: Journal = {
+    schema: 1,
+    backupId,
+    startedAt,
+    at: startedAt,
+    step: 'stopping',
+    added: [],
+    keys: [],
+  };
+  const mark = (step: JournalStep, more: Partial<Journal> = {}): void => {
+    const next = { ...journal, ...more, step, at: deps.now().toISOString() };
+    writeJournal(journalDir, next, deps);
+    journal = next;
+  };
+  try {
+    mark('stopping');
+  } catch (error) {
+    passCut(error);
+    return refuse(options, deps, CANT_START, [
+      `the journal couldn't be written (${codeOf(error)})`,
+    ]);
+  }
 
   // 3: only Rampart stops. Then step 1 again: Rampart's account can't change staged\ any more.
+  // A refusal here changed nothing: it ends like a put-back, with Rampart started again.
+  const refuseStopped = async (plain: string, details: readonly string[]): Promise<number> => {
+    report(deps, plain, details);
+    await endRun(ctx, { outcome: 'refused', backupId, message: plain, cutShort: false }, true);
+    return 1;
+  };
   try {
     await deps.services.stop(SERVICE);
   } catch (error) {
-    report(deps, CANT_STOP, detailsOf(error));
-    try {
-      await deps.services.start(SERVICE);
-    } catch (again) {
-      report(deps, CANT_STOP, detailsOf(again));
-    }
-    finish('refused', backupId, CANT_STOP);
-    return 1;
+    passCut(error);
+    return refuseStopped(CANT_STOP, detailsOf(error));
   }
   try {
     const again = checkStaged(options.dataDir);
@@ -952,25 +1554,25 @@ async function apply(options: Options, deps: RestoreDeps): Promise<number> {
     }
     ctx.staged = again;
   } catch (error) {
-    const plain = error instanceof Refusal ? error.message : DAMAGED;
-    report(deps, plain, detailsOf(error));
-    try {
-      await deps.services.start(SERVICE);
-    } catch (again) {
-      report(deps, plain, detailsOf(again));
-    }
-    finish('refused', backupId, plain);
-    return 1;
+    return refuseStopped(error instanceof Refusal ? error.message : DAMAGED, detailsOf(error));
   }
 
-  // 4 to 10; any failure puts back what changed.
-  const undo: Undo = { renamed: false, added: [], keys: [], started: false };
+  // 4 to 10, each journalled before it runs; any failure puts back what the journal lists.
+  let renaming = false;
   try {
-    swapDatabase(ctx, undo);
+    mark('renaming');
+    liveThere(ctx);
+    renaming = true;
+    renameLive(ctx);
+    mark('creating');
+    createNew(ctx);
+    mark('restoring');
     restoreData(ctx);
-    addFiles(ctx, undo);
-    replaceKeys(ctx, undo);
-    undo.started = true;
+    mark('files', { added: missingFiles(ctx) });
+    addFiles(ctx);
+    mark('keys', { keys: keysToReplace(ctx) });
+    replaceKeys(ctx);
+    mark('starting');
     try {
       await deps.services.start(SERVICE);
     } catch (error) {
@@ -978,18 +1580,51 @@ async function apply(options: Options, deps: RestoreDeps): Promise<number> {
     }
     await waitHealth(ctx);
   } catch (error) {
+    passCut(error);
     const reason = error instanceof StepError ? error.message : 'Something went wrong.';
-    const problems = await putBack(ctx, undo);
-    const plain = problems.length === 0 ? `${ROLLED_BACK} ${reason}` : NOT_PUT_BACK;
-    report(deps, plain, [...detailsOf(error), ...problems]);
-    finish('rolled-back', backupId, plain);
-    return 1;
+    const words = `${ROLLED_BACK} ${reason}`;
+    // A failure at the rename itself leaves the live data in place when `rampart` is still there.
+    let untouched = !renaming;
+    if (renaming && journal.step === 'renaming') {
+      try {
+        untouched = databasesNow(ctx.pg, MAKE_ROOM).has(DATABASE);
+      } catch {
+        untouched = false;
+      }
+    }
+    if (untouched) {
+      report(deps, words, detailsOf(error));
+      await endRun(
+        ctx,
+        { outcome: 'rolled-back', backupId, message: words, cutShort: false },
+        true,
+      );
+      return 1;
+    }
+    return rollBackAndEnd(ctx, journal, words, detailsOf(error), false);
   }
   const made = ctx.staged.record.createdAt;
   const message = `Rampart was restored from the backup made ${new Date(made).toISOString().slice(0, 10)}.`;
-  finish('restored', backupId, message);
+  await endRun(ctx, { outcome: 'restored', backupId, message, cutShort: false }, false);
   deps.out(`rampart-setup ${FILE} apply: ${message}`);
   return 0;
+}
+
+async function apply(options: Options, given: RestoreDeps): Promise<number> {
+  // The journal's folder first: without it a restore couldn't be recovered after a power cut.
+  const journalDir = win32.join(options.dataDir, JOURNAL_FOLDER);
+  const problem = journalFolderProblem(journalDir);
+  if (problem !== null) return refuse(options, given, CANT_START, [problem]);
+  const deps = logging(given, journalDir);
+  removeTemps(journalDir, JOURNAL_FILE);
+
+  // A journal there means a restore was cut short: recover it, and restore nothing new.
+  const found = readJournal(win32.join(journalDir, JOURNAL_FILE));
+  if (found.kind === 'untrusted') return untrusted(options, deps, journalDir, found.details);
+  if (found.kind === 'trusted') {
+    return recover(options, deps, journalDir, found.journal);
+  }
+  return restore(options, deps, journalDir);
 }
 
 // ---------- the command ----------

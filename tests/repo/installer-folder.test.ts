@@ -99,7 +99,7 @@ afterEach(async () => {
 function tempDir(label: string): string {
   const dir = mkdtempSync(join(tmpdir(), `rampart-folder-${label}-`));
   cleanups.push(() => {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
   });
   return dir;
 }

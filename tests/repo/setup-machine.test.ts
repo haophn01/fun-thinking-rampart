@@ -25,6 +25,7 @@ import {
   type RunTool,
   type ToolResult,
 } from '../../installer/setup/run.ts';
+import { PERMISSIONS_POLICY } from '../../apps/api/src/security/headers.ts';
 import { COLORS, FONT_FAMILIES } from '../../apps/web/src/look/tokens.ts';
 import { selfSignedCertificate } from '../../e2e/helpers/tls.ts';
 import { runFirewall } from '../../installer/setup/firewall.ts';
@@ -565,6 +566,9 @@ describe('ports', () => {
   });
 });
 
+/** The stand-in offline page's one style block, as its bytes stand between the tags. */
+const STAND_IN_STYLE = '\n      body {\n        color: #111111;\n      }\n    ';
+
 /** A program folder ({app}) with the repo's Caddyfile template and an offline page. */
 function appFolder(): string {
   const app = join(work, 'Program Files', 'Rampart');
@@ -573,7 +577,10 @@ function appFolder(): string {
     join(app, 'caddy', 'Caddyfile.template'),
     readFileSync(join(root, 'installer', 'caddy', 'Caddyfile.template')),
   );
-  writeFileSync(join(app, 'caddy', 'offline', 'index.html'), '<!doctype html><title>x</title>');
+  writeFileSync(
+    join(app, 'caddy', 'offline', 'index.html'),
+    `<!doctype html><title>x</title><style>${STAND_IN_STYLE}</style>`,
+  );
   return app;
 }
 
@@ -611,6 +618,10 @@ describe('the Caddyfile', () => {
 
     // Global options: no admin endpoint, no redirect server, no trust store change by Caddy, its
     // storage under the data folder, and the https port.
+    // HTTP/3 is off, so Caddy opens no UDP listener and sends no Alt-Svc header: TCP on the https
+    // port is its only listener.
+    expect(blockLines(blockLines(lines, '{'), 'servers {')).toEqual(['protocols h1 h2']);
+    expect(text).not.toMatch(/\bh3\b|http3|quic/i);
     for (const option of [
       'admin off',
       'auto_https disable_redirects',
@@ -642,7 +653,14 @@ describe('the Caddyfile', () => {
 
     // A quote, brace or newline can't reach the file: not in a name, and not in a path.
     const template = readFileSync(join(root, 'installer', 'caddy', 'Caddyfile.template'), 'utf8');
-    const good = { names: ['SHOP-PC'], httpsPort: 443, appPort: 41080, dataDir, appDir: app };
+    const good = {
+      names: ['SHOP-PC'],
+      httpsPort: 443,
+      appPort: 41080,
+      dataDir,
+      appDir: app,
+      offlinePage: `<style>${STAND_IN_STYLE}</style>`,
+    };
     expect(renderCaddyfile(template, good)).toContain('https://SHOP-PC:443 {');
     const bad: Partial<typeof good>[] = [
       { names: ['SHOP-PC"'] },
@@ -678,6 +696,105 @@ describe('the Caddyfile', () => {
     writeInstall(JSON.stringify({ ...SHOP_INSTALL, dataDir }));
     rmSync(join(app, 'caddy', 'offline', 'index.html'));
     expect((await https(['caddyfile', '--app-dir', app, '--data-dir', dataDir])).code).toBe(1);
+  });
+});
+
+/** The lines inside the block that `opener` starts, its nested blocks included. */
+function blockLines(lines: readonly string[], opener: string): string[] {
+  const start = lines.indexOf(opener);
+  expect(start, opener).toBeGreaterThanOrEqual(0);
+  let depth = 0;
+  for (let at = start; at < lines.length; at += 1) {
+    const line = lines[at] ?? '';
+    depth += (line.match(/\{/g) ?? []).length - (line.match(/\}/g) ?? []).length;
+    if (depth === 0) return lines.slice(start + 1, at);
+  }
+  throw new Error(`${opener} isn't closed`);
+}
+
+/** The CSP a style block's bytes need: `'sha256-<base64>'`, as a browser hashes them. */
+const styleHash = (style: string) =>
+  `'sha256-${createHash('sha256').update(style, 'utf8').digest('base64')}'`;
+
+/** Caddy's own page's headers, as the network edge contract gives them, for a style hash. */
+function offlineHeaders(hash: string): string[] {
+  return [
+    `Content-Security-Policy "default-src 'none'; style-src ${hash}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"`,
+    'Strict-Transport-Security "max-age=31536000; includeSubDomains"',
+    'X-Content-Type-Options "nosniff"',
+    'X-Frame-Options "DENY"',
+    'Referrer-Policy "no-referrer"',
+    `Permissions-Policy "${PERMISSIONS_POLICY}"`,
+    'Cache-Control "no-store"',
+    '-Server',
+    '-Via',
+  ];
+}
+
+describe("Caddy's own page", () => {
+  it("Caddy's own page carries the security headers", async () => {
+    const app = appFolder();
+    const page = join(app, 'caddy', 'offline', 'index.html');
+    writeInstall(JSON.stringify({ ...SHOP_INSTALL, dataDir }));
+    const caddyfile = async () => {
+      const made = await https(['caddyfile', '--app-dir', app, '--data-dir', dataDir]);
+      expect(made.code, made.io.stderr.join('\n')).toBe(0);
+      return readFileSync(join(dataDir, 'config', 'Caddyfile'), 'utf8')
+        .split('\n')
+        .map((line) => line.trim());
+    };
+
+    // The offline page (502, 503 and 504) gets every header the contract names, with a CSP
+    // pinned to the hash of the installed page's one style block, and no Server or Via header.
+    const lines = await caddyfile();
+    const errors = blockLines(lines, 'handle_errors 502 503 504 {');
+    expect(blockLines(errors, 'header {').sort()).toEqual(
+      offlineHeaders(styleHash(STAND_IN_STYLE)).sort(),
+    );
+    // Every other answer is the app's, passed on unchanged: Caddy adds no CSP or other header of
+    // its own there, and takes away only the Server and Via headers that would name it.
+    const site = blockLines(
+      lines,
+      'https://SHOP-PC:443, https://shop-pc.local:443, https://192.168.1.20:443 {',
+    );
+    const outside = site.filter((line) => !errors.includes(line));
+    expect(outside.filter((line) => /^header\b/.test(line))).toEqual([
+      'header -Server',
+      'header -Via',
+    ]);
+    expect(outside.join('\n')).not.toMatch(/Content-Security-Policy|Strict-Transport|nosniff/i);
+
+    // The hash is the installed page's, byte for byte: Windows line endings change it.
+    const crlf = STAND_IN_STYLE.replaceAll('\n', '\r\n');
+    writeFileSync(page, `<!doctype html>\r\n<STYLE media="screen">${crlf}</STYLE>\r\n`);
+    expect(
+      blockLines(blockLines(await caddyfile(), 'handle_errors 502 503 504 {'), 'header {'),
+    ).toContain(offlineHeaders(styleHash(crlf))[0]);
+    // The real page as the repo ships it.
+    const real = readFileSync(join(root, 'installer', 'caddy', 'offline', 'index.html'), 'utf8');
+    writeFileSync(page, real);
+    const realStyles = [...real.matchAll(/<style>([\s\S]*?)<\/style>/g)].map((m) => m[1] ?? '');
+    expect(realStyles).toHaveLength(1);
+    // A style attribute would need a hash of its own: the page has none.
+    expect(real).not.toMatch(/\sstyle\s*=/i);
+    const realLines = await caddyfile();
+    expect(blockLines(blockLines(realLines, 'handle_errors 502 503 504 {'), 'header {')).toContain(
+      offlineHeaders(styleHash(realStyles[0] ?? ''))[0],
+    );
+    const written = readFileSync(join(dataDir, 'config', 'Caddyfile'), 'utf8');
+
+    // A page with no style block, or two, can't be pinned: Setup stops and the file stays.
+    for (const bad of [
+      '<!doctype html><title>x</title>',
+      `<style>${STAND_IN_STYLE}</style><style>p { color: #111111; }</style>`,
+      `<style>${STAND_IN_STYLE}`,
+    ]) {
+      writeFileSync(page, bad);
+      const refused = await https(['caddyfile', '--app-dir', app, '--data-dir', dataDir]);
+      expect(refused.code, bad).toBe(1);
+      expectPlain(refused.io.stderr[0]);
+      expect(readFileSync(join(dataDir, 'config', 'Caddyfile'), 'utf8'), bad).toBe(written);
+    }
   });
 });
 
@@ -839,8 +956,9 @@ describe('the firewall rule', () => {
     const NO_RULE = { status: 1, stdout: 'No rules match the specified criteria.\r\n' };
     const RULE = ['advfirewall', 'firewall'];
 
-    // allow: deletes the rule (missing is fine), then adds it for TCP on the https port, the
-    // private profile only, and caddy.exe only.
+    // allow: deletes the rule (missing is fine), then adds it for TCP on the https port, from the
+    // computers on this one's own local network only, the private profile only, and caddy.exe
+    // only.
     const allowed = await firewall(
       ['allow', '--caddy', caddy, '--data-dir', dataDir],
       fakeTools((call) => (call.args[2] === 'delete' ? NO_RULE : undefined)),
@@ -859,6 +977,7 @@ describe('the firewall rule', () => {
           'action=allow',
           'protocol=TCP',
           'localport=8443',
+          'remoteip=localsubnet',
           'profile=private',
           `program=${caddy}`,
           'enable=yes',

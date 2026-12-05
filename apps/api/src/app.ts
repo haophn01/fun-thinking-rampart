@@ -13,6 +13,7 @@ import { REAL_MACHINE, type OpsMachine } from './ops/status';
 import { registerApiRoutes } from './routes';
 import type { SecurityContext } from './security/context';
 import { registerSecurityHeaders } from './security/headers';
+import { registerHttpsOnly } from './security/https-only';
 import { servesOverHttps } from './security/mode';
 import { registerRateLimit } from './security/rate-limit';
 import { registerRouteTable } from './security/route-table';
@@ -98,6 +99,9 @@ export function buildApp({
   registerSecurityHeaders(app, ctx);
   // Before the routes and the guard, so a flood gets 429 and never touches the database.
   registerRateLimit(app, ctx);
+  // Installed, a page asked for over plain http (not through Caddy) is sent to the https
+  // address; `/api` on loopback answers as before. Before the early 404, so every page path is.
+  registerHttpsOnly(app, ctx);
 
   // Unknown routes answer 404 before the body is read (the test checks the headers still run).
   registerEarlyNotFound(app);

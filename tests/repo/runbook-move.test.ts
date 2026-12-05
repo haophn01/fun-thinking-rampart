@@ -278,10 +278,7 @@ describe('the move runbook', () => {
       const restore = section(runbook, '6. Restore');
       const setupPage = read('apps/web/src/auth/SetupPage.tsx');
       const flow = read('apps/web/src/pages/restore/RestoreFlow.tsx');
-      for (const label of [
-        'Restore from a backup',
-        'A folder on another computer, or another place',
-      ]) {
+      for (const label of ['Restore from a backup', 'Another folder on this computer']) {
         expect(restore).toContain(`**${label}**`);
         expect(setupPage + flow).toContain(label);
       }

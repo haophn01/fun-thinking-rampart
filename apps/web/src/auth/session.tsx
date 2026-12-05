@@ -68,6 +68,11 @@ export interface SessionValue {
   /** The codes enrollment returned, while `status` is `mfa_recovery_codes`; `null` otherwise. */
   recoveryCodes: readonly string[] | null;
   /**
+   * True while `status` is `setup` and the api says setup must happen on the computer Rampart is
+   * installed on, which this browser isn't (`setupHere: false`). False otherwise.
+   */
+  setupElsewhere: boolean;
+  /**
    * Re-reads `GET /api/session`. Never throws. A failure becomes `status: 'error'`, except while
    * signed in, locked or changing a password, where the current state (and the app's drafts)
    * stays; a 401 still ends the session through the api client.
@@ -117,6 +122,7 @@ interface State {
   recoveryCodes: readonly string[] | null;
   /** While `mfa_recovery_codes`: the status the session itself has, shown once they are saved. */
   afterCodes: SessionStatus | null;
+  setupElsewhere: boolean;
 }
 
 const LOADING: State = {
@@ -128,6 +134,7 @@ const LOADING: State = {
   retryAfterSeconds: null,
   recoveryCodes: null,
   afterCodes: null,
+  setupElsewhere: false,
 };
 
 /** The statuses that hold a session: a failed refresh keeps them, and `endSession` ends them. */
@@ -156,6 +163,7 @@ function stateFor(session: SessionResponse): State {
     retryAfterSeconds: null,
     recoveryCodes: null,
     afterCodes: null,
+    setupElsewhere: false,
   };
   if (session.user !== null) {
     return {
@@ -170,6 +178,7 @@ function stateFor(session: SessionResponse): State {
     status: session.setupRequired ? 'setup' : 'signed_out',
     user: null,
     csrfToken: null,
+    setupElsewhere: session.setupRequired && session.setupHere === false,
   };
 }
 
@@ -192,6 +201,7 @@ function signedOut(now: State): State {
     csrfToken: null,
     recoveryCodes: null,
     afterCodes: null,
+    setupElsewhere: false,
   };
 }
 
@@ -426,6 +436,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       signInNotice: state.signInNotice,
       retryAfterSeconds: state.retryAfterSeconds,
       recoveryCodes: state.recoveryCodes,
+      setupElsewhere: state.setupElsewhere,
       refresh,
       setup,
       signIn,
