@@ -23,6 +23,12 @@ function sha256(text: string): string {
 const AGPL_LENGTH = 34_523;
 const AGPL_SHA256 = '0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0';
 
+/**
+ * The Developer Certificate of Origin 1.1 from https://developercertificate.org/, read
+ * 2026-12-04: the text of the page's `<pre>`, with LF line ends and a final newline.
+ */
+const DCO_SHA256 = 'f7ac75b443f4ca16b503241344b41aeff9503b0c30bedc2b119551d83cb0fa90';
+
 /** The 7(b) term, word for word as the sprint contract writes it, naming the credit. */
 const TERM =
   'Additional term under section 7(b): when you convey this program or a work based on it, you ' +
@@ -76,5 +82,27 @@ describe('licence and credit', () => {
       const manifest = JSON.parse(textOf(path) ?? '{}') as { license?: unknown };
       expect(manifest.license, path).toBe(LICENSE_SPDX);
     }
+  });
+
+  it('CONTRIBUTING requires the DCO sign-off', () => {
+    const contributing = textOf('CONTRIBUTING.md') ?? '';
+    // The section runs from its heading to the next one at the same level.
+    const section = /^## Sign off your commits\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(
+      contributing,
+    )?.[1];
+    expect(section, 'a "Sign off your commits" section').toBeDefined();
+    const body = section ?? '';
+
+    // The certificate, word for word, in a fenced block so nothing reflows it.
+    const fenced = [...body.matchAll(/^```text\n([\s\S]*?)^```$/gm)]
+      .map((match) => match[1] ?? '')
+      .find((block) => block.startsWith('Developer Certificate of Origin\nVersion 1.1\n'));
+    expect(fenced, 'the DCO in a ```text block').toBeDefined();
+    expect(sha256(fenced ?? '')).toBe(DCO_SHA256);
+
+    // The rule: a sign-off on every commit, and contributions stay under the licence.
+    expect(body).toContain('Signed-off-by:');
+    expect(body).toContain('git commit -s');
+    expect(body).toContain(LICENSE_SPDX);
   });
 });
