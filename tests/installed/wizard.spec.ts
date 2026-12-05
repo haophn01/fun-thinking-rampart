@@ -12,11 +12,15 @@
 // the root Setup added. The trust step's two downloads are saved into RAMPART_TRUST_DOWNLOADS for
 // tests/repo/installer-https.test.ts, with what Windows marked on each. Screenshots at 375 px and
 // 1280 px go to test-results/installed/screens/.
+//
+// Then, signed in as the wizard left the shop, every nav page and the pages linked from elsewhere
+// open through Caddy: each document carries the security headers once, nothing names Caddy, and
+// the page's CSP is never broken (sprint beta-safety).
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { join, win32 } from 'node:path';
-import { expect, test, type Download, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Download, type Page } from '@playwright/test';
 import {
   PRODUCT_NAME,
   STATUS_CHECKS,
@@ -29,6 +33,42 @@ const REFUSAL = 'refusing to install outside CI';
 
 /** Where the wizard saves backups on CI's windows runner: another drive than the data folder's. */
 const BACKUP_PLACE = 'D:\\rampart-backups';
+
+/**
+ * The headers every installed page carries, each exactly once. Spelled out, so a change to the
+ * api's constants fails here too.
+ */
+const PAGE_HEADERS: Readonly<Record<string, string>> = {
+  'content-security-policy':
+    "default-src 'self'; base-uri 'none'; connect-src 'self'; font-src 'self'; " +
+    "form-action 'self'; frame-ancestors 'none'; img-src 'self'; object-src 'none'; " +
+    "script-src 'self'; script-src-attr 'none'; style-src 'self'; upgrade-insecure-requests",
+  'strict-transport-security': 'max-age=31536000; includeSubDomains',
+  'x-content-type-options': 'nosniff',
+  'x-frame-options': 'DENY',
+  'referrer-policy': 'no-referrer',
+  'permissions-policy': 'camera=(), geolocation=(), microphone=(), payment=(), usb=()',
+};
+
+/**
+ * Every nav page, by its path and its h1 (the nav label), read from the web app's route table,
+ * so a page added to the nav is checked here too. The table is a .tsx file, which this config
+ * doesn't compile, so it is read as text.
+ */
+function navPages(): { path: string; heading: string }[] {
+  const table = readFileSync(
+    join(import.meta.dirname, '..', '..', 'apps', 'web', 'src', 'shell', 'routes.tsx'),
+    'utf8',
+  );
+  const body = /APP_ROUTES: readonly AppRoute\[\] = \[([^]*?)\];/.exec(table)?.[1] ?? '';
+  return [...body.matchAll(/\{ path: '([^']+)', label: '([^']+)'/g)].map((match) => ({
+    path: match[1] ?? '',
+    heading: match[2] ?? '',
+  }));
+}
+
+/** Headers that would name Caddy or the app's server, or offer HTTP/3: on no answer at all. */
+const NEVER_SENT = ['server', 'via', 'alt-svc', 'x-powered-by'];
 
 /** The word each tile's plug shows, before its line, in its accessible name. */
 const PLUG = { go: 'GO', nogo: 'NO GO', na: '—' } as const;
@@ -153,6 +193,32 @@ function zoneOf(path: string): string | null {
   }
 }
 
+declare global {
+  interface Window {
+    __cspViolations?: string[];
+  }
+}
+
+/**
+ * Records every `securitypolicyviolation` in each document the page opens, from before its first
+ * script runs. Playwright injects init scripts outside the page's CSP, so the collector never
+ * trips it itself.
+ */
+async function collectCspViolations(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    window.__cspViolations = [];
+    document.addEventListener('securitypolicyviolation', (event) => {
+      window.__cspViolations?.push(
+        `${event.effectiveDirective} blocked ${event.blockedURI || '(inline)'} at ${event.sourceFile || document.location.pathname}:${String(event.lineNumber)}`,
+      );
+    });
+  });
+}
+
+async function cspViolations(page: Page): Promise<string[]> {
+  return page.evaluate(() => [...(window.__cspViolations ?? [])]);
+}
+
 /** Saves a download into RAMPART_TRUST_DOWNLOADS; what the browser itself left on its file. */
 async function keep(download: Download): Promise<{ file: string; zone: string | null }> {
   const original = await download.path();
@@ -163,6 +229,9 @@ async function keep(download: Download): Promise<{ file: string; zone: string | 
 
 test.describe('the installed Rampart in a browser', () => {
   test.skip(setupDir === null, 'needs RAMPART_SETUP_DIR on a CI windows runner');
+  // The page check signs in as the wizard left the shop: it runs only after the wizard passed.
+  test.describe.configure({ mode: 'serial' });
+  let signedIn: Awaited<ReturnType<BrowserContext['storageState']>> | null = null;
 
   test.beforeAll(async () => {
     test.setTimeout(900_000);
@@ -180,6 +249,7 @@ test.describe('the installed Rampart in a browser', () => {
       password: `Shop-${randomBytes(12).toString('hex')}`,
     };
     await page.setViewportSize({ width: 1280, height: 800 });
+    await collectCspViolations(page);
 
     // The address Setup's shortcut opens: a certificate error would make goto throw here.
     const at = address();
@@ -355,9 +425,80 @@ test.describe('the installed Rampart in a browser', () => {
     await page.getByRole('button', { name: 'Details for your IT helper' }).click();
     if (disk === 'na') await expect(page.getByText(/^BitLocker protection: /)).toBeVisible();
     await screens(page, '7-status');
+    // The first run, from Setup to here, in one document: its CSP was never broken.
+    expect(await cspViolations(page)).toEqual([]);
 
     // A reload keeps the shop on the status page: the wizard is finished, the session kept.
     await page.reload();
     await expect(page.getByRole('heading', { level: 1, name: 'Status' })).toBeVisible();
+    signedIn = await page.context().storageState();
+  });
+
+  test('every page carries the headers with no CSP errors', async ({ browser }) => {
+    expect(signedIn, 'the wizard signs in first').not.toBeNull();
+    const context = await browser.newContext({
+      ...(signedIn === null ? {} : { storageState: signedIn }),
+      viewport: { width: 1280, height: 800 },
+    });
+    try {
+      const page = await context.newPage();
+      await collectCspViolations(page);
+      // Every answer the browser gets through Caddy, assets and api calls included.
+      const answers: Promise<{ url: string; names: string[] }>[] = [];
+      page.on('response', (response) => {
+        answers.push(
+          response.headersArray().then((headers) => ({
+            url: response.url(),
+            names: headers.map(({ name }) => name.toLowerCase()),
+          })),
+        );
+      });
+
+      const at = address();
+      expect(navPages().map(({ path }) => path)).toEqual(
+        expect.arrayContaining(['/', '/status', '/backups', '/settings']),
+      );
+      const pages = [
+        ...navPages(),
+        { path: '/about', heading: `About ${PRODUCT_NAME}` },
+        { path: '/trust', heading: 'Which other computers will use Rampart?' },
+        { path: '/backups/recovery-sheet', heading: 'Make a new Recovery Sheet' },
+      ];
+      for (const { path, heading } of pages) {
+        const opened = await page.goto(`${at}${path}`);
+        expect(opened?.status(), path).toBe(200);
+        const headers = (await opened?.headersArray()) ?? [];
+        const values = (name: string) =>
+          headers.filter((header) => header.name.toLowerCase() === name).map(({ value }) => value);
+        for (const [name, value] of Object.entries(PAGE_HEADERS)) {
+          expect(values(name), `${path} ${name}`).toEqual([value]);
+        }
+        for (const name of NEVER_SENT) expect(values(name), `${path} ${name}`).toEqual([]);
+        // The page itself, signed in, not the sign-in screen or Not found.
+        await expect(
+          page.getByRole('heading', { level: 1, name: heading, exact: true }),
+          path,
+        ).toBeVisible();
+        await page.waitForLoadState('networkidle');
+        expect(await cspViolations(page), path).toEqual([]);
+      }
+      const named = (await Promise.all(answers)).flatMap(({ url, names }) =>
+        names.filter((name) => NEVER_SENT.includes(name)).map((name) => `${url} sent ${name}`),
+      );
+      expect(answers.length).toBeGreaterThan(pages.length);
+      expect(named).toEqual([]);
+
+      // The collector sees a violation when there is one: a data: image the CSP blocks.
+      await page.evaluate(() => {
+        const img = document.createElement('img');
+        img.src = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
+        document.body.append(img);
+      });
+      await expect
+        .poll(() => cspViolations(page), { timeout: 15_000 })
+        .toEqual([expect.stringMatching(/^img-src blocked data/)]);
+    } finally {
+      await context.close();
+    }
   });
 });
