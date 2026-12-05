@@ -13,6 +13,7 @@
 // (enrollment, its recovery codes and the challenge), with the manual key in Space Mono.
 // The backup pages get them too: the Backups page (and its Change), a new Recovery Sheet (the
 // sheet itself, then its two words), and the yearly check, from contract-shaped fixtures.
+// The footer's credit and the About page it opens get them too.
 //
 // Playwright runs spec files in name order against one api and database, so this file runs before
 // shell.spec.ts and smoke.spec.ts, which both need a fresh install. It therefore starts an api of
@@ -35,6 +36,8 @@ import {
 import { loadCatalog } from '@rampart/catalog';
 import { REGULATION } from '@rampart/rules/poam';
 import {
+  AUTHOR_CREDIT,
+  PRODUCT_NAME,
   approvalResponseSchema,
   assessmentViewSchema,
   backupPlacesResponseSchema,
@@ -956,6 +959,33 @@ test.describe('look', () => {
     expect(served.headers()['content-security-policy']).toMatch(/^default-src 'self'; /);
     expect(checked, 'text elements checked').toBeGreaterThan(100);
     expect(cspChecked, 'pages checked for CSP violations').toBe(views.length * WIDTHS.length);
+    expect([...new Set(found)], [...new Set(found)].join('\n')).toEqual([]);
+  });
+
+  test('the footer and About hold the look', async ({ browser }, testInfo) => {
+    test.setTimeout(120_000);
+    const context = await lookContext(browser, testInfo.project.use.baseURL, storageState);
+    const page = await context.newPage();
+    const found: string[] = [];
+    let checked = 0;
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: 900 });
+      // The footer: the credit as visible text, then About, which opens the page.
+      await open(page, '/');
+      const footer = page.getByRole('contentinfo');
+      await expect(footer.getByText(AUTHOR_CREDIT, { exact: true })).toBeVisible();
+      found.push(...(await measure(page, width, '/ (footer)')));
+      await footer.getByRole('link', { name: 'About' }).click();
+      await expect(page).toHaveURL(/\/about$/);
+      await expect(
+        page.getByRole('heading', { level: 1, name: `About ${PRODUCT_NAME}` }),
+      ).toBeVisible();
+      await expect(page.getByRole('main').getByText(AUTHOR_CREDIT, { exact: true })).toBeVisible();
+      found.push(...(await measure(page, width, '/about')));
+      checked += (await page.evaluate(collectFacts)).texts.length;
+    }
+    await context.close();
+    expect(checked, 'text elements checked').toBeGreaterThan(10);
     expect([...new Set(found)], [...new Set(found)].join('\n')).toEqual([]);
   });
 

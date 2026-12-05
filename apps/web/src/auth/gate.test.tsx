@@ -1,4 +1,4 @@
-import { bannedWordsIn } from '@rampart/api/contract';
+import { AUTHOR_CREDIT, bannedWordsIn } from '@rampart/api/contract';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -983,5 +983,43 @@ describe('Gate and the first-run wizard', () => {
     await user.click(within(alert).getByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'POA&M' })).toBeInTheDocument();
     expect(api.sent('GET /api/ops/wizard')).toHaveLength(2);
+  });
+
+  it('the screens outside the Shell carry the credit too', async () => {
+    // LICENSE's 7(b) term keeps the credit on every signed-in page, and these are drawn by the
+    // gate's own frame, not the Shell: the credit is there, in full, without the About link, which
+    // would leave the step.
+    const credited = () => {
+      const footer = screen.getByRole('contentinfo');
+      expect(within(footer).getByText(AUTHOR_CREDIT).textContent).toBe(AUTHOR_CREDIT);
+      expect(within(footer).queryByRole('link')).not.toBeInTheDocument();
+    };
+
+    fakeApi({
+      'GET /api/session': () => json(200, SIGNED_IN),
+      'GET /api/ops/wizard': () => json(200, UNFINISHED),
+    });
+    const wizard = renderApp('/poam');
+    expect(await screen.findByText('STEP 3 OF 6')).toBeInTheDocument();
+    credited();
+    wizard.unmount();
+
+    fakeApi({ 'GET /api/session': () => json(200, session({ locked: true })) });
+    const locked = renderApp('/poam');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Session locked' })).toBeVisible();
+    credited();
+    locked.unmount();
+
+    fakeApi({ 'GET /api/session': () => json(200, session({ mustChangePassword: true })) });
+    const forced = renderApp('/poam');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Change password' })).toBeVisible();
+    credited();
+    forced.unmount();
+
+    fakeApi({ 'GET /api/session': () => json(200, SIGNED_OUT) });
+    const signIn = renderApp('/');
+    expect(await screen.findByLabelText('Email')).toBeInTheDocument();
+    credited();
+    signIn.unmount();
   });
 });

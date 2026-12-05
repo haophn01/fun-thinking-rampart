@@ -1,0 +1,111 @@
+{
+  "$comment": "The public snapshot: git ls-files minus `exclude`. `allow` lets one listed match through in one file, for one rule, with its reason. Checked by tests/repo/public-snapshot.test.ts; the findings are in docs/public-release-audit.md.",
+  "exclude": [
+    {
+      "path": "pod-docs/",
+      "reason": "Planning notes: plans, sprints, the handoff queue, reports and screenshots. They name the author and their GitHub account and hold this machine's folders. Left out until the human decides (sprint cui-and-open's default)."
+    },
+    {
+      "path": "tests/repo/docs-installed.test.ts",
+      "reason": "It reads pod-docs/ (the brief and the feature details), which the snapshot leaves out, so it would fail there. It goes public only together with pod-docs/."
+    }
+  ],
+  "allow": [
+    {
+      "path": "apps/api/db/provision.pg.test.ts",
+      "rule": "profile-path",
+      "match": "runner",
+      "reason": "The GitHub Actions ubuntu runner's checkout folder, which the test strips from an error's stack: the runner's account, not a person's."
+    },
+    {
+      "path": "apps/api/src/ops/probes.test.ts",
+      "rule": "profile-path",
+      "match": "someone",
+      "reason": "A made-up PSModulePath for the probe's environment test: the profile name is a placeholder."
+    },
+    {
+      "path": "apps/api/ops/backup/testing/format-1-sample.rampart",
+      "rule": "secret-file",
+      "match": "format-1-sample.rampart",
+      "reason": "Backup format 1's pinned test sample, made by make-sample.ts from fixed made-up data: its words, password and key open nothing else."
+    },
+    {
+      "path": "tests/repo/public-snapshot.test.ts",
+      "rule": "excluded-path-read",
+      "match": "pod-docs/",
+      "reason": "The snapshot's own test names the exclusion it checks and a made-up sample; it reads nothing there."
+    },
+    {
+      "path": "apps/api/db/db.test.ts",
+      "rule": "email",
+      "match": "@x.com",
+      "reason": "Made-up addresses in the legacy SQLite test of case-insensitive email; no one receives mail there."
+    },
+    {
+      "path": "apps/api/db/sqlite-to-postgres/migrate.pg.test.ts",
+      "rule": "email",
+      "match": "@x.example",
+      "reason": "A made-up test address under the reserved .example name."
+    },
+    {
+      "path": "apps/api/db/sqlite-to-postgres/testing/fixture.ts",
+      "rule": "email",
+      "match": "@fixture.example",
+      "reason": "The migration fixture's made-up accounts, under the reserved .example name."
+    },
+    {
+      "path": "apps/api/src/auth/mfa/totp.test.ts",
+      "rule": "email",
+      "match": "@b.co",
+      "reason": "A made-up account label in an otpauth URI test; the expected URI pins it."
+    },
+    {
+      "path": "apps/api/src/contract/schemas.test.ts",
+      "rule": "email",
+      "match": "@x.com",
+      "reason": "Made-up addresses in the contract's email schema test; no one receives mail there."
+    },
+    {
+      "path": "apps/api/src/contract/system-profile.test.ts",
+      "rule": "email",
+      "match": "@c.com",
+      "reason": "A deliberately invalid address (it has a space) that the schema must refuse."
+    },
+    {
+      "path": "apps/api/src/security/installed-start.pg.test.ts",
+      "rule": "email",
+      "match": "@shop.example",
+      "reason": "Made-up shop accounts under the reserved .example name."
+    },
+    {
+      "path": "tests/repo/installer-folder.test.ts",
+      "rule": "email",
+      "match": "@shop.example",
+      "reason": "A made-up shop account under the reserved .example name."
+    },
+    {
+      "path": "e2e/auth.spec.ts",
+      "rule": "email",
+      "match": "@example.test",
+      "reason": "Made-up e2e accounts under the reserved .test name."
+    },
+    {
+      "path": "e2e/look.spec.ts",
+      "rule": "email",
+      "match": "@example.test",
+      "reason": "Made-up e2e accounts under the reserved .test name."
+    },
+    {
+      "path": "e2e/security.spec.ts",
+      "rule": "email",
+      "match": "@example.test",
+      "reason": "A made-up e2e account under the reserved .test name."
+    },
+    {
+      "path": "e2e/smoke.spec.ts",
+      "rule": "email",
+      "match": "@example.test",
+      "reason": "Made-up e2e accounts under the reserved .test name."
+    }
+  ]
+}

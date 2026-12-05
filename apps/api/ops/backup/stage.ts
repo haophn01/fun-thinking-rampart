@@ -53,8 +53,11 @@ import { openBackup } from './stream';
  * Each key file is made empty, locked to this account and Administrators, then written.
  */
 
-/** How many migrations this build has: the journal beside the bundle, or in the source tree. */
-function buildMigrations(): number {
+/**
+ * How many migrations this build has: the journal beside the bundle, or in the source tree. The
+ * one copy a restore and an export both stamp and check against.
+ */
+export function buildMigrations(): number {
   for (const relative of ['../db/pg/migrations/', '../../db/pg/migrations/']) {
     const journal = fileURLToPath(new URL(`${relative}meta/_journal.json`, import.meta.url));
     if (!existsSync(journal)) continue;

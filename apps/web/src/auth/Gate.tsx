@@ -6,6 +6,7 @@ import { GetHelp } from '../help/GetHelp';
 import { Alert, Button } from '../look';
 import { WizardGate } from '../pages/wizard/WizardGate';
 import { usePageTitle } from '../pages/usePageTitle';
+import { Footer } from '../shell/Footer';
 import { RegistrationMarks } from '../shell/RegistrationMarks';
 import styles from './auth.module.css';
 import { ChangePasswordPage } from './ChangePasswordPage';
@@ -33,6 +34,7 @@ function AuthFrame({ children, wide }: { children: ReactNode; wide?: boolean }) 
       <main className={styles.body}>
         <div className={wide ? styles.wideSheet : styles.sheet}>{children}</div>
       </main>
+      <Footer about={false} />
     </div>
   );
 }

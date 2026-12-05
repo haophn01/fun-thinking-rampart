@@ -16,6 +16,7 @@ import {
   systemRole,
 } from '../db/tables';
 import { BACKUP_ROUTE_MATRIX } from '../ops/backup-matrix';
+import { CUI_ROUTE_MATRIX } from '../ops/cui-matrix';
 import { RESTORE_ROUTE_MATRIX } from '../ops/restore-matrix';
 import type { RouteEntry } from './route-table';
 
@@ -603,9 +604,11 @@ export const ROUTE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
     onlyInstalled: TRUST_INSTALLED_ONLY,
   },
 
-  // Backups, the Recovery Sheet, restore and updates: each slice's routes in its own file.
+  // Backups, the Recovery Sheet, restore, updates and CUI files: each slice's routes in its own
+  // file.
   ...BACKUP_ROUTE_MATRIX,
   ...RESTORE_ROUTE_MATRIX,
+  ...CUI_ROUTE_MATRIX,
 };
 
 /** A route's matrix key, `<METHOD> <url>`. */
