@@ -135,7 +135,7 @@ describe('CUI items and files', () => {
 
   it('a 409 reads in plain words, and the code is never shown', async () => {
     const message =
-      'This item contains CUI, and CUI files are off, so it holds no file. Record where the file lives instead, or an admin can turn CUI files on.';
+      'This item contains CUI, and CUI files are off, so it takes no new file. Record where the file lives instead, or an admin can turn CUI files on.';
     fakeApi([item('e-1', 'Key inventory', { containsCui: true })], { on: true }, () =>
       json(409, { error: { code: 'cui_file_refused', message, requestId: 'r' } }),
     );
@@ -157,6 +157,9 @@ describe('CUI items and files', () => {
     // The file's name and SHA-256 show, as for any file.
     expect(within(detail).getAllByText('keys.pdf').length).toBeGreaterThan(0);
     expect(within(detail).getAllByText(HASH).length).toBeGreaterThan(0);
+    // The words beside a kept file never say the item holds none: off stops new files only.
+    expect(within(detail).getByText(/CUI files are off, so it takes no new file\./)).toBeVisible();
+    expect(detail.textContent).not.toMatch(/holds no file/);
   });
 
   it('the new item form says what a CUI item holds, by the setting', async () => {

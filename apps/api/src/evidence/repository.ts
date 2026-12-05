@@ -372,7 +372,7 @@ async function nextVersion(db: Reader, id: string): Promise<number> {
 }
 
 const CUI_FILES_OFF =
-  'This item contains CUI, and CUI files are off, so it holds no file. Record where the file ' +
+  'This item contains CUI, and CUI files are off, so it takes no new file. Record where the file ' +
   'lives instead, or an admin can turn CUI files on.';
 
 /**

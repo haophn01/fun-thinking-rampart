@@ -118,7 +118,7 @@ function ReferenceForm({ item, state }: { item: EvidenceItem; state: EvidenceSta
       <p className={styles.muted}>
         {state.cuiFiles
           ? 'This item contains CUI. Add a file above, or record where the file lives.'
-          : 'This item contains CUI, and CUI files are off, so it holds no file. Record where the file lives instead, or an admin can turn CUI files on.'}
+          : 'This item contains CUI, and CUI files are off, so it takes no new file. Record where the file lives instead, or an admin can turn CUI files on.'}
       </p>
       <TextField
         label="Where the file lives"

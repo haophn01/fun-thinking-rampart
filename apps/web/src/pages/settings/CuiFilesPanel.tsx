@@ -170,8 +170,8 @@ export function CuiFilesPanel() {
       ) : (
         <>
           <p>
-            CUI files are off. A CUI item holds no file: you record where the file lives. An admin
-            can turn CUI files on.
+            CUI files are off. A CUI item takes no new file: you record where the file lives. An
+            admin can turn CUI files on.
           </p>
           <div className={settings.actions}>
             <Button
