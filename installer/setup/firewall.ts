@@ -2,8 +2,9 @@
 // "Setup's steps"), through System32's netsh:
 //
 //   firewall.ts allow --caddy <{app}\caddy\caddy.exe> --data-dir <dir>
-//     Deletes, then adds, the inbound rule "Rampart HTTPS": TCP on install.json's https port, the
-//     private profile only, for caddy.exe only.
+//     Deletes, then adds, the inbound rule "Rampart HTTPS": TCP on install.json's https port, from
+//     computers on this one's own local network only (remoteip=localsubnet), the private profile
+//     only, for caddy.exe only. The delete first means a Repair or an update narrows an older rule.
 //   firewall.ts remove
 //     Deletes the rule. A missing rule is fine.
 import { existsSync } from 'node:fs';
@@ -71,6 +72,7 @@ function allow(caddy: string, dataDir: string, deps: FirewallDeps): Promise<stri
     'action=allow',
     'protocol=TCP',
     `localport=${String(https)}`,
+    'remoteip=localsubnet',
     'profile=private',
     `program=${caddy}`,
     'enable=yes',
@@ -79,7 +81,7 @@ function allow(caddy: string, dataDir: string, deps: FirewallDeps): Promise<stri
     throw new StepError(PLAIN_ALLOW, toolDetails(netsh, added));
   }
   return Promise.resolve([
-    `firewall: ${RULE_NAME} allows TCP ${String(https)} on private networks for ${caddy}`,
+    `firewall: ${RULE_NAME} allows TCP ${String(https)} from the local subnet on private networks for ${caddy}`,
   ]);
 }
 
