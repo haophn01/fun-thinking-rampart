@@ -60,7 +60,7 @@ Setup's first page says **Set up Rampart**. Press **Next**. Setup then does the 
 - puts Rampart on the computer, in `C:\Program Files\Rampart`;
 - makes the folder where Rampart keeps your data, `C:\ProgramData\Rampart`;
 - starts Rampart, so it is always running when the computer is on;
-- lets the other computers in your shop reach it, and no one outside.
+- lets the other computers on your shop's own network reach it, and no one outside. A computer that joins from somewhere else, such as through a VPN or from another office's network, can't reach Rampart until your IT helper adds a rule for it (see the details for your IT helper at the end).
 
 It takes a few minutes. The computer stays usable, but don't switch it off. If Setup asks you to restart the computer at the end, restart it.
 
@@ -72,7 +72,7 @@ You can also open Rampart later from the **Rampart** shortcut on the desktop, or
 
 ## 5. The first sign-in and the wizard
 
-Rampart opens in your browser.
+Rampart opens in your browser. **Do this part on the computer you ran Setup on.** Before the first admin exists, Rampart takes the first admin only from that computer. At any other computer it says "Make the first admin on the computer Rampart is installed on." and shows no form. The Rampart address works from the other computers once the first admin exists.
 
 1. **Create the admin account.** Enter an email, your name and a password of at least 12 characters.
 2. **Set up two-step sign-in** with an authenticator app on your phone. Save the 10 recovery codes it shows.
@@ -85,11 +85,36 @@ Rampart opens in your browser.
 
 `USER-GUIDE.md` is the manual for everything after this.
 
+## Moving Rampart to a new computer
+
+If you are setting up a new computer from a backup, run Setup on it as above. On the first page, choose **Restore from a backup** instead of making a new admin. Do this at the new computer itself.
+
+1. Plug in the USB drive that holds your backups, or copy the backup folder onto the new computer's own drive.
+2. Choose the USB drive in the list, or choose **Another folder on this computer** and type where the backups are, such as `D:\Rampart backups`.
+3. Choose the backup, and type the six words from your Recovery Sheet.
+
+Before the first admin exists, a restore reads only this computer's own drives, and only at this computer. A folder on another computer in your shop isn't offered. Copy the backups onto a USB drive first.
+
+If a restore is cut short, for example by a power cut, Rampart puts things right by itself the next time it starts. **If the Status page says it couldn't put everything back as it was, it says "Ask your IT helper before using Rampart."** Don't use Rampart until your IT helper has looked.
+
 ## Details for your IT helper
 
-- **Setup:** `Rampart-Setup-<version>.exe` needs an administrator and 64-bit Windows 10 1809, or Windows Server 2019, or newer. It installs `C:\Program Files\Rampart`, makes three Windows services (`RampartPostgres`, `Rampart` and `RampartCaddy`, each under its own virtual account), a data folder at `C:\ProgramData\Rampart`, a firewall rule for the private network profile only, and trusts a root that Caddy made on this computer. Setup runs the Visual C++ runtime installer if the runtime is missing.
+- **Setup:** `Rampart-Setup-<version>.exe` needs an administrator and 64-bit Windows 10 1809, or Windows Server 2019, or newer. It installs `C:\Program Files\Rampart`, makes three Windows services (`RampartPostgres`, `Rampart` and `RampartCaddy`, each under its own virtual account), a data folder at `C:\ProgramData\Rampart`, a firewall rule for the private network profile and the local subnet only (below), and trusts a root that Caddy made on this computer. Setup runs the Visual C++ runtime installer if the runtime is missing.
 - **The fingerprint file** is in `sha256sum`'s format: the 64-character hash, two spaces, then the Setup's file name. `Get-FileHash -Algorithm SHA256` prints the same hash in capitals.
 - **Exit codes:** 0 is done. 1 means a newer version is already installed, or this one is too old to update this way. Setup changed nothing. 5 means a step failed and Setup rolled back. Setup writes a log to the `%TEMP%` folder of the account that ran it.
 - **Running Setup again** on the same version is a Repair. It keeps the data. A newer Setup is an update, with a backup first and a rollback; see `USER-GUIDE.md`.
 - **Uninstall:** Windows Settings, Apps, Rampart. The data folder stays unless "Also delete my data" is ticked.
 - **The Windows warning** appears because the Setup file isn't signed yet (see `SECURITY.md`, Known gaps). The fingerprint check in step 2 is how you know the file is the one that was made.
+- **The firewall rule** is named `Rampart HTTPS`. It lets in TCP on Caddy's https port (443 unless Setup chose another) from the local subnet only (`remoteip=localsubnet`), on the Private profile, for `caddy.exe` only. A Repair or an update deletes and adds it again, so it is always this narrow. A PC on a VPN or on another subnet needs a rule of its own, under another name, so a Repair leaves it alone. In an administrator's PowerShell, with the https port from `config\install.json` and the network's own addresses:
+
+  ```powershell
+  New-NetFirewallRule -DisplayName "Rampart HTTPS (VPN)" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 443 -RemoteAddress 10.8.0.0/24 -Program "C:\Program Files\Rampart\caddy\caddy.exe" -Profile Any
+  ```
+
+  The `netsh advfirewall firewall add rule` form of the same rule works too. Uninstall removes only `Rampart HTTPS`, so delete your own rule by name.
+
+- **The pages:** Caddy serves HTTP/1.1 and HTTP/2 over TCP only: no UDP, no HTTP/3 and no `Alt-Svc` header, and it removes the `Server` and `Via` headers. A page requested over plain http gets a 308 to the https address; only `/api` on loopback answers over plain http.
+- **First admin and a restore before it:** both are taken only from this computer: loopback, or one of the PC's own addresses. A request from another computer is refused before anything is read. A restore there reads only the PC's own drives; a `\server` path is refused.
+- **A cut-short restore:** the restore task keeps `restore-journal\journal.json` in the data folder while it works, and `restore.log` beside it. Only SYSTEM and Administrators can write that folder; Rampart's account only reads it. The task repairs a cut-short restore at its next start, to the old data or the finished new data. Rampart's own start asks the task to do it and waits (rule `installed-restore-unfinished`). `restore
+esult.json` has the outcome (`restored`, `rolled-back`, `refused` or `not-put-back`). For `not-put-back`, don't start Rampart's data again until you have checked `restore-journal
+estore.log` and the `rampart_before_restore` copy.
