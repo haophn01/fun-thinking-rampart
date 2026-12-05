@@ -195,14 +195,14 @@ Rampart protects your data the way CMMC expects you to protect yours:
 
 ## Part 6: Help
 
-| Problem                                    | What to do                                                                                                                   |
-| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| I lost my phone                            | Sign in with one of your **recovery codes**, or ask an admin to **reset your two-step sign-in** in Settings › Users.         |
-| The admin lost their phone and their codes | IT runs this in a PowerShell window started with the appendix's lines: `corepack pnpm admin:reset-mfa admin@yourcompany.com` |
-| "Too many requests"                        | Wait the seconds shown, then press **Retry**.                                                                                |
-| My account is locked                       | Wait 15 minutes, then try again.                                                                                             |
-| My file was refused                        | Save it as PDF, PNG, JPEG, .docx, .xlsx, or a UTF-8 TXT/CSV, and upload again.                                               |
-| The screen locked                          | Enter your password to continue. Your unsaved typing is kept.                                                                |
+| Problem                                    | What to do                                                                                                               |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| I lost my phone                            | Sign in with one of your **recovery codes**, or ask an admin to **reset your two-step sign-in** in Settings › Users.     |
+| The admin lost their phone and their codes | IT runs this in a PowerShell window started with the appendix's lines: `corepack pnpm admin:reset-mfa admin@example.com` |
+| "Too many requests"                        | Wait the seconds shown, then press **Retry**.                                                                            |
+| My account is locked                       | Wait 15 minutes, then try again.                                                                                         |
+| My file was refused                        | Save it as PDF, PNG, JPEG, .docx, .xlsx, or a UTF-8 TXT/CSV, and upload again.                                           |
+| The screen locked                          | Enter your password to continue. Your unsaved typing is kept.                                                            |
 
 ---
 
@@ -213,10 +213,10 @@ Rampart keeps its data in a Postgres database and its files in an S3 bucket (Rus
 **Every PowerShell window starts with these lines,** with your folders (the same as in the runbook). Use Windows PowerShell in a normal window, not as administrator:
 
 ```powershell
-$Repo = 'D:\Projects\Fun_Thinking'
-$Install = 'D:\Projects\Rampart-install'
-$Backups = 'D:\Projects\Rampart-backups'
-$OldBuild = 'D:\Projects\Rampart-sqlite-final'
+$Repo = 'D:\Rampart\source'
+$Install = 'D:\Rampart\install'
+$Backups = 'D:\Rampart\backups'
+$OldBuild = 'D:\Rampart\sqlite-final'
 $env:Path = "$Install\bin;$env:Path"
 Set-Location $Repo
 Get-Content "$Install\rampart.env" | Where-Object { $_ -match '^[A-Z][A-Z0-9_]*=' } | ForEach-Object { $name, $value = $_ -split '=', 2; Set-Item "env:$name" $value }
