@@ -1,4 +1,6 @@
 import {
+  CUI_FILES_URL,
+  cuiFilesResponseSchema,
   evidenceItemResponseSchema,
   evidenceListSchema,
   type AddReferenceRequest,
@@ -29,6 +31,8 @@ export type Outcome = { ok: true; item: EvidenceItem } | { ok: false; message: s
 
 export interface EvidenceState {
   load: Load;
+  /** Whether CUI items take files. A failed or unanswered read of the setting means off. */
+  cuiFiles: boolean;
   retry: () => void;
   create: (body: CreateEvidenceRequest) => Promise<Outcome>;
   upload: (id: string, file: File) => Promise<Outcome>;
@@ -48,6 +52,22 @@ function byTitle(a: EvidenceItem, b: EvidenceItem): number {
 export function useEvidence(): EvidenceState {
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
+  const [cuiFiles, setCuiFiles] = useState(false);
+
+  useEffect(() => {
+    const live = { on: true };
+    void (async () => {
+      try {
+        const setting = await apiGet(CUI_FILES_URL, cuiFilesResponseSchema);
+        if (live.on) setCuiFiles(setting.on);
+      } catch {
+        if (live.on) setCuiFiles(false);
+      }
+    })();
+    return () => {
+      live.on = false;
+    };
+  }, []);
 
   useEffect(() => {
     const live = { on: true };
@@ -93,6 +113,7 @@ export function useEvidence(): EvidenceState {
 
   return {
     load,
+    cuiFiles,
     retry,
     create: (body) => run(() => apiSend('POST', '/api/evidence', body, evidenceItemResponseSchema)),
     upload: (id, file) =>

@@ -41,7 +41,15 @@ function VersionFacts({ version }: { version: EvidenceVersion }) {
   );
 }
 
-function UploadPanel({ item, state }: { item: EvidenceItem; state: EvidenceState }) {
+function UploadPanel({
+  item,
+  state,
+  label = 'Upload a file',
+}: {
+  item: EvidenceItem;
+  state: EvidenceState;
+  label?: string;
+}) {
   const [error, setError] = useState<string | undefined>();
   const [pending, setPending] = useState(false);
   const [uploaded, setUploaded] = useState(0);
@@ -61,7 +69,7 @@ function UploadPanel({ item, state }: { item: EvidenceItem; state: EvidenceState
 
   return (
     <FileField
-      label="Upload a file"
+      label={label}
       accept={ACCEPT}
       error={error}
       disabled={pending}
@@ -108,7 +116,9 @@ function ReferenceForm({ item, state }: { item: EvidenceItem; state: EvidenceSta
     <form className={styles.form} noValidate onSubmit={(event) => void onSubmit(event)}>
       {failure !== null && <Alert tone="error">{failure}</Alert>}
       <p className={styles.muted}>
-        This item contains CUI, so no file is stored here. Record where the file lives.
+        {state.cuiFiles
+          ? 'This item contains CUI. Add a file above, or record where the file lives.'
+          : 'This item contains CUI, and CUI files are off, so it holds no file. Record where the file lives instead, or an admin can turn CUI files on.'}
       </p>
       <TextField
         label="Where the file lives"
@@ -192,7 +202,10 @@ export function EvidenceItemCard({ item, state }: { item: EvidenceItem; state: E
             </ol>
           )}
           {item.containsCui ? (
-            <ReferenceForm item={item} state={state} />
+            <>
+              {state.cuiFiles && <UploadPanel item={item} state={state} label="Add file" />}
+              <ReferenceForm item={item} state={state} />
+            </>
           ) : (
             <UploadPanel item={item} state={state} />
           )}
