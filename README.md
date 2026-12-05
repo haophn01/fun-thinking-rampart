@@ -5,9 +5,12 @@ the 320 NIST SP 800-171A (Rev 2) objectives, see a live SPRS score, check Condit
 keep a rules-checked POA&M. "Rampart" is a placeholder name; the code spells it only once, as
 `PRODUCT_NAME` in `@rampart/api/contract`.
 
-> **No CUI in V1.** Do not put Controlled Unclassified Information in this tool. V1 has no
-> encrypted storage, no hosting hardening and no backups. Evidence that contains CUI is stored as a
-> reference only, never as a file.
+> **CUI files are off by default.** Evidence that contains CUI is stored as a reference to where
+> the file lives, never as a file, until an admin turns on **CUI files** (Settings › CUI files,
+> installed Rampart only). Then each CUI file is stored sealed with AES-256-GCM under a key derived
+> from the master key, and the computer counts as a CUI Asset in an assessment. Read
+> [USER-GUIDE.md](USER-GUIDE.md) before you turn it on. Rampart is a readiness tool, not a
+> certification.
 
 ## Setup
 
@@ -112,7 +115,7 @@ The specs, in the order Playwright runs them (file name order):
 - `shell.spec.ts` checks that a fresh install shows Setup.
 - `smoke.spec.ts` walks the plan's Verification path: create the admin, reach 72 with
   AC.L2-3.1.20 Not Met (HOLD, its blocker, and the POA&M refusal), fix it and reach ACCEPT with
-  eligible POA&M items, upload evidence and see its SHA-256 (a CUI item refuses a file), upload and
+  eligible POA&M items, upload evidence and see its SHA-256 (a CUI item refuses a file while CUI files are off), upload and
   link a policy, fill the system profile and export the SSP (its text holds the profile and every
   requirement's status and statement inside section 3). Then it fills the SSP workspace (a role
   through the UI; the SSP profile, one asset per category, a provider named on an ESP matrix row,
@@ -381,6 +384,26 @@ the **Export SSP (.docx)** link.
   points and objective lists from `@rampart/catalog`.
 - Internal packages export their TypeScript source. Only the apps build: tsup bundles the
   workspace packages into the api, and Vite does the same for the web app.
+
+## Guides
+
+- [`docs/install-guide.md`](docs/install-guide.md): what to download, checking its SHA-256, the
+  Windows (SmartScreen) warning, Setup and the first-run wizard, in plain words for a shop.
+- [`USER-GUIDE.md`](USER-GUIDE.md): the manual for a shop: Setup, the wizard, the Status page,
+  backups and restore, updates, CUI files and About, with "Details for your IT helper" (Repair,
+  uninstall) at the end.
+- [`docs/runbook-move-to-installer.md`](docs/runbook-move-to-installer.md): moving an older Docker
+  install to a Setup install.
+- [`SECURITY.md`](SECURITY.md): the security design, how Rampart meets NIST 800-171, and the known gaps.
+
+## Licence
+
+Rampart is free software under the GNU Affero General Public License, version 3
+(`AGPL-3.0-only`), with the additional term in [`LICENSE`](LICENSE) that keeps the author's credit
+in the footer and the About page. The notices for the parts it includes are in
+`THIRD-PARTY-NOTICES.md`, and in the `licenses` folder of an installed Rampart. Contributions need a
+sign-off, as [CONTRIBUTING.md](CONTRIBUTING.md) says. [`TRADEMARKS.md`](TRADEMARKS.md) is a draft
+and isn't in force.
 
 ## Contributing
 
