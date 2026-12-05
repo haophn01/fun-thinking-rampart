@@ -407,6 +407,13 @@ describe('restore', () => {
     });
     expect(existsSync(stagedDir(dir))).toBe(false);
     expect(h.ops.restoreTaskStarts).toBe(2);
+    // The log names the task's code for the IT helper, past the log guard (it hides any `code`).
+    expect(h.logs).toContainEqual(
+      expect.objectContaining({
+        msg: 'restore task did not start',
+        taskCode: 'restore_task_failed',
+      }),
+    );
 
     // Staged before any `unlocked` line: the answer waits for the task, so its failure is a 500.
     h.ops.answerEngine(stagingEngine(dir, { unlock: false, wait: false }).handler);
@@ -455,6 +462,12 @@ describe('restore', () => {
     });
     expect(existsSync(stagedDir(dir))).toBe(false);
     expect(h.ops.restoreTaskStarts).toBe(3);
+    expect(h.logs).toContainEqual(
+      expect.objectContaining({
+        msg: 'restore staging failed after unlocking',
+        engineCode: 'backup_damaged',
+      }),
+    );
 
     // Each restore that got past unlocking was audited once (the one applied, the two whose task
     // wouldn't start, the damaged one); the one whose event failed has none. Nothing logged held
