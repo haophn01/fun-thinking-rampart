@@ -159,6 +159,66 @@ describe("the shop's guides", () => {
       if (!guide.includes(folder)) problems.push(`USER-GUIDE.md: does not name ${folder}`);
     }
 
+    // Wave 1 of beta-safety: what the guides tell a shop about the network, the first admin and a
+    // restore that was cut short. The words come from the code; the technical ones stay with the
+    // IT helper.
+    const user = guide;
+    const install = read('docs/install-guide.md');
+    const here = readFileSync(join(root, 'apps/api/src/contract/auth.ts'), 'utf8');
+    expect(here).toContain('Make the first admin on the computer Rampart is installed on.');
+    const typed = readFileSync(join(root, 'apps/web/src/pages/restore/RestoreFlow.tsx'), 'utf8');
+    expect(typed).toContain("'Another folder on this computer'");
+    const restoreTask = readFileSync(join(root, 'installer/setup/restore.ts'), 'utf8');
+    expect(restoreTask).toContain('Ask your IT helper before using Rampart.');
+    const firewall = readFileSync(join(root, 'installer/setup/firewall.ts'), 'utf8');
+    expect(firewall).toContain('remoteip=localsubnet');
+    const need = (guideName: string, text: string, phrase: string | RegExp): void => {
+      const found = typeof phrase === 'string' ? text.includes(phrase) : phrase.test(text);
+      if (!found) problems.push(`${guideName}: does not say ${String(phrase)}`);
+    };
+    need(
+      'install-guide.md',
+      install,
+      'Make the first admin on the computer Rampart is installed on',
+    );
+    need('install-guide.md', install, 'Another folder on this computer');
+    need('install-guide.md', install, /another (network|subnet)|VPN/);
+    for (const [name, text] of [
+      ['USER-GUIDE.md', user],
+      ['install-guide.md', install],
+    ] as const) {
+      need(name, text, 'Ask your IT helper before using Rampart');
+    }
+    need('USER-GUIDE.md', user, 'cut short');
+    need('USER-GUIDE.md', user, '7 days');
+    need('USER-GUIDE.md', user, 'Another folder on this computer');
+    need('USER-GUIDE.md', user, 'Make the first admin on the computer Rampart is installed on');
+    // The firewall's `localsubnet`, the journal's folder and the command for another subnet are
+    // the IT helper's words: they are never in a section a shop owner reads.
+    for (const [name, text] of [
+      ['USER-GUIDE.md', user],
+      ['install-guide.md', install],
+    ] as const) {
+      const plain = shopText(text);
+      for (const technical of ['localsubnet', 'restore-journal', 'netsh', 'New-NetFirewallRule']) {
+        if (plain.includes(technical)) problems.push(`${name}: plain text says ${technical}`);
+      }
+      const helper = sections(text)
+        .filter(({ heading }) => forTheHelper(heading))
+        .map(({ body }) => body)
+        .join('\n');
+      need(name, helper, 'localsubnet');
+      need(name, helper, 'restore-journal');
+    }
+    need(
+      'install-guide.md',
+      sections(install)
+        .filter(({ heading }) => forTheHelper(heading))
+        .map(({ body }) => body)
+        .join('\n'),
+      'New-NetFirewallRule',
+    );
+
     expect(problems).toEqual([]);
   });
 
