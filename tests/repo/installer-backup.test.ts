@@ -679,7 +679,12 @@ describe('backups on a CI runner', () => {
         expect(setup.status, `${setup.log.slice(-8_000)}\n${serviceLogs()}`).toBe(0);
         await expectServing();
         await restoreBefore(file, unlock);
-        const task = restoreTask() ?? '(no task)';
+        // The task may still be ending when Rampart answers again.
+        const task = await waitFor(
+          () => restoreTask() ?? '(no task)',
+          (text) => /Last Result:\s+0\s*$/m.test(text),
+          120_000,
+        );
         expect(task).toMatch(/Run As User:\s+SYSTEM/);
         expect(task).toMatch(/Last Result:\s+0\s*$/m);
         const after = snapshot();
