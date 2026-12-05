@@ -839,8 +839,9 @@ describe('the firewall rule', () => {
     const NO_RULE = { status: 1, stdout: 'No rules match the specified criteria.\r\n' };
     const RULE = ['advfirewall', 'firewall'];
 
-    // allow: deletes the rule (missing is fine), then adds it for TCP on the https port, the
-    // private profile only, and caddy.exe only.
+    // allow: deletes the rule (missing is fine), then adds it for TCP on the https port, from the
+    // computers on this one's own local network only, the private profile only, and caddy.exe
+    // only.
     const allowed = await firewall(
       ['allow', '--caddy', caddy, '--data-dir', dataDir],
       fakeTools((call) => (call.args[2] === 'delete' ? NO_RULE : undefined)),
@@ -859,6 +860,7 @@ describe('the firewall rule', () => {
           'action=allow',
           'protocol=TCP',
           'localport=8443',
+          'remoteip=localsubnet',
           'profile=private',
           `program=${caddy}`,
           'enable=yes',
