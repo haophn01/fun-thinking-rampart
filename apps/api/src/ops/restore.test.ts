@@ -384,6 +384,23 @@ describe('restore', () => {
       at: restoredAt,
       message: rolledBack,
     });
+    // The same, from a restore task that records it as its own outcome: the screens show it as
+    // an error.
+    writeFileSync(
+      join(dir, 'restore', 'result.json'),
+      JSON.stringify({
+        schema: 1,
+        outcome: 'not-put-back',
+        backupId: SAMPLE_ID,
+        at: restoredAt,
+        message: rolledBack,
+      }),
+    );
+    expect(await stateOf(h.client())).toEqual({
+      state: 'not-put-back',
+      at: restoredAt,
+      message: rolledBack,
+    });
 
     // A task that won't start: 202 was already sent, so the staged files go and the restore
     // reads as failed, in plain words.

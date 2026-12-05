@@ -2,6 +2,7 @@ import {
   STATUS_CHECKS,
   bannedWordsIn,
   statusResponseSchema,
+  type RestoreNotice,
   type StatusCheckId,
   type StatusResponse,
   type StepsId,
@@ -424,7 +425,7 @@ describe('Status page', () => {
 
   it('the status page says how a cut-short restore ended', async () => {
     // The restore task's sentences (contract "The restore journal"), with the outcome each has.
-    const notices: { outcome: 'restored' | 'rolled-back' | 'refused'; message: string }[] = [
+    const notices: { outcome: RestoreNotice['outcome']; message: string }[] = [
       {
         outcome: 'rolled-back',
         message:
@@ -444,7 +445,16 @@ describe('Status page', () => {
         message:
           "A restore was cut short, and Rampart couldn't tell how far it got, so it changed nothing more. Ask your IT helper before using Rampart.",
       },
+      {
+        outcome: 'not-put-back',
+        message:
+          "Rampart couldn't restore this backup, and couldn't put everything back as it was. Ask your IT helper before using Rampart.",
+      },
     ];
+    // Said as an error (red, and read out at once) when the task couldn't tell what happened, or
+    // couldn't put everything back; calmly otherwise.
+    const isError = (outcome: RestoreNotice['outcome']) =>
+      outcome === 'refused' || outcome === 'not-put-back';
     for (const base of [OK, todo('network-private')]) {
       for (const { outcome, message } of notices) {
         const label = `${base.answer.kind} ${outcome}: ${message}`;
@@ -454,11 +464,11 @@ describe('Status page', () => {
         });
         const view = renderStatus();
         const sentence = await screen.findByText(message);
-        // One sentence, in a look control that says it calmly, or as an alert when the task
-        // couldn't tell what happened.
+        // One sentence, in a look control that says it calmly, or as an error.
         const box = sentence.closest('[role]');
         expect(box, label).not.toBeNull();
-        expect(box?.getAttribute('role'), label).toBe(outcome === 'refused' ? 'alert' : 'status');
+        expect(box?.getAttribute('role'), label).toBe(isError(outcome) ? 'alert' : 'status');
+        expect(box?.getAttribute('data-tone'), label).toBe(isError(outcome) ? 'error' : 'info');
         expect(box?.textContent, label).toBe(message);
         // Under the answer, above the tiles.
         const answer = screen.getByRole('region', { name: /ALL OK|1 THING TO DO/ });

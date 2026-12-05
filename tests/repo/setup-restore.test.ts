@@ -46,8 +46,18 @@ const root = join(import.meta.dirname, '..', '..');
 const onWindows = process.platform === 'win32';
 const packageDir = process.env.RAMPART_PACKAGE_DIR ?? '';
 const withPackage = onWindows && packageDir !== '';
-/** R1's scratch Postgres port (the sprint's port table). */
-const PG_PORT = 5464;
+/**
+ * R1's scratch Postgres port (the sprint's port table); RAMPART_SETUP_RESTORE_PG_PORT moves it,
+ * for a slice whose own range holds another.
+ */
+const PG_PORT = ((value) => {
+  if (value === undefined || value === '') return 5464;
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
+    throw new Error('RAMPART_SETUP_RESTORE_PG_PORT must be a port number');
+  }
+  return parsed;
+})(process.env.RAMPART_SETUP_RESTORE_PG_PORT);
 /** J1's app port (sprint beta-safety): only named in the health address, never listened on. */
 const APP_PORT = 3200;
 const SPAWNED = { timeout: 300_000 };
@@ -862,6 +872,46 @@ describe.runIf(withPackage)("restore.ts apply on the folder's Postgres", () => {
     );
     expect(run.events).toEqual(['stop Rampart', 'start Rampart', 'stop Rampart', 'start Rampart']);
     expect(run.healthUrls.length).toBeGreaterThanOrEqual(100);
+  });
+
+  it("a restore it can't put back is its own outcome", SPAWNED, async () => {
+    const inst = install('not-put-back');
+    // The put-back's rename of the old data fails (a database that won't let go), so the old
+    // data can't be put back: result.json says so with an outcome of its own, which every screen
+    // shows as an error, and Rampart is still started last.
+    const renameFails = (file: string, _args: readonly string[], input: string) =>
+      /psql\.exe$/i.test(file) && input.includes('ALTER DATABASE rampart_before_restore RENAME')
+        ? { status: 1, stdout: '', stderr: 'ERROR:  the old data is in use' }
+        : null;
+    const expectNotPutBack = (label: string, run: Run, staged: Staged, cutShort: boolean) => {
+      expect(run.code, label).toBe(1);
+      expect(run.events.at(-1), label).toBe('start Rampart');
+      expect(result(inst), label).toEqual({
+        schema: 1,
+        outcome: 'not-put-back',
+        backupId: staged.record.backupId,
+        at: expect.any(String) as unknown,
+        message: SENTENCES.notPutBack,
+        ...(cutShort ? { cutShort: true } : {}),
+      });
+      expect(existsSync(journalFile(inst)), label).toBe(false);
+      expect(existsSync(staged.dir), label).toBe(false);
+      // By hand, what the put-back couldn't do, so the next case starts from the old data.
+      inst.ask('DROP DATABASE IF EXISTS rampart WITH (FORCE)', 'postgres');
+      inst.ask('ALTER DATABASE rampart_before_restore RENAME TO rampart', 'postgres');
+    };
+
+    // A restore that fails (half a dump), then can't put the old data back.
+    const failed = stage(inst, ['backup-1', 'backup-2'], ['live-1']);
+    const dumpPath = join(failed.dir, 'database.dump');
+    const bytes = readFileSync(dumpPath);
+    writeFileSync(dumpPath, bytes.subarray(0, Math.floor(bytes.length / 2)));
+    expectNotPutBack('failed', await apply(inst, { tool: renameFails }), failed, false);
+
+    // A restore cut short with the new data in place, whose recovery can't put the old data back.
+    const cut = stage(inst, ['backup-1', 'backup-2'], ['live-1']);
+    expect((await apply(inst, { checkpoint: cutAt('files') })).cut).toBe(true);
+    expectNotPutBack('cut short', await apply(inst, { tool: renameFails }), cut, true);
   });
 
   it('the staged dump never runs as the superuser', SPAWNED, async () => {

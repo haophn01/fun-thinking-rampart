@@ -307,6 +307,46 @@ describe('restoring on this computer', () => {
     expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument();
   });
 
+  it('a restore that could not put everything back says so as an error', async () => {
+    const user = userEvent.setup();
+    const notPutBack =
+      "Rampart couldn't restore this backup, and couldn't put everything back as it was. Ask your IT helper before using Rampart.";
+    let started = false;
+    stubApi({
+      'GET /api/ops/backups': BACKUPS,
+      'GET /api/ops/recovery-sheet': SHEET,
+      'GET /api/ops/restore/result': () => ({
+        body: started ? result('not-put-back', notPutBack, GOOD_AT) : result('idle'),
+      }),
+      'GET /api/health': { status: 'ok', db: 'ok' },
+      'POST /api/ops/restore': () => {
+        started = true;
+        return { status: 202, body: { state: 'staging' } };
+      },
+    });
+    render(
+      <MemoryRouter initialEntries={['/backups']}>
+        <Routes>
+          <Route
+            path="/backups/*"
+            element={<BackupsRoutes restore={{ pollMs: 5, onSignIn: vi.fn() }} />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    const list = await screen.findByRole('list', { name: 'Backups in this place' });
+    await user.click(
+      within(list).getByRole('button', { name: `Restore the backup from ${formatWhen(GOOD_AT)}` }),
+    );
+    await user.click(await screen.findByRole('button', { name: 'Restore this backup' }));
+    // The task's own sentence, in the error look (red, and read out at once), with no Sign in.
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(notPutBack);
+    expect(alert).toHaveAttribute('data-tone', 'error');
+    expect(screen.getByRole('heading', { name: 'The restore did not finish' })).toHaveFocus();
+    expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument();
+  });
+
   it('an old result from an earlier restore is not taken for this one', async () => {
     const user = userEvent.setup();
     let started = false;

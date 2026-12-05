@@ -446,10 +446,19 @@ export const stagedRestoreSchema = z.object({
 });
 export type StagedRestore = z.infer<typeof stagedRestoreSchema>;
 
+/**
+ * How the restore task ended: the backup is in use (`restored`), the data was put back as it was
+ * (`rolled-back`), the data couldn't all be put back (`not-put-back`, the worst: every screen
+ * shows it as an error), or nothing was changed (`refused`). `not-put-back` came after the
+ * others, so an older result.json never holds it.
+ */
+export const RESTORE_OUTCOMES = ['restored', 'rolled-back', 'not-put-back', 'refused'] as const;
+export type RestoreOutcome = (typeof RESTORE_OUTCOMES)[number];
+
 /** `<dataDir>\restore\result.json`, the restore task's outcome in plain words. */
 export const restoreResultFileSchema = z.object({
   schema: z.literal(1),
-  outcome: z.enum(['restored', 'rolled-back', 'refused']),
+  outcome: z.enum(RESTORE_OUTCOMES),
   backupId: z.uuid().nullable(),
   at: z.iso.datetime(),
   message: z.string().min(1),
@@ -838,13 +847,14 @@ export type RestoreRequest = z.infer<typeof restoreRequestSchema>;
 /** The 202 once the backup is unlocked: staging goes on, then the restore task takes over. */
 export const restoreStartedResponseSchema = z.object({ state: z.literal('staging') });
 
-/** Where a restore is. */
+/** Where a restore is: on its way, one of the task's outcomes, or `failed` before the task. */
 export const RESTORE_STATES = [
   'idle',
   'staging',
   'applying',
   'restored',
   'rolled-back',
+  'not-put-back',
   'refused',
   'failed',
 ] as const;
