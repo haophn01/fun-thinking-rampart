@@ -29,7 +29,7 @@ import {
 } from '../testing/harness';
 import { MIN_SECRET_LENGTH, expectNoSecrets } from '../testing/redaction';
 import { requireTestDatabaseUrl } from '../testing/pg/env';
-import { loadSecretKey, readSecretKey } from './secret-key';
+import { loadSecretKey, readSecretKey, resolveMasterKey } from './secret-key';
 import { REDACTED } from './secret-values';
 
 // A new Recovery Sheet's words are drawn for real, except where a test looks for them in the
@@ -416,11 +416,16 @@ describe('log redaction', () => {
     const escapedPassword = 'g1 pool/pass@word+4417:#?'; // gitleaks:allow
     const envKey = 'a1'.repeat(32);
     const fileKey = 'B2C3'.repeat(16);
-    const readKey = 'c4d5'.repeat(16);
+    const readKey = 'c4D5'.repeat(16);
+    const buildKey = 'e6'.repeat(32);
     const folder = mkdtempSync(join(tmpdir(), 'rampart-g1-keys-'));
+    let createdKey: string;
+    let randomKey: string;
     try {
       // The master key, as each start reads it: from RAMPART_SECRET_KEY, from the key file (here
-      // written in capitals, as a person might), and only read by the data-migration tool.
+      // written in capitals, as a person might), created on a first start, and only read by the
+      // data-migration tool (here in mixed case). buildApp's own: from RAMPART_SECRET_KEY, or a
+      // random key when there is none.
       loadSecretKey({ hosted: false, secretKeyHex: envKey, secretKeyPath: join(folder, 'none') });
       writeFileSync(
         join(folder, 'file.key'),
@@ -428,8 +433,21 @@ describe('log redaction', () => {
 `,
       );
       loadSecretKey({ hosted: false, secretKeyHex: null, secretKeyPath: join(folder, 'file.key') });
+      createdKey = loadSecretKey(
+        { hosted: false, secretKeyHex: null, secretKeyPath: join(folder, 'new.key') },
+        undefined,
+        { lockKeyFile: () => undefined },
+      ).toString('hex');
+      expect(readFileSync(join(folder, 'new.key'), 'latin1')).toBe(`${createdKey}
+`);
       writeFileSync(join(folder, 'read.key'), readKey);
       readSecretKey({ hosted: false, secretKeyHex: null, secretKeyPath: join(folder, 'read.key') });
+      resolveMasterKey(undefined, { hosted: false, secretKeyHex: buildKey, secretKeyPath: '' });
+      randomKey = resolveMasterKey(undefined, {
+        hosted: false,
+        secretKeyHex: null,
+        secretKeyPath: '',
+      }).toString('hex');
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }
@@ -445,7 +463,17 @@ describe('log redaction', () => {
     for (const url of urls) await openPgDb(url, { max: 1 }).close();
 
     // A failure that names them all, in its message, its fields and a url.
-    const named = [poolPassword, escapedPassword, envKey, fileKey, fileKey.toLowerCase(), readKey];
+    const named = [
+      poolPassword,
+      escapedPassword,
+      envKey,
+      fileKey,
+      fileKey.toLowerCase(),
+      readKey,
+      createdKey,
+      buildKey,
+      randomKey,
+    ];
     const lines: string[] = [];
     const log = createLogger('trace', {
       write(line: string) {

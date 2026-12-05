@@ -90,10 +90,15 @@ describe('the log guard', () => {
 
   it('a longer secret is redacted whole, even when a shorter one is part of it', () => {
     const inner = 'g1-inner-secret-55'; // gitleaks:allow (made up for the test)
-    const outer = `prefix-${inner}-suffix`;
+    // One that starts with the other, and one that holds it in the middle.
+    const starts = `${inner}-suffix`;
+    const holds = `prefix-${inner}-suffix`;
     rememberSecret(inner);
-    rememberSecret(outer);
-    expect(redactSecrets(`a ${outer} b ${inner} c`)).toBe(`a ${REDACTED} b ${REDACTED} c`);
+    rememberSecret(starts);
+    rememberSecret(holds);
+    expect(redactSecrets(`a ${starts} b ${holds} c ${inner} d`)).toBe(
+      `a ${REDACTED} b ${REDACTED} c ${REDACTED} d`,
+    );
     // Regex characters in a secret are taken as they are.
     const special = 'g1.secret*with(regex)+chars$'; // gitleaks:allow (made up for the test)
     rememberSecret(special);
