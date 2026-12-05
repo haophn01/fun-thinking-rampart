@@ -1,6 +1,6 @@
 # Sprint: Backup and update: envelope-encrypted backups with the Recovery Sheet, restore, re-lock and the yearly check; updates with rollback; Check for updates; uninstall
 
-_From plan: pod-docs/plans/self-hosted-foundation.md · Slug: backup-update · Status: active · Generated: 2026-12-03_
+_From plan: pod-docs/plans/self-hosted-foundation.md · Slug: backup-update · Status: archived · Generated: 2026-12-03_
 <!-- autopilot-run: started=2026-12-04T19:02:46-08:00 sprints=0 waves=1 -->
 
 ## Status board
@@ -17,10 +17,10 @@ _From plan: pod-docs/plans/self-hosted-foundation.md · Slug: backup-update · S
 | 2 | A4 | Ops api: the new status checks, restore, Check for updates | backup-update-a4 | merged | done | medium | O1 |
 | 2 | U2 | Screens: the wizard's backup steps, the Recovery Sheet and the Backups page | backup-update-u2 | merged | done | medium | O1 |
 | 2 | U3 | Screens: the new status tiles, the backup warning for everyone, Check for updates | backup-update-u3 | merged | done | medium | O1 |
-| 3 | N4 | Setup.exe: updates with rollback, the restore task, "delete my data"; CI proof end to end | backup-update-n4 | — | dispatched | — | N3, R1, Q2, E2, A3, A4, U2 |
-| 3 | U4 | Screens: restore on this computer and on a new one | backup-update-u4 | — | dispatched | — | U2, A4 |
-| 3 | F1 | Fix-next screens: the database-down screen, the wizard gate, the Windows trust steps | backup-update-f1 | — | dispatched | — | U2, U3 |
-| 3 | X3 | Docs: the brief, feature details, SECURITY.md | backup-update-x3 | — | dispatched | — | E2, A3, A4, U2, U3 |
+| 3 | N4 | Setup.exe: updates with rollback, the restore task, "delete my data"; CI proof end to end | backup-update-n4 | merged | done | medium | N3, R1, Q2, E2, A3, A4, U2 |
+| 3 | U4 | Screens: restore on this computer and on a new one | backup-update-u4 | merged | done | medium | U2, A4 |
+| 3 | F1 | Fix-next screens: the database-down screen, the wizard gate, the Windows trust steps | backup-update-f1 | merged | done | medium | U2, U3 |
+| 3 | X3 | Docs: the brief, feature details, SECURITY.md | backup-update-x3 | merged | done | medium | E2, A3, A4, U2, U3 |
 
 ## Shared contract
 
@@ -616,3 +616,56 @@ O1 writes the whole contract in `contract/ops.ts`. Wave 2 adds no new shape ther
 - **Depends on:** E2, A3, A4, U2, U3
 - **One-way door:** none
 - **Model:** sonnet
+
+## Sprint summary
+
+- **Synced with merge-target:** up to date. This plan's branch `self-hosted-foundation` is the merge-target; nothing merged into it from elsewhere during the sprint.
+- **Slices shipped:**
+  - **Wave 1:** O1, E1, Q2, N3 and R1. PR #98 (4861be4), merged at the human's word after the gate 6 hold for its one-way slices.
+  - **Wave 2:** E2, A3, A4, U2 and U3. PR #100 (178f341), auto-merged under the decision of 2026-12-04, after a gate 3 halt.
+  - **Wave 3:** N4, U4, F1 and X3. PR #102 (93645b4), auto-merged under the same decision.
+- **Queue entries:** 32 for this sprint, with 15 resolved or acknowledged and 17 deferred, all in `pod-docs/handoff-queue.md`.
+  - **For the human:**
+    - a failed restore that can't put everything back (R1);
+    - a damaged `key\backup-password` (Q2);
+    - an update whose safety copy can't be deleted (N3);
+    - the backup tile's NO GO after 48 h (A4);
+    - the hourly retry of a failed weekly test (A3);
+    - a missing stored file left out of a backup (E2);
+    - backups waiting for a new sheet after a password-only restore (N4).
+  - **For the sprint-planner:**
+    - R1's power-loss and Task Scheduler history notes;
+    - Q2's `key\setup` SYSTEM read;
+    - N3's recover-from-previousDir note;
+    - E1's third-party notices for cui-and-open, and its re-lock journal reader;
+    - X3's docs written from the contract, to check against `Rampart.iss`;
+    - U4's restore-screen choices;
+    - F1's test fakes outside its list;
+    - N4's notes.
+- **Slice log** (all medium; one-way: O1, E1, Q2, N3, R1, E2, A4 and N4):
+  - **O1:** opus · medium · one-way · test-first yes · runtime: the contract's schemas and stand-ins · BLOCKED once on four wave 2 files (the human chose stand-ins) · time lost: the block.
+  - **E1:** opus · medium · one-way · test-first yes · runtime: format-1 sample written and read back, re-lock · gitleaks fingerprints needed (wave fix) · time lost: none.
+  - **Q2:** opus · medium · one-way · test-first yes · runtime: Setup's data steps from the assembled folder · time lost: none.
+  - **N3:** opus · medium · one-way · test-first yes · runtime: prepare, recover and finish against a scratch cluster · time lost: none.
+  - **R1:** opus · medium · one-way · test-first yes · runtime: the restore step against a staged folder · staged.json shape settled with O1 · time lost: none.
+  - **E2:** opus · medium · one-way · test-first yes · runtime: the bundled `backup.js` against Postgres 17 · NOTEs for N4 and X3 · time lost: none.
+  - **A3:** opus · medium · test-first yes · runtime: place, sheet, Back up now through the api · time lost: none.
+  - **A4:** opus · medium · one-way · test-first yes · runtime: the four status checks, restore and update routes · time lost: none.
+  - **U2:** opus · medium · test-first yes · runtime: the wizard's six steps and Backups at 375 and 1280 px · time lost: CI rounds on the installed spec.
+  - **U3:** sonnet · medium · test-first yes · runtime: the 7 tiles, the steps and the strip at 375 and 1280 px · time lost: none.
+  - **N4:** opus · medium · one-way · test-first partly (the install-only checks first ran green on CI) · runtime: Setup.exe update, rollback, recover, uninstall with delete and restores through the SYSTEM task on CI (throwaway PR #101) · 6 NOTEs, 1 PENDING · time lost: none past the CI wait.
+  - **U4:** sonnet · medium · test-first partly (red on the missing wiring; the look test was never red) · runtime: both restore flows against a fake api in agent-browser · 7 NOTEs · time lost: none.
+  - **F1:** sonnet · medium · test-first yes for 5 of 6 (the Get help fallback was already green) · runtime: the database-down screen with a stopped scratch Postgres at 375 and 1280 px · 1 PENDING (fakes outside its list), 5 NOTEs · time lost: none.
+  - **X3:** sonnet · medium · test-first yes · runtime: n/a (docs; break tests for a bad path, test name and code) · 7 NOTEs · time lost: none.
+  - **Wave 1 fix:** the installed Status test found tiles by position and count; now by id, with 120 s cleanup hooks. Three CI rounds.
+  - **Wave 2 fix:** six defects from the live check:
+    - the Backups routes and nav;
+    - the fake-api tests;
+    - drives wired into setup restore;
+    - the db passed to the status checks;
+    - the first backup `daily`;
+    - the engine suite fails on Windows CI without pg_dump 17.
+    
+    Then a gate 3 halt: the Windows trust watcher's posted click on "Open File - Security Warning" was lost. bc8649e presses again while a box stays open; the human picked "Harden the test".
+  - **Wave 3 fix:** the Status Recovery Sheet tile follows the backup lock (f8d36e0), so a password-only restore reads "Backups are waiting for a new Recovery Sheet".
+- **Agent context at hand-back:** wave 3, 776k (X3 213k, U4 193k, F1 141k, N4 229k). This is each agent's final context size, not tokens billed. N4 also used an earlier context window, by its estimate about 450k in all. Waves 1 and 2 were not recorded.

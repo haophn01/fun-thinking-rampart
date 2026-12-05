@@ -141,7 +141,7 @@ Resolve inline; never delete a pending entry. Decision-worthy → a one-liner in
 - `[2026-12-04 · PENDING · engineer → sprint-planner · plan: self-hosted-foundation · sprint: backup-update · slice: E2]` for wave 3 (U4, N4), **must be fixed before the plan completes:** after a restore unlocked with the **backup password**, only `key\backup-password` is staged, as the contract says.
   - **What stays behind:** the PC's old `key\backup-lock.json`, with its old installId, old password key and old sheet.
   - **The effect:** later backups get a password slot whose password is no longer on disk, so they open only with the old Recovery Sheet. Keep-14 also follows the old installId.
-  - **What's needed:** someone must reconcile the lock after such a restore, either by staging the backup's lock or by re-locking with the restored password at the first start. **Resolution:** pending
+  - **What's needed:** someone must reconcile the lock after such a restore, either by staging the backup's lock or by re-locking with the restored password at the first start. **Resolution:** resolved 2026-12-04 in wave 3 (PR #102): N4 stages the backup's own lock with the restored password and no sheet (e2136ed), Setup refuses a staged password without its lock, and the wave fix (f8d36e0) makes the Status tile ask for a new sheet. Proven on CI (installer-backup.test.ts) and in status.test.ts.
 - `[2026-12-04 · PENDING · engineer → sprint-planner · plan: self-hosted-foundation · sprint: backup-update · slice: A4]` **for U4 (wave 3):** the restore answers 202 `{state:'staging'}` as soon as the engine prints `unlocked`. Staging and the task start finish after the answer.
   - A task that won't start then shows in `GET /api/ops/restore/result` as `failed` ("Rampart couldn’t start the restore. Nothing was changed."), and `staged\` is removed.
   - A 500 `restore_task_failed` happens only when staging ends without `unlocked`.
@@ -157,26 +157,26 @@ Resolve inline; never delete a pending entry. Decision-worthy → a one-liner in
   - **Other behavior to know:**
     - `POST /api/setup/restore` needs `place` in the body.
     - The `/result` states are `idle`, `staging`, `applying`, `restored`, `rolled-back`, `refused` and `failed`.
-    - A leftover `restore\staged\` from a killed engine reads as `applying`, and new restores get 409 `backup_busy` until it is removed. **Resolution:** pending
-- `[2026-12-04 · NOTE · engineer → sprint-planner · plan: self-hosted-foundation · sprint: backup-update · slice: A4]` `POST /api/setup/restore` doesn't set `skipCsrf`. It needs none: the guard checks CSRF only when a session exists, and this route answers only while no user exists. The test sends an anonymous POST with no token. Adding `skipCsrf` would break O1's pinned `CSRF_EXEMPT` list in `route-matrix.ts`. **Resolution:** pending
+    - A leftover `restore\staged\` from a killed engine reads as `applying`, and new restores get 409 `backup_busy` until it is removed. **Resolution:** resolved 2026-12-04 in wave 3 (PR #102): U4's Restoring polls /api/ops/restore/result while staging and maps these codes; the live wave check ended on the real "couldn’t start the restore. Nothing was changed."
+- `[2026-12-04 · NOTE · engineer → sprint-planner · plan: self-hosted-foundation · sprint: backup-update · slice: A4]` `POST /api/setup/restore` doesn't set `skipCsrf`. It needs none: the guard checks CSRF only when a session exists, and this route answers only while no user exists. The test sends an anonymous POST with no token. Adding `skipCsrf` would break O1's pinned `CSRF_EXEMPT` list in `route-matrix.ts`. **Resolution:** acknowledged 2026-12-04: no change needed; U4 sends the anonymous POST without a token.
 - `[2026-12-04 · NOTE · engineer → sprint-planner · plan: self-hosted-foundation · sprint: backup-update · slice: A3]` **A3 creates `key\backup-lock.json` when the first Recovery Sheet is made,** from Setup's `key\backup-password` and a new random `installId`. The contract didn't name an owner. E2's engine only reads it.
   - A missing password file → 409 `backups_not_ready`.
   - An unreadable lock file → 500, and it is never overwritten.
-  - **Someday:** `ApiDeps` could carry the master key, which A3 now reads once with `readSecretKey(deps.config)`. **Resolution:** pending
+  - **Someday:** `ApiDeps` could carry the master key, which A3 now reads once with `readSecretKey(deps.config)`. **Resolution:** acknowledged 2026-12-04: X3 documented the lock file's owner in backups.md (PR #102); passing the master key in ApiDeps stays a someday.
 - `[2026-12-04 · NOTE · engineer → sprint-planner · plan: self-hosted-foundation · sprint: backup-update · slice: E2]` **for N4 and X3:**
   - **The engine log:** the engine's `Details:` go to stderr and to `<dataDir>\backup\engine.log`, rotated at 1 MiB. That log is the one an IT helper reads, since the app's runner discards stderr.
   - **The lock:** an engine lock older than 7 h is taken over even if its pid is alive (a reused pid). The longest command is stopped at 6 h.
   - **An adopted sheet's `createdAt`** is the backup's `createdAt`.
   - **The schema stamp:** `applied` is the number of rows in `drizzle.__drizzle_migrations`, and `hash` is the SHA-256 of their hashes, joined by `\n`.
-  - **No root `backup` script:** the root `package.json` has none; `apps/api` has one. **Resolution:** pending
+  - **No root `backup` script:** the root `package.json` has none; `apps/api` has one. **Resolution:** acknowledged 2026-12-04: X3 wrote these into backups.md and the brief (PR #102).
 - `[2026-12-04 · NOTE · engineer → sprint-planner · plan: self-hosted-foundation · sprint: backup-update · slice: U2]` **for F1 (wave 3):**
   - `gate.test.tsx`, `status.test.tsx` and `look/gauge.test.tsx` still fake a four-step wizard. They pass because the web counts steps from the api's answer.
   - The helper's-copy button is on the Backups page and the new-sheet done screen, not in the wizard.
-  - The installed spec doesn't click Print, because headless printing is risky. **Resolution:** pending
+  - The installed spec doesn't click Print, because headless printing is risky. **Resolution:** resolved 2026-12-04 in wave 3 (PR #102): F1 moved gate.test.tsx and status.test.tsx to the six-step wizard (gauge.test.tsx has no steps).
 - `[2026-12-04 · NOTE · engineer → sprint-planner · plan: self-hosted-foundation · sprint: backup-update · slice: U3]` **for U4 and F1:**
   - **The backup warning strip** shows on every Shell page, including wizard and restore screens inside the Shell.
   - **`link` todos stay one button** calling `navigate(action.to)`, because `look/AnswerBlock.tsx` allows only one todo button.
-  - **The update-install steps** name no command for checking the SHA-256 while the feed URL is null. **Resolution:** pending
+  - **The update-install steps** name no command for checking the SHA-256 while the feed URL is null. **Resolution:** acknowledged 2026-12-04: U4 and F1 kept one todo button and the strip as described (PR #102).
 - `[2026-12-04 · BLOCKED · orchestrator → human · plan: self-hosted-foundation · sprint: backup-update · slice: wave 2 (gate 3, auto-merge-fail)]` **PR #100 isn't merged: `package (windows)` failed twice on the same test, and a re-run didn't clear it.** The other 8 checks pass; GitHub says MERGEABLE, UNSTABLE.
   - **The test:** `tests/repo/installer-https.test.ts` › the Windows file makes this user trust Rampart once Windows asks. Its watcher pressed **Run** on "Open File - Security Warning". Then `smartscreen.exe` started, the `.cmd` never ran (no `cmd.exe`), no "Security Warning" appeared, and the root wasn't trusted within 120 s.
   - **Why it looks like the runner, not wave 2:** wave 2 changes no trust, HTTPS or Caddy file (only `installer/assemble.ts`'s file list); the test is unchanged since 32aa07f. Wave 1's green run (#47288818467) used runner image `windows-2025-vs2026 20261129.326.1`, where Run went straight to `cmd.exe`. Both red runs (#47304564283, attempts 1 and 2) got the older `20261123.321.1`, where SmartScreen steps in and shows nothing the watcher can see.
@@ -184,3 +184,39 @@ Resolve inline; never delete a pending entry. Decision-worthy → a one-liner in
     1. **Re-run** the failed job (`gh run rerun 47304564283 --failed`) until it lands on the newer image, then merge with `gh pr merge 100 --merge --match-head-commit 85d00d5`, and `/pod:autopilot` carries on with wave 3 (its context is ready).
     2. **Harden the watcher** (a small test-only change on PR #100): when `smartscreen.exe` holds the file, answer SmartScreen's "More info" then "Run anyway", or skip the double-click part with a plain reason when no SmartScreen window ever shows. This matches F1's planned trust steps ("More info, Run anyway" only if it appears).
   - **The product question behind it:** on a shop PC, SmartScreen may show "Windows protected your PC" for the downloaded `.cmd`; F1 (wave 3) already adds those words to the Windows trust steps. **Resolution:** resolved 2026-12-04 by the human's pick, "Harden the test". The cause was not SmartScreen: the run's screenshot showed "Open File - Security Warning" still open at 20 s after the watcher's Run, so a posted click was lost (`smartscreen.exe` was only its idle helper). bc8649e presses a box again while it stays open. The next run passed on image 20261129.326.1, and its log shows the retry was needed there too (`pressed again: Open File - Security Warning (Run, try 2)`), so wave 1's green run was luck. PR #100 merged as 178f341. One-way slices E2 and A4 merged under the decision of 2026-12-04 (autopilot may merge one-way wave PRs).
+- `[2026-12-04 · NOTE · engineer → sprint-planner · plan: self-hosted-foundation · sprint: backup-update · slice: X3]` **N4's and U4's parts of the docs come from the contract, not the code.**
+  - **Files:** `updates.md`, `installed-mode.md` and `backups.md`'s restore screens.
+  - **N4's tests:** `installed-mode.md` and `updates.md` cite two `installer-setup.test.ts` tests by name. If N4 renames either, `docs-installed.test.ts` goes red.
+  - **Values in use, not yet confirmed by the human:** the NO GO after 48 h, the hourly test retry and the skipped missing file are written as they are now, in `backups.md` and `status-page.md`. Update them if the human changes them.
+  - **SECURITY.md:** the stale "Setup refuses an upgrade" gap is removed, and prettier realigned the STRIDE table. **Resolution:** pending
+- `[2026-12-04 · NOTE · engineer → sprint-planner · plan: self-hosted-foundation · sprint: backup-update · slice: U4]` **The restore screens' behavior choices:**
+  - **Results:** Restoring ignores a finished `/api/ops/restore/result` whose `at` equals the one read before the POST, so an earlier restore's result isn't taken for this one.
+  - **Slow restores:** after 20 minutes it says "taking longer than it should… ask the person who helps you" and keeps polling. The task's limit is 2 h.
+  - **Damaged backups** are hidden from "Which backup?".
+  - **Styles:** the Restore button and the Setup page's offer use `restore.module.css`. The backups and auth CSS weren't U4's.
+  - **Unproven:** the real api, task and restart path is proven only by N4's CI. **Resolution:** pending
+- `[2026-12-04 · NOTE · engineer → sprint-planner · plan: self-hosted-foundation · sprint: backup-update · slice: F1]` **F1 edited test fakes outside its owned list.**
+  - **Why:** dropping the gate's https condition makes every admin ask `GET /api/ops/wizard`. Every fake that 404'd it blocked the app, and 224 tests failed until the fakes answered `{required:false, steps:[], finishedAt:null}`.
+  - **The files:**
+    - `api/client.test.ts`
+    - `pages/ssp/kit/testing.tsx`
+    - `shell/backup-warning.test.tsx`
+    - the assessment, dashboard, evidence, poam and settings tests
+    - the forms, lock-screen and sign-in-notice tests
+    - `look/inspection.test.tsx`
+  - **The planner should list `pages/ssp/kit/testing.tsx`-style shared fakes** in any slice that changes what the Shell asks on load.
+  - **Behavior:**
+    - the database-down screen asks `/api/health` once on mount;
+    - a 409 `wizard_incomplete` now shows "One more step comes first." above every step;
+    - the Windows trust steps name "Open File - Security Warning" → Run, then the second "Security Warning" → Yes, with SmartScreen's More info → Run anyway only if it shows. **Resolution:** pending
+- `[2026-12-04 · NOTE · engineer → sprint-planner · plan: self-hosted-foundation · sprint: backup-update · slice: N4]` **N4's lock reconcile, and what follows from it:**
+  - **The lock it stages:** a restore opened with the backup password now stages the backup's own lock: the backup's installId, the restored password under the backup slot's own id and salt, and `sheet: null` (`apps/api/ops/backup/stage.ts`).
+  - **The refusal:** `installer/setup/restore.ts` refuses a staged password without its lock.
+  - **After such a restore,** backups wait for a new Recovery Sheet. The wave fix (f8d36e0) makes the Status tile say "Backups are waiting for a new Recovery Sheet". Making the sheet re-locks the old backups to it.
+  - **CI:** the new `backup-update (windows)` job builds its own Setup.exe files, versions 1, 2 and 2 failing at `rampart`. `installer-setup`'s install checks now install version 2.
+  - **"Backup started" timing:** Back up now's "Backup started" audit event is written while the backup runs, so that backup may or may not hold it.
+  - **"Too old to update"** is checked only in the script's text. **Resolution:** pending
+- `[2026-12-04 · PENDING · engineer → human · plan: self-hosted-foundation · sprint: backup-update · slice: N4]` **After a restore with only the backup password, backups stop until someone makes a new Recovery Sheet.**
+  - **Why:** the sheet's words were never typed on this computer.
+  - **What the shop sees:** the Status page says "Backups are waiting for a new Recovery Sheet", and its todo opens the sheet's page.
+  - **Value in use:** wait for a new sheet. The other choice is to keep backing up locked to the password alone, with no sheet, until one is made. **Resolution:** pending
