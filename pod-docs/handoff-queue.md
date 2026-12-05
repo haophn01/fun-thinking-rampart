@@ -232,3 +232,36 @@ Resolve inline; never delete a pending entry. Decision-worthy → a one-liner in
   - The credit footer is on signed-in pages, and About is at `/about`, not in the nav.
 
   **After the sprint, you run the move runbook** (`docs/runbook-move-to-installer.md`). No agent touches your live install. **Resolution:** pending
+
+- `[2026-12-04 · NOTE · engineer → sprint-planner · plan: self-hosted-foundation · sprint: cui-and-open · slice: C1]` **What C1 leaves for the others:**
+  - **The HKDF info string** is the contract's `rampart cui-file v1`, pinned in `secrets.test.ts`. It can't change once a file is sealed.
+  - **W1's two files** still say a CUI item never holds a file (`EvidenceForm.tsx:83`, `EvidenceItem.tsx:111`). The api's new refusal says: "This item contains CUI, and CUI files are off, so it holds no file. Record where the file lives instead, or an admin can turn CUI files on."
+  - **X1:** `pod-docs/feature-details/evidence.md` still says a CUI item holds only references.
+  - **Turning the setting off between an upload's pre-check and its transaction** is checked again in the transaction, but untested. It can leave one sealed copy in the store, as any refused upload already does.
+  - **CUI files in the S3 store** were exercised only through the FileStore interface, not against a bucket. **Resolution:** pending
+- `[2026-12-04 · PENDING · engineer → human · plan: self-hosted-foundation · sprint: cui-and-open · slice: H1]` **Before anything goes public:**
+  1. **CI's gitleaks job has never scanned the whole history.** It scans `<base>^..<head>` first-parent with no merges, so PR #102's run covered 1 commit. Run `gitleaks git --log-opts="--all"` and `gitleaks dir` over the snapshot once. H1's own `git log --all -G` sweep found no real secret, but that isn't a substitute.
+  2. **Never push this history publicly.** About 910 of 976 commits carry your personal address, and about 690 carry an AI-session trailer. The audit (`docs/public-release-audit.md`) recommends publishing the snapshot as a new repository's first commit, by a noreply address.
+  3. **`pod-docs/` stays out of the snapshot** (H1's recommendation): it names this machine's folders, your install and open security gaps. Six prose citations of `pod-docs/` would then point nowhere (audit finding 27).
+  4. **Example folders:** the window-start lines in USER-GUIDE.md's IT appendix and the SQLite runbook now use example folders under `D:\Rampart\`. Type your own if you paste them. **Resolution:** pending
+- `[2026-12-04 · NOTE · engineer → sprint-planner · plan: self-hosted-foundation · sprint: cui-and-open · slice: H1]` **`tests/repo/public-snapshot.test.ts` now runs in `pnpm verify`.**
+  - **What it fails on:** an address outside noreply, example.com, example.org and `.invalid`; a profile or project path; or a quoted `pod-docs/` path in code.
+  - **Allowances:** each needs a `scripts/public-snapshot.json` entry plus a row in the audit. 12 test files with made-up addresses are allowed now; widening the rule to `.test` and `.example` is for the publishing plan. **Resolution:** pending
+- `[2026-12-04 · PENDING · engineer → human · plan: self-hosted-foundation · sprint: cui-and-open · slice: G1]` **Review before publishing:**
+  - the 7(b) term in `LICENSE` (the contract's text, word for word);
+  - `AGPL-3.0-only` rather than "or later";
+  - `TRADEMARKS.md`, marked "DRAFT, not in force."
+
+  **Pinned sources:**
+  - the AGPL text is gnu.org's `agpl-3.0.txt` (SHA-256 `0d96a4ff…abcb0`);
+  - the DCO is developercertificate.org's (SHA-256 `f7ac75b4…fa90`). **Resolution:** pending
+- `[2026-12-04 · NOTE · engineer → sprint-planner · plan: self-hosted-foundation · sprint: cui-and-open · slice: G1]` **G1's notes for the other slices:**
+  - **For N1:** About and the term name `THIRD-PARTY-NOTICES.md` at the repo root, and the install's `licenses` folder. N1 must use those exact names.
+  - **For X1:** About is at `/about`, linked from the footer, not in the nav.
+  - **The footer's position:** on a short page it sits under the content, not at the window's bottom. Pinning it needs `Shell.module.css`. **Resolution:** pending
+- `[2026-12-04 · NOTE · engineer → sprint-planner · plan: self-hosted-foundation · sprint: cui-and-open · slice: M1]` **M1's notes:**
+  - **`export` isn't in `ENGINE_COMMANDS`.** `cli.ts` routes it before `runCli`, so it has no answer schema and isn't in the engine's usage line. A later sprint decides whether it becomes an engine command.
+  - **The duplicated `buildMigrations`** in `export.ts` was folded into `stage.ts`'s one copy by the wave 1 fix.
+  - **An export's `rampartVersion`** is the app folder's `VERSION` (0.0.0 today); `stage-restore` accepts it.
+  - **The runbook's placeholders:** it adds `$Repo` and puts the cold copy in a dated folder under `$Install`. Step 3's `$Branch` is `self-hosted-foundation` until the plan merges, then `main`.
+  - **Not rehearsed:** the `icacls` grant for `NT SERVICE\Rampart`, Setup.exe, and the browser restore (they can't run on this machine). **Resolution:** pending
