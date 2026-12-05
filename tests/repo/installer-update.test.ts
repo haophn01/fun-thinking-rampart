@@ -26,6 +26,16 @@ import {
   statusResponseSchema,
   updateResultFileSchema,
 } from '../../apps/api/src/contract/ops.ts';
+import { checkKeyFileLocked } from '../../apps/api/src/security/key-acl.ts';
+import {
+  ADMINISTRATORS,
+  aclProblems,
+  currentSid,
+  parseDacl,
+  readSddl,
+  runTool as runAclTool,
+  virtualAccountSid,
+} from '../../installer/setup/data-folder.ts';
 import { COPY_DATABASE, resultFilePath, updateFilePath } from '../../installer/setup/update.ts';
 
 const REFUSAL = 'refusing to run the update checks outside CI';
@@ -239,6 +249,37 @@ async function freshInstall(setupDir: string, name: string): Promise<void> {
   expect(setup.error).toBeUndefined();
   expect(setup.status, `${setup.log.slice(-8_000)}\n${serviceLogs()}`).toBe(0);
   await expectServing();
+}
+
+// ---------------------------------------------------------------------------------------------
+// The master key file's lock, as installer-setup.test.ts reads it after install and Repair.
+
+/**
+ * `checkKeyFileLocked`'s tools as NT SERVICE\Rampart runs them: whoami answers as that account,
+ * and icacls reads the file for real.
+ */
+const asRampart = {
+  run: (file: string, args: readonly string[]) => {
+    if (file.toLowerCase().endsWith('whoami.exe')) {
+      return { status: 0, stdout: `"nt service\\rampart","${virtualAccountSid('Rampart')}"\r\n` };
+    }
+    const ran = spawnSync(file, [...args], { shell: false, windowsHide: true, timeout: 30_000 });
+    return { status: ran.status, stdout: ran.stdout.toString('latin1'), error: ran.error };
+  },
+};
+
+/**
+ * What makes the master key file's DACL other than exactly the Rampart service's account and
+ * Administrators, each with full control on the file alone, protected, with nothing inherited,
+ * denied or granted to anyone else. Empty when it is.
+ */
+function keyAclProblems(file: string): string[] {
+  const dacl = parseDacl(readSddl(file, runAclTool), currentSid(runAclTool));
+  if (dacl === null) return [`${file} has no DACL icacls could read`];
+  return aclProblems(dacl, [
+    { sid: virtualAccountSid('Rampart'), rights: 'F', inherit: false },
+    { sid: ADMINISTRATORS, rights: 'F', inherit: false },
+  ]);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -624,4 +665,13 @@ describe('updates on a CI runner', () => {
       expect(tile.state, tile.line).not.toBe('nogo');
     },
   );
+
+  it('the key file stays locked after an update', { timeout: 600_000 }, async () => {
+    // After the update above: version 2 serving on version 1's data folder.
+    await expectServing();
+    expect(installRecord().version).toBe('2');
+    const key = win32.join(dataDir, 'key', 'rampart-secret.key');
+    expect(keyAclProblems(key)).toEqual([]);
+    expect(checkKeyFileLocked(key, asRampart)).toEqual({ ok: true });
+  });
 });
