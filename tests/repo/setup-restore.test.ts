@@ -28,6 +28,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, win32 } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -1217,10 +1218,21 @@ describe.runIf(withPackage)('the restore journal', () => {
     const installFile = join(inst.dataDir, 'config', 'install.json');
     const recorded = readFileSync(installFile, 'utf8');
     expect(recorded).toContain(`"postgres": ${String(PG_PORT)}`);
-    // J1's own Postgres port (the sprint's table), where nothing listens.
+    // A loopback port nothing listens on: one Windows just gave out and took back.
+    const nobody = await new Promise<number>((done, fail) => {
+      const server = createServer();
+      server.once('error', fail);
+      server.listen(0, '127.0.0.1', () => {
+        const address = server.address();
+        server.close(() => {
+          done(typeof address === 'object' && address !== null ? address.port : 0);
+        });
+      });
+    });
+    expect(nobody).toBeGreaterThan(0);
     writeFileSync(
       installFile,
-      recorded.replace(`"postgres": ${String(PG_PORT)}`, '"postgres": 5477'),
+      recorded.replace(`"postgres": ${String(PG_PORT)}`, `"postgres": ${String(nobody)}`),
     );
     const unreachable = await apply(inst, { start: '2026-12-03T10:20:00.000Z' });
     writeFileSync(installFile, recorded);
