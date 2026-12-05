@@ -450,18 +450,6 @@ function schemaDetail({ state, applied, expected }: SchemaLevel): string {
   }
 }
 
-/** The steps the restore task writes, in order; `starting` is its last (all data in place). */
-const JOURNAL_STEPS: ReadonlySet<unknown> = new Set([
-  'stopping',
-  'renaming',
-  'creating',
-  'restoring',
-  'files',
-  'keys',
-  'starting',
-  'rolling-back',
-]);
-
 /**
  * What the journal at `path` says: none (no file there), the last step, or a restore that isn't
  * finished. A journal that can't be read or trusted counts as unfinished: only the restore task
@@ -487,10 +475,11 @@ function journalState(
   } catch {
     return 'unfinished';
   }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return 'unfinished';
+  if (typeof parsed !== 'object' || parsed === null) return 'unfinished';
   const { schema, step } = parsed as Record<string, unknown>;
-  if (schema !== 1 || !JOURNAL_STEPS.has(step)) return 'unfinished';
-  return step === 'starting' ? 'last-step' : 'unfinished';
+  // Only the last step, `starting` (every part of the backup in place), lets the start go on:
+  // every other step, an unknown one and another schema are the restore task's to sort out.
+  return schema === 1 && step === 'starting' ? 'last-step' : 'unfinished';
 }
 
 /** The restore task's answer, with a starter that throws read as one that failed. */
