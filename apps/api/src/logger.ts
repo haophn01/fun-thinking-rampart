@@ -1,6 +1,7 @@
 import type { FastifyBaseLogger, FastifyReply, FastifyRequest } from 'fastify';
 import { pino, type DestinationStream, type LogFn, type Logger } from 'pino';
 import type { LogLevel } from './config';
+import { redactSecrets } from './security/secret-values';
 
 /**
  * Keys whose value is a credential wherever it shows up: passwords, the CSRF and session tokens,
@@ -226,7 +227,9 @@ function logMethod(this: Logger, args: Parameters<LogFn>, method: LogFn): void {
 
 /**
  * The api's pino logger: JSON lines to stdout (or `stream`), with secrets redacted and database
- * errors logged by their code, never their values. Typed as Fastify's base logger so
+ * errors logged by their code, never their values. Secrets are redacted twice over: by key path
+ * (`REDACT_PATHS`), and each finished line through the log guard (`security/secret-values.ts`),
+ * which replaces every remembered value wherever it sits. Typed as Fastify's base logger so
  * `loggerInstance` keeps the default `FastifyInstance` type.
  */
 export function createLogger(level: LogLevel, stream?: DestinationStream): FastifyBaseLogger {
@@ -234,7 +237,7 @@ export function createLogger(level: LogLevel, stream?: DestinationStream): Fasti
     level,
     redact: { paths: REDACT_PATHS, censor: '[Redacted]' },
     serializers: { req: serializeRequest, res: serializeReply, err: serializeError },
-    hooks: { logMethod },
+    hooks: { logMethod, streamWrite: redactSecrets },
   };
   return stream === undefined ? pino(options) : pino(options, stream);
 }
