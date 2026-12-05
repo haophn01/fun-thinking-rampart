@@ -77,7 +77,10 @@ export function registerEvidenceRoutes(api: FastifyInstance, deps: ApiDeps): voi
     scope.post('/api/evidence/:id/versions', async (request, reply) => {
       const { id } = itemParams.parse(request.params);
       const upload = readUpload(request);
-      const result = await addFileVersion(deps.db, deps.store, id, upload, actorOf(request, deps));
+      const result = await addFileVersion(deps.db, deps.store, id, upload, actorOf(request, deps), {
+        cuiKey: deps.keys.cuiFile,
+        log: request.log,
+      });
       return reply
         .code(result.created ? 201 : 200)
         .send(respond(evidenceItemResponseSchema, { item: result.item }));
@@ -94,7 +97,13 @@ export function registerEvidenceRoutes(api: FastifyInstance, deps: ApiDeps): voi
 
     scope.get('/api/evidence/:id/versions/:version/file', async (request, reply) => {
       const { id, version } = fileParams.parse(request.params);
-      const file = await readFileVersion(deps.db, deps.store, id, versionNumber(version));
+      const file = await readFileVersion(
+        deps.db,
+        deps.store,
+        id,
+        versionNumber(version),
+        deps.keys.cuiFile,
+      );
       return sendFile(reply, file.bytes, file.fileName);
     });
 
