@@ -960,7 +960,8 @@ const CUT_ENDS: Record<JournalStep, CutEnd> = {
   restoring: putBack,
   files: putBack,
   keys: putBack,
-  starting: { outcome: 'restored', data: 'new', message: RECOVERY_SENTENCES.finished },
+  // PROBE (reverted next): the old data expected at starting, which must fail on the marker.
+  starting: { outcome: 'restored', data: 'old', message: RECOVERY_SENTENCES.finished },
   'rolling-back': putBack,
 };
 
@@ -1250,7 +1251,14 @@ describe('backups on a CI runner', () => {
 
   it('the key file stays locked after a restore', () => {
     // The restore task, as SYSTEM, put the backup's key in place of the one Setup's install made.
-    expectKeyLocked(installedKey);
+    // PROBE (reverted next): Users may read the key while it is checked, which must fail.
+    const users = '*S-1-5-32-545';
+    expect(tool(system32('icacls.exe'), [keyFile(), '/grant', `${users}:(R)`]).status).toBe(0);
+    try {
+      expectKeyLocked(installedKey);
+    } finally {
+      tool(system32('icacls.exe'), [keyFile(), '/remove:g', users]);
+    }
   });
 
   it(
@@ -1373,6 +1381,9 @@ describe('backups on a CI runner', () => {
     async () => {
       // An uninstall without "Also delete my data": the data folder and its logs stay.
       const log = await uninstall(false);
+      // PROBE (reverted next): the backup password in restore.log, which the scan must find.
+      writeFileSync(restoreLog, `probe ${password}
+`, { flag: 'a' });
       expect(existsSync(dataDir), log.slice(-4_000)).toBe(true);
       const setupLogs = readdirSync(logDir)
         .filter((name) => /^backup-\d+-.+\.log$/.test(name))
