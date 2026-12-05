@@ -375,3 +375,24 @@ Decision:
 - The helper, ESP and SSP texts say a helper's sheet copy is access to CUI when CUI files are on: list the helper in the personnel and media controls, or keep both copies in the shop.
 
 Consequences: the wizard's "print two copies, one for your helper" has no CUI-on variant yet.
+
+## 2026-12-05 — The public release waits; a beta for the human's own PC comes first (the human)
+Context: plan self-hosted-foundation built Setup.exe, which has never run on a real PC. Research: `pod-docs/research/name-legal-ai.md`.
+Decision:
+- No public release yet. Plan `beta-install` makes Setup.exe safe for the human's own daily PC first; plan `local-ai` follows it.
+- The name stays "Rampart" for the private beta. The name check (live software uses exist; USPTO unverified), the domain, DCO or CLA, the export check, an LLC and website terms wait for the public release, with a lawyer.
+- The beta keeps bundling the VC++ runtime. Switching to Microsoft's official redistributable is a before-public item.
+
+Consequences: `pod-docs/ideas/publish-and-signing.md` stays parked and carries the legal list.
+
+## 2026-12-05 — How AI comes to Rampart (the human, for plan local-ai)
+Context: CUI may go only to a FedRAMP Moderate-equivalent service (DFARS 252.204-7012); a shop's own text may hold CUI; local models on a CPU-only PC run at about 7–9 tokens a second for 3–4B models. Research: `pod-docs/research/name-legal-ai.md`.
+Decision:
+- AI runs locally only, through Ollama on the same PC, and is off until an admin turns it on. A cloud endpoint is a later plan.
+- Rampart detects an installed Ollama and guides the human to install it; Setup never bundles Ollama or a model.
+- The model sees only the NIST requirement text and the shop's own short answers, never uploaded files.
+- The first feature is SSP narrative drafts per requirement, made as background (overnight) jobs. Each lands in a review queue as "AI draft — not reviewed", and none becomes a record until a person accepts it.
+- The plan starts by benchmarking 3–4B models on the human's PC against sample requirements, before any screen is built.
+- The look is reused unchanged.
+
+Consequences: POA&M suggestions, evidence mapping, policy drafting and assessor Q&A come later.

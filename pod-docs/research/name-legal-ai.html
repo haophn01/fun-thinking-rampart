@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Research: Rampart name, legal setup, AI</title>
+<style>
+body{font-family:Segoe UI,Arial,sans-serif;margin:0;background:#f4f5f7;color:#1c2330;line-height:1.45}
+header{background:#1c2b45;color:#fff;padding:24px 32px}
+header h1{margin:0 0 6px;font-size:24px}header p{margin:2px 0;font-size:13px;color:#c9d3e6}
+main{max-width:1100px;margin:0 auto;padding:16px 24px 48px}
+h2{margin-top:36px;border-bottom:2px solid #1c2b45;padding-bottom:4px}
+h3{margin:18px 0 6px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}
+.card{background:#fff;border-radius:8px;padding:14px;box-shadow:0 1px 3px rgba(0,0,0,.15)}
+.card h4{margin:0 0 6px}.card p{margin:4px 0;font-size:14px}
+.pill{display:inline-block;font-size:11px;padding:2px 8px;border-radius:10px;color:#fff;margin-right:4px}
+.alive{background:#2e7d32}.dormant{background:#8d6e00}.unk{background:#666}
+.bar{height:10px;background:#dde1e8;border-radius:5px;margin:6px 0}
+.bar span{display:block;height:10px;border-radius:5px;background:#c0392b}
+.bar.g span{background:#2e7d32}
+.warn{background:#fff4e0;border-left:4px solid #e08a00;padding:10px 14px;border-radius:4px;margin:10px 0;font-size:14px}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:8px}
+.opt{background:#eef2f9;border-radius:6px;padding:8px;font-size:13px}
+.q{margin-bottom:14px}
+table{border-collapse:collapse;background:#fff;width:100%;font-size:14px}td,th{border:1px solid #ccd;padding:6px 8px;text-align:left}
+a{color:#0b5cad}ul{padding-left:20px}li{margin:4px 0;font-size:14px}
+.own{font-style:italic;color:#555}
+</style></head><body>
+<header><h1>Rampart: name, public legal setup, and AI features</h1>
+<p>Generated 2026-12-05 · Standard depth · 3 researchers · 20 searches · 32 pages read</p>
+<p>Assumes AGPL-3.0, self-hosted, Windows, solo US developer, public release on hold. Not legal advice. USPTO status was not verified.</p></header>
+<main>
+
+<h2>At a glance</h2>
+<div class="grid">
+<div class="card"><h4>Name</h4><p>Four live uses of "Rampart", including a defense-security company and a software platform on .dev. .com is taken, .app costs $35,000.</p></div>
+<div class="card"><h4>Closest competitor</h4><p>CISO Assistant Community: same AGPL-3.0 license, self-hosted, RAG assistant, CMMC v2 listed. About 4.7k stars.</p></div>
+<div class="card"><h4>Biggest AI risk</h4><p>CUI sent to a non-FedRAMP AI is called a direct compliance violation by CSA. Safe default: local only.</p></div>
+<div class="card"><h4>Biggest AI limit</h4><p>CPU-only models write 3-4B prose at about 7-9 tokens/s on the test laptop. Use background jobs.</p></div>
+</div>
+
+<h2>Things already named Rampart</h2>
+<div class="grid">
+<div class="card"><h4><a href="https://rampart.dev">Rampart (Moat Crossing Systems)</a></h4><span class="pill alive">alive</span><p>JavaScript application platform, same name, .dev domain.</p><p>Closeness</p><div class="bar"><span style="width:55%"></span></div></div>
+<div class="card"><h4><a href="https://cybersectools.com/companies/rampart-communications.md">Rampart Communications</a></h4><span class="pill alive">alive</span><p>Wireless security for defense. Closest customer overlap.</p><p>Closeness</p><div class="bar"><span style="width:70%"></span></div></div>
+<div class="card"><h4><a href="https://www.cybersecurityintelligence.com/rampart-ai.html">Rampart AI</a></h4><span class="pill unk">listing only</span><p>App-security anomaly detection.</p><p>Closeness</p><div class="bar"><span style="width:50%"></span></div></div>
+<div class="card"><h4><a href="https://rampart.com">Rampart IC</a></h4><span class="pill alive">alive</span><p>Medical radiation shields. Owns rampart.com. Not software.</p><p>Closeness</p><div class="bar"><span style="width:10%"></span></div></div>
+<div class="card"><h4><a href="https://axis.apache.org/axis2/c/rampart/">Apache Rampart/C</a></h4><span class="pill dormant">dormant, 2009</span><p>WS-Security module. Unrelated.</p><p>Closeness</p><div class="bar"><span style="width:10%"></span></div></div>
+</div>
+
+<h3>Domains</h3>
+<table><tr><th>Domain</th><th>Status</th></tr>
+<tr><td>rampart.com</td><td>Taken (Rampart IC)</td></tr>
+<tr><td>rampart.dev</td><td>Taken, live site</td></tr>
+<tr><td><a href="https://rampart.app">rampart.app</a></td><td>For sale: $35,000, or $8,750 down plus $750/month for 35 months</td></tr>
+<tr><td>rampart.io</td><td>Redirects to a GoDaddy for-sale page; price not read</td></tr>
+<tr><td>getrampart.com</td><td>no evidence found (fetch failed)</td></tr></table>
+
+<h2>AI in existing CMMC/GRC tools</h2>
+<div class="grid">
+<div class="card"><h4><a href="https://github.com/intuitem/ciso-assistant-community">CISO Assistant Community</a></h4><span class="pill alive">alive</span><p>RAG assistant, MCP, local AI guide. AGPL-3.0. Self-hosted.</p><p>Closeness to Rampart</p><div class="bar g"><span style="width:90%"></span></div></div>
+<div class="card"><h4><a href="https://petronellatech.com/compliancearmor/cmmc-software/">ComplianceArmor</a></h4><p>Questionnaire and document generation; on-prem on request. Page does not say AI is used.</p><p>Closeness</p><div class="bar g"><span style="width:55%"></span></div></div>
+<div class="card"><h4><a href="https://aws.amazon.com/marketplace/pp/prodview-qn6qxamxi4y6e">SMPL-C</a></h4><p>Closed LLM drafts SSP, POA&amp;M; objective-level gap checks. $4-6k/yr. Model host unstated.</p><p>Closeness</p><div class="bar g"><span style="width:50%"></span></div></div>
+<div class="card"><h4><a href="https://secureframe.com/blog/announcing-secureframe-defense-for-cmmc.md">Secureframe Defense</a></h4><p>Generates most of the SSP from live data; provisions CUI environments. Price not listed.</p><p>Closeness</p><div class="bar g"><span style="width:45%"></span></div></div>
+<div class="card"><h4><a href="https://threathunter.ai/jaxbert">JAXBERT</a></h4><p>CMMC Q&amp;A, remediation, SSP. $30,000/yr. Browser-side encryption claimed; no region stated.</p><p>Closeness</p><div class="bar g"><span style="width:40%"></span></div></div>
+<div class="card"><h4><a href="https://vanta.com/resources/best-cmmc-compliance-management-software">Vanta Government Cloud</a></h4><p>Agentic remediation. Says FedRAMP 20x Moderate (vendor-authored page). Enterprise-leaning.</p><p>Closeness</p><div class="bar g"><span style="width:30%"></span></div></div>
+</div>
+
+<h2>CPU speed of local models (one old i5 laptop, 12 GB)</h2>
+<svg width="640" height="190" role="img" aria-label="Tokens per second by model">
+<g font-size="12" font-family="Segoe UI,Arial">
+<text x="0" y="22">Qwen 3 0.6B</text><rect x="120" y="10" width="350" height="16" fill="#2e7d32"/><text x="476" y="23">~35</text>
+<text x="0" y="52">Gemma 3 1B</text><rect x="120" y="40" width="186" height="16" fill="#2e7d32"/><text x="312" y="53">~18.6</text>
+<text x="0" y="82">Granite 4 3B</text><rect x="120" y="70" width="87" height="16" fill="#e08a00"/><text x="213" y="83">~8.5-9</text>
+<text x="0" y="112">Phi 4 Mini 3.8B</text><rect x="120" y="100" width="69" height="16" fill="#e08a00"/><text x="195" y="113">~6.9</text>
+<text x="0" y="142">Ministral 3 8B</text><rect x="120" y="130" width="32" height="16" fill="#c0392b"/><text x="158" y="143">~3.2</text>
+<text x="0" y="178" fill="#555">Author: 15-30 tok/s feels responsive; 3-5 tok/s is workable but slow. Source: itsfoss.</text></g></svg>
+
+<h2>Gaps and angles</h2>
+<ul>
+<li>No fetched evidence that an AI-drafted SSP passes a C3PAO assessment; <a href="https://www.securityinfowatch.com/cybersecurity/article/55314441/ai-and-cloud-tools-reshape-the-cmmc-compliance-journey">responsibility stays with the organization</a>.</li>
+<li>Residency usually unstated at SMPL-C, JAXBERT, Secureframe, ComplianceArmor.</li>
+<li>Price gap: $30,000/yr and $4-6k/yr SaaS versus a free self-hosted tool. "AI" alone is not a differentiator (CISO Assistant has RAG).</li>
+<li>Cloud CUI path needs FedRAMP Moderate equivalence: all 323 controls, 3PAO-assessed (<a href="https://cloudsecurityalliance.org/blog/2024/09/19/fedramp-moderate-equivalency-for-cloud-service-providers-explained">CSA</a>, <a href="https://www.crowell.com/en/insights/client-alerts/no-longer-cloudy-dod-issues-new-guidance-on-fedramp-moderate-equivalency-cloud-security-requirements">Crowell</a>). <a href="https://cloudsecurityalliance.org/blog/2026/01/23/securing-ai-in-cmmc-level-2-environments-a-strategic-guide-for-cisos-and-cloud-security-engineers">CSA 2026</a> (secondary commentary) warns AI logs and telemetry may hold CUI.</li>
+<li>Azure Government FedRAMP High post names only GPT-4o; newer models and small-shop access: no evidence found.</li>
+<li>Prompt injection has no complete fix (<a href="https://genai.owasp.org/llmrisk/llm01-prompt-injection/">OWASP LLM01</a>).</li>
+<li>Small CPU-friendly models (1-2B) are likely too weak for compliance wording; quality: no evidence found.</li>
+</ul>
+
+<h2>Legal checklist before publishing</h2>
+<div class="grid">
+<div class="card"><h4>Export control</h4><div class="warn">Angles disagree: <a href="https://www.goodwinlaw.com/en/insights/publications/2021/03/03_31-spring-cleaning-us-department-of-commerce">Goodwin</a> says the 2021 rule removed the email for standard crypto; the <a href="https://www.bis.gov/learn-support/encryption-controls/encryption-items-not-subject-to-ear">BIS page</a> still mentions it. Check the current eCFR. Assess the whole bundle.</div></div>
+<div class="card"><h4>Visual C++ runtime</h4><p><a href="https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files">Microsoft</a> limits redistribution to licensed Visual Studio users and recommends the redistributable package as a prerequisite.</p></div>
+<div class="card"><h4>DCO vs CLA</h4><p>DCO may limit later relicensing (<a href="https://bestpractices.linuxfoundation.org/ip/contribution-mechanisms-dco.html">LF</a>); a CLA may grant it (<a href="https://opensource.com/article/18/3/cla-vs-dco-whats-difference">opensource.com</a>).</p></div>
+<div class="card"><h4>Not researched or no evidence</h4><p>Warranty wording, trademark policy, website privacy and terms, LLC. See the report's Not found list.</p></div>
+</div>
+
+<h2>Best practices for AI features</h2>
+<ul>
+<li>Treat evidence files as untrusted; labeling alone does not enforce the boundary (<a href="https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html">OWASP cheat sheet</a>).</li>
+<li>Least privilege in code, not the prompt; no write tools for the model.</li>
+<li>Human approval before AI output becomes a record.</li>
+<li>Validate output with code; render as plain text; check citations.</li>
+<li>Screen documents for hidden text before the model sees them.</li>
+<li>Test with injection payloads in the file channel; log decisions without secrets.</li>
+<li>Cloud only if in-boundary, such as Azure Government's <a href="https://learn.microsoft.com/en-us/azure/ai-foundry/openai/azure-government">USGov datazone</a>.</li>
+</ul>
+
+<h2>Ideas to consider</h2>
+<ul class="own">
+<li>Keep Rampart as a private-beta working name; coin a distinctive name before going public (own idea)</li>
+<li>Local-first AI, off by default, modes Off / Local / Cloud with bring-your-own endpoint (own idea, grows from CSA and Crowell)</li>
+<li>Background drafting jobs with a review queue, plus a first-run speed test (own idea, grows from CPU speeds)</li>
+<li>Prompts hold only requirement text, objectives and structured answers; payload preview before sending (own idea)</li>
+<li>"AI draft, not reviewed" status with model and prompt version; never let AI mark a control met (own idea)</li>
+<li>CUI marking check that blocks cloud mode by default (own idea)</li>
+<li>Static plain-words help so the first beta needs no model (own idea)</li>
+<li>Injection test set in CI (grows from OWASP advice)</li>
+<li>"No guarantee of certification" disclaimer plus THIRD-PARTY-NOTICES file (own idea)</li>
+</ul>
+
+<h2>Questions for the plan</h2>
+<div class="q card"><h4>Keep Rampart or rename?</h4><p>Live software and defense uses; USPTO status unverified.</p><div class="opts"><div class="opt">A. Keep for private beta, clear before public</div><div class="opt">B. Rename now</div><div class="opt">C. Trademark attorney clearance search</div></div></div>
+<div class="q card"><h4>Which domain?</h4><p>.com and .dev taken; .app $35,000; .io unseen price.</p><div class="opts"><div class="opt">A. Coined name with fresh .com</div><div class="opt">B. Qualified form (getrampart), own conflict risk</div><div class="opt">C. No domain until public release</div></div></div>
+<div class="q card"><h4>Will AI calls ever carry CUI?</h4><p>Any CUI path needs a FedRAMP Moderate-equivalent provider.</p><div class="opts"><div class="opt">A. Local only</div><div class="opt">B. Local plus BYO FedRAMP endpoint</div><div class="opt">C. Local plus any compatible endpoint behind a CUI warning and gate</div></div></div>
+<div class="q card"><h4>Bundle Ollama and a model?</h4><p>Models are about 0.5-6 GB; runtime licensing not researched.</p><div class="opts"><div class="opt">A. Bundle</div><div class="opt">B. Detect and guide</div><div class="opt">C. Optional add-on installer</div></div></div>
+<div class="q card"><h4>Send uploaded evidence to the model?</h4><p>Main injection and CUI leak path.</p><div class="opts"><div class="opt">A. Never raw files, extracted fields only</div><div class="opt">B. Screened excerpts with preview</div><div class="opt">C. Full text in local mode only</div></div></div>
+<div class="q card"><h4>First AI features and quality bar?</h4><p>Slow CPUs; small-model quality unknown.</p><div class="opts"><div class="opt">A. Narrative drafts only</div><div class="opt">B. Drafts plus POA&amp;M suggestions</div><div class="opt">C. All, slow ones queued</div><div class="opt">Test models on real SSP examples first</div></div></div>
+<div class="q card"><h4>Grounding source?</h4><p>NIST says the PDFs are authoritative.</p><div class="opts"><div class="opt">A. Ship text already in the app</div><div class="opt">B. Import NIST supplemental CSV</div><div class="opt">C. Verify other official sources first</div></div></div>
+<div class="q card"><h4>Who controls AI settings?</h4><div class="opts"><div class="opt">A. Per-install admin toggle</div><div class="opt">B. Policy file signed by compliance owner</div><div class="opt">C. Off until a notice is accepted</div></div></div>
+<div class="q card"><h4>DCO or CLA?</h4><div class="opts"><div class="opt">A. DCO only</div><div class="opt">B. CLA</div><div class="opt">C. No outside contributions yet</div></div></div>
+<div class="q card"><h4>Does the crypto count as standard?</h4><div class="opts"><div class="opt">A. Confirm in eCFR and document</div><div class="opt">B. Export counsel</div><div class="opt">C. Send the notice anyway</div></div></div>
+<div class="q card"><h4>How to supply the VC++ runtime?</h4><div class="opts"><div class="opt">A. Bundle official redistributable, run silently</div><div class="opt">B. Link to Microsoft download</div><div class="opt">C. Static link</div></div></div>
+<div class="q card"><h4>LLC, and website terms?</h4><p>No evidence found; paying customers raise liability.</p><div class="opts"><div class="opt">A. LLC plus insurance review with a lawyer</div><div class="opt">B. Sole proprietor with disclaimers</div><div class="opt">Site: static no-tracking / basic policy / counsel-drafted</div></div></div>
+
+<h2>Not found</h2>
+<ul>
+<li>USPTO status for RAMPART marks; getrampart.com; rampart.io price.</li>
+<li>Independent proof an AI-drafted SSP passes a C3PAO assessment.</li>
+<li>Small-model quality on compliance text; Azure Government tenant access, cost and newer-model coverage.</li>
+<li>Warranty wording, trademark policy, privacy/terms, LLC advice.</li>
+<li>Unverified leads, not findings: LGPL DLL source-offer rules; faster-CPU roundup speeds; the <code>ollama run --verbose</code> tip; a DoD scoping-table note; OSCAL and 800-171A status.</li>
+</ul>
+
+<h2>Suspect pages</h2><p>None.</p>
+<h2>Sources</h2><p>The full source list with dates is in the Markdown report, name-legal-ai.md.</p>
+</main></body></html>
