@@ -1,5 +1,6 @@
 import { isIPv4, isIPv6 } from 'node:net';
 import { networkInterfaces, type NetworkInterfaceInfo } from 'node:os';
+import type { Config } from '../config';
 
 // "This computer" (sprint beta-safety, contract "This computer"): the PC Rampart is installed on.
 // Before the first admin exists, an installed Rampart makes the first admin and restores a backup
@@ -80,4 +81,12 @@ export function isThisComputer(
     }
   }
   return false;
+}
+
+/**
+ * Whether the this-computer rule turns `ip` away: only an installed Rampart has the rule, so a
+ * local or hosted one never does. Callers apply it only while no user exists.
+ */
+export function fromAnotherComputer(config: Pick<Config, 'installed'>, ip: string): boolean {
+  return config.installed && !isThisComputer(ip);
 }

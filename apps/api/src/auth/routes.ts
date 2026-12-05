@@ -6,6 +6,7 @@ import { assessment, user } from '../db/tables';
 import { recordAudit } from '../audit/record';
 import {
   ERROR_MESSAGES,
+  SETUP_ON_THIS_COMPUTER,
   sessionResponseSchema,
   setupRequestSchema,
   signInRequestSchema,
@@ -14,6 +15,7 @@ import {
 import { AppError } from '../errors';
 import { respond } from '../respond';
 import type { ApiDeps } from '../routes';
+import { fromAnotherComputer } from '../security/this-computer';
 import { getSignInNotice, getSignInNoticeText, noticeDigest } from '../settings/repository';
 import { clearSessionCookie, readSessionToken, setSessionCookie } from './cookie';
 import { assertAccountUnlocked, clearFailures, recordFailure } from './lockout';
@@ -133,6 +135,11 @@ async function setup(
   request: FastifyRequest,
   reply: FastifyReply,
 ): Promise<SessionResponse> {
+  // Before the first admin, an installed Rampart takes setup only from the PC it is on: refused
+  // before the body is read, so another computer learns nothing and nothing is written.
+  if (fromAnotherComputer(deps.config, request.ip) && (await setupRequired(deps.db))) {
+    throw new AppError('forbidden', SETUP_ON_THIS_COMPUTER);
+  }
   const body = setupRequestSchema.parse(request.body);
   const complete = () => new AppError('setup_complete', 'Setup is already complete.');
   if (!(await setupRequired(deps.db))) throw complete();
@@ -233,17 +240,19 @@ async function signOut(deps: ApiDeps, request: FastifyRequest, reply: FastifyRep
 
 /** Session status, setup, sign-in and sign-out. All public; the guard still reads the cookie. */
 export function registerAuthRoutes(app: FastifyInstance, deps: ApiDeps): void {
-  app.get('/api/session', { config: { public: true } }, async (request) =>
-    respond(sessionResponseSchema, {
-      setupRequired: await setupRequired(deps.db),
+  app.get('/api/session', { config: { public: true } }, async (request) => {
+    const required = await setupRequired(deps.db);
+    return respond(sessionResponseSchema, {
+      setupRequired: required,
       user: request.auth?.user ?? null,
       csrfToken: request.auth?.csrfToken ?? null,
       locked: request.auth?.locked ?? false,
       mustChangePassword: request.auth?.mustChangePassword ?? false,
       signInNotice: await getSignInNotice(deps.db),
       mfa: request.auth?.mfa ?? 'none',
-    }),
-  );
+      ...(required && fromAnotherComputer(deps.config, request.ip) ? { setupHere: false } : {}),
+    });
+  });
 
   app.post('/api/setup', { config: { public: true, skipCsrf: true } }, async (request, reply) => {
     const body = respond(sessionResponseSchema, await setup(deps, request, reply));

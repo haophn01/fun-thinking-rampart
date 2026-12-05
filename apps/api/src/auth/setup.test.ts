@@ -1,11 +1,22 @@
 import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { networkInterfaces, tmpdir, type NetworkInterfaceInfo } from 'node:os';
+import { join } from 'node:path';
 import { catalogKey, loadCatalog } from '@rampart/catalog';
 import { asc } from 'drizzle-orm';
-import { afterEach, describe, expect, it } from 'vitest';
+import type { LightMyRequestResponse } from 'fastify';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { assessment, auditEvent, session, user } from '../db/tables';
 import { first } from '../db';
 import { errorEnvelopeSchema, sessionResponseSchema } from '../contract';
 import { ADMIN, START, createHarness, type Harness } from '../testing/harness';
+
+// This PC's network interfaces are outside the app: a test that needs an address of its own says
+// which. The rest get the real list.
+vi.mock('node:os', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:os')>();
+  return { ...actual, networkInterfaces: vi.fn(actual.networkInterfaces) };
+});
 
 const harnesses: Harness[] = [];
 async function harness(...args: Parameters<typeof createHarness>): Promise<Harness> {
@@ -15,6 +26,164 @@ async function harness(...args: Parameters<typeof createHarness>): Promise<Harne
 }
 afterEach(async () => {
   for (const h of harnesses.splice(0)) await h.close();
+  vi.mocked(networkInterfaces).mockReset();
+});
+
+const dataDirs: string[] = [];
+afterAll(() => {
+  for (const dir of dataDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+/** An installed Rampart's env, with a data folder holding install.json as Setup writes it. */
+function installedEnv(): Record<string, string> {
+  const dir = mkdtempSync(join(tmpdir(), 'rampart-setup-'));
+  dataDirs.push(dir);
+  mkdirSync(join(dir, 'config'));
+  writeFileSync(
+    join(dir, 'config', 'install.json'),
+    JSON.stringify({ schema: 1, dataDir: dir, version: '1.0.0' }),
+  );
+  return { INSTALLED: 'true', RAMPART_DATA_DIR: dir };
+}
+
+/** Another computer on the shop's network (TEST-NET-3: never an address of this PC). */
+const ELSEWHERE = '203.0.113.7';
+/** The address this PC is given, where a test needs one of its own (TEST-NET-2). */
+const OWN = '198.51.100.20';
+const OWN_INTERFACES: NodeJS.Dict<NetworkInterfaceInfo[]> = {
+  Ethernet: [
+    {
+      address: OWN,
+      netmask: '255.255.255.0',
+      family: 'IPv4',
+      mac: '00:00:00:00:00:00',
+      internal: false,
+      cidr: `${OWN}/24`,
+    },
+  ],
+};
+
+const SETUP_HERE_ONLY = 'Make the first admin on the computer Rampart is installed on.';
+
+/** `POST /api/setup` as it arrives from `remoteAddress`, with any forwarded header. */
+function setupFrom(
+  h: Harness,
+  remoteAddress: string,
+  forwardedFor?: string,
+  body: unknown = ADMIN,
+): Promise<LightMyRequestResponse> {
+  return h.app.inject({
+    method: 'POST',
+    url: '/api/setup',
+    remoteAddress,
+    headers: forwardedFor === undefined ? {} : { 'x-forwarded-for': forwardedFor },
+    payload: body as Record<string, unknown>,
+  });
+}
+
+/** What setup left behind: users, assessments, sessions and audit events. */
+async function written(h: Harness): Promise<number[]> {
+  return [
+    (await h.db.select().from(user)).length,
+    (await h.db.select().from(assessment)).length,
+    (await h.db.select().from(session)).length,
+    (await h.db.select().from(auditEvent)).length,
+  ];
+}
+
+/** A 403 `forbidden` with the this-computer sentence, no cookie, and nothing written. */
+async function expectRefused(h: Harness, response: LightMyRequestResponse, label: string) {
+  expect(response.statusCode, `${label}: ${response.body}`).toBe(403);
+  const { error } = errorEnvelopeSchema.parse(response.json());
+  expect(error.code, label).toBe('forbidden');
+  expect(error.message, label).toBe(SETUP_HERE_ONLY);
+  expect(response.headers['set-cookie'], label).toBeUndefined();
+  expect(await written(h), label).toEqual([0, 0, 0, 0]);
+}
+
+describe('setup on this computer', () => {
+  it('before the first admin, only this computer can make one', async () => {
+    const h = await harness({ env: installedEnv() });
+    vi.mocked(networkInterfaces).mockReturnValue(OWN_INTERFACES);
+
+    // Another computer, in every form its address can take, with a good body or a bad one.
+    for (const address of [ELSEWHERE, `::ffff:${ELSEWHERE}`, '2001:db8::7', '198.51.100.21']) {
+      await expectRefused(h, await setupFrom(h, address), address);
+    }
+    await expectRefused(h, await setupFrom(h, ELSEWHERE, undefined, { email: 'x' }), 'bad body');
+    await expectRefused(
+      h,
+      await setupFrom(h, ELSEWHERE, undefined, { ...ADMIN, password: 'password1234' }),
+      'common password',
+    );
+
+    // Every loopback form, and this PC's own address, gets past the rule: a bad body is then
+    // read and refused for what it is.
+    for (const address of ['127.0.0.1', '::1', '::ffff:127.0.0.1', '127.0.0.53', OWN]) {
+      const bad = await setupFrom(h, address, undefined, { email: 'x' });
+      expect(bad.statusCode, address).toBe(400);
+      expect(errorEnvelopeSchema.parse(bad.json()).error.code, address).toBe('validation_failed');
+    }
+    expect(await written(h)).toEqual([0, 0, 0, 0]);
+
+    // This PC's own address (a browser on it, through Caddy's https address) makes the admin.
+    const own = await setupFrom(h, OWN);
+    expect(own.statusCode, own.body).toBe(201);
+    expect(sessionResponseSchema.parse(own.json()).user?.email).toBe(ADMIN.email);
+    expect(await written(h)).toEqual([1, 1, 1, 2]);
+
+    // Once the first admin exists, setup is complete for everyone, as before.
+    for (const address of [ELSEWHERE, '127.0.0.1']) {
+      const again = await setupFrom(h, address);
+      expect(again.statusCode, address).toBe(409);
+      expect(errorEnvelopeSchema.parse(again.json()).error.code).toBe('setup_complete');
+    }
+    expect(await written(h)).toEqual([1, 1, 1, 2]);
+
+    // IPv6 loopback makes the admin too.
+    const fresh = await harness({ env: installedEnv() });
+    const made = await setupFrom(fresh, '::1');
+    expect(made.statusCode, made.body).toBe(201);
+    expect(await written(fresh)).toEqual([1, 1, 1, 2]);
+  });
+
+  it('a forwarded address counts only from Caddy', async () => {
+    const h = await harness({ env: installedEnv() });
+    vi.mocked(networkInterfaces).mockReturnValue(OWN_INTERFACES);
+
+    // Another computer can't claim to be this one by sending the header itself.
+    for (const header of ['127.0.0.1', '::1', OWN, `${ELSEWHERE}, 127.0.0.1`]) {
+      await expectRefused(h, await setupFrom(h, ELSEWHERE, header), `from ${ELSEWHERE}: ${header}`);
+    }
+    // Through Caddy (the peer 127.0.0.1), the last hop it names is the one that counts.
+    for (const header of [ELSEWHERE, `127.0.0.1, ${ELSEWHERE}`, `${OWN}, ${ELSEWHERE}`]) {
+      await expectRefused(h, await setupFrom(h, '127.0.0.1', header), `through Caddy: ${header}`);
+    }
+    // A browser on this PC, through Caddy.
+    const here = await setupFrom(h, '127.0.0.1', '127.0.0.1');
+    expect(here.statusCode, here.body).toBe(201);
+
+    // Through Caddy from this PC's own address, too.
+    const fresh = await harness({ env: installedEnv() });
+    const own = await setupFrom(fresh, '127.0.0.1', OWN);
+    expect(own.statusCode, own.body).toBe(201);
+  });
+
+  it('local and hosted setup are unchanged', async () => {
+    // A source run and a hosted Rampart answer setup from any address, as before.
+    for (const env of [{}, { HOSTED: 'true' }]) {
+      for (const [address, forwardedFor] of [
+        [ELSEWHERE, undefined],
+        ['127.0.0.1', ELSEWHERE],
+        ['2001:db8::7', undefined],
+      ] as const) {
+        const h = await harness({ env });
+        const made = await setupFrom(h, address, forwardedFor);
+        expect(made.statusCode, `${JSON.stringify(env)} ${address}: ${made.body}`).toBe(201);
+        expect(await written(h)).toEqual([1, 1, 1, 2]);
+      }
+    }
+  });
 });
 
 describe('first run setup', () => {
