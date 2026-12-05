@@ -1,0 +1,65 @@
+/* The restore screens: inside the Backups page, and on the Setup page before anyone signs in. */
+
+.step {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.title {
+  font-family: var(--rp-font-display);
+  font-size: var(--rp-text-display-3);
+  font-weight: 700;
+  line-height: 1.15;
+  outline: none;
+}
+
+.body {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.words {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.words input {
+  font-family: var(--rp-font-mono);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.back {
+  justify-self: start;
+}
+
+.divider {
+  display: grid;
+  gap: 12px;
+  padding-top: 20px;
+  border-top: var(--rp-rule) solid var(--rp-ink);
+}
+
+.rowButton {
+  justify-self: start;
+}
+
+@media (min-width: 768px) {
+  .words {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 767px) {
+  .back,
+  .rowButton {
+    justify-self: stretch;
+  }
+}

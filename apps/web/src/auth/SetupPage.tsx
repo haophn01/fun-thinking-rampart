@@ -8,6 +8,8 @@ import { useRef, useState, type ChangeEvent, type SyntheticEvent } from 'react';
 import { ApiError } from '../api/client';
 import { Alert, Button, TextField } from '../look';
 import { usePageTitle } from '../pages/usePageTitle';
+import { SetupRestore, type RestoreTuning } from '../pages/restore/RestoreFlow';
+import restoreStyles from '../pages/restore/restore.module.css';
 import styles from './auth.module.css';
 import { useSession } from './session';
 
@@ -19,8 +21,9 @@ const PASSWORD_MISMATCH = "The passwords don't match.";
 
 type Field = 'email' | 'displayName' | 'password' | 'confirm';
 
-export function SetupPage() {
+export function SetupPage({ restore }: { restore?: RestoreTuning | undefined } = {}) {
   usePageTitle('Set up');
+  const [restoring, setRestoring] = useState(false);
   const session = useSession();
   const [values, setValues] = useState<Record<Field, string>>({
     email: '',
@@ -86,6 +89,24 @@ export function SetupPage() {
     },
   });
 
+  if (restoring) {
+    return (
+      <>
+        <div className={styles.intro}>
+          <p className={styles.kicker}>First run</p>
+          <h1>Restore {PRODUCT_NAME}</h1>
+          <p>Put back the backup of a Rampart that was on another computer, or an earlier one.</p>
+        </div>
+        <SetupRestore
+          {...restore}
+          onCancel={() => {
+            setRestoring(false);
+          }}
+        />
+      </>
+    );
+  }
+
   return (
     <>
       <div className={styles.intro}>
@@ -115,6 +136,16 @@ export function SetupPage() {
           </Button>
         </div>
       </form>
+      <div className={restoreStyles.divider}>
+        <p>Already use Rampart on another computer?</p>
+        <Button
+          onClick={() => {
+            setRestoring(true);
+          }}
+        >
+          Restore from a backup
+        </Button>
+      </div>
     </>
   );
 }

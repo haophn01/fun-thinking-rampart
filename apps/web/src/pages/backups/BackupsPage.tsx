@@ -14,11 +14,13 @@ import { Link, Route, Routes } from 'react-router';
 import { ApiError, apiGet, apiSend } from '../../api/client';
 import { Alert, Button } from '../../look';
 import { NotFound } from '../NotFound';
+import { RestoreFlow, type RestoreTuning } from '../restore/RestoreFlow';
 import { usePageTitle } from '../usePageTitle';
 import { CheckPage } from './CheckPage';
 import { PlaceChooser, formatBytes } from './PlaceChooser';
 import { HelperCopy, formatDate, formatWhen } from './RecoverySheet';
 import { RecoverySheetPage } from './RecoverySheetPage';
+import restoreStyles from '../restore/restore.module.css';
 import styles from './backups.module.css';
 
 const LOAD_FAILED = "Couldn't load your backups.";
@@ -83,7 +85,13 @@ function entryState(entry: BackupListEntry): { words: string; bad: boolean } {
   return { words: 'Opens with your Recovery Sheet', bad: false };
 }
 
-function BackupList({ backups }: { backups: BackupListEntry[] }) {
+function BackupList({
+  backups,
+  onRestore,
+}: {
+  backups: BackupListEntry[];
+  onRestore: (entry: BackupListEntry) => void;
+}) {
   if (backups.length === 0) return <p className={styles.muted}>No backups in this place yet.</p>;
   return (
     <ul className={styles.list} aria-label="Backups in this place" role="list">
@@ -99,6 +107,17 @@ function BackupList({ backups }: { backups: BackupListEntry[] }) {
             <span className={styles.rowState} data-tone={state.bad ? 'bad' : undefined}>
               {state.words}
             </span>
+            {entry.damaged || entry.createdAt === null ? null : (
+              <Button
+                className={restoreStyles.rowButton}
+                aria-label={`Restore the backup from ${formatWhen(entry.createdAt)}`}
+                onClick={() => {
+                  onRestore(entry);
+                }}
+              >
+                Restore
+              </Button>
+            )}
           </li>
         );
       })}
@@ -198,8 +217,9 @@ function SheetPart({
  * The Backups page (admins): where backups go and Change, the last backup and check in words,
  * Back up now, the Recovery Sheet, and the backups in the place.
  */
-export function BackupsPage() {
+export function BackupsPage({ restore }: { restore?: RestoreTuning | undefined }) {
   usePageTitle('Backups');
+  const [restoring, setRestoring] = useState<BackupListEntry | null>(null);
   const [load, setLoad] = useState<Load>({ phase: 'loading' });
   const [editing, setEditing] = useState(false);
   const [run, setRun] = useState<{ words: string; error: boolean } | null>(null);
@@ -272,6 +292,17 @@ export function BackupsPage() {
     );
   } else if (!load.backups.available) {
     body = <p className={styles.note}>{NOT_HERE}</p>;
+  } else if (restoring !== null && load.backups.place !== null) {
+    body = (
+      <RestoreFlow
+        entry={restoring}
+        place={load.backups.place.path}
+        tuning={restore}
+        onCancel={() => {
+          setRestoring(null);
+        }}
+      />
+    );
   } else {
     const { backups, sheet } = load;
     const running = backups.running === null ? null : RUNNING_WORDS[backups.running];
@@ -346,7 +377,12 @@ export function BackupsPage() {
           />
         </Section>
         <Section title="Backups in this place">
-          <BackupList backups={backups.backups} />
+          <BackupList
+            backups={backups.backups}
+            onRestore={(entry) => {
+              setRestoring(entry);
+            }}
+          />
         </Section>
       </>
     );
@@ -361,10 +397,10 @@ export function BackupsPage() {
 }
 
 /** `/backups` and its two pages: a new Recovery Sheet, and the yearly check. */
-export function BackupsRoutes() {
+export function BackupsRoutes({ restore }: { restore?: RestoreTuning | undefined } = {}) {
   return (
     <Routes>
-      <Route index element={<BackupsPage />} />
+      <Route index element={<BackupsPage restore={restore} />} />
       <Route path="recovery-sheet" element={<RecoverySheetPage />} />
       <Route path="check" element={<CheckPage />} />
       <Route path="*" element={<NotFound />} />
