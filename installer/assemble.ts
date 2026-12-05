@@ -8,6 +8,8 @@
 //   app\api\db\pg\migrations\…   app\api\node_modules\… (production only)   app\web\dist\…
 //   pgsql\bin\… (the six tools and their DLLs), pgsql\lib\…, pgsql\share\…
 //   caddy\caddy.exe   winsw\WinSW-x64.exe   licenses\<component>\…   VERSION   MANIFEST.sha256
+//   licenses\rampart\LICENSE, licenses\THIRD-PARTY-NOTICES.txt, licenses\web\<name>@<version>\…
+//     (installer/notices.ts: Rampart's licence, the third-party notices and every npm package's)
 //
 // The production node_modules are the packages the five bundles import, with everything they
 // depend on, copied from the repo's pnpm install into one plain folder tree (no links, which an
@@ -22,6 +24,7 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { STAMP, downloadName, parseComponents, type Component } from './fetch.ts';
+import { writeNotices, type NoticePackage } from './notices.ts';
 
 export const USAGE = 'usage: node installer/assemble.ts';
 /** The file that marks a folder as this script's own, so a rerun may replace it. */
@@ -431,6 +434,35 @@ function productionTree(apiRoot: string, imports: string[]): Placed {
   return root;
 }
 
+/** The packages of a placed tree, each with its real folder and where it sits under `at`. */
+function placedPackages(root: Placed, at: string): NoticePackage[] {
+  const found: NoticePackage[] = [];
+  const walk = (node: Placed, base: string): void => {
+    for (const child of node.children.values()) {
+      const dir = `${base}/node_modules/${child.name}`;
+      found.push({ name: child.name, version: child.version, dir: child.realDir, at: dir });
+      walk(child, dir);
+    }
+  };
+  walk(root, at);
+  return found;
+}
+
+/**
+ * The packages whose code `@rampart/web`'s build puts inside `app\web\dist`: its dependencies
+ * and theirs, but not the workspace packages (the repo's own code, covered by its LICENSE) and
+ * not its devDependencies.
+ */
+function webProductionTree(webRoot: string): Placed {
+  const meta = readPackage(webRoot);
+  const own = Object.entries(
+    typeof meta.dependencies === 'object' && meta.dependencies !== null ? meta.dependencies : {},
+  )
+    .filter(([, spec]) => typeof spec === 'string' && !spec.startsWith('workspace:'))
+    .map(([name]) => name);
+  return productionTree(webRoot, own);
+}
+
 async function copyTreeOf(root: Placed, to: string, stats: CopyStats): Promise<string[]> {
   const packed: string[] = [];
   const walk = async (node: Placed, at: string): Promise<void> => {
@@ -552,6 +584,12 @@ async function build(
   const packed = await copyTreeOf(tree, apiOut, stats);
   log(`app: ${String(packed.length)} production packages (${packed.join(', ')})`);
   const apiPackage = readPackage(api);
+  stats.files += await writeNotices({
+    repoRoot,
+    stage,
+    api: placedPackages(tree, 'app/api'),
+    web: placedPackages(webProductionTree(join(repoRoot, 'apps', 'web')), 'app/web'),
+  });
   const production = Object.fromEntries(
     [...tree.children.values()]
       .sort((a, b) => a.name.localeCompare(b.name))

@@ -7,6 +7,7 @@ Everything that turns the repo into a Windows `Setup.exe`. Setup installs Rampar
 | `components.json`, `COMPONENTS.md` | The pinned components (Node, Postgres, Caddy, WinSW, Inno Setup, the Visual C++ runtime), each with its SHA-256 and licence |
 | `fetch.ts`                         | Downloads the components into `.cache/` and checks each one's SHA-256                                                       |
 | `assemble.ts`                      | Builds the app folder, `out/Rampart/`, from the built repo and the verified cache                                           |
+| `notices.ts`                       | Called by `assemble.ts`: writes the app folder's `licenses/rampart/LICENSE` and `licenses/THIRD-PARTY-NOTICES.txt`          |
 | `build-setup.ts`                   | Installs Inno Setup (portable) and compiles `Setup.exe` from the app folder                                                 |
 | `inno/Rampart.iss`                 | The Inno Setup script                                                                                                       |
 | `setup/*.ts`                       | Setup's steps, each run by the installed `node.exe` (sprint installer's contract, "Setup's steps")                          |

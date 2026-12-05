@@ -518,4 +518,54 @@ describe.skipIf(!runs)('the assembled app folder', () => {
       expect(filesUnder(packageDir)).toEqual(before);
     },
   );
+
+  it("the app folder's notices cover every package it holds", { timeout: 120_000 }, () => {
+    // Rampart's own licence is the repo's, byte for byte.
+    expect(readFileSync(folder('licenses', 'rampart', 'LICENSE'))).toEqual(
+      readFileSync(join(root, 'LICENSE')),
+    );
+    const notices = readFileSync(folder('licenses', 'THIRD-PARTY-NOTICES.txt'), 'utf8');
+    expect(notices.startsWith(readFileSync(join(root, 'THIRD-PARTY-NOTICES.md'), 'utf8'))).toBe(
+      true,
+    );
+    const lines = notices.split('\n');
+
+    // Every package in app\api\node_modules (nested ones too) has a line in the notices that
+    // names it, with a licence and, for each licence file it lists, a file in the folder.
+    const modules = folder('app', 'api', 'node_modules');
+    // A package is a folder directly under a `node_modules` (or under its `@scope` folder).
+    const found = filesUnder(modules).filter((path) =>
+      /^(?:(?:.*\/)?node_modules\/)?(?:@[^/]+\/)?[^/]+\/package\.json$/.test(path),
+    );
+    let packages = 0;
+    for (const path of found) {
+      const meta = JSON.parse(readFileSync(join(modules, path), 'utf8')) as {
+        name?: string;
+        version?: string;
+      };
+      if (meta.name === undefined || meta.version === undefined) continue;
+      packages += 1;
+      const label = `${meta.name}@${meta.version}`;
+      const line = lines.find((candidate) => candidate.startsWith(`${label} | `));
+      expect(line, `${label} has no line in the notices`).toBeDefined();
+      const [, licence, where] = (line ?? '').split(' | ');
+      expect(licence ?? '', label).not.toBe('');
+      for (const file of (where ?? '').split(', ').filter((part) => part.includes('/'))) {
+        expect(
+          readFileSync(folder(...file.split('/'))).length,
+          `${label}: ${file}`,
+        ).toBeGreaterThan(0);
+      }
+    }
+    expect(packages, 'the folder holds no packages').toBeGreaterThan(20);
+
+    // The pages' packages come after, with their licence files copied beside the notices.
+    const web = lines.slice(lines.findIndex((line) => line.startsWith('## npm packages inside')));
+    expect(web.some((line) => /^react@\S+ \| /.test(line))).toBe(true);
+    for (const line of web.filter((candidate) => candidate.includes(' | licenses/web/'))) {
+      for (const file of (line.split(' | ')[2] ?? '').split(', ')) {
+        expect(readFileSync(folder(...file.split('/'))).length, file).toBeGreaterThan(0);
+      }
+    }
+  });
 });
