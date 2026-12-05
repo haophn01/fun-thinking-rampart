@@ -618,6 +618,10 @@ describe('the Caddyfile', () => {
 
     // Global options: no admin endpoint, no redirect server, no trust store change by Caddy, its
     // storage under the data folder, and the https port.
+    // HTTP/3 is off, so Caddy opens no UDP listener and sends no Alt-Svc header: TCP on the https
+    // port is its only listener.
+    expect(blockLines(blockLines(lines, '{'), 'servers {')).toEqual(['protocols h1 h2']);
+    expect(text).not.toMatch(/\bh3\b|http3|quic/i);
     for (const option of [
       'admin off',
       'auto_https disable_redirects',
@@ -723,6 +727,7 @@ function offlineHeaders(hash: string): string[] {
     `Permissions-Policy "${PERMISSIONS_POLICY}"`,
     'Cache-Control "no-store"',
     '-Server',
+    '-Via',
   ];
 }
 
@@ -740,20 +745,23 @@ describe("Caddy's own page", () => {
     };
 
     // The offline page (502, 503 and 504) gets every header the contract names, with a CSP
-    // pinned to the hash of the installed page's one style block, and no Server header.
+    // pinned to the hash of the installed page's one style block, and no Server or Via header.
     const lines = await caddyfile();
     const errors = blockLines(lines, 'handle_errors 502 503 504 {');
     expect(blockLines(errors, 'header {').sort()).toEqual(
       offlineHeaders(styleHash(STAND_IN_STYLE)).sort(),
     );
     // Every other answer is the app's, passed on unchanged: Caddy adds no CSP or other header of
-    // its own there, and takes away only its Server header.
+    // its own there, and takes away only the Server and Via headers that would name it.
     const site = blockLines(
       lines,
       'https://SHOP-PC:443, https://shop-pc.local:443, https://192.168.1.20:443 {',
     );
     const outside = site.filter((line) => !errors.includes(line));
-    expect(outside.filter((line) => /^header\b/.test(line))).toEqual(['header -Server']);
+    expect(outside.filter((line) => /^header\b/.test(line))).toEqual([
+      'header -Server',
+      'header -Via',
+    ]);
     expect(outside.join('\n')).not.toMatch(/Content-Security-Policy|Strict-Transport|nosniff/i);
 
     // The hash is the installed page's, byte for byte: Windows line endings change it.
