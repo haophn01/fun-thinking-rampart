@@ -1668,6 +1668,13 @@ describe('the Setup script', () => {
     // the way every step runs, from {tmp}: {tmp}\node\node.exe {tmp}\setup\check.ts run
     // --data-dir <the recorded data folder>, each line it prints going to Setup's log.
     const check = routine(code, 'CheckComputer');
+    // Nothing before it: the check is the first thing it does, and its only way out early is
+    // the check's own exit 0.
+    const checkCode = withoutPascalComments(check);
+    expect(checkCode).toMatch(
+      /^function CheckComputer: Boolean;\s+var\s+Lines: TArrayOfString;\s+Plain: String;\s+begin\s+Result := False;\s+Plain := '';\s+try\s+ExtractTemporaryFiles\(/,
+    );
+    expect(checkCode.match(/\bExit\b/g)).toHaveLength(1);
     expect([...check.matchAll(/ExtractTemporaryFiles\('([^']+)'\)/g)].map((m) => m[1])).toEqual(
       kept.map((entry) => {
         const source = entry.get('source') ?? '';

@@ -560,51 +560,56 @@ describe('Setup.exe beside other programs on a CI runner', () => {
         const server = await listenOn(port);
         undo.push({ what: `the listener on ${String(port)}`, run: () => close(server) });
       }
-      const temps = innoTemps();
-      const before = takeSnapshot();
+      // The runner is put back even when a check below fails, so the next scenario starts clean.
+      try {
+        const temps = innoTemps();
+        const before = takeSnapshot();
 
-      const setup = runSetup('no-room');
-      expect(setup.error).toBeUndefined();
-      // Setup stops before its welcome page, and exits 1.
-      expect(setup.status, setup.log.slice(-8_000)).toBe(1);
-      const lines = checkLines(setup.log);
-      expect(lines, setup.log.slice(-8_000)).toEqual([
-        ...TAKEN_HTTPS.map((port) => `check: skipped ${String(port)} for https: in use`),
-        expect.stringMatching(
-          /^check: (?:nothing listens on 5432|5432 has another program's listener: .+)$/,
-        ) as string,
-        'check: loopback TLS unchanged',
-        'check: changed nothing',
-      ]);
-      // In the check's words, once from the check and once in Setup's one box.
-      expect(setup.log).toContain(`rampart-setup check.ts run: ${CHECK_WORDS.noRoom}`);
-      expect(setup.log).toContain(`Details: no free https port in ${TAKEN_HTTPS.join(', ')}`);
-      expect(setup.log).toMatch(
-        new RegExp(`message box \\(OK\\):\\s*\\r?\\n\\s*${escapeRegExp(CHECK_WORDS.noRoom)}`),
-      );
-      expect(setup.log.match(/message box \(/g), setup.log.slice(-4_000)).toHaveLength(1);
-      expect(setup.log).not.toMatch(/Step: |Running ports\.ts|Starting the installation/);
+        const setup = runSetup('no-room');
+        expect(setup.error).toBeUndefined();
+        // Setup stops before its welcome page, and exits 1.
+        expect(setup.status, setup.log.slice(-8_000)).toBe(1);
+        const lines = checkLines(setup.log);
+        expect(lines, setup.log.slice(-8_000)).toEqual([
+          ...TAKEN_HTTPS.map((port) => `check: skipped ${String(port)} for https: in use`),
+          expect.stringMatching(
+            /^check: (?:nothing listens on 5432|5432 has another program's listener: .+)$/,
+          ) as string,
+          'check: loopback TLS unchanged',
+          'check: changed nothing',
+        ]);
+        // In the check's words, once from the check and once in Setup's one box.
+        expect(setup.log).toContain(`rampart-setup check.ts run: ${CHECK_WORDS.noRoom}`);
+        expect(setup.log).toContain(`Details: no free https port in ${TAKEN_HTTPS.join(', ')}`);
+        expect(setup.log).toMatch(
+          new RegExp(`message box \\(OK\\):\\s*\\r?\\n\\s*${escapeRegExp(CHECK_WORDS.noRoom)}`),
+        );
+        expect(setup.log.match(/message box \(/g), setup.log.slice(-4_000)).toHaveLength(1);
+        expect(setup.log).not.toMatch(/Step: |Running ports\.ts|Starting the installation/);
 
-      // It ran from Setup's own temp folder, which is gone, as is every one Inno made.
-      const folder = checkFolder(setup.log);
-      expect(folder, setup.log.slice(-8_000)).toMatch(/\\is-[\w-]+\.tmp$/i);
-      expect(realpathSync.native(win32.dirname(folder ?? '')).toLowerCase()).toBe(
-        realpathSync.native(tmpdir()).toLowerCase(),
-      );
-      expect(
-        await waitFor(
-          () => existsSync(folder ?? ''),
-          (left) => !left,
-          60_000,
-        ),
-      ).toBe(false);
-      expect(await waitFor(innoTemps, (now) => now.join() === temps.join(), 60_000)).toEqual(temps);
-      // Nothing changed: nothing of Rampart's, no service, rule or root, and nothing at the top
-      // of Program Files or ProgramData.
-      expect(steadyChanges(scanAgainst(before, 'no-room'))).toEqual([]);
-      expectNoRampart();
-
-      await putBack();
+        // It ran from Setup's own temp folder, which is gone, as is every one Inno made.
+        const folder = checkFolder(setup.log);
+        expect(folder, setup.log.slice(-8_000)).toMatch(/\\is-[\w-]+\.tmp$/i);
+        expect(realpathSync.native(win32.dirname(folder ?? '')).toLowerCase()).toBe(
+          realpathSync.native(tmpdir()).toLowerCase(),
+        );
+        expect(
+          await waitFor(
+            () => existsSync(folder ?? ''),
+            (left) => !left,
+            60_000,
+          ),
+        ).toBe(false);
+        expect(await waitFor(innoTemps, (now) => now.join() === temps.join(), 60_000)).toEqual(
+          temps,
+        );
+        // Nothing changed: nothing of Rampart's, no service, rule or root, and nothing at the top
+        // of Program Files or ProgramData.
+        expect(steadyChanges(scanAgainst(before, 'no-room'))).toEqual([]);
+        expectNoRampart();
+      } finally {
+        await putBack();
+      }
       for (const port of TAKEN_HTTPS) {
         expect(
           netstatListeners().filter((each) => each.port === port && each.pid === process.pid),
