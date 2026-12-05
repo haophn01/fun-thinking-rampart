@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from '@rampart/api/contract';
+import { AUTHOR_CREDIT, PRODUCT_NAME } from '@rampart/api/contract';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
@@ -254,6 +254,56 @@ describe('Shell', () => {
     await user.keyboard('{Escape}');
     expect(button).toHaveAttribute('aria-expanded', 'false');
     expect(button).toHaveFocus();
+  });
+
+  it('every page carries the credit', async () => {
+    // The shell asks nothing new: on a page that asks nothing itself, every request is one the
+    // shell made before the footer (the session, the wizard, health, the status for the backup
+    // warning, and Get help's helper).
+    const SHELL_LOAD = [
+      '/api/session',
+      '/api/ops/wizard',
+      '/api/health',
+      '/api/ops/status',
+      '/api/ops/help',
+    ];
+    const missing = await renderAt('/nope');
+    expect(screen.getByRole('contentinfo')).toBeInTheDocument();
+    // Let every effect the first paint started send its request.
+    await new Promise((done) => setTimeout(done, 50));
+    const asked = new Set(
+      vi
+        .mocked(fetch)
+        .mock.calls.map(([input]) =>
+          typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url,
+        ),
+    );
+    expect(asked).toContain('/api/session');
+    expect([...asked].filter((path) => !SHELL_LOAD.includes(path))).toEqual([]);
+    missing.unmount();
+
+    // Every tab, a page under one, the pages that aren't tabs, About and a missing page.
+    const paths = [
+      ...TABS.map(([, path]) => path),
+      '/backups/check',
+      '/trust',
+      '/account/password',
+      '/about',
+      '/nope/deeper',
+    ];
+    for (const path of paths) {
+      const { unmount } = await renderAt(path);
+      const footer = screen.getByRole('contentinfo');
+      // The credit as plain text, in full, that assistive tech reads too.
+      const credit = within(footer).getByText(AUTHOR_CREDIT);
+      expect(credit.textContent, path).toBe(AUTHOR_CREDIT);
+      expect(credit.closest('[aria-hidden="true"]'), path).toBeNull();
+      expect(within(footer).getByRole('link', { name: 'About' }), path).toHaveAttribute(
+        'href',
+        '/about',
+      );
+      unmount();
+    }
   });
 
   it('Escape with the menu closed leaves focus alone', async () => {
