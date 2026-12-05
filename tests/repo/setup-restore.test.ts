@@ -911,7 +911,19 @@ describe.runIf(withPackage)("restore.ts apply on the folder's Postgres", () => {
     // A restore cut short with the new data in place, whose recovery can't put the old data back.
     const cut = stage(inst, ['backup-1', 'backup-2'], ['live-1']);
     expect((await apply(inst, { checkpoint: cutAt('files') })).cut).toBe(true);
+    const journal = readFileSync(journalFile(inst), 'utf8');
     expectNotPutBack('cut short', await apply(inst, { tool: renameFails }), cut, true);
+
+    // Cut after that result.json was written, before its journal went: the next run sees the run
+    // ended, and only deletes the journal. It puts nothing back a second time.
+    const ended = result(inst);
+    writeFileSync(journalFile(inst), journal);
+    const after = await apply(inst, { start: '2026-12-03T10:15:00.000Z' });
+    expect(after.code).toBe(1);
+    expect(after.events).toEqual([]);
+    expect(after.steps).toEqual([]);
+    expect(existsSync(journalFile(inst))).toBe(false);
+    expect(result(inst)).toEqual(ended);
   });
 
   it('the staged dump never runs as the superuser', SPAWNED, async () => {
