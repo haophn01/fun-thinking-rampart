@@ -339,7 +339,7 @@ describe('the engine CLI', () => {
     // Setup's files: install.json and the backup role's password, which `run` signs in with.
     writeFileSync(
       join(dataDir, 'config', 'install.json'),
-      JSON.stringify({ schema: 1, dataDir, version: '1.0.0', ports: { postgres: 3251 } }),
+      JSON.stringify({ schema: 1, dataDir, version: '1.0.0', ports: { postgres: 3249 } }),
     );
     writeFileSync(join(dataDir, 'key', 'backup-database-password'), `${DB_PASSWORD}\r\n`);
     const lock = await newBackupLock(
