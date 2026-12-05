@@ -506,8 +506,8 @@ describe('ports', () => {
       },
       { file: `${SYSTEM32}netstat.exe`, args: ['-a', '-n', '-o'] },
     ]);
-    // https is checked on every address, the app and Postgres on loopback.
-    expect(free.binds).toEqual(['0.0.0.0:443', '127.0.0.1:41080', '127.0.0.1:41180']);
+    // Each kind is checked on loopback only, https too.
+    expect(free.binds).toEqual(['127.0.0.1:443', '127.0.0.1:41080', '127.0.0.1:41180']);
 
     // https goes 443 → 8443 → 9443 → 10443: 443 has a listener, 8443 is reserved, and 9443 won't
     // bind. A reserved range, a listener on IPv6 and one on IPv4 move the app and Postgres too.
@@ -563,6 +563,38 @@ describe('ports', () => {
       await new Promise((done) => taken.close(done));
     }
     expect(await canBind('127.0.0.1', 3232)).toBe(true);
+  });
+
+  it('ports pick listens only on this computer while it picks', async () => {
+    // A listen on every address could make Windows ask to let node.exe through its firewall, and
+    // "Allow" would add a rule that outlives Rampart: every candidate, https's too, is checked on
+    // 127.0.0.1. Every https candidate but the last refuses, so each one is tried.
+    const binds: string[] = [];
+    const tools = fakeTools((call) =>
+      call.file === `${SYSTEM32}netsh.exe`
+        ? { stdout: excludedRanges([41080, 41098]) }
+        : { stdout: listeners('[::]:41180', '0.0.0.0:41181') },
+    );
+    const io = capture();
+    const code = await runPorts(['pick', '--data-dir', dataDir], {
+      io,
+      run: tools.run,
+      env: WINDOWS_ENV,
+      canBind: (host, port) => {
+        binds.push(`${host}:${String(port)}`);
+        return Promise.resolve(port !== 443 && port !== 8443 && port !== 9443);
+      },
+    });
+    expect(code, io.stderr.join('\n')).toBe(0);
+    expect(readInstall().ports).toEqual({ https: 10443, app: 41099, postgres: 41182 });
+    expect(binds).toEqual([
+      '127.0.0.1:443',
+      '127.0.0.1:8443',
+      '127.0.0.1:9443',
+      '127.0.0.1:10443',
+      '127.0.0.1:41099',
+      '127.0.0.1:41182',
+    ]);
   });
 });
 
