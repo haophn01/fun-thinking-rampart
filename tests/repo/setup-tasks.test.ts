@@ -7,13 +7,37 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join, win32 } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { RunTool, ToolResult } from '../../installer/setup/data-folder.ts';
-import { TASK_NAME, rampartSid, runTasks, taskSddl, taskXml } from '../../installer/setup/tasks.ts';
+import { bannedWordsIn } from '../../apps/api/src/contract/ops.ts';
+import {
+  SERVICES,
+  virtualAccountSid,
+  type RunTool,
+  type ToolResult,
+} from '../../installer/setup/data-folder.ts';
+import {
+  FOLDER_SCRIPT,
+  TASK_FOLDER,
+  TASK_NAME,
+  accountScript,
+  rampartSid,
+  runTasks,
+  taskSddl,
+  taskXml,
+  type TasksDeps,
+} from '../../installer/setup/tasks.ts';
 
 const RAMPART_SID = 'S-1-5-80-1434577199-3492376752-224043170-21764410-2736751054';
 const STAND_IN_SID = 'S-1-5-80-1-2-3-4-5';
 const systemRoot = process.env.SystemRoot ?? 'C:\\Windows';
 const SCHTASKS = win32.join(systemRoot, 'System32', 'schtasks.exe');
+const POWERSHELL = win32.join(
+  systemRoot,
+  'System32',
+  'WindowsPowerShell',
+  'v1.0',
+  'powershell.exe',
+);
+const SC = win32.join(systemRoot, 'System32', 'sc.exe');
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -45,16 +69,27 @@ interface Call {
   xml: Buffer | null;
 }
 
-/** A schtasks that answers `answer` for each call and records it. */
-function fakeSchtasks(answer: (args: readonly string[]) => ToolResult) {
+/**
+ * The tools tasks.ts runs (schtasks, and PowerShell for the task folder), each answering
+ * `answer` and recorded. PowerShell gets the folder's own answer, `deleted`, unless `answer`
+ * gives one for it.
+ */
+function fakeSchtasks(answer: (args: readonly string[], file: string) => ToolResult | undefined) {
   const calls: Call[] = [];
   const run: RunTool = (file, args) => {
     const at = args.indexOf('/xml');
     const path = at === -1 ? undefined : args[at + 1];
     calls.push({ file, args: [...args], xml: path === undefined ? null : readFileSync(path) });
-    return answer(args);
+    return answer(args, file) ?? (file === POWERSHELL ? ok('deleted\r\n') : ok());
   };
   return { calls, run };
+}
+
+/** The script a PowerShell call ran, from its -EncodedCommand. */
+function scriptOf(args: readonly string[]): string {
+  expect(args.slice(0, 3)).toEqual(['-NoProfile', '-NonInteractive', '-EncodedCommand']);
+  expect(args).toHaveLength(4);
+  return Buffer.from(args[3] ?? '', 'base64').toString('utf16le');
 }
 
 const ok = (stdout = ''): ToolResult => ({ status: 0, stdout, stderr: '' });
@@ -144,21 +179,224 @@ describe.runIf(process.platform === 'win32')('tasks.ts', () => {
     // The lookup Setup uses gives NT SERVICE\Rampart's own SID (what `sc.exe showsid` prints).
     expect(rampartSid()).toBe(RAMPART_SID);
 
-    // unregister deletes it by name; a task that isn't there is fine.
-    const removed = fakeSchtasks(() => ok());
+    // unregister deletes it by name, then its folder; a task that isn't there is fine.
+    const removed = fakeSchtasks(() => undefined);
     expect(
       await runTasks(['unregister'], { run: removed.run, rampartSid: () => RAMPART_SID, ...io() }),
     ).toBe(0);
-    expect(removed.calls.map(({ file, args }) => [file, ...args])).toEqual([
+    expect(removed.calls.map(({ file, args }) => [file, ...args]).slice(0, 1)).toEqual([
       [SCHTASKS, '/delete', '/tn', TASK_NAME, '/f'],
     ]);
-    const gone = fakeSchtasks(missing);
+    expect(removed.calls.map(({ file }) => file)).toEqual([SCHTASKS, POWERSHELL]);
+    const gone = fakeSchtasks((args, file) => (file === SCHTASKS ? missing() : undefined));
     const goneIo = io();
     expect(
       await runTasks(['unregister'], { run: gone.run, rampartSid: () => RAMPART_SID, ...goneIo }),
     ).toBe(0);
-    expect(gone.calls.map(({ args }) => args[0])).toEqual(['/delete', '/query']);
+    expect(gone.calls.filter(({ file }) => file === SCHTASKS).map(({ args }) => args[0])).toEqual([
+      '/delete',
+      '/query',
+    ]);
     expect(goneIo.lines.join('\n')).toMatch(/wasn't there/);
+  });
+
+  it('unregister removes the task folder too, only when nothing else is in it', async () => {
+    const attempt = async (folder: ToolResult, task: ToolResult = ok(), query = missing()) => {
+      const tools = fakeSchtasks((args, file) =>
+        file === POWERSHELL ? folder : args[0] === '/delete' ? task : query,
+      );
+      const out = io();
+      const code = await runTasks(['unregister'], {
+        run: tools.run,
+        rampartSid: () => RAMPART_SID,
+        ...out,
+      });
+      return { code, calls: tools.calls, text: out.lines.join('\n') };
+    };
+
+    // The task goes first, then its folder, by its one exact name, from System32's PowerShell.
+    const done = await attempt(ok('deleted\r\n'));
+    expect(done.code, done.text).toBe(0);
+    expect(done.calls.map(({ file }) => file)).toEqual([SCHTASKS, POWERSHELL]);
+    expect(TASK_FOLDER).toBe('\\Rampart');
+    expect(TASK_NAME.startsWith(`${TASK_FOLDER}\\`)).toBe(true);
+    const script = scriptOf(done.calls[1]?.args ?? []);
+    expect(script).toBe(FOLDER_SCRIPT);
+    // It reads the folder by its exact path, deletes it from the root folder by its exact name,
+    // and only once it holds no task (hidden ones too) and no folder.
+    expect(script).toContain("$scheduler.GetFolder('\\Rampart')");
+    expect(script).toContain("$scheduler.GetFolder('\\').DeleteFolder('Rampart', 0)");
+    expect(script.match(/DeleteFolder\(/g)).toHaveLength(1);
+    expect(script).toMatch(
+      /if \(\$folder\.GetTasks\(1\)\.Count -gt 0 -or \$folder\.GetFolders\(0\)\.Count -gt 0\) \{ 'kept'; exit 0 \}[^]*DeleteFolder/,
+    );
+    expect(script).not.toMatch(/[*?]|-like|-match|Remove-Item|DeleteTask|RegisterTask/i);
+    expect(done.text).toMatch(/removed the task folder \\Rampart/);
+
+    // A folder with someone else's task in it stays, and that is no failure.
+    const kept = await attempt(ok('kept\r\n'));
+    expect(kept.code, kept.text).toBe(0);
+    expect(kept.text).toMatch(/kept the task folder \\Rampart/);
+    // No folder (an earlier uninstall's, or a PC Rampart never set it up on) is done.
+    const absent = await attempt(ok('absent\r\n'));
+    expect(absent.code, absent.text).toBe(0);
+    expect(absent.text).toMatch(/task folder \\Rampart wasn't there/);
+    // A task that wasn't there still has its folder removed: an older uninstall left it.
+    const noTask = await attempt(ok('deleted\r\n'), missing());
+    expect(noTask.code, noTask.text).toBe(0);
+    expect(noTask.calls.map(({ file }) => file)).toEqual([SCHTASKS, SCHTASKS, POWERSHELL]);
+
+    // PowerShell failing, or answering anything else, is a failure in plain words.
+    for (const answer of [
+      { status: 1, stdout: '', stderr: 'Access is denied.' },
+      ok(''),
+      ok('removed?\r\n'),
+      { status: null, stdout: '', stderr: '', error: new Error('spawnSync ETIMEDOUT') },
+    ]) {
+      const failed = await attempt(answer);
+      expect(failed.code, JSON.stringify(answer)).toBe(1);
+      expect(failed.text).toMatch(
+        /^rampart-setup tasks\.ts unregister: Setup couldn't remove all/m,
+      );
+      expect(failed.text).toMatch(/Details: /);
+    }
+
+    // A task that stays is never followed by its folder.
+    const stuck = await attempt(
+      ok('deleted\r\n'),
+      { status: 1, stdout: '', stderr: 'ERROR: Access is denied.' },
+      ok(),
+    );
+    expect(stuck.code).toBe(1);
+    expect(stuck.calls.map(({ file }) => file)).not.toContain(POWERSHELL);
+  });
+
+  it('forget-accounts removes what Windows kept for each service account, by its SID alone', async () => {
+    /** The tools forget-accounts runs, answering by program; every call recorded. */
+    const attempt = async (
+      answer: (file: string, args: readonly string[], script: string) => ToolResult | undefined,
+      argv: string[] = ['forget-accounts'],
+    ) => {
+      const calls: { file: string; args: readonly string[]; script: string }[] = [];
+      const naps: number[] = [];
+      const out = io();
+      const deps: TasksDeps = {
+        run: (file, args) => {
+          const script = file === POWERSHELL ? scriptOf(args) : '';
+          calls.push({ file, args: [...args], script });
+          return (
+            answer(file, args, script) ??
+            (file === SC
+              ? { status: 1060, stdout: '', stderr: 'The specified service does not exist.' }
+              : ok('source removed\r\nprofile removed C:\\Windows\\ServiceProfiles\\X\r\n'))
+          );
+        },
+        rampartSid: () => RAMPART_SID,
+        sleep: (ms) => naps.push(ms),
+        ...out,
+      };
+      const code = await runTasks(argv, deps);
+      return { code, calls, naps, text: out.lines.join('\n') };
+    };
+
+    // Each of the three accounts: its service is gone, then one script, for its own SID and its
+    // own event source, each by its exact name.
+    const done = await attempt(() => undefined);
+    expect(done.code, done.text).toBe(0);
+    expect(done.calls.map(({ file, args }) => [file, ...(file === SC ? args : [])])).toEqual(
+      SERVICES.flatMap((id) => [[SC, 'query', id], [POWERSHELL]]),
+    );
+    const scripts = done.calls
+      .filter(({ file }) => file === POWERSHELL)
+      .map(({ script }) => script);
+    for (const [index, id] of SERVICES.entries()) {
+      const script = scripts[index] ?? '';
+      const sid = virtualAccountSid(id);
+      expect(script).toBe(accountScript(id));
+      // The profile Windows made, found by its SID alone, with an equals: never a pattern.
+      expect(script).toContain(
+        `Get-CimInstance -ClassName Win32_UserProfile -Filter "SID = '${sid}'"`,
+      );
+      expect(script.match(/S-1-5-80(?:-\d+){5}/g)).toEqual([sid]);
+      // The event source, by its exact key, never with what is under it.
+      expect(script).toContain(
+        `$source = 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\EventLog\\Application\\${id}'`,
+      );
+      expect(script).toContain('Remove-Item -LiteralPath $source');
+      expect(script).not.toMatch(/[*?%]|-Recurse|-Force|-like|-match|LIKE|DelTree|rmdir/i);
+      // A loaded profile is never removed: the script says so and stops first.
+      expect(script).toMatch(
+        /if \(\$found\[0\]\.Loaded\) \{ 'profile loaded'; exit 0 \}[^]*Remove-CimInstance -InputObject \$found\[0\]/,
+      );
+    }
+    expect(done.text).toMatch(/NT SERVICE\\RampartCaddy/);
+    expect(done.naps).toEqual([]);
+
+    // A service that is still there keeps everything of its account; the others go on.
+    const still = await attempt((file, args) =>
+      file === SC && args[1] === 'RampartPostgres'
+        ? ok('SERVICE_NAME: RampartPostgres\r\n        STATE              : 4  RUNNING\r\n')
+        : undefined,
+    );
+    expect(still.code).toBe(1);
+    expect(still.calls.filter(({ file }) => file === POWERSHELL)).toHaveLength(2);
+    expect(
+      still.calls.some(({ script }) => script.includes(virtualAccountSid('RampartPostgres'))),
+    ).toBe(false);
+    expect(still.text).toMatch(
+      /^rampart-setup tasks\.ts forget-accounts: Setup couldn't remove all/m,
+    );
+    expect(still.text).toMatch(/Details: .*RampartPostgres/);
+    // sc failing any other way is no proof the service is gone: its account is left alone too.
+    const unsure = await attempt((file) =>
+      file === SC ? { status: 5, stdout: '', stderr: 'Access is denied.' } : undefined,
+    );
+    expect(unsure.code).toBe(1);
+    expect(unsure.calls.filter(({ file }) => file === POWERSHELL)).toEqual([]);
+
+    // A profile Windows still has loaded is asked again, a second apart, then given up on.
+    let asked = 0;
+    const later = await attempt((file, _args, script) => {
+      if (file !== POWERSHELL || !script.includes(virtualAccountSid('Rampart'))) return undefined;
+      asked += 1;
+      return asked < 3 ? ok('source absent\r\nprofile loaded\r\n') : undefined;
+    });
+    expect(later.code, later.text).toBe(0);
+    expect(later.naps).toEqual([1_000, 1_000]);
+    const stuck = await attempt((file, _args, script) =>
+      file === POWERSHELL && script.includes(virtualAccountSid('RampartCaddy'))
+        ? ok('source absent\r\nprofile loaded\r\n')
+        : undefined,
+    );
+    expect(stuck.code).toBe(1);
+    expect(stuck.naps).toHaveLength(29);
+    expect(stuck.text).toMatch(/Details: .*RampartCaddy.*still in use/);
+
+    // Nothing to remove is done; PowerShell failing or saying something else is a failure.
+    const nothing = await attempt((file) =>
+      file === POWERSHELL ? ok('source absent\r\nprofile absent\r\n') : undefined,
+    );
+    expect(nothing.code, nothing.text).toBe(0);
+    expect(nothing.text).toMatch(/nothing was left/);
+    for (const answer of [
+      { status: 1, stdout: 'source removed\r\n', stderr: 'Remove-CimInstance: Access denied' },
+      ok('source removed\r\n'),
+      ok('profile removed C:\\x\r\n'),
+    ]) {
+      const failed = await attempt((file) => (file === POWERSHELL ? answer : undefined));
+      expect(failed.code, JSON.stringify(answer)).toBe(1);
+    }
+    // It takes no arguments.
+    const extra = await attempt(() => undefined, ['forget-accounts', '--data-dir', 'C:\\x']);
+    expect(extra.code).toBe(1);
+    expect(extra.calls).toEqual([]);
+
+    // The words the shop sees are plain.
+    const words = /^rampart-setup tasks\.ts forget-accounts: (Setup .*)$/m.exec(still.text)?.[1];
+    expect(words).toMatch(/^Setup couldn't remove all of Rampart/);
+    expect(bannedWordsIn(words ?? '')).toEqual([]);
+    // Only Rampart's own three accounts have a script at all.
+    expect(() => accountScript('Rampart2' as never)).toThrow();
   });
 
   it('a task that stays after unregister, or a refused create, fails in plain words', async () => {
