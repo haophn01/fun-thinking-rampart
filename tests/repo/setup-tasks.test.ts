@@ -317,7 +317,24 @@ describe.runIf(process.platform === 'win32')('tasks.ts', () => {
       expect(script).toContain(
         `Get-CimInstance -ClassName Win32_UserProfile -Filter "SID = '${sid}'"`,
       );
-      expect(script.match(/S-1-5-80(?:-\d+){5}/g)).toEqual([sid]);
+      expect(new Set(script.match(/S-1-5-80(?:-\d+){5}/g))).toEqual(new Set([sid]));
+      // Windows keeps a removed service's profile loaded: the script asks System32's reg.exe to
+      // let go of that SID's two hives, by their exact names, which Windows refuses while
+      // anything has them open, then looks again.
+      const reg = win32.join(systemRoot, 'System32', 'reg.exe');
+      expect(script).toContain(
+        [
+          'if ($found.Count -gt 0 -and $found[0].Loaded) {',
+          "  $ErrorActionPreference = 'Continue'",
+          `  foreach ($hive in @('HKU\\${sid}_Classes', 'HKU\\${sid}')) {`,
+          `    $said = & '${reg}' unload $hive 2>&1`,
+        ].join('\r\n'),
+      );
+      expect(script).toContain(
+        `  $ErrorActionPreference = 'Stop'\r\n  $found = @(Get-CimInstance -ClassName Win32_UserProfile -Filter "SID = '${sid}'")\r\n}`,
+      );
+      expect(script.match(/ unload \$/g)).toHaveLength(1);
+      expect(script.match(/HKU\\/g)).toHaveLength(2);
       // The event source, by its exact key, never with what is under it.
       expect(script).toContain(
         `$source = 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\EventLog\\Application\\${id}'`,
@@ -365,12 +382,13 @@ describe.runIf(process.platform === 'win32')('tasks.ts', () => {
     expect(later.naps).toEqual([1_000, 1_000]);
     const stuck = await attempt((file, _args, script) =>
       file === POWERSHELL && script.includes(virtualAccountSid('RampartCaddy'))
-        ? ok('source absent\r\nprofile loaded\r\n')
+        ? { status: 0, stdout: 'source absent\r\nprofile loaded\r\n', stderr: 'held by pid 4' }
         : undefined,
     );
     expect(stuck.code).toBe(1);
     expect(stuck.naps).toHaveLength(29);
-    expect(stuck.text).toMatch(/Details: .*RampartCaddy.*still in use/);
+    // The log says what PowerShell said last, so an IT helper can see why.
+    expect(stuck.text).toMatch(/Details: .*RampartCaddy.*still in use.*held by pid 4/);
 
     // Nothing to remove is done; PowerShell failing or saying something else is a failure.
     const nothing = await attempt((file) =>

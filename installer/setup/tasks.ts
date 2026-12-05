@@ -173,19 +173,37 @@ export const EVENT_SOURCES = 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\EventL
 /**
  * For one of Rampart's services, gone: its Application event source, then its account's profile,
  * found by the SID derived from its name. Prints `source removed|absent`, then
- * `profile removed <folder>|absent|loaded`. A profile Windows has loaded is left as it is.
+ * `profile removed <folder>|absent|loaded`.
+ *
+ * Windows keeps a service account's profile loaded after the service is gone. The script asks
+ * reg.exe to unload that SID's two hives (HKU\<SID> and HKU\<SID>_Classes), by their exact
+ * names; Windows refuses while anything still has one open, and then the profile stays loaded
+ * and is left as it is.
  */
 export function accountScript(service: Service): string {
   if (!(SERVICES as readonly string[]).includes(service)) {
     throw new Error(`${service} is not one of Rampart's services`);
   }
   const sid = virtualAccountSid(service);
+  const reg = systemTool('reg.exe');
+  if (reg.includes("'")) throw new Error(`${reg} can't be quoted`);
+  const lookup = `@(Get-CimInstance -ClassName Win32_UserProfile -Filter "SID = '${sid}'")`;
   return [
     "$ErrorActionPreference = 'Stop'",
     "$ProgressPreference = 'SilentlyContinue'",
     `$source = '${EVENT_SOURCES}\\${service}'`,
     "if (Test-Path -LiteralPath $source) { Remove-Item -LiteralPath $source; 'source removed' } else { 'source absent' }",
-    `$found = @(Get-CimInstance -ClassName Win32_UserProfile -Filter "SID = '${sid}'")`,
+    `$found = ${lookup}`,
+    'if ($found.Count -gt 0 -and $found[0].Loaded) {',
+    // reg.exe's refusal on stderr is an answer, not an error to stop on; it goes to the log.
+    "  $ErrorActionPreference = 'Continue'",
+    `  foreach ($hive in @('HKU\\${sid}_Classes', 'HKU\\${sid}')) {`,
+    `    $said = & '${reg}' unload $hive 2>&1`,
+    "    [Console]::Error.WriteLine(('reg unload {0}: exit {1} {2}' -f $hive, $LASTEXITCODE, (@($said) -join ' ')))",
+    '  }',
+    "  $ErrorActionPreference = 'Stop'",
+    `  $found = ${lookup}`,
+    '}',
     "if ($found.Count -eq 0) { 'profile absent'; exit 0 }",
     "if ($found[0].Loaded) { 'profile loaded'; exit 0 }",
     '$folder = [string]$found[0].LocalPath',
@@ -387,7 +405,7 @@ function forgetAccount(service: Service, deps: TasksDeps): string | null {
       return null;
     }
     if (tries >= PROFILE_TRIES) {
-      return `${account}: its profile is still in use after ${String(PROFILE_TRIES)} tries`;
+      return `${account}: its profile is still in use after ${String(PROFILE_TRIES)} tries (${toolFailure('powershell', result)})`;
     }
     sleep(1_000);
   }
