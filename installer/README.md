@@ -78,14 +78,20 @@ The `package` job in `.github/workflows/pod-ci.yml` runs on `windows-latest`, wi
 2. Run `fetch.ts`, then `assemble.ts`.
 3. Run `tests/repo/installer-folder.test.ts` and every `tests/repo/setup-*.test.ts` on the folder.
 4. Install Inno Setup, and build Setup.exe at versions 1 and 2, and version 2's two fail-at builds (`health` and `acl`).
-5. Run `tests/repo/installer-setup.test.ts` with `RAMPART_SETUP_DIR`. On the runner it installs version 2: it fails a first install and retries it, fails a Repair, checks the services, the restore task, HTTPS, the firewall rule, the trusted root, the listeners, `install.json` and the ACLs, kills the database and Rampart's node process, repairs over a running install (twice, once with the app's password file deleted), refuses version 1 over it, and uninstalls and reinstalls.
-6. Upload the release Setup.exe files and their `.sha256`, kept for 7 days.
+5. Run `tests/repo/installer-setup.test.ts` with `RAMPART_SETUP_DIR`. On the runner it installs version 2: it fails a first install and retries it, fails a Repair, checks the services, the restore task, HTTPS, the trusted root, `install.json` and the ACLs, kills the database and Rampart's node process, repairs over a running install (twice, once with the app's password file deleted), refuses version 1 over it, and uninstalls and reinstalls. The network edge is read back too:
+   - only Caddy's HTTPS port listens beyond this computer (every socket of the program folder's processes, TCP and UDP, IPv4 and IPv6), no process has UDP on that port, and nothing of Rampart's listens on port 80, with port 80 compared against a baseline taken before any install;
+   - Postgres takes logins from this computer only (`listen_addresses` and the loaded `pg_hba.conf`);
+   - the firewall rule is read back: one rule, TCP on the HTTPS port for `caddy.exe`, private networks and the local subnet only;
+   - pages answer only over HTTPS, and the offline page carries the headers;
+   - the key file stays locked after install and after Repair, and the key itself is unchanged by Repair.
+6. Run the browser step, `tests/installed/wizard.spec.ts`, in Chromium on a fresh install of version 1 (the wizard to the status page, then every page carries the headers with no CSP errors), then `tests/repo/installer-https.test.ts`.
+7. Upload the release Setup.exe files and their `.sha256`, kept for 7 days, and the browser's screenshots and traces (`installed-screens`), kept for 7 days.
 
 The `backup-update` job runs beside it on its own `windows-latest` runner, within 60 minutes. It builds the app folder and Setup.exe the same way, at versions 1 and 2 and version 2 failing at `rampart` (after migrate), then:
 
-1. `tests/repo/installer-update.test.ts`: version 1 with its backups set up through the api; a failed update to 2 put back (exit 5, the same rows and audit chain); an update stopped after `prepare` put back by the next Setup; then a good update that backs up first and keeps `Rampart-previous`.
-2. `tests/repo/installer-backup.test.ts`: a fresh version 1, the wizard's backup steps through the api with the place `D:\rampart-backups`, a first backup with no plain text in it, a new Recovery Sheet the old words no longer open, the restore test, then uninstall with "Also delete my data" and a restore onto a fresh install by the restore task, once with the sheet's words and once with the backup password.
-3. Upload each Setup's and uninstall's log, kept for 7 days.
+1. `tests/repo/installer-update.test.ts`: version 1 with its backups set up through the api; a failed update to 2 put back (exit 5, the same rows and audit chain); an update stopped after `prepare` put back by the next Setup; then a good update that backs up first and keeps `Rampart-previous`, after which the key file is still locked.
+2. `tests/repo/installer-backup.test.ts`: a fresh version 1, the wizard's backup steps through the api with the place `D:\rampart-backups`, a first backup with no plain text in it, a new Recovery Sheet the old words no longer open, the restore test, then uninstall with "Also delete my data" and a restore onto a fresh install by the restore task, once with the sheet's words and once with the backup password. The key file is still locked after the restore. A restore cut short at each step of its journal, as a power cut leaves it, comes back as the old data or the new. Last, a scan of the logs: none holds a password, the key, a Recovery Sheet word or a session token.
+3. Upload each Setup's and uninstall's log as the `backup-update-logs` artifact, after a failure too, kept for 7 days.
 
 ## Not yet
 
