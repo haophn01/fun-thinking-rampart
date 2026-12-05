@@ -3,7 +3,8 @@
 // folder and each folder in it a protected ACL (nothing inherited from above) by the sprint
 // contracts' table: Administrators and SYSTEM at full control everywhere but `key\setup` (which is
 // Administrators', with SYSTEM reading for the restore task) and `update` (theirs alone), and each
-// service account only where it works. A rerun gives the same ACLs, and files already in the
+// service account only where it works: Rampart's account only reads `restore-journal`, where the
+// restore task keeps its journal and log. A rerun gives the same ACLs, and files already in the
 // folders are kept (they inherit the new entries).
 //
 // `node data-folder.ts remove --data-dir <dir>` is uninstall's "Also delete my data": it deletes
@@ -150,6 +151,10 @@ export function folderAcls(accounts: Accounts): FolderAcl[] {
     // record and copies (Setup's alone).
     { path: 'backup', grants: [...base, all(accounts.rampart, 'M')] },
     { path: 'restore', grants: [...base, all(accounts.rampart, 'M')] },
+    // The restore task's journal and its log (sprint beta-safety): SYSTEM writes them, and
+    // Rampart's account only reads them (read and traverse), so it can never change, rename or
+    // delete the record of a restore that was cut short.
+    { path: 'restore-journal', grants: [...base, all(accounts.rampart, 'RX')] },
     { path: 'update', grants: base },
     ...(['logs', 'temp'] as const).flatMap((top) => [
       { path: top, grants: base },
