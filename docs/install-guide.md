@@ -140,20 +140,20 @@ If a restore is cut short, for example by a power cut, Rampart puts things right
 
 Setup changes only what this table lists. The names are the ones the code uses, and `tests/repo/install-guide-changes.test.ts` fails when a Setup step or a script entry has no row. The first column is the same list as the plain one in step 2, row for row. `health` only reads. A `[Files]` entry for Setup's own temp folder (`{tmp}`) is gone when Setup ends, so it is no change.
 
-| What | Code names | Made by | Uninstall | With "Also delete my data" |
-| --- | --- | --- | --- | --- |
-| Rampart's program | `C:\Program Files\Rampart` (`DefaultDirName`) | `[Files]`, `configure` | removed | removed |
-| The last version | `Rampart-previous` beside it | `update.ts prepare` | removed | removed |
-| Your data | `C:\ProgramData\Rampart` (`DefaultDataDir`), its Postgres, and the logins `rampart_owner`, `rampart_app` and `rampart_backup` | `[Dirs]`, `install-file`, `ports`, `acl`, `init`, `provision`, `migrate`, `caddyfile` | kept | removed |
-| Where your data is | `HKLM\SOFTWARE\Rampart`, value `DataDir` | `[Registry]` | kept | removed |
-| Rampart in Windows' list of apps | the uninstall entry `{0EF8D47F-2113-40E7-B2A4-0D0F1CD968CF}_is1` (the AppId) | Inno Setup | removed | removed |
-| Three programs that run all the time | services `RampartPostgres`, `Rampart` and `RampartCaddy`, each under `NT SERVICE\<name>` | `register` | removed | removed |
-| A job for putting a backup back | task `\Rampart\Rampart restore` in the task folder `\Rampart` (the folder goes only when empty) | `task` | removed | removed |
-| A rule for your shop's network | firewall rule `Rampart HTTPS` | `firewall` | removed | removed |
-| A trusted stamp for Rampart's address | Caddy's local root in `LocalMachine\Root` | `trust` | removed | removed |
-| Two shortcuts | `Rampart.url` in the Start menu and on the desktop | `CreateShortcuts` | removed | removed |
-| What waits for connections | Caddy's https port (TCP only); the app and Postgres on `127.0.0.1` | `postgres`, `rampart`, `caddy` | gone | gone |
-| A Microsoft add-on | the `Visual C++ runtime`, only if it was missing | `vcredist` | kept | kept |
+| What                                  | Code names                                                                                                                    | Made by                                                                               | Uninstall | With "Also delete my data" |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | --------- | -------------------------- |
+| Rampart's program                     | `C:\Program Files\Rampart` (`DefaultDirName`)                                                                                 | `[Files]`, `configure`                                                                | removed   | removed                    |
+| The last version                      | `Rampart-previous` beside it                                                                                                  | `update.ts prepare`                                                                   | removed   | removed                    |
+| Your data                             | `C:\ProgramData\Rampart` (`DefaultDataDir`), its Postgres, and the logins `rampart_owner`, `rampart_app` and `rampart_backup` | `[Dirs]`, `install-file`, `ports`, `acl`, `init`, `provision`, `migrate`, `caddyfile` | kept      | removed                    |
+| Where your data is                    | `HKLM\SOFTWARE\Rampart`, value `DataDir`                                                                                      | `[Registry]`                                                                          | kept      | removed                    |
+| Rampart in Windows' list of apps      | the uninstall entry `{0EF8D47F-2113-40E7-B2A4-0D0F1CD968CF}_is1` (the AppId)                                                  | Inno Setup                                                                            | removed   | removed                    |
+| Three programs that run all the time  | services `RampartPostgres`, `Rampart` and `RampartCaddy`, each under `NT SERVICE\<name>`                                      | `register`                                                                            | removed   | removed                    |
+| A job for putting a backup back       | task `\Rampart\Rampart restore` in the task folder `\Rampart` (the folder goes only when empty)                               | `task`                                                                                | removed   | removed                    |
+| A rule for your shop's network        | firewall rule `Rampart HTTPS`                                                                                                 | `firewall`                                                                            | removed   | removed                    |
+| A trusted stamp for Rampart's address | Caddy's local root in `LocalMachine\Root`                                                                                     | `trust`                                                                               | removed   | removed                    |
+| Two shortcuts                         | `Rampart.url` in the Start menu and on the desktop                                                                            | `CreateShortcuts`                                                                     | removed   | removed                    |
+| What waits for connections            | Caddy's https port (TCP only); the app and Postgres on `127.0.0.1`                                                            | `postgres`, `rampart`, `caddy`                                                        | gone      | gone                       |
+| A Microsoft add-on                    | the `Visual C++ runtime`, only if it was missing                                                                              | `vcredist`                                                                            | kept      | kept                       |
 
 The backup place is the wizard's, not Setup's, and uninstall never touches it.
 
