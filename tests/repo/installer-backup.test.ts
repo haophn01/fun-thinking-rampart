@@ -43,7 +43,9 @@ import {
   setupRestoreResponseSchema,
   statusResponseSchema,
 } from '../../apps/api/src/contract/ops.ts';
+import { JOURNAL_STEPS, type RestoreDeps } from '../../installer/setup/restore.ts';
 import { TASK_NAME } from '../../installer/setup/tasks.ts';
+import { CUT_EXIT, cutDeps, cutRefusal, parseCut } from './helpers/restore-cut.ts';
 
 const REFUSAL = 'refusing to run the backup checks outside CI';
 const root = join(import.meta.dirname, '..', '..');
@@ -89,6 +91,75 @@ describe('the backup checks guard', () => {
   it('waits for every way a restore ends', () => {
     // A restore the task couldn't put back ends the wait too, rather than running out its time.
     expect(RESTORE_ENDED).toEqual(['restored', 'rolled-back', 'not-put-back', 'refused', 'failed']);
+  });
+});
+
+describe('the restore cut helper', () => {
+  /** Rampart's real deps stand-ins: every service call is recorded, nothing runs. */
+  const fakeDeps = (calls: string[]): RestoreDeps => ({
+    run: () => ({ status: 0, stdout: '', stderr: '' }),
+    services: {
+      stop: (name) => {
+        calls.push(`stop ${name}`);
+        return Promise.resolve();
+      },
+      start: (name) => {
+        calls.push(`start ${name}`);
+        return Promise.resolve();
+      },
+    },
+    health: () => Promise.resolve(200),
+    out: () => undefined,
+    err: () => undefined,
+    now: () => new Date(0),
+    sleep: () => Promise.resolve(),
+  });
+  class Exited extends Error {}
+
+  it('cuts a restore at its step and nowhere else', async () => {
+    for (const step of JOURNAL_STEPS) {
+      const calls: string[] = [];
+      const exits: number[] = [];
+      const deps = cutDeps(step, fakeDeps(calls), (code) => {
+        exits.push(code);
+        throw new Exited(String(code));
+      });
+      for (const other of JOURNAL_STEPS.filter((each) => each !== step)) {
+        deps.checkpoint?.(other);
+      }
+      expect(exits, step).toEqual([]);
+      expect(() => deps.checkpoint?.(step), step).toThrow(Exited);
+      expect(exits, step).toEqual([CUT_EXIT]);
+      // A normal restore never writes `rolling-back`: for that cut, Rampart's start with the
+      // backup's data is refused, so the restore puts back what it changed and is cut there.
+      await deps.services.stop('Rampart');
+      if (step === 'rolling-back') {
+        await expect(deps.services.start('Rampart'), step).rejects.toThrow("Rampart's start");
+        expect(calls, step).toEqual(['stop Rampart']);
+      } else {
+        await deps.services.start('Rampart');
+        expect(calls, step).toEqual(['stop Rampart', 'start Rampart']);
+      }
+    }
+  });
+
+  it('runs only on a CI windows runner, with a step the journal knows', () => {
+    const apply = ['apply', '--data-dir', 'C:\\d', '--app-dir', 'C:\\a'];
+    expect(parseCut(['creating', ...apply])).toEqual({ step: 'creating', argv: apply });
+    expect(parseCut(['rolling-back', ...apply])).toEqual({ step: 'rolling-back', argv: apply });
+    for (const argv of [[], ['creating'], ['bogus', ...apply], ['creating', 'restore'], apply]) {
+      expect(parseCut(argv), JSON.stringify(argv)).toHaveProperty('problem');
+    }
+    const ci = { CI: 'true', RUNNER_OS: 'Windows' };
+    expect(cutRefusal(ci, 'win32')).toBeNull();
+    for (const [env, platform] of [
+      [{}, 'win32'],
+      [{ CI: 'true' }, 'win32'],
+      [{ RUNNER_OS: 'Windows' }, 'win32'],
+      [ci, 'linux'],
+    ] as const) {
+      expect(cutRefusal(env, platform), JSON.stringify(env)).toMatch(/CI windows runner/);
+    }
   });
 });
 
