@@ -72,9 +72,11 @@ describe('pg schema', () => {
       '0000_baseline.sql',
       '0001_audit_triggers.sql',
       '0002_ops_settings.sql',
+      '0003_cui_files.sql',
       'meta/0000_snapshot.json',
       'meta/0001_snapshot.json',
       'meta/0002_snapshot.json',
+      'meta/0003_snapshot.json',
       'meta/_journal.json',
     ]);
     expect(before['0000_baseline.sql']?.startsWith('CREATE EXTENSION IF NOT EXISTS citext;')).toBe(

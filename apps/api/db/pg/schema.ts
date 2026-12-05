@@ -277,9 +277,17 @@ export const evidenceVersion = pgTable(
   (table) => [
     primaryKey({ columns: [table.evidenceId, table.version] }),
     check('evidence_version_version_check', sql`${table.version} >= 1`),
+    // Three kinds of row (migration 0003, sprint cui-and-open): a file, a CUI file (sealed with
+    // the master key: `storage_key` names the sealed bytes, `sha256` and `size` are the
+    // plaintext's), and a CUI reference to where a file lives.
     check(
       'evidence_version_kind_check',
       sql`(${table.containsCui} = false and ${table.fileName} is not null and ${table.size} is not null
+        and ${table.sha256} is not null and ${table.storageKey} is not null
+        and length(${table.sha256}) = 64 and ${table.sha256} !~ '[^0-9a-f]'
+        and ${table.size} >= 1
+        and ${table.referenceLocation} is null and ${table.referenceNote} is null)
+        or (${table.containsCui} = true and ${table.fileName} is not null and ${table.size} is not null
         and ${table.sha256} is not null and ${table.storageKey} is not null
         and length(${table.sha256}) = 64 and ${table.sha256} !~ '[^0-9a-f]'
         and ${table.size} >= 1
