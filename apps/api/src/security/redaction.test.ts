@@ -1,12 +1,21 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { LightMyRequestResponse } from 'fastify';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as backup from '../../ops/backup';
+import { loadWordlist, newBackupPassword } from '../../ops/backup';
 import { sessionCookieName } from '../auth/cookie';
 import { base32Decode } from '../auth/mfa/base32';
 import { totpAt } from '../auth/mfa/totp';
-import { mfaEnrolledResponseSchema, mfaEnrollmentResponseSchema } from '../contract';
+import {
+  mfaEnrolledResponseSchema,
+  mfaEnrollmentResponseSchema,
+  recoverySheetCreatedSchema,
+  recoverySheetStateSchema,
+  type EngineSecret,
+} from '../contract';
 import { openPgDb } from '../db';
 import { createLogger } from '../logger';
 import {
@@ -22,6 +31,13 @@ import { MIN_SECRET_LENGTH, expectNoSecrets } from '../testing/redaction';
 import { requireTestDatabaseUrl } from '../testing/pg/env';
 import { loadSecretKey, readSecretKey } from './secret-key';
 import { REDACTED } from './secret-values';
+
+// A new Recovery Sheet's words are drawn for real, except where a test looks for them in the
+// logs: there they are the list's six longest, which no log line could hold by chance.
+vi.mock('../../ops/backup', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../ops/backup')>();
+  return { ...actual, newSheetWords: vi.fn(actual.newSheetWords) };
+});
 
 const harnesses: Harness[] = [];
 
@@ -473,4 +489,389 @@ describe('log redaction', () => {
     ];
     expectNoSecrets(written, forms);
   });
+
+  it("no request's secret reaches a log, accepted or refused", async () => {
+    const root = mkdtempSync(join(tmpdir(), 'rampart-g1-flows-'));
+    try {
+      await secretFlows(root);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
+
+// ---------- every route that takes a secret, accepted and refused with a bad body ----------
+
+const SAMPLE = fileURLToPath(
+  new URL('../../ops/backup/testing/format-1-sample.rampart', import.meta.url),
+);
+const SAMPLE_INFO = JSON.parse(readFileSync(SAMPLE.replace(/\.rampart$/, '.json'), 'utf8')) as {
+  words: string[];
+  passwordGroups: string[];
+  fixed: { backupId: string };
+};
+const SAMPLE_FILE = 'Rampart-backup-20261203T000000Z.rampart';
+const SAMPLE_PASSWORD = SAMPLE_INFO.passwordGroups.join('-');
+
+/** An installed data folder (install.json, this PC's backup password) and a place with a backup. */
+function installedFolders(root: string, name: string): { dataDir: string; place: string } {
+  const dataDir = join(root, name, 'data');
+  mkdirSync(join(dataDir, 'config'), { recursive: true });
+  mkdirSync(join(dataDir, 'key'), { recursive: true });
+  writeFileSync(
+    join(dataDir, 'config', 'install.json'),
+    JSON.stringify({ schema: 1, dataDir, version: '1.0.0' }),
+  );
+  writeFileSync(join(dataDir, 'key', 'backup-password'), `${newBackupPassword()}\r\n`);
+  const place = join(root, name, 'place');
+  mkdirSync(place, { recursive: true });
+  copyFileSync(SAMPLE, join(place, SAMPLE_FILE));
+  return { dataDir, place };
+}
+
+/** An engine that stages any backup at once, as the real one does once it is unlocked. */
+const stagingEngine =
+  (dataDir: string): Parameters<Harness['ops']['answerEngine']>[0] =>
+  (request, options) => {
+    if (request.command !== 'stage-restore') {
+      return { ok: false, command: request.command, code: 'not_set_up', message: 'No backups.' };
+    }
+    options.onLine?.({ phase: 'unlocked' });
+    mkdirSync(join(dataDir, 'restore', 'staged'), { recursive: true });
+    return {
+      ok: true,
+      command: 'stage-restore',
+      result: {
+        backupId: SAMPLE_INFO.fixed.backupId,
+        rampartVersion: '1.0.0',
+        stagedAt: new Date(0).toISOString(),
+      },
+    };
+  };
+
+/** Each status, in order, that `send` must answer. */
+async function expectStatuses(
+  label: string,
+  sends: [number, () => Promise<LightMyRequestResponse>][],
+): Promise<void> {
+  for (const [index, [status, send]] of sends.entries()) {
+    const response = await send();
+    expect(response.statusCode, `${label} ${String(index + 1)}: ${response.body}`).toBe(status);
+  }
+}
+
+/** Raw JSON that doesn't parse, holding `secret`: Node's parse error quotes the text it read. */
+const brokenJson = (field: string, secret: string) => `{"${field}": "${secret}", "x": tru}`;
+
+/**
+ * Setup, sign-in, MFA, a password change, the Recovery Sheet's confirm and check, and restore
+ * with words and with a password (before the first admin and after), each sent once with a body
+ * it accepts and with bodies it refuses (400): the wrong shape, an unknown field, a value too
+ * long, JSON that doesn't parse. The logs, at `trace`, hold none of what was sent.
+ */
+async function secretFlows(root: string): Promise<void> {
+  const secrets = new Set<string>([SAMPLE_PASSWORD, SAMPLE_PASSWORD.replaceAll('-', '')]);
+  for (const word of SAMPLE_INFO.words) secrets.add(`"${word}"`);
+  const keep = <T extends string>(value: T): T => {
+    secrets.add(value);
+    return value;
+  };
+  const rare = [...loadWordlist()].sort((a, b) => b.length - a.length).slice(0, 6);
+  for (const word of rare) keep(word);
+
+  // Before the first admin: a restore from Setup's page, with the sheet's words.
+  const before = installedFolders(root, 'before');
+  const first = await harness({ logLevel: 'trace', env: installedEnv(before.dataDir) });
+  first.ops.answerEngine(stagingEngine(before.dataDir));
+  const shop = first.client();
+  const words: EngineSecret = { method: 'sheet', words: SAMPLE_INFO.words };
+  await expectStatuses('setup restore', [
+    [
+      400,
+      () =>
+        shop.post('/api/setup/restore', {
+          place: before.place,
+          file: SAMPLE_FILE,
+          unlock: { method: 'sheet', words: SAMPLE_INFO.words.slice(0, 5) },
+        }),
+    ],
+    [
+      400,
+      () =>
+        shop.post('/api/setup/restore', {
+          place: before.place,
+          file: SAMPLE_FILE,
+          unlock: words,
+          words: SAMPLE_INFO.words,
+        }),
+    ],
+    [
+      400,
+      () =>
+        shop.post('/api/setup/restore', {
+          place: before.place,
+          file: SAMPLE_FILE,
+          unlock: { method: 'password', password: keep('g1-setup-restore-password-'.repeat(8)) },
+        }),
+    ],
+    [
+      400,
+      () =>
+        shop.post('/api/setup/restore', undefined, {
+          rawBody: brokenJson('password', keep('G1BROKENJSONSETUPRESTORE01')),
+          headers: { 'content-type': 'application/json' },
+        }),
+    ],
+    [
+      202,
+      () =>
+        shop.post('/api/setup/restore', { place: before.place, file: SAMPLE_FILE, unlock: words }),
+    ],
+  ]);
+
+  // After it: setup, sign-in, MFA, a password change, the sheet, and an admin's restore.
+  const after = installedFolders(root, 'after');
+  const h = await harness({ logLevel: 'trace', env: installedEnv(after.dataDir) });
+  h.ops.answerEngine(stagingEngine(after.dataDir));
+  const admin = h.client();
+  const password = keep('g1 the first admin passphrase');
+  await expectStatuses('setup', [
+    [400, () => admin.post('/api/setup', { ...ADMIN, password: [password] })],
+    [400, () => admin.post('/api/setup', { ...ADMIN, password, passwordAgain: password })],
+    [
+      400,
+      () =>
+        admin.post('/api/setup', undefined, {
+          rawBody: brokenJson('password', password),
+          headers: { 'content-type': 'application/json' },
+        }),
+    ],
+    [201, () => admin.post('/api/setup', { ...ADMIN, password })],
+  ]);
+  secrets.add(admin.cookie ?? 'no cookie yet');
+
+  const enrolling = await admin.post('/api/session/mfa/enroll');
+  expect(enrolling.statusCode).toBe(200);
+  const enrollment = mfaEnrollmentResponseSchema.parse(enrolling.json());
+  keep(enrollment.secret);
+  keep(enrollment.otpauthUri);
+  const mfaSecret = base32Decode(enrollment.secret);
+  const codeNow = () => {
+    h.clock.advance(STEP_MS);
+    return totpAt(mfaSecret, h.clock.now());
+  };
+  const code = codeNow();
+  secrets.add(`"${code}"`);
+  await expectStatuses('enroll confirm', [
+    [400, () => admin.post('/api/session/mfa/enroll/confirm', { code: Number(code) })],
+    [400, () => admin.post('/api/session/mfa/enroll/confirm', { code, secret: enrollment.secret })],
+    [
+      400,
+      () =>
+        admin.post('/api/session/mfa/enroll/confirm', { code: keep(`${code}${'9'.repeat(40)}`) }),
+    ],
+    [200, () => admin.post('/api/session/mfa/enroll/confirm', { code })],
+  ]);
+  secrets.add(admin.cookie ?? 'no cookie yet');
+
+  const signingIn = h.client();
+  await expectStatuses('sign-in', [
+    [
+      400,
+      () => signingIn.post('/api/session', { email: ADMIN.email, password: { value: password } }),
+    ],
+    [
+      400,
+      () => signingIn.post('/api/session', { email: ADMIN.email, password, remember: password }),
+    ],
+    [
+      400,
+      () =>
+        signingIn.post('/api/session', undefined, {
+          rawBody: brokenJson('password', password),
+          headers: { 'content-type': 'application/json' },
+        }),
+    ],
+    [200, () => signingIn.post('/api/session', { email: ADMIN.email, password })],
+  ]);
+  secrets.add(signingIn.cookie ?? 'no cookie yet');
+  const verifyCode = codeNow();
+  secrets.add(`"${verifyCode}"`);
+  await expectStatuses('verify', [
+    [400, () => signingIn.post('/api/session/mfa/verify', { code: [verifyCode] })],
+    [
+      400,
+      () =>
+        signingIn.post('/api/session/mfa/verify', {
+          code: verifyCode,
+          recoveryCode: keep('G1RECOVERYCODETYPED'),
+        }),
+    ],
+    [200, () => signingIn.post('/api/session/mfa/verify', { code: verifyCode })],
+  ]);
+  secrets.add(signingIn.cookie ?? 'no cookie yet');
+  secrets.add(signingIn.csrfToken ?? 'no token yet');
+
+  const changed = keep('g1 a changed admin passphrase');
+  await expectStatuses('password change', [
+    [
+      400,
+      () =>
+        signingIn.post('/api/session/password', {
+          currentPassword: password,
+          newPassword: [changed],
+        }),
+    ],
+    [
+      400,
+      () =>
+        signingIn.post('/api/session/password', {
+          currentPassword: password,
+          newPassword: changed,
+          confirm: changed,
+        }),
+    ],
+    [
+      400,
+      () =>
+        signingIn.post('/api/session/password', undefined, {
+          rawBody: brokenJson('newPassword', changed),
+          headers: { 'content-type': 'application/json' },
+        }),
+    ],
+    [
+      200,
+      () =>
+        signingIn.post('/api/session/password', {
+          currentPassword: password,
+          newPassword: changed,
+        }),
+    ],
+  ]);
+  secrets.add(signingIn.cookie ?? 'no cookie yet');
+  secrets.add(signingIn.csrfToken ?? 'no token yet');
+
+  // The Recovery Sheet: a new one, its confirm, then the yearly check.
+  vi.mocked(backup.newSheetWords).mockReturnValueOnce([...rare]);
+  const created = await signingIn.post('/api/ops/recovery-sheet');
+  expect(created.statusCode, created.body).toBe(201);
+  const sheet = recoverySheetCreatedSchema.parse(created.json());
+  expect(sheet.words).toEqual(rare);
+  const [a, b] = sheet.confirm;
+  const typed = (at: number) => keep(` ${String(at)}. ${(rare[at - 1] ?? '').toUpperCase()},`);
+  const confirmWords = { [String(a)]: typed(a), [String(b)]: typed(b) };
+  const third = sheet.confirm.includes(1) ? (sheet.confirm.includes(2) ? 3 : 2) : 1;
+  await expectStatuses('sheet confirm', [
+    [
+      400,
+      () =>
+        signingIn.post('/api/ops/recovery-sheet/confirm', {
+          sheetId: sheet.sheetId,
+          words: { ...confirmWords, [String(third)]: typed(third) },
+        }),
+    ],
+    [
+      400,
+      () =>
+        signingIn.post('/api/ops/recovery-sheet/confirm', {
+          sheetId: sheet.sheetId,
+          words: confirmWords,
+          sheet: rare,
+        }),
+    ],
+    [
+      400,
+      () =>
+        signingIn.post('/api/ops/recovery-sheet/confirm', {
+          sheetId: 'not-a-sheet',
+          words: confirmWords,
+        }),
+    ],
+    [
+      200,
+      () =>
+        signingIn.post('/api/ops/recovery-sheet/confirm', {
+          sheetId: sheet.sheetId,
+          words: confirmWords,
+        }),
+    ],
+  ]);
+  const state = recoverySheetStateSchema.parse(
+    (await signingIn.get('/api/ops/recovery-sheet')).json(),
+  );
+  const at = state.checkPosition ?? 1;
+  await expectStatuses('sheet check', [
+    [400, () => signingIn.post('/api/ops/recovery-sheet/check', { position: 7, word: typed(at) })],
+    [
+      400,
+      () =>
+        signingIn.post('/api/ops/recovery-sheet/check', {
+          position: at,
+          word: typed(at),
+          words: rare,
+        }),
+    ],
+    [
+      400,
+      () =>
+        signingIn.post('/api/ops/recovery-sheet/check', {
+          position: at,
+          word: keep(`g1-${'w'.repeat(120)}`),
+        }),
+    ],
+    [200, () => signingIn.post('/api/ops/recovery-sheet/check', { position: at, word: typed(at) })],
+  ]);
+
+  // An admin's restore, with the backup password.
+  const byPassword: EngineSecret = { method: 'password', password: SAMPLE_PASSWORD };
+  await expectStatuses('restore', [
+    [
+      400,
+      () =>
+        signingIn.post('/api/ops/restore', {
+          place: after.place,
+          file: SAMPLE_FILE,
+          unlock: { method: 'password', password: [SAMPLE_PASSWORD] },
+        }),
+    ],
+    [
+      400,
+      () =>
+        signingIn.post('/api/ops/restore', {
+          place: after.place,
+          file: SAMPLE_FILE,
+          unlock: byPassword,
+          backupPassword: SAMPLE_PASSWORD,
+        }),
+    ],
+    [
+      400,
+      () =>
+        signingIn.post('/api/ops/restore', {
+          place: after.place,
+          file: '../escape.rampart',
+          unlock: byPassword,
+        }),
+    ],
+    [
+      202,
+      () =>
+        signingIn.post('/api/ops/restore', {
+          place: after.place,
+          file: SAMPLE_FILE,
+          unlock: byPassword,
+        }),
+    ],
+  ]);
+
+  // The logs were written, every refusal was logged, and none holds what was sent.
+  const logs = [...first.logs, ...h.logs];
+  const rejected = logs.filter((line) => line.msg === 'request rejected');
+  expect(rejected.length).toBeGreaterThanOrEqual(25);
+  for (const line of rejected) expect(line.errorCode).toEqual(expect.any(String));
+  expectNoSecrets(logs, [...secrets]);
+  const text = JSON.stringify(logs).toLowerCase();
+  for (const word of [...rare, ...SAMPLE_INFO.words]) expect(text).not.toContain(`"${word}"`);
+}
+
+const installedEnv = (dataDir: string) => ({ INSTALLED: 'true', RAMPART_DATA_DIR: dataDir });
