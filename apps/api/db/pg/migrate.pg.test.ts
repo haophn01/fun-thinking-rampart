@@ -18,6 +18,15 @@ const SQLITE_TABLES = (Object.values(sqliteSchema) as unknown[])
   .map((table) => getTableName(table))
   .sort();
 
+/** What the migrations make: every SQLite table, plus the one only Postgres has. */
+const MIGRATED_TABLES = [...SQLITE_TABLES, 'ops_settings'].sort();
+
+/**
+ * The migrations the journal holds: 0000_baseline, 0001_audit_triggers, 0002_ops_settings and
+ * 0003_cui_files.
+ */
+const MIGRATION_COUNT = 4;
+
 const scratches: ScratchDatabase[] = [];
 const dirs: string[] = [];
 
@@ -83,13 +92,137 @@ function folderWithFailingSecond(): string {
   return folder;
 }
 
+/** A migrations folder holding the real migrations up to and including `lastTag`. */
+function folderUpTo(lastTag: string): string {
+  const folder = join(mkdtempSync(join(tmpdir(), 'rampart-pg-migrate-')), 'migrations');
+  dirs.push(resolve(folder, '..'));
+  mkdirSync(join(folder, 'meta'), { recursive: true });
+  const journal = JSON.parse(
+    readFileSync(join(MIGRATIONS, 'meta', '_journal.json'), 'utf8'),
+  ) as Journal;
+  const last = journal.entries.findIndex((entry) => entry.tag === lastTag);
+  if (last < 0) throw new Error(`no migration ${lastTag}`);
+  const entries = journal.entries.slice(0, last + 1);
+  for (const { tag } of entries) {
+    copyFileSync(join(MIGRATIONS, `${tag}.sql`), join(folder, `${tag}.sql`));
+  }
+  writeFileSync(join(folder, 'meta', '_journal.json'), JSON.stringify({ ...journal, entries }));
+  return folder;
+}
+
+const KIND_CHECK = 'evidence_version_kind_check';
+const AT = '2026-12-04T10:00:00.000Z';
+const PLAIN_SHA = 'a'.repeat(64);
+const CUI_SHA = 'b'.repeat(64);
+
+/** A user, an assessment, a plain item `e-plain` and a CUI item `e-cui`, by raw SQL. */
+const SEED_ROWS = `
+  insert into "user" (id, email, display_name, role, password_hash)
+    values ('u1', 'a@example.com', 'A', 'admin', 'x');
+  insert into assessment (id, catalog_version) values ('a1', 'cat@1');
+  insert into evidence_item (id, assessment_id, title, contains_cui, created_by, created_at,
+    updated_by, updated_at)
+    values ('e-plain', 'a1', 'Plain', false, 'u1', '${AT}', 'u1', '${AT}'),
+      ('e-cui', 'a1', 'CUI', true, 'u1', '${AT}', 'u1', '${AT}');`;
+
+/** One evidence_version row; each column a SQL literal, `null` included. */
+interface VersionRow {
+  evidence: string;
+  version: number;
+  cui: boolean;
+  fileName: string;
+  size: string;
+  sha256: string;
+  storageKey: string;
+  location: string;
+  note?: string;
+}
+
+const lit = (text: string) => `'${text}'`;
+/** A plain file, as every version of an item not flagged CUI has always been. */
+const PLAIN_FILE: VersionRow = {
+  evidence: 'e-plain',
+  version: 1,
+  cui: false,
+  fileName: lit('net.png'),
+  size: '10',
+  sha256: lit(PLAIN_SHA),
+  storageKey: lit(PLAIN_SHA),
+  location: 'null',
+};
+/** A reference: where a CUI item's file lives, as CUI items have held until 0003. */
+const CUI_REFERENCE: VersionRow = {
+  evidence: 'e-cui',
+  version: 1,
+  cui: true,
+  fileName: 'null',
+  size: 'null',
+  sha256: 'null',
+  storageKey: 'null',
+  location: lit('Safe 3, drawer 2'),
+};
+/** A CUI file: the plaintext's name, size and hash, and the sealed bytes' storage key. */
+const CUI_FILE: VersionRow = {
+  evidence: 'e-cui',
+  version: 2,
+  cui: true,
+  fileName: lit('drawing.pdf'),
+  size: '1200',
+  sha256: lit(CUI_SHA),
+  storageKey: lit('c'.repeat(64)),
+  location: 'null',
+};
+
+function insertVersion(row: VersionRow): string {
+  return `insert into evidence_version (evidence_id, version, contains_cui, file_name, size,
+    sha256, storage_key, reference_location, reference_note, created_by, created_at)
+    values ('${row.evidence}', ${String(row.version)}, ${String(row.cui)}, ${row.fileName},
+      ${row.size}, ${row.sha256}, ${row.storageKey}, ${row.location}, ${row.note ?? 'null'},
+      'u1', '${AT}')`;
+}
+
+/** `ok`, or `check:<constraint>` for a CHECK refusal; anything else is thrown. */
+async function outcome(url: string, text: string): Promise<string> {
+  const sql = postgres(url, { max: 1, onnotice: () => undefined });
+  try {
+    await sql.begin(async (tx) => {
+      await tx.unsafe(text);
+      // Rolled back either way, so each case starts from the same rows.
+      throw new Error('rollback');
+    });
+    return 'unreachable';
+  } catch (error) {
+    if (error instanceof Error && error.message === 'rollback') return 'ok';
+    const pgError = error as postgres.PostgresError;
+    if (pgError.code === '23514') return `check:${pgError.constraint_name ?? ''}`;
+    throw error;
+  } finally {
+    await sql.end();
+  }
+}
+
+/** The CHECK's text in 0000_baseline.sql, as the undo commands put it back. */
+function baselineKindCheck(): string {
+  const baseline = readFileSync(join(MIGRATIONS, '0000_baseline.sql'), 'utf8');
+  const start = baseline.indexOf(`CONSTRAINT "${KIND_CHECK}" CHECK (`);
+  if (start < 0) throw new Error('no kind check in the baseline');
+  const open = baseline.indexOf('(', start);
+  let depth = 0;
+  for (let at = open; at < baseline.length; at += 1) {
+    if (baseline[at] === '(') depth += 1;
+    if (baseline[at] === ')') depth -= 1;
+    if (depth === 0) return baseline.slice(open + 1, at);
+  }
+  throw new Error('the kind check never closes');
+}
+
 describePg('runPgMigrations', () => {
   it('applies the baseline once', { timeout: 60_000 }, async () => {
     const { url } = await scratchDb('once');
     expect(await publicTables(url)).toEqual([]);
     await runPgMigrations(url);
     expect(SQLITE_TABLES).toHaveLength(25);
-    expect(await publicTables(url)).toEqual(SQLITE_TABLES);
+    expect(await publicTables(url)).toEqual(MIGRATED_TABLES);
     const extensions = await query<{ name: string }>(
       url,
       'select extname as name from pg_extension',
@@ -101,11 +234,11 @@ describePg('runPgMigrations', () => {
     );
     expect(version?.num).toBeGreaterThanOrEqual(170000);
     const first = await recorded(url);
-    expect(first).toHaveLength(2);
+    expect(first).toHaveLength(MIGRATION_COUNT);
 
     await runPgMigrations(url);
     expect(await recorded(url)).toEqual(first);
-    expect(await publicTables(url)).toEqual(SQLITE_TABLES);
+    expect(await publicTables(url)).toEqual(MIGRATED_TABLES);
   });
 
   it('concurrent starts migrate once', { timeout: 60_000 }, async () => {
@@ -114,9 +247,9 @@ describePg('runPgMigrations', () => {
       Promise.all([runPgMigrations(url), runPgMigrations(url), runPgMigrations(url)]),
     ).resolves.toEqual([undefined, undefined, undefined]);
     const rows = await recorded(url);
-    expect(rows).toHaveLength(2);
-    expect(rows.map((row) => row.times)).toEqual([1, 1]);
-    expect(await publicTables(url)).toEqual(SQLITE_TABLES);
+    expect(rows).toHaveLength(MIGRATION_COUNT);
+    expect(rows.map((row) => row.times)).toEqual(Array.from(rows, () => 1));
+    expect(await publicTables(url)).toEqual(MIGRATED_TABLES);
   });
 
   it('a failed migration rolls back and frees the lock', { timeout: 60_000 }, async () => {
@@ -154,8 +287,8 @@ describePg('runPgMigrations', () => {
     expect(locks).toEqual([{ held: 0 }]);
 
     await runPgMigrations(url);
-    expect(await publicTables(url)).toEqual(SQLITE_TABLES);
-    expect(await recorded(url)).toHaveLength(2);
+    expect(await publicTables(url)).toEqual(MIGRATED_TABLES);
+    expect(await recorded(url)).toHaveLength(MIGRATION_COUNT);
   });
 
   it(
@@ -185,8 +318,8 @@ describePg('runPgMigrations', () => {
           else process.env[key] = value;
         }
       }
-      expect(await publicTables(url)).toEqual(SQLITE_TABLES);
-      expect(await recorded(url)).toHaveLength(2);
+      expect(await publicTables(url)).toEqual(MIGRATED_TABLES);
+      expect(await recorded(url)).toHaveLength(MIGRATION_COUNT);
     },
   );
 
@@ -205,10 +338,90 @@ describePg('runPgMigrations', () => {
       await holder`select pg_advisory_unlock(${MIGRATION_LOCK_KEY})`;
       await run;
       expect(done).toBe(true);
-      expect(await publicTables(url)).toEqual(SQLITE_TABLES);
+      expect(await publicTables(url)).toEqual(MIGRATED_TABLES);
     } finally {
       await holder.end();
     }
+  });
+
+  it('0003 lets a CUI item hold a file version', { timeout: 60_000 }, async () => {
+    const { url } = await scratchDb('cuifiles');
+    // A database as 0002 left it, with a file and a reference: a CUI item can't hold a file.
+    await runPgMigrations(url, { migrationsFolder: folderUpTo('0002_ops_settings') });
+    await query(url, SEED_ROWS);
+    await query(url, `${insertVersion(PLAIN_FILE)}; ${insertVersion(CUI_REFERENCE)}`);
+    expect(await outcome(url, insertVersion(CUI_FILE))).toBe(`check:${KIND_CHECK}`);
+    const rowsBefore = await query(url, 'select * from evidence_version order by 1, 2');
+
+    await runPgMigrations(url);
+    expect(await recorded(url)).toHaveLength(MIGRATION_COUNT);
+    // The rows already there are untouched, and the check keeps its name.
+    expect(await query(url, 'select * from evidence_version order by 1, 2')).toEqual(rowsBefore);
+    const checks = await query<{ name: string }>(
+      url,
+      `select conname as name from pg_constraint
+        where conrelid = 'public.evidence_version'::regclass and contype = 'c' order by 1`,
+    );
+    expect(checks.map((row) => row.name)).toEqual([KIND_CHECK, 'evidence_version_version_check']);
+
+    // The three kinds: a file, a CUI file, a reference.
+    expect(await outcome(url, insertVersion({ ...PLAIN_FILE, version: 2 }))).toBe('ok');
+    expect(await outcome(url, insertVersion(CUI_FILE))).toBe('ok');
+    expect(await outcome(url, insertVersion({ ...CUI_REFERENCE, version: 2 }))).toBe('ok');
+    expect(
+      await outcome(url, insertVersion({ ...CUI_REFERENCE, version: 2, note: lit('n') })),
+    ).toBe('ok');
+
+    const refused: [string, VersionRow][] = [
+      // A CUI row with both a file and a reference.
+      ['a CUI file with a location', { ...CUI_FILE, location: lit('Safe 3') }],
+      ['a CUI file with a note', { ...CUI_FILE, note: lit('n') }],
+      // A file row without its storage key, CUI or not.
+      ['a CUI file without a storage key', { ...CUI_FILE, storageKey: 'null' }],
+      ['a file without a storage key', { ...PLAIN_FILE, version: 2, storageKey: 'null' }],
+      // A CUI file missing any other file column, or with a bad one.
+      ['a CUI file without a size', { ...CUI_FILE, size: 'null' }],
+      ['a CUI file of 0 bytes', { ...CUI_FILE, size: '0' }],
+      ['a CUI file without a sha256', { ...CUI_FILE, sha256: 'null' }],
+      ['a CUI file with a short sha256', { ...CUI_FILE, sha256: lit('b'.repeat(63)) }],
+      ['a CUI file with an upper-case sha256', { ...CUI_FILE, sha256: lit('B'.repeat(64)) }],
+      ['a CUI file without a name', { ...CUI_FILE, fileName: 'null' }],
+      // Still refused, as before: a reference without a location, or on an item not flagged.
+      ['a reference without a location', { ...CUI_REFERENCE, version: 2, location: 'null' }],
+      ['a reference not flagged CUI', { ...CUI_REFERENCE, version: 2, cui: false }],
+      ['a file with a location', { ...PLAIN_FILE, version: 2, location: lit('Safe 3') }],
+    ];
+    for (const [label, row] of refused) {
+      expect(await outcome(url, insertVersion(row)), label).toBe(`check:${KIND_CHECK}`);
+    }
+  });
+
+  it("the undo commands put 0002's check back", { timeout: 60_000 }, async () => {
+    const { url } = await scratchDb('cuiundo');
+    await runPgMigrations(url);
+    await query(url, SEED_ROWS);
+    await query(url, `${insertVersion(PLAIN_FILE)}; ${insertVersion(CUI_REFERENCE)}`);
+    // The undo runs only while no CUI file is stored.
+    expect(
+      await query(
+        url,
+        'SELECT count(*)::int AS n FROM evidence_version WHERE contains_cui AND file_name IS NOT NULL;',
+      ),
+    ).toEqual([{ n: 0 }]);
+    await query(
+      url,
+      `ALTER TABLE evidence_version DROP CONSTRAINT evidence_version_kind_check;
+      ALTER TABLE evidence_version ADD CONSTRAINT evidence_version_kind_check CHECK (${baselineKindCheck()});
+      DELETE FROM drizzle.__drizzle_migrations WHERE id = (SELECT max(id) FROM drizzle.__drizzle_migrations);`,
+    );
+    expect(await recorded(url)).toHaveLength(MIGRATION_COUNT - 1);
+    expect(await outcome(url, insertVersion(CUI_FILE))).toBe(`check:${KIND_CHECK}`);
+    expect(await outcome(url, insertVersion({ ...PLAIN_FILE, version: 2 }))).toBe('ok');
+
+    // A later start migrates again, and CUI files are allowed once more.
+    await runPgMigrations(url);
+    expect(await recorded(url)).toHaveLength(MIGRATION_COUNT);
+    expect(await outcome(url, insertVersion(CUI_FILE))).toBe('ok');
   });
 });
 

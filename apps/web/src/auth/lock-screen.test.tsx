@@ -31,6 +31,11 @@ function fakeApi() {
     vi.fn(
       (input: string, init: RequestInit = {}) =>
         new Promise<Response>((resolve) => {
+          // The wizard question isn't what these tests are about: no wizard, answered at once.
+          if (input === '/api/ops/wizard') {
+            resolve(json(200, { required: false, steps: [], finishedAt: null }));
+            return;
+          }
           const call: Call = {
             method: init.method ?? 'GET',
             path: input,

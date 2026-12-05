@@ -24,7 +24,8 @@ import {
 } from '../schema';
 
 // The Postgres twin of `db/schema.ts`: the same 25 tables, column names, order, nullability,
-// CHECK names, keys and indexes (pod-docs/sprints/pg-foundation.md, "Postgres schema"). The
+// CHECK names, keys and indexes (pod-docs/sprints/pg-foundation.md, "Postgres schema"), plus
+// `ops_settings`, the one table only Postgres has (it came after SQLite was retired). The
 // comments on each column live in `db/schema.ts`; this file notes only where Postgres differs.
 // The enum lists are the SQLite schema's own, re-exported so both modules export the same names.
 export {
@@ -276,9 +277,17 @@ export const evidenceVersion = pgTable(
   (table) => [
     primaryKey({ columns: [table.evidenceId, table.version] }),
     check('evidence_version_version_check', sql`${table.version} >= 1`),
+    // Three kinds of row (migration 0003, sprint cui-and-open): a file, a CUI file (sealed with
+    // the master key: `storage_key` names the sealed bytes, `sha256` and `size` are the
+    // plaintext's), and a CUI reference to where a file lives.
     check(
       'evidence_version_kind_check',
       sql`(${table.containsCui} = false and ${table.fileName} is not null and ${table.size} is not null
+        and ${table.sha256} is not null and ${table.storageKey} is not null
+        and length(${table.sha256}) = 64 and ${table.sha256} !~ '[^0-9a-f]'
+        and ${table.size} >= 1
+        and ${table.referenceLocation} is null and ${table.referenceNote} is null)
+        or (${table.containsCui} = true and ${table.fileName} is not null and ${table.size} is not null
         and ${table.sha256} is not null and ${table.storageKey} is not null
         and length(${table.sha256}) = 64 and ${table.sha256} !~ '[^0-9a-f]'
         and ${table.size} >= 1
@@ -616,3 +625,16 @@ export const settings = pgTable(
   },
   (table) => [check('settings_single_row_check', sql`${table.id} = 1`)],
 );
+
+/**
+ * Postgres only (installer sprint, migration 0002): the ops api's settings, one row per key
+ * (`helper`, `wizard`), each value JSON text checked against `opsSettingSchemas` when it is read.
+ * The SQLite schema has no twin, so the migration tool skips it. Written only by
+ * `src/ops/settings.ts`, inside `writeTx`, with an audit event.
+ */
+export const opsSettings = pgTable('ops_settings', {
+  key: text('key').primaryKey(),
+  value: text('value').notNull(),
+  updatedBy: text('updated_by').references(() => user.id),
+  updatedAt: text('updated_at').notNull(),
+});

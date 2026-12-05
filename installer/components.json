@@ -1,0 +1,56 @@
+[
+  {
+    "name": "node",
+    "version": "24.22.3",
+    "url": "https://nodejs.org/dist/v24.22.3/node-v24.22.3-win-x64.zip",
+    "sha256": "e612af99f626ab415ea225af6bce5c971feb448cb5cae250bb1c3fa50c5f7d9f",
+    "bytes": 37762649,
+    "kind": "zip",
+    "licence": "MIT"
+  },
+  {
+    "name": "postgres",
+    "version": "17.12",
+    "url": "https://get.enterprisedb.com/postgresql/postgresql-17.12-2-windows-x64-binaries.zip",
+    "sha256": "520c8c6f19abb3b31fa83ec5e486e2f769eedd7593d94e60a7cda8a5bfb4df91",
+    "bytes": 386262342,
+    "kind": "zip",
+    "licence": "PostgreSQL"
+  },
+  {
+    "name": "caddy",
+    "version": "2.11.9",
+    "url": "https://github.com/caddyserver/caddy/releases/download/v2.11.9/caddy_2.11.9_windows_amd64.zip",
+    "sha256": "ad93112d335ee687100c4c9f11bced16ca590377976b7fe7883882b9e797e472",
+    "bytes": 18384117,
+    "kind": "zip",
+    "licence": "Apache-2.0"
+  },
+  {
+    "name": "winsw",
+    "version": "2.12.0",
+    "url": "https://github.com/winsw/winsw/releases/download/v2.12.0/WinSW-x64.exe",
+    "sha256": "05b82d46ad331cc16bdc00de5c6332c1ef818df8ceefcd49c726553209b3a0da",
+    "bytes": 18243033,
+    "kind": "file",
+    "licence": "MIT"
+  },
+  {
+    "name": "innosetup",
+    "version": "6.7.4",
+    "url": "https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe",
+    "sha256": "a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c",
+    "bytes": 10604576,
+    "kind": "file",
+    "licence": "InnoSetup"
+  },
+  {
+    "name": "vcredist",
+    "version": "14.52.37029.0",
+    "url": "https://download.visualstudio.microsoft.com/download/pr/78d061c5-9ef3-42ab-98ed-3309d1095dc4/9C02C9ED120F671B900E6B9471D890E3B2414117A7E53F4AE2E855466FA2B7C9/VC_redist.x64.exe",
+    "sha256": "9c02c9ed120f671b900e6b9471d890e3b2414117a7e53f4ae2e855466fa2b7c9",
+    "bytes": 18863624,
+    "kind": "file",
+    "licence": "LicenseRef-Microsoft-VC-Redist"
+  }
+]

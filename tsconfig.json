@@ -7,7 +7,10 @@
     "tests/**/*.ts",
     "e2e/**/*.ts",
     "scripts/**/*.ts",
+    "installer/**/*.ts",
     "vitest.config.ts",
-    "playwright.config.ts"
-  ]
+    "playwright.config.ts",
+    "playwright.installed.config.ts"
+  ],
+  "exclude": ["node_modules", "installer/.cache", "installer/out"]
 }

@@ -25,6 +25,10 @@ rampart-secret.key
 *.env
 packages/catalog/sources/*.pdf
 
+# the Windows package: downloaded components (installer/fetch.ts) and what is built from them
+installer/.cache/
+installer/out/
+
 # agent worktrees
 .claude/worktrees/
 

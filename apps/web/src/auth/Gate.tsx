@@ -1,8 +1,12 @@
-import { PRODUCT_NAME } from '@rampart/api/contract';
-import { useState, type ReactNode } from 'react';
+import { PRODUCT_NAME, healthResponseSchema } from '@rampart/api/contract';
+import { useEffect, useState, type ReactNode } from 'react';
+import { ApiError, apiGet } from '../api/client';
 import { tooManyRequestsText } from '../api/too-many';
+import { GetHelp } from '../help/GetHelp';
 import { Alert, Button } from '../look';
+import { WizardGate } from '../pages/wizard/WizardGate';
 import { usePageTitle } from '../pages/usePageTitle';
+import { Footer } from '../shell/Footer';
 import { RegistrationMarks } from '../shell/RegistrationMarks';
 import styles from './auth.module.css';
 import { ChangePasswordPage } from './ChangePasswordPage';
@@ -16,7 +20,7 @@ import { SetupPage } from './SetupPage';
 import { SignInPage } from './SignInPage';
 
 /** The brand strip and one sheet, for the pages shown before anyone is signed in. */
-function AuthFrame({ children }: { children: ReactNode }) {
+function AuthFrame({ children, wide }: { children: ReactNode; wide?: boolean }) {
   return (
     <div className={styles.frame}>
       <header className={styles.head}>
@@ -25,12 +29,39 @@ function AuthFrame({ children }: { children: ReactNode }) {
           {PRODUCT_NAME}
           <span className={styles.tag}>CMMC L2</span>
         </span>
+        <GetHelp />
       </header>
       <main className={styles.body}>
-        <div className={styles.sheet}>{children}</div>
+        <div className={wide ? styles.wideSheet : styles.sheet}>{children}</div>
       </main>
+      <Footer about={false} />
     </div>
   );
+}
+
+/** What `/api/health` says about the data: `down` when it answers that the data can't be reached. */
+type Reach = 'checking' | 'down' | 'other';
+
+function useReach(): Reach {
+  const [reach, setReach] = useState<Reach>('checking');
+  useEffect(() => {
+    let current = true;
+    apiGet('/api/health', healthResponseSchema).then(
+      () => {
+        if (current) setReach('other');
+      },
+      (caught: unknown) => {
+        if (current)
+          setReach(
+            caught instanceof ApiError && caught.code === 'db_unavailable' ? 'down' : 'other',
+          );
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, []);
+  return reach;
 }
 
 function SessionError({
@@ -41,6 +72,7 @@ function SessionError({
   onRetry: () => void;
 }) {
   usePageTitle('Unavailable');
+  const reach = useReach();
   const retry = (
     <Button className={styles.retry} onClick={onRetry}>
       Retry
@@ -55,9 +87,22 @@ function SessionError({
       </Alert>
     );
   }
+  if (reach === 'checking') return <p role="status">Loading…</p>;
+  if (reach === 'down') {
+    return (
+      <Alert tone="error" title="Rampart can't reach its data">
+        <p>Wait a minute, then press Retry.</p>
+        <p>
+          If it lasts, restart the computer Rampart is on. If that doesn’t help, press Get help at
+          the top of this page.
+        </p>
+        {retry}
+      </Alert>
+    );
+  }
   return (
-    <Alert tone="error" title="Can't load your session">
-      <p>Check that the API is running, then retry.</p>
+    <Alert tone="error" title="Rampart isn't answering">
+      <p>Wait a minute, then press Retry. If it lasts, press Get help at the top of this page.</p>
       {retry}
     </Alert>
   );
@@ -96,7 +141,13 @@ export function Gate({ children }: { children: ReactNode }) {
   const holdApp = session.status === 'signed_in' || (session.status === 'locked' && appShown);
   if (holdApp !== appShown) setAppShown(holdApp);
 
-  if (holdApp) return <HeldApp locked={session.status === 'locked'}>{children}</HeldApp>;
+  if (holdApp) {
+    return (
+      <HeldApp locked={session.status === 'locked'}>
+        <WizardGate frame={AuthFrame}>{children}</WizardGate>
+      </HeldApp>
+    );
+  }
   switch (session.status) {
     case 'signed_in':
     case 'locked':

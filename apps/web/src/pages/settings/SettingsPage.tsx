@@ -5,6 +5,7 @@ import { usePageTitle } from '../usePageTitle';
 import styles from './settings.module.css';
 import { AssessmentSettings } from './AssessmentSettings';
 import { AuditLog } from './AuditLog';
+import { CuiFilesPanel } from './CuiFilesPanel';
 import { SignInNoticeSettings } from './SignInNoticeSettings';
 import { UsersPanel } from './UsersPanel';
 
@@ -35,7 +36,8 @@ function Section({
 }
 
 /**
- * Settings, in the order Assessment, Users (admin only), Sign-in notice (admin only), Audit log. Sections are numbered in the
+ * Settings, in the order Assessment, Users (admin only), Sign-in notice (admin only), CUI files
+ * (admin only), Audit log. Sections are numbered in the
  * order they show, so a contributor's numbers have no gaps.
  */
 export function SettingsPage() {
@@ -46,6 +48,9 @@ export function SettingsPage() {
     ...(user?.role === 'admin' ? [{ key: 'users', title: 'Users', body: <UsersPanel /> }] : []),
     ...(user?.role === 'admin'
       ? [{ key: 'notice', title: 'Sign-in notice', body: <SignInNoticeSettings /> }]
+      : []),
+    ...(user?.role === 'admin'
+      ? [{ key: 'cui', title: 'CUI files', body: <CuiFilesPanel /> }]
       : []),
     { key: 'audit', title: 'Audit log', body: <AuditLog /> },
   ];

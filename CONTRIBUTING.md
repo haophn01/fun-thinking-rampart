@@ -19,6 +19,56 @@ Use [Conventional Commits](https://www.conventionalcommits.org/), scoped by the 
   the code it covers. A rename or move is a commit of its own.
 - Docs that record a change go in that change's commit.
 
+## Sign off your commits
+
+Every commit to the public repository carries a `Signed-off-by:` line with the author's name and
+email. `git commit -s` adds it:
+
+```text
+Signed-off-by: Your Name <you@example.com>
+```
+
+The sign-off certifies the Developer Certificate of Origin 1.1 below, word for word from
+<https://developercertificate.org/>. Contributions stay under `AGPL-3.0-only`, the licence in
+`LICENSE`.
+
+```text
+Developer Certificate of Origin
+Version 1.1
+
+Copyright (C) 2004, 2006 The Linux Foundation and its contributors.
+
+Everyone is permitted to copy and distribute verbatim copies of this
+license document, but changing it is not allowed.
+
+
+Developer's Certificate of Origin 1.1
+
+By making a contribution to this project, I certify that:
+
+(a) The contribution was created in whole or in part by me and I
+    have the right to submit it under the open source license
+    indicated in the file; or
+
+(b) The contribution is based upon previous work that, to the best
+    of my knowledge, is covered under an appropriate open source
+    license and I have the right under that license to submit that
+    work with modifications, whether created in whole or in part
+    by me, under the same open source license (unless I am
+    permitted to submit under a different license), as indicated
+    in the file; or
+
+(c) The contribution was provided directly to me by some other
+    person who certified (a), (b) or (c) and I have not modified
+    it.
+
+(d) I understand and agree that this project and the contribution
+    are public and that a record of the contribution (including all
+    personal information I submit with it, including my sign-off) is
+    maintained indefinitely and may be redistributed consistent with
+    this project or the open source license(s) involved.
+```
+
 ## Test first
 
 - Write the test before the code and watch it fail on an assertion. A test that passes before the
@@ -52,6 +102,15 @@ The SPRS points, POA&M limits, barred requirements and closeout window are data,
 installs with `pnpm install --frozen-lockfile`, so a lockfile that disagrees with a
 `package.json` fails the build. Install with pnpm only (through corepack); never add a second
 lockfile. New versions must be at least a day old (`minimumReleaseAge` in `pnpm-workspace.yaml`).
+
+## Bundled components: pin and document together
+
+The Windows package bundles Node, Postgres, Caddy, WinSW and Inno Setup. A change to any of them
+(a version, a URL, a hash) updates `installer/components.json` and `installer/COMPONENTS.md`
+together, in the same commit: the version, the size, the SHA-256, the licence and the date its
+redistribution terms were checked. Take the SHA-256 from the vendor's published sums where there is
+one, and say so when you computed it yourself. `tests/repo/installer-components.test.ts` fails when
+the two files disagree. Run `node installer/fetch.ts` to prove the new pin downloads and verifies.
 
 ## Supply chain
 

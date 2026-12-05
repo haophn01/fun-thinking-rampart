@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plan report: Self-hosted foundation</title>
+<!--
+  pod plan report skeleton. /pod:report or /pod:code copies it to pod-docs/reports/<plan-slug>.html; the reporter fills it.
+  Keep: the <style> block, the section ids and their order, the classes below. Replace every UPPER_CASE placeholder
+  and every "fill:" note. Remove a block's example rows; never remove a section (empty → say so in one line).
+  The plan has a Look → set --accent and --display in :root to its palette and display font; change no other CSS.
+  At most 2,000 words.
+  No scripts but the Mermaid loader at the end, nothing else from the web. Images are JPEG files in the PLAN_SLUG/ folder
+  next to this page. No hand-drawn SVG: the one diagram is the Mermaid flowchart below; offline it shows as its text.
+  Scannable: every section opens with one <p class="lead"> takeaway. Anything a reader can skip goes in <details>.
+  No paragraph over three lines; prefer a table row, a list item, or a pill.
+-->
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #fff; --fg: #1b1b1f; --muted: #5d5d66; --line: #d9d9e0; --soft: #f4f4f7;
+  --accent: #3554d1; --ok: #1d7a3e; --bad: #b42318; --warn: #a15c07;
+  --display: system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #131316; --fg: #ececf1; --muted: #a2a2ad; --line: #34343c; --soft: #1d1d22;
+          --accent: #8da2ff; --ok: #5cc98a; --bad: #ff8a80; --warn: #f0b45c; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.55 system-ui, sans-serif; }
+main { max-width: 980px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+h1, h2, h3 { font-family: var(--display); line-height: 1.25; }
+h1 { font-size: 1.9rem; margin: 0 0 .25rem; }
+h2 { font-size: 1.4rem; margin: 2.5rem 0 .75rem; padding-top: .5rem; border-top: 1px solid var(--line); }
+h3 { font-size: 1.1rem; margin: 1.25rem 0 .5rem; }
+a { color: var(--accent); }
+code, pre { font: 15px/1.45 ui-monospace, Consolas, monospace; }
+pre { background: var(--soft); padding: .75rem; overflow-x: auto; border-radius: 6px; }
+.meta { color: var(--muted); margin: 0 0 1rem; }
+nav.toc { background: var(--soft); border-radius: 8px; padding: .75rem 1rem; }
+nav.toc ol { margin: 0; padding-left: 1.25rem; columns: 2 14rem; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; margin: .5rem 0; }
+th, td { border: 1px solid var(--line); padding: .4rem .6rem; text-align: left; vertical-align: top; }
+th { background: var(--soft); }
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; margin: 1rem 0 .25rem; }
+.stat { background: var(--soft); border-radius: 8px; padding: .5rem .75rem; }
+.stat b { display: block; font-size: 1.3rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stat span { color: var(--muted); font-size: .9rem; }
+.note { color: var(--muted); font-size: .9rem; margin: 0 0 1rem; }
+.pill { display: inline-block; padding: 0 .5rem; border-radius: 99px; font-size: .9rem; border: 1px solid currentColor; white-space: nowrap; }
+.ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); } .muted { color: var(--muted); }
+.lead { font-size: 1.1rem; font-weight: 600; margin: 0 0 .75rem; }
+details { border: 1px solid var(--line); border-radius: 8px; padding: .5rem .9rem; margin: .5rem 0; }
+details > summary { cursor: pointer; font-weight: 600; }
+details[open] > summary { margin-bottom: .5rem; }
+table.decisions td:first-child { font-weight: 600; min-width: 12rem; }
+.shots { display: grid; grid-template-columns: 3fr 1fr; gap: .75rem; align-items: start; }
+.shots figure { margin: 0; } .shots img { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; }
+figcaption { color: var(--muted); font-size: .9rem; }
+.small { display: block; color: var(--muted); font-size: .9rem; }
+table.risks td:first-child { font-weight: 600; }
+pre.mermaid { background: var(--soft); text-align: center; }
+@media (max-width: 520px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { body { font-size: 16px; } .shots { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Self-hosted foundation: Rampart on a shop's own Windows PC</h1>
+<p class="meta">Plan <code>self-hosted-foundation</code> · final PR <a href="https://github.com/haophn01/fun-thinking-rampart/pull/105">#105, verdict pass</a> · written 2026-12-04 by pod:reporter</p>
+
+<nav class="toc" aria-label="Contents"><ol>
+  <li><a href="#glance">At a glance</a></li>
+  <li><a href="#features">Key features</a></li>
+  <li><a href="#proof">Proof</a></li>
+  <li><a href="#risks">Risks and undo</a></li>
+  <li><a href="#fit">How it fits together, as built</a></li>
+  <li><a href="#decisions">Key decisions</a></li>
+  <li><a href="#left">What's left</a></li>
+</ol></nav>
+
+<section id="glance">
+<h2>At a glance</h2>
+<p><b>Goal:</b> a small machine shop with no IT person installs Rampart on its own Windows PC with <code>Setup.exe</code>, and every PC on its network uses it over HTTPS, with daily backups proven restorable and updates that roll back.</p>
+<p><b>Shipped:</b></p>
+<ul>
+  <li>An installed mode and a native <code>Setup.exe</code> (three Windows services, firewall rule, local HTTPS, Repair, Uninstall).</li>
+  <li>A first-run wizard, a Status page (ALL OK, or one thing to do), and a Get help button.</li>
+  <li>Encrypted daily backups with a printed Recovery Sheet, a weekly restore test and one-click restore, also onto a new PC.</li>
+  <li>Updates that back up first and roll back on failure, plus a Check for updates button.</li>
+  <li>Opt-in CUI files, sealed on disk.</li>
+  <li>AGPL-3.0 licence with the "Created by Hao Phan" credit (footer and About), DCO, notices, a history audit, and the shop's guides.</li>
+</ul>
+<div class="stats">
+  <div class="stat"><b>4 · 11 · 41</b><span>sprints · waves · slices</span></div>
+  <div class="stat"><b>12</b><span>PRs</span></div>
+  <div class="stat"><b>362 · +85,181 −427</b><span>files · lines changed</span></div>
+  <div class="stat"><b>~5 days</b><span>wall time</span></div>
+  <div class="stat"><b>~9.9M+</b><span>agent context</span></div>
+  <div class="stat"><b>pass</b><span>review, 1 round</span></div>
+</div>
+<p class="note">Estimates: wall time is first to last commit, with an overnight pause; context sums only the sizes recorded.</p>
+<p class="note">PRs: the 11 wave PRs (#83, #84, #86, #87, #91, #96, #98, #100, #102, #103, #104) and #105. Lines are GitHub's count for #105, docs and tests included. Context lacks backup-update waves 1 and 2 and the cui-and-open planner.</p>
+<h3>Look here first</h3>
+<ol>
+  <li><code>apps/api/src/ops/restore-routes.ts:124-147</code>: before the first admin exists, setup restore takes any <code>X:\</code> or <code>\\server\share\</code> path from any client on the LAN. The server opens it as its service account, which can leak its NTLM login. The reviewer's top finding.</li>
+  <li><code>installer/inno/Rampart.iss</code>, <code>installer/setup/restore.ts</code> and <code>update.ts</code>: update, rollback, restore and "Also delete my data" change or delete a shop's data. Their real runs happen only on CI's Windows runner.</li>
+  <li><code>apps/api/db/pg/migrations/0003_cui_files.sql</code> and the sealed store: once a CUI file is sealed, older code can't read it.</li>
+  <li><code>apps/api/src/contract/ops.ts:849</code>: <code>UPDATE_FEED_URL</code> is <code>null</code>, so Check for updates always says it can't check yet.</li>
+  <li>The human-only checks: a non-technical walkthrough, a real second PC, and moving the human's own install. Nobody has done them.</li>
+</ol>
+</section>
+
+<section id="features">
+<h2>Key features</h2>
+<p class="lead">A shop owner can install, back up, restore and update Rampart by following the screen. No screenshots, by the human's instruction.</p>
+<div class="scroll"><table>
+  <tr><th>Feature</th><th>What changed</th><th>Shown by</th></tr>
+  <tr><td>Installed mode and Setup.exe</td><td>A third mode and a one-file Windows installer</td><td>Three services running after a reboot; <code>https://&lt;computer-name&gt;</code> loads (CI)</td></tr>
+  <tr><td>First-run wizard</td><td>Six steps, one question per screen, ending on Status</td><td>"STEP 3 OF 6" to "STEP 6 OF 6", then <code>/status</code></td></tr>
+  <tr><td>Status page</td><td>One big answer, GO / NO GO tiles, details for the IT helper</td><td>Blue "ALL OK" or red "1 THING TO DO" with one button</td></tr>
+  <tr><td>Backups and the Recovery Sheet</td><td>Daily encrypted backups, 14 kept, a six-word sheet</td><td>"The last backup was made &lt;date, time&gt;. It worked."</td></tr>
+  <tr><td>Restore</td><td>Staged by the app, swapped in by a Windows task, rolled back on failure</td><td>"Restoring… Rampart will be back in a few minutes", then Sign in</td></tr>
+  <tr><td>Updates and Check for updates</td><td>Back up first, keep the old version, roll back on failure</td><td>Status shows "An update didn’t work" after a rollback</td></tr>
+  <tr><td>CUI files</td><td>Admin opt-in, files sealed with the master key</td><td>Settings panel; a CUI item takes a file when on</td></tr>
+  <tr><td>About and the credit footer</td><td>"Created by Hao Phan" on every page, an About page</td><td>Footer text and the AGPL-3.0-only line</td></tr>
+  <tr><td>Get help</td><td>Shows the helper the shop entered</td><td>Name with phone and email links, or "No helper is set up yet."</td></tr>
+</table></div>
+<p class="note">Each row has a feature-details file and a browser check in <code>pod-docs/features.md</code>.</p>
+</section>
+
+<section id="proof">
+<h2>Proof</h2>
+<p class="lead">Code and CI are well checked (10 checks green, review pass in round 1), but 4 Verification items are not checked, 3 of them the human's own.</p>
+<div class="scroll"><table>
+  <tr><th>Criterion or feature</th><th>Result</th><th>Checked by</th><th>How</th></tr>
+  <tr><td>A non-technical person finishes install, backup and restore from the screen alone</td><td><span class="pill warn">not checked</span></td><td>nobody</td><td>The reviewer named it the human's to do</td></tr>
+  <tr><td>A real second PC trusts Rampart after one click</td><td><span class="pill warn">not checked</span></td><td>nobody</td><td>Windows proven on CI with a clean trust store; Mac and phone steps never run on a device</td></tr>
+  <tr><td>The human's own install runs on the native installer</td><td><span class="pill warn">not checked</span></td><td>nobody</td><td>The runbook was rehearsed on a scratch Docker install only</td></tr>
+  <tr><td>Everything works offline except Check for updates</td><td><span class="pill warn">not checked</span></td><td>nobody</td><td>No source says it was run with networking blocked</td></tr>
+  <tr><td>Install, backup, restore, update with rollback, uninstall on Windows</td><td><span class="pill ok">met</span></td><td>engineer's tests</td><td>CI jobs package, backup-update and clean-windows on each wave PR; all 10 checks green on #105</td></tr>
+  <tr><td>Backups pack files by storage key; the pre-admin restore window closes; CUI uploads refused when off</td><td><span class="pill ok">met</span></td><td>reviewer</td><td>Each test fails when its code is removed</td></tr>
+</table></div>
+<h3>Not checked by this report</h3>
+<ul>
+  <li>No app or browser was run, by the human's instruction. The nine new <code>features.md</code> rows are written from the code and docs and have never been driven.</li>
+  <li>Wave PR bodies were not re-read; waves come from the archived Sprint summaries and the reviewer's comment.</li>
+  <li>The reviewer did not drive SSP workspace, object storage or SQLite migration (the last two need a bucket), and drove SSP export only in part.</li>
+</ul>
+</section>
+
+<section id="risks">
+<h2>Risks and undo</h2>
+<p class="lead">Several one-way doors were merged to the plan branch under the human's overnight rule; none has reached a shop. Undo is mostly a revert or a kept copy.</p>
+<div class="scroll"><table class="risks">
+  <tr><th>Risk</th><th>Undo</th></tr>
+  <tr><td>Unauthenticated setup restore takes any network path<span class="small"><code>apps/api/src/ops/restore-routes.ts</code></span></td><td>Limit to the listed drives or loopback (queued); ship no <code>Setup.exe</code> until then</td></tr>
+  <tr><td>Migrations 0002 (<code>ops_settings</code>) and 0003 (CUI files); older code can't read sealed files<span class="small"><code>apps/api/db/pg/migrations/</code></span></td><td>Revert the wave merge with CUI files off; restore from a backup made before</td></tr>
+  <tr><td>Backups beyond 14 are deleted<span class="small"><code>apps/api/ops/backup/retention.ts</code></span></td><td>Deleted backups can't return; copy the place first if more history is wanted</td></tr>
+  <tr><td>Uninstall with "Also delete my data" deletes the data folder<span class="small"><code>installer/inno/Rampart.iss</code></span></td><td>Unticked by default; backups in the place stay, so restore from them</td></tr>
+  <tr><td>Update and restore replace the live database<span class="small"><code>installer/setup/update.ts</code>, <code>restore.ts</code></span></td><td>They roll back by themselves; copies kept as <code>rampart_before_update</code> and <code>rampart_before_restore</code></td></tr>
+  <tr><td>Key file locked to the service account; limited database role<span class="small"><code>installer/setup/</code>, <code>apps/api/db/pg/roles.ts</code></span></td><td>Revert the wave PR; Repair re-applies the locks</td></tr>
+  <tr><td>Moving the human's own install (one-way, not done)<span class="small"><code>docs/runbook-move-to-installer.md</code></span></td><td>Keep the Docker install and its backup as the rollback</td></tr>
+</table></div>
+</section>
+
+<section id="fit">
+<h2>How it fits together, as built</h2>
+<p class="lead">The app serves the new screens and <code>/api/ops</code> routes; backups, restore and updates are separate scripts that also work with the app stopped.</p>
+<pre class="mermaid">
+flowchart LR
+  W["web pages: wizard, status, backups, restore"] -- "fetches /api/ops" --> R["ops/routes.ts"]
+  R -- "checks" --> S["ops/status.ts"]
+  R -- "run, test, relock" --> N["ops/runners.ts"]
+  SC["ops/scheduler.ts"] -- "daily, weekly" --> N
+  N -- "spawns" --> B["backup.js"]
+  R -- "stage, start task" --> RS["ops/restore.ts"]
+  RS -- "stage-restore" --> B
+  RS -- "SYSTEM task" --> IR["setup/restore.ts"]
+  I["Rampart.iss"] -- "prepare, finish, recover" --> U["setup/update.ts"]
+  U -- "backup first" --> B
+  R -- "shapes" --> C["contract/ops.ts"]
+</pre>
+<h3>Differences from the plan</h3>
+<ul>
+  <li>Backups are scheduled inside the app (<code>scheduler.ts</code>, catching up after the PC was off), not by Windows Task Scheduler. The reviewer accepted it as the contract's choice.</li>
+  <li>Restore uses a SYSTEM Windows task to swap the database; the plan only said "restore".</li>
+  <li>The last backup and test state is <code>backup\state.json</code>, not <code>ops_settings</code>, because updates back up while the app is stopped.</li>
+  <li>A separate <code>rampart_backup</code> database role reads through <code>pg_read_all_data</code>; the plan named one app role.</li>
+  <li>Added <code>backup.js export</code>, to move a Docker install; not in the plan.</li>
+  <li>The Windows trust download is a <code>.cmd</code> that adds the root for the signed-in user only.</li>
+</ul>
+</section>
+
+<section id="decisions">
+<h2>Key decisions</h2>
+<p class="lead">The human set the direction and the Recovery Sheet design; agents recorded 15 overridable defaults in <a href="../decisions.md">decisions.md</a> (2026-12-04).</p>
+<div class="scroll"><table class="decisions">
+  <tr><th>Decision</th><th>By</th><th>Why</th><th>Instead of</th><th>Consequence</th></tr>
+  <tr><td>Open source, self-hosted, AGPL-3.0 with a 7(b) credit</td><td>human</td><td>Small shops are overcharged by consultants</td><td>A service the human hosts</td><td>Hosting plan dropped; hosted mode stays in code</td></tr>
+  <tr><td>The author never holds a shop's keys</td><td>human</td><td>Holding them makes the author a service provider and a single breach point</td><td>A recovery service</td><td>Recovery by two unlock methods, a printed sheet and a yearly check</td></tr>
+  <tr><td>Native Inno Setup installer, no Docker</td><td>human</td><td>A shop can't run Docker</td><td>A single Node executable, WiX</td><td>Rampart's own runner does the rollback</td></tr>
+  <tr><td><a href="../decisions.md">Autopilot merges one-way wave PRs; the final PR is held</a></td><td>human</td><td>An unattended overnight run; the plan branch is revertable</td><td>Stopping at every one-way wave</td><td>Seven doors accepted; #105 held for the human</td></tr>
+  <tr><td>Look B, the gauge panel</td><td>human</td><td>One answer readable across the room</td><td>A plain list</td><td>Look tests pin the tokens</td></tr>
+  <tr><td>"Harden the test" for the Windows trust watcher</td><td>human</td><td>A gate 3 halt: a posted click was lost</td><td>Dropping the check</td><td>bc8649e presses again while the box stays open</td></tr>
+  <tr><td><a href="../decisions.md">A restore that can't undo itself reports <code>rolled-back</code> with a warning</a></td><td>agent</td><td>The contract had no outcome for it</td><td>The <code>failed</code> state</td><td>Tells the shop to ask its helper</td></tr>
+  <tr><td><a href="../decisions.md">After a password-only restore, backups wait for a new sheet</a></td><td>agent</td><td>The words were never typed here</td><td>Backing up locked to the password alone</td><td>Status says so, with one button</td></tr>
+  <tr><td><a href="../decisions.md">Public-release defaults</a>: <code>pod-docs/</code> stays private; AGPL-3.0-only</td><td>agent</td><td>The planner's four questions, none blocking</td><td>Publishing <code>pod-docs/</code></td><td>Settle before any Setup.exe goes out</td></tr>
+  <tr><td><a href="../decisions.md">The Visual C++ runtime is bundled</a></td><td>agent</td><td>A shop PC may be offline</td><td>Downloading it at install</td><td>Check its terms before distribution</td></tr>
+</table></div>
+</section>
+
+<section id="left">
+<h2>What's left</h2>
+<p class="lead">The queue was sorted at plan close: 15 obsolete resolved, 15 defaults recorded in decisions.md, 19 sorted into the groups below.</p>
+<h3>Fix next</h3>
+<ul>
+  <li>The human's own checks: a non-technical walkthrough, a real second PC, and moving the human's install.</li>
+  <li>A power loss in the middle of a restore leaves the data in <code>rampart_before_restore</code> with no automatic recovery.</li>
+  <li>After the final PR merges, the move runbook's <code>$Branch</code> should read <code>main</code>.</li>
+</ul>
+<h3>Before hosting</h3>
+<ul>
+  <li>Limit setup restore's paths (the reviewer's finding).</li>
+  <li>Set <code>UPDATE_FEED_URL</code> when publishing.</li>
+  <li>Try the Mac, iPhone, iPad and Android trust steps on real devices.</li>
+  <li>Settle the Visual C++ terms and the public-release defaults; never push this history publicly (gitleaks has not scanned all of it).</li>
+  <li>Review the 7(b) wording, the draft trademark policy, the DCO hash and the LGPL source hashes.</li>
+  <li>Check the FIPS wording and the helper's sheet copy when CUI files are on.</li>
+  <li>Replace the example folders in the guides, and the snapshot allowances for test addresses.</li>
+  <li>Delete a stray install log left on the human's machine.</li>
+</ul>
+<h3>Someday</h3>
+<ul>
+  <li>Name-constrain Caddy's internal root, or say so in the hardening guide.</li>
+  <li>Review the pinned WinSW 2.12.0 against 2.14.2.</li>
+  <li>Pin the footer to the window's bottom on short pages.</li>
+  <li>Test CUI files against a real S3 bucket, and with the setting turned off mid-upload.</li>
+  <li>Keep Task Scheduler output for restore; give <code>key\setup</code> SYSTEM read on its password files.</li>
+  <li>Fix the re-lock journal race, the relative-path guard in <code>runTool</code>, the duplicate loopback set, and <code>describeDatabaseError</code>.</li>
+  <li>Move the <code>setup-https</code> test ports out of the scratch range.</li>
+</ul>
+</section>
+
+</main>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs";
+const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+mermaid.initialize({ startOnLoad: true, theme: dark ? "dark" : "neutral", securityLevel: "strict" });
+</script>
+</body>
+</html>

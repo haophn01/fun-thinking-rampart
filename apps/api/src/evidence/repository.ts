@@ -3,7 +3,7 @@ import { loadCatalog, type ObjectiveId } from '@rampart/catalog';
 import { and, desc, eq, inArray, max } from 'drizzle-orm';
 import { alias, first, writeTx, type AppDb } from '../db';
 import { evidenceItem, evidenceLink, evidenceVersion, user } from '../db/tables';
-import { StorageError, sha256Hex, type FileStore } from '../../storage';
+import { getSealed, putSealed, StorageError, sha256Hex, type FileStore } from '../../storage';
 import { findActiveAssessment, type Actor } from '../assessment/repository';
 import { recordAudit } from '../audit/record';
 import {
@@ -15,6 +15,8 @@ import {
   type PatchEvidenceRequest,
 } from '../contract';
 import { AppError } from '../errors';
+import { readCuiFiles } from '../ops/cui-files';
+import type { SettingsLog } from '../ops/settings';
 import type { Upload } from '../uploads/upload';
 
 /** The app's database or a transaction inside it, for reads. */
@@ -117,20 +119,22 @@ async function versionsOf(
       createdAt: row.createdAt,
       createdBy: { id: row.createdBy, displayName: authorName },
     };
-    const version: EvidenceVersion = row.containsCui
-      ? {
-          kind: 'reference',
-          ...common,
-          location: row.referenceLocation ?? '',
-          note: row.referenceNote,
-        }
-      : {
-          kind: 'file',
-          ...common,
-          fileName: row.fileName ?? '',
-          size: row.size ?? 0,
-          sha256: row.sha256 ?? '',
-        };
+    // A row with a file name is a file (a CUI one is sealed); any other is a reference.
+    const version: EvidenceVersion =
+      row.fileName === null
+        ? {
+            kind: 'reference',
+            ...common,
+            location: row.referenceLocation ?? '',
+            note: row.referenceNote,
+          }
+        : {
+            kind: 'file',
+            ...common,
+            fileName: row.fileName,
+            size: row.size ?? 0,
+            sha256: row.sha256 ?? '',
+          };
     const list = byItem.get(row.evidenceId) ?? [];
     list.push(version);
     byItem.set(row.evidenceId, list);
@@ -367,27 +371,50 @@ async function nextVersion(db: Reader, id: string): Promise<number> {
   return (row?.top ?? 0) + 1;
 }
 
-/** The item for a file upload: 404 when unknown, 409 `cui_file_refused` when flagged CUI. */
-async function fileTarget(db: Reader, id: string): Promise<ItemRow> {
+const CUI_FILES_OFF =
+  'This item contains CUI, and CUI files are off, so it takes no new file. Record where the file ' +
+  'lives instead, or an admin can turn CUI files on.';
+
+/**
+ * The item for a file upload: 404 when unknown, 409 `cui_file_refused` when flagged CUI while
+ * CUI files are off.
+ */
+async function fileTarget(db: Reader, id: string, log: SettingsLog): Promise<ItemRow> {
   const item = await requireItem(db, id);
-  if (item.containsCui) {
-    throw new AppError(
-      'cui_file_refused',
-      'This item contains CUI, so it never holds a file. Record where the file lives instead.',
-    );
+  if (item.containsCui && !(await readCuiFiles(db, log)).on) {
+    throw new AppError('cui_file_refused', CUI_FILES_OFF);
   }
   return item;
 }
 
 const isRepeatFile = (newest: VersionRow | undefined, fileName: string, sha256: string) =>
-  newest !== undefined &&
-  !newest.containsCui &&
-  newest.fileName === fileName &&
-  newest.sha256 === sha256;
+  newest !== undefined && newest.fileName === fileName && newest.sha256 === sha256;
+
+/** How a file upload is stored: CUI files sealed with `cuiKey`, the rest as they are. */
+export interface FileUploadOptions {
+  /** `deriveKeys(master).cuiFile`. */
+  cuiKey: Buffer;
+  /** Where an unreadable CUI files setting is reported. */
+  log: SettingsLog;
+}
+
+/** Puts the upload in the store: sealed for a CUI item, as it is otherwise. */
+async function storeUpload(
+  store: FileStore,
+  item: ItemRow,
+  bytes: Uint8Array,
+  cuiKey: Buffer,
+): Promise<{ storageKey: string; sha256: string; size: number }> {
+  if (item.containsCui) return await putSealed(store, cuiKey, bytes);
+  const stored = await store.put(bytes);
+  return { storageKey: stored.key, sha256: stored.sha256, size: stored.size };
+}
 
 /**
- * `POST /api/evidence/:id/versions`. Checks the item before anything is stored, so a CUI item
- * leaves the store untouched. Bytes and a name identical to the newest version change nothing.
+ * `POST /api/evidence/:id/versions`. Checks the item (and, for a CUI item, that CUI files are
+ * on) before anything is stored, so a refused upload leaves the store untouched. A CUI item's
+ * file is sealed with the master key; any other is stored as it is. Bytes and a name identical
+ * to the newest version change nothing.
  */
 export async function addFileVersion(
   db: AppDb,
@@ -395,17 +422,19 @@ export async function addFileVersion(
   id: string,
   upload: Upload,
   actor: Actor,
+  options: FileUploadOptions,
 ): Promise<VersionResult> {
-  await fileTarget(db, id);
+  const target = await fileTarget(db, id, options.log);
   const sha256 = sha256Hex(upload.bytes);
   if (isRepeatFile(await newestVersion(db, id), upload.fileName, sha256)) {
     return { item: await readItem(db, id), created: false };
   }
-  const stored = await store.put(upload.bytes);
+  const stored = await storeUpload(store, target, upload.bytes, options.cuiKey);
 
-  // Checked again in the transaction: the item and its newest version may have moved on.
+  // Checked again in the transaction: the item, its newest version and the setting may have
+  // moved on.
   return writeTx(db, async (tx) => {
-    const item = await fileTarget(tx, id);
+    const item = await fileTarget(tx, id, options.log);
     if (isRepeatFile(await newestVersion(tx, id), upload.fileName, stored.sha256)) {
       return { item: await readItem(tx, id), created: false };
     }
@@ -413,11 +442,11 @@ export async function addFileVersion(
     await tx.insert(evidenceVersion).values({
       evidenceId: id,
       version,
-      containsCui: false,
+      containsCui: item.containsCui,
       fileName: upload.fileName,
       size: stored.size,
       sha256: stored.sha256,
-      storageKey: stored.key,
+      storageKey: stored.storageKey,
       createdBy: actor.userId,
       createdAt: actor.now.toISOString(),
     });
@@ -484,14 +513,16 @@ export function addReference(
 
 /**
  * `GET /api/evidence/:id/versions/:version/file`: the stored bytes, checked against the recorded
- * SHA-256. A reference version or an unknown one is a 404; a missing or altered file is a 500
- * `file_integrity_failed` that names no path.
+ * SHA-256. A CUI file is opened with `cuiKey` whether CUI files are on or off now; without a key
+ * it is a 404, and its stored bytes are never read. A reference version or an unknown one is a
+ * 404; a missing or altered file is a 500 `file_integrity_failed` that names no path.
  */
 export async function readFileVersion(
   db: Reader,
   store: FileStore,
   id: string,
   version: number,
+  cuiKey: Buffer | null = null,
 ): Promise<{ bytes: Uint8Array; fileName: string }> {
   await requireItem(db, id);
   const row = first(
@@ -503,7 +534,7 @@ export async function readFileVersion(
   );
   if (
     !row ||
-    row.containsCui ||
+    (row.containsCui && cuiKey === null) ||
     row.storageKey === null ||
     row.sha256 === null ||
     row.fileName === null
@@ -511,7 +542,11 @@ export async function readFileVersion(
     throw new AppError('not_found', 'No such file version.');
   }
   try {
-    return { bytes: await store.get(row.storageKey, row.sha256), fileName: row.fileName };
+    const bytes =
+      row.containsCui && cuiKey !== null
+        ? await getSealed(store, cuiKey, row.storageKey, row.sha256)
+        : await store.get(row.storageKey, row.sha256);
+    return { bytes, fileName: row.fileName };
   } catch (error) {
     if (error instanceof StorageError) {
       throw new AppError('file_integrity_failed', FILE_INTEGRITY_MESSAGE, { cause: error });

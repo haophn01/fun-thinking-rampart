@@ -27,7 +27,9 @@ function storedFields(row: StoredFields): StoredFields {
 
 /**
  * Each item's versions, newest first, as a link resolves them. Reads only the version's
- * metadata: never the storage key, and never the file bytes.
+ * metadata: never the storage key, and never the file bytes. A row with a file name is a file
+ * (a CUI item's is sealed, and resolves to the file's own name, size and SHA-256); any other is
+ * a reference.
  */
 async function versionsOf(
   db: Reader,
@@ -40,7 +42,6 @@ async function versionsOf(
       .select({
         evidenceId: evidenceVersion.evidenceId,
         version: evidenceVersion.version,
-        containsCui: evidenceVersion.containsCui,
         fileName: evidenceVersion.fileName,
         size: evidenceVersion.size,
         sha256: evidenceVersion.sha256,
@@ -51,25 +52,26 @@ async function versionsOf(
       .where(inArray(evidenceVersion.evidenceId, [...new Set(evidenceIds)]))
   ).sort((a, b) => b.version - a.version);
   for (const row of rows) {
-    const resolved: ResolvedDiagram = row.containsCui
-      ? {
-          version: row.version,
-          kind: 'reference',
-          fileName: null,
-          size: null,
-          sha256: null,
-          location: row.location,
-          createdAt: row.createdAt,
-        }
-      : {
-          version: row.version,
-          kind: 'file',
-          fileName: row.fileName,
-          size: row.size,
-          sha256: row.sha256,
-          location: null,
-          createdAt: row.createdAt,
-        };
+    const resolved: ResolvedDiagram =
+      row.fileName === null
+        ? {
+            version: row.version,
+            kind: 'reference',
+            fileName: null,
+            size: null,
+            sha256: null,
+            location: row.location,
+            createdAt: row.createdAt,
+          }
+        : {
+            version: row.version,
+            kind: 'file',
+            fileName: row.fileName,
+            size: row.size,
+            sha256: row.sha256,
+            location: null,
+            createdAt: row.createdAt,
+          };
     const list = byItem.get(row.evidenceId) ?? [];
     list.push(resolved);
     byItem.set(row.evidenceId, list);
@@ -86,12 +88,15 @@ export function resolveVersion(
   return versions.find((v) => v.version === version) ?? null;
 }
 
-/** A picture the export may embed: a file, on an item not flagged CUI, with an image name. */
+/**
+ * A picture the export may embed: a file, on an item not flagged CUI, with an image name. The
+ * item's flag is checked first: a CUI item's file is never embedded, and so never read.
+ */
 export function isEmbeddable(resolved: ResolvedDiagram | null, containsCui: boolean): boolean {
+  if (containsCui) return false;
   return (
     resolved !== null &&
     resolved.kind === 'file' &&
-    !containsCui &&
     resolved.fileName !== null &&
     isEmbeddableImage(resolved.fileName)
   );

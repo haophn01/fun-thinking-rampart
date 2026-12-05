@@ -5,6 +5,11 @@
 
 .head {
   position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
   padding: 12px 48px;
   border-bottom: var(--rp-rule) solid var(--rp-ink);
 }
@@ -107,6 +112,11 @@
 }
 
 @media (max-width: 767px) {
+  /* Clear of the registration marks in both corners; Get help wraps under the brand if it must. */
+  .head {
+    padding: 12px 40px;
+  }
+
   .body {
     padding: 24px 16px;
   }
@@ -118,4 +128,18 @@
   .slotAlert {
     max-width: none;
   }
+}
+
+/* The first-run wizard sits on the page itself: no ruled sheet, one question wide. */
+.wideSheet {
+  display: grid;
+  gap: 24px;
+  width: 100%;
+  max-width: 640px;
+  min-width: 0;
+}
+
+/* Get help stays at the right edge, also when it wraps under the brand on a phone. */
+.head > :last-child {
+  margin-left: auto;
 }

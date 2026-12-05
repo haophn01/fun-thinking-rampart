@@ -1,0 +1,38 @@
+<!--
+  Rampart's Postgres, for WinSW 2.12 (sprint installer, contract "Services"). Setup installs this
+  template as {app}\services\templates\RampartPostgres.xml, and services.ts configure renders it
+  on every run to {app}\services\RampartPostgres.xml, beside WinSW-x64.exe copied as
+  RampartPostgres.exe. WinSW sets %BASE% to {app}\services.
+
+  It runs the program folder's postgres.exe on the cluster in <dataDir>\data under the virtual
+  account NT SERVICE\RampartPostgres, which has no password to store. The cluster's own
+  postgresql.conf sets its address (127.0.0.1) and port, which never change once it exists.
+
+  It stops with pg_ctl's fast shutdown, within 60 s. WinSW runs <stopexecutable> with
+  <stoparguments> and adds <arguments> to them, so the start's arguments are <startarguments>.
+-->
+<service>
+  <id>RampartPostgres</id>
+  <name>Rampart data store</name>
+  <description>Keeps Rampart's data. Rampart starts after it.</description>
+  <executable>%BASE%\..\pgsql\bin\postgres.exe</executable>
+  <startarguments>-D "@@DATA_DIR@@\data"</startarguments>
+  <stopexecutable>%BASE%\..\pgsql\bin\pg_ctl.exe</stopexecutable>
+  <stoparguments>stop -D "@@DATA_DIR@@\data" -m fast -w -t 60</stoparguments>
+  <stoptimeout>60 sec</stoptimeout>
+  <workingdirectory>@@DATA_DIR@@\data</workingdirectory>
+  <startmode>Automatic</startmode>
+  <serviceaccount>
+    <domain>NT SERVICE</domain>
+    <user>RampartPostgres</user>
+  </serviceaccount>
+  <env name="TEMP" value="@@DATA_DIR@@\temp\RampartPostgres" />
+  <env name="TMP" value="@@DATA_DIR@@\temp\RampartPostgres" />
+  <logpath>@@DATA_DIR@@\logs\RampartPostgres</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>3</keepFiles>
+  </log>
+  <onfailure action="restart" delay="10 sec" />
+  <resetfailure>1 hour</resetfailure>
+</service>

@@ -63,6 +63,7 @@ import {
   updateAssessmentRequestSchema,
   updateUserRequestSchema,
   uploadProblem,
+  type ErrorCode,
 } from './index';
 
 const accepts = (schema: z.ZodType, value: unknown) => schema.safeParse(value).success;
@@ -102,10 +103,28 @@ describe('contract schemas', () => {
       invalid_mfa_code: 401,
       mfa_wrong_step: 409,
       file_refused: 415,
+      wizard_incomplete: 409,
+      trust_unavailable: 404,
+      backup_place_unusable: 400,
+      backups_not_ready: 409,
+      backup_busy: 409,
+      backup_not_found: 404,
+      recovery_words_wrong: 400,
+      recovery_sheet_not_pending: 409,
+      restore_unlock_failed: 400,
+      restore_newer_version: 409,
+      restore_unavailable: 404,
+      restore_task_failed: 500,
+      cui_files_unavailable: 404,
     };
     expect(ERROR_CODES).toEqual(Object.keys(table));
+    // Each sprint's codes, in order, found by the first of them.
+    const after = (code: ErrorCode, count: number) => {
+      const at = ERROR_CODES.indexOf(code);
+      return ERROR_CODES.slice(at, at + count);
+    };
     // sec-auth appends five codes, in this order, after the earlier ones.
-    expect(ERROR_CODES.slice(-10, -4)).toEqual([
+    expect(after('provider_in_use', 6)).toEqual([
       'provider_in_use',
       'password_too_common',
       'password_reused',
@@ -113,13 +132,29 @@ describe('contract schemas', () => {
       'session_locked',
       'notice_not_acknowledged',
     ]);
-    // sec-mfa appends three codes, in this order, then sec-integrity appends file_refused last.
-    expect(ERROR_CODES.slice(-4, -1)).toEqual([
+    // sec-mfa appends three codes, in this order, then sec-integrity appends file_refused.
+    expect(after('mfa_required', 4)).toEqual([
       'mfa_required',
       'invalid_mfa_code',
       'mfa_wrong_step',
+      'file_refused',
     ]);
-    expect(ERROR_CODES.at(-1)).toBe('file_refused');
+    // The installer's ops api appends two, then backup-update appends ten, then cui-and-open one,
+    // last.
+    expect(after('wizard_incomplete', 2)).toEqual(['wizard_incomplete', 'trust_unavailable']);
+    expect(after('backup_place_unusable', 10)).toEqual([
+      'backup_place_unusable',
+      'backups_not_ready',
+      'backup_busy',
+      'backup_not_found',
+      'recovery_words_wrong',
+      'recovery_sheet_not_pending',
+      'restore_unlock_failed',
+      'restore_newer_version',
+      'restore_unavailable',
+      'restore_task_failed',
+    ]);
+    expect(ERROR_CODES.at(-1)).toBe('cui_files_unavailable');
     expect(ERROR_STATUS.file_refused).toBe(415);
     expect([ERROR_STATUS.mfa_required, ERROR_STATUS.invalid_mfa_code]).toEqual([403, 401]);
     expect(ERROR_STATUS.mfa_wrong_step).toBe(409);
@@ -219,6 +254,19 @@ describe('contract schemas', () => {
       'auth.mfa_enrolled',
       'auth.mfa_verified',
       'user.mfa_reset',
+      'ops.helper_updated',
+      'ops.wizard_step_done',
+      'ops.wizard_finished',
+      'ops.backup_place_changed',
+      'ops.backup_started',
+      'ops.recovery_sheet_started',
+      'ops.recovery_sheet_confirmed',
+      'ops.recovery_sheet_checked',
+      'ops.recovery_sheet_helper_copy',
+      'ops.restore_started',
+      'ops.update_checked',
+      'ops.update_failure_dismissed',
+      'ops.cui_files_changed',
     ]);
     expect(AUDIT_ENTITY_TYPES).toEqual([
       'user',
@@ -238,6 +286,7 @@ describe('contract schemas', () => {
       'ssp_revision',
       'ssp_approval',
       'settings',
+      'ops_settings',
     ]);
   });
 

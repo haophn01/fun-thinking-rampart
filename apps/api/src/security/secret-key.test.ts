@@ -16,6 +16,14 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createLogger } from '../logger';
 import { expectNoSecrets } from '../testing/redaction';
 import {
+  checkKeyFileLocked,
+  currentAccountSid,
+  KeyLockError,
+  keyFileSddl,
+  lockKeyFile,
+  resolveSddlSid,
+} from './key-acl';
+import {
   loadSecretKey,
   readSecretKey,
   resolveMasterKey,
@@ -307,6 +315,143 @@ describe('concurrent starts agree on one key', () => {
     expect(readFileSync(path, 'utf8')).toBe(`${key}\n`);
     expect(readdirSync(folder)).toEqual(['rampart-secret.key']);
   }, 60_000);
+
+  it('racing starts share one locked key', async () => {
+    const folder = join(scratch(), 'data');
+    const path = join(folder, 'rampart-secret.key');
+    const results = await Promise.all(Array.from({ length: 4 }, () => start(path)));
+    for (const { code, out } of results) expect(code, out).toBe(0);
+    const keys = new Set(results.map(({ out }) => out));
+    expect(keys.size).toBe(1);
+    const [key = ''] = [...keys];
+    expect(readFileSync(path, 'utf8')).toBe(`${key}\n`);
+    // One file, locked, and no loser's temp file left behind.
+    expect(checkKeyFileLocked(path)).toEqual({ ok: true });
+    expect(readdirSync(folder)).toEqual(['rampart-secret.key']);
+  }, 120_000);
+});
+
+describe('a new key file is locked to the account that runs Rampart', () => {
+  const onWindows = process.platform === 'win32';
+
+  /** The SIDs in an SDDL DACL's entries, sorted, each alias resolved for the running account. */
+  const entrySids = (sddl: string, account: string) =>
+    [...sddl.matchAll(/\(([^;()]*;){5}([^;()]+)\)/g)]
+      .map((match) => resolveSddlSid(match[2] ?? '', account))
+      .sort();
+
+  it.runIf(onWindows)('a new key file is locked to its account (Windows)', () => {
+    const path = join(scratch(), 'data', 'rampart-secret.key');
+    loadSecretKey(local(path));
+    const sddl = keyFileSddl(path);
+    // Protected (P): nothing inherited from the folder, and only the two allow entries.
+    expect(sddl).toMatch(/^D:PA?I?\(/);
+    expect(sddl).not.toContain(';ID;');
+    expect(sddl).not.toMatch(/\((?!A;)/);
+    const account = currentAccountSid();
+    expect(entrySids(sddl, account)).toEqual(['S-1-5-32-544', account].sort());
+    expect(checkKeyFileLocked(path)).toEqual({ ok: true });
+  });
+
+  it.runIf(!onWindows)('a new key file is locked to its account (POSIX)', () => {
+    const path = join(scratch(), 'data', 'rampart-secret.key');
+    loadSecretKey(local(path));
+    const { mode, uid } = statSync(path);
+    expect(mode & 0o777).toBe(0o600);
+    expect(uid).toBe(process.getuid?.());
+    expect(checkKeyFileLocked(path)).toEqual({ ok: true });
+  });
+
+  it('the key is written only into a locked file', () => {
+    const folder = join(scratch(), 'data');
+    const path = join(folder, 'rampart-secret.key');
+    const seen: { temp: string; size: number; finalExists: boolean; locked: boolean }[] = [];
+    const key = loadSecretKey(local(path), undefined, {
+      lockKeyFile(temp) {
+        seen.push({
+          temp,
+          size: statSync(temp).size,
+          finalExists: existsSync(path),
+          locked: checkKeyFileLocked(temp).ok,
+        });
+        // The real lock, so the file the key goes into is the locked one.
+        lockKeyFile(temp);
+      },
+    });
+    expect(seen).toHaveLength(1);
+    const [step] = seen;
+    // An empty temp file next to the key, before the key file exists and before it was locked.
+    expect(step?.temp).not.toBe(path);
+    expect(step?.temp.startsWith(folder)).toBe(true);
+    expect(step?.size).toBe(0);
+    expect(step?.finalExists).toBe(false);
+    // On Windows it still had the folder's entries: the lock step is what locked it.
+    if (onWindows) expect(step?.locked).toBe(false);
+    // The key went in after the lock, the temp name is gone, and the lock stayed.
+    expect(readFileSync(path, 'utf8')).toBe(`${key.toString('hex')}\n`);
+    expect(readdirSync(folder)).toEqual(['rampart-secret.key']);
+    expect(checkKeyFileLocked(path)).toEqual({ ok: true });
+  });
+
+  it("a key file that can't be locked is not created", () => {
+    const folder = join(scratch(), 'data');
+    const path = join(folder, 'rampart-secret.key');
+    const { lines, logger } = capture();
+    let thrown: unknown;
+    try {
+      loadSecretKey(local(path), logger, {
+        lockKeyFile(temp) {
+          throw new KeyLockError(temp, 'icacls exit code 5', 5);
+        },
+      });
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(SecretKeyFileError);
+    const error = thrown as SecretKeyFileError;
+    expect(error.path).toBe(path);
+    expect(error.message).toContain(path);
+    expect(error.message).toMatch(/can't be locked to this account/);
+    expect(error.message).toMatch(/exit code 5/);
+    // No key file, no temp file, and no "created" line.
+    expect(existsSync(path)).toBe(false);
+    expect(readdirSync(folder)).toEqual([]);
+    expect(lines).toEqual([]);
+    // Any other failure of the lock step is refused the same way.
+    expect(() =>
+      loadSecretKey(local(path), undefined, {
+        lockKeyFile() {
+          throw Object.assign(new Error('nope'), { code: 'EPERM' });
+        },
+      }),
+    ).toThrow(/can't be locked to this account \(EPERM\)/);
+    expect(readdirSync(folder)).toEqual([]);
+  });
+
+  it('an existing key file is only read', () => {
+    const dir = scratch();
+    const path = join(dir, 'rampart-secret.key');
+    writeFileSync(path, `${FILE_KEY}\n`, { mode: 0o644 });
+    const acl = onWindows ? keyFileSddl(path) : null;
+    const { mode, uid } = statSync(path);
+    const bytes = readFileSync(path);
+    let locks = 0;
+    const key = loadSecretKey(local(path), undefined, {
+      lockKeyFile() {
+        locks++;
+      },
+    });
+    expect(key.toString('hex')).toBe(FILE_KEY);
+    expect(locks).toBe(0);
+    // Its ACL (Windows) or mode and owner are exactly as before, as are its bytes.
+    if (onWindows) expect(keyFileSddl(path)).toBe(acl);
+    expect(statSync(path).mode).toBe(mode);
+    expect(statSync(path).uid).toBe(uid);
+    expect(readFileSync(path).equals(bytes)).toBe(true);
+    expect(readdirSync(dir)).toEqual(['rampart-secret.key']);
+    // An existing file that isn't locked is still only read: S1 checks it in installed mode.
+    if (onWindows) expect(checkKeyFileLocked(path).ok).toBe(false);
+  });
 });
 
 describe('the key buildApp uses', () => {

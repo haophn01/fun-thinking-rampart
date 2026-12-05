@@ -68,8 +68,16 @@ describe('repo tooling', () => {
     // "'pnpm' is not recognized", so each calls corepack itself. (`pnpm start` writes its own
     // launchers: scripts/start.ts.)
     const scripts = (readJson('package.json') as PackageJson).scripts ?? {};
-    for (const name of ['db:migrate', 'admin:reset-mfa', 'migrate:sqlite-to-postgres']) {
+    const apiScripts = (readJson('apps/api/package.json') as PackageJson).scripts ?? {};
+    for (const name of [
+      'db:migrate',
+      'db:provision',
+      'admin:reset-mfa',
+      'migrate:sqlite-to-postgres',
+    ]) {
       expect(scripts[name], name).toBe(`corepack pnpm --filter @rampart/api ${name}`);
+      // ...and the api package has the script it calls.
+      expect(apiScripts[name], `apps/api ${name}`).toMatch(/^tsx /);
     }
   });
 

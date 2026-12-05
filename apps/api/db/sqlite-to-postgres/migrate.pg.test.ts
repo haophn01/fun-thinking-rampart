@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { asc } from 'drizzle-orm';
 import postgres from 'postgres';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { buildApp } from '../../src/app';
 import { chainAuditLog, verifyAuditChain } from '../../src/audit/chain';
 import { base32Decode } from '../../src/auth/mfa/base32';
@@ -34,6 +34,33 @@ import {
 
 // The tool against a real Postgres (TEST_DATABASE_URL), each run into a scratch database of its
 // own, with a memory bucket (the store is a seam from code; cli.pg.test.ts runs it on RustFS).
+
+/** While `recording`, the time limits of every pool `openPgDb` opens, read as it closes. */
+const poolLimits = vi.hoisted(() => ({
+  recording: false,
+  seen: [] as { statement: string; idle: string }[],
+}));
+
+// The real openPgDb, every pool a real one; while recording, each pool's close first asks the
+// server for its connection's time limits, so a test sees what the tool's own sessions run under.
+vi.mock('../../src/db', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/db')>();
+  const openPgDb: typeof actual.openPgDb = (...args) => {
+    const handle = actual.openPgDb(...args);
+    if (!poolLimits.recording) return handle;
+    return {
+      ...handle,
+      close: async () => {
+        const [row] = await handle.sql<{ statement: string; idle: string }[]>`
+          select current_setting('statement_timeout') as statement,
+            current_setting('idle_in_transaction_session_timeout') as idle`;
+        if (row !== undefined) poolLimits.seen.push({ ...row });
+        await handle.close();
+      },
+    };
+  };
+  return { ...actual, openPgDb };
+});
 
 /** The app's clock in these tests: after every timestamp the fixture holds. */
 const NOW = new Date('2026-11-30T12:00:00.000Z');
@@ -556,6 +583,47 @@ describePg('the SQLite-to-Postgres copy', () => {
     expect((await run(install, schemaOnly)).lines.at(-1)).toBe('RESULT: OK');
   });
 
+  it('the tool leaves ops_settings to the app', async () => {
+    const install = await fixture();
+    const nothingWritten = 'Nothing was written to Postgres; the source is unchanged.';
+    const opsSettingsRows = (db: ScratchDatabase) =>
+      onTarget(db, async (sql) => {
+        const [row] = await sql<{ present: boolean }[]>`
+          select to_regclass('public.ops_settings') is not null as present`;
+        if (row?.present !== true) return null;
+        const [count] = await sql<{ n: number }[]>`select count(*)::int as n from ops_settings`;
+        return count?.n ?? 0;
+      });
+
+    // A full install copies, and the Postgres-only table is there, empty, and in no line.
+    const db = await target('m1ops');
+    const copied = await run(install, db);
+    expect(copied.lines.at(-1)).toBe('RESULT: OK');
+    expect(await opsSettingsRows(db)).toBe(0);
+    expect(copied.lines.filter((line) => line.includes('ops_settings'))).toEqual([]);
+    expect(TABLE_NAMES).toHaveLength(25);
+    expect(TABLE_NAMES).not.toContain('ops_settings');
+
+    // A target where the app already saved a setting isn't empty: refused, naming the table.
+    const saved = await target('m1opsrow');
+    await runPgMigrations(saved.url);
+    await onTarget(
+      saved,
+      (sql) => sql`insert into ops_settings (key, value, updated_by, updated_at)
+        values ('helper', 'null', null, '2026-11-30T00:00:00.000Z')`,
+    );
+    const refused = await run(install, saved);
+    expect(refused.ok).toBe(false);
+    expect(refused.lines.slice(-3)).toEqual([
+      '  table ops_settings holds 1 row',
+      `RESULT: FAILED: the target database ${describeUrl(saved.url)} isn't empty: give the tool a new, empty database (one an app start has migrated is fine)`,
+      nothingWritten,
+    ]);
+    expect(await opsSettingsRows(saved)).toBe(1);
+    expect(await targetCounts(saved)).toEqual(allEmpty());
+    noWorkFolder(refused);
+  });
+
   it('a failed run leaves the target empty and re-runnable', { timeout: 120_000 }, async () => {
     const install = await fixture();
     const db = await target('m1failed');
@@ -789,5 +857,24 @@ describePg('the SQLite-to-Postgres copy', () => {
     expect(relations[0]?.n).toBe(0);
     expect(bucket.held.keys()).toEqual([]);
     noWorkFolder(result);
+  });
+
+  it("the tool's pools run without the app's time limits", async () => {
+    const install = await fixture();
+    const db = await target('m1limits');
+    poolLimits.seen.length = 0;
+    poolLimits.recording = true;
+    let result: Run;
+    try {
+      result = await run(install, db);
+    } finally {
+      poolLimits.recording = false;
+    }
+    expect(result.lines.at(-1)).toBe('RESULT: OK');
+    // The copy's pool and the verify's, each read on its own connection just before it closed.
+    expect(poolLimits.seen).toEqual([
+      { statement: '0', idle: '0' },
+      { statement: '0', idle: '0' },
+    ]);
   });
 });

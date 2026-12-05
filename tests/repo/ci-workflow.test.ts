@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
@@ -8,16 +8,19 @@ interface Step {
   uses?: string;
   run?: string;
   if?: string;
+  shell?: string;
   with?: Record<string, unknown>;
   env?: Record<string, unknown>;
 }
 interface Job {
+  name?: string;
   'runs-on'?: string;
   env?: Record<string, unknown>;
   permissions?: unknown;
   container?: string | { image?: string };
   services?: Record<string, { image?: string }>;
   'timeout-minutes'?: number;
+  needs?: string | string[];
   strategy?: { 'fail-fast'?: boolean; matrix?: { os?: string[] } };
   steps?: Step[];
 }
@@ -199,11 +202,19 @@ describe('pod-ci workflow', () => {
       'e2e',
       'audit',
       'semgrep',
+      'package',
+      'backup-update',
+      'clean-windows',
     ]);
     expect(workflow.permissions).toEqual({ contents: 'read', 'pull-requests': 'read' });
-    // No job widens the top-level permissions.
+    // No job widens the top-level permissions; the Windows install jobs narrow them to reading
+    // the code.
     for (const [name, each] of Object.entries(workflow.jobs ?? {})) {
-      expect(each.permissions, name).toBeUndefined();
+      if (['package', 'backup-update', 'clean-windows'].includes(name)) {
+        expect(each.permissions, name).toEqual({ contents: 'read' });
+      } else {
+        expect(each.permissions, name).toBeUndefined();
+      }
     }
   });
 
@@ -501,6 +512,215 @@ describe('pod-ci workflow', () => {
     // No step carries env of its own: the job env is the whole story.
     for (const each of steps) expect(each.env, actions([each])[0]).toBeUndefined();
     expect(e2e.services).toBeUndefined();
+  });
+
+  it('package job builds, smoke-tests and trial-installs Setup.exe on windows', () => {
+    const pkg = job('package');
+    // One windows runner, never a matrix: the install tests register services, add a firewall
+    // rule and trust a root, which is safe only on a throwaway Windows machine.
+    expect(pkg['runs-on']).toBe('windows-latest');
+    expect(pkg.strategy).toBeUndefined();
+    expect(pkg['timeout-minutes']).toBe(60);
+    expect(pkg.permissions).toEqual({ contents: 'read' });
+    expect(actions(pkg.steps)).toEqual([
+      'actions/checkout',
+      'actions/setup-node',
+      'corepack enable',
+      'pnpm install --frozen-lockfile',
+      'pnpm build',
+      'actions/cache',
+      'node installer/fetch.ts',
+      'node installer/assemble.ts',
+      'pnpm exec vitest run --project repo tests/repo/installer-folder.test.ts tests/repo/setup-',
+      'node installer/build-setup.ts --install-inno',
+      // Version 1 is only ever refused over version 2 here (and is the browser run's fresh
+      // install); the fail-at builds are version 2's first install failing at its last step and
+      // its Repair failing after it stopped Rampart.
+      'node installer/build-setup.ts --version 1',
+      'node installer/build-setup.ts --version 2',
+      'node installer/build-setup.ts --version 2 --test-fail-at health',
+      'node installer/build-setup.ts --version 2 --test-fail-at acl',
+      'pnpm exec vitest run --project repo tests/repo/installer-setup.test.ts',
+      // Then the shop's first run in a browser on a fresh install, and the trust downloads it
+      // saved, checked on a fresh trust store.
+      'pnpm exec playwright install chromium',
+      'pnpm exec playwright test --config playwright.installed.config.ts',
+      'pnpm exec vitest run --project repo tests/repo/installer-https.test.ts',
+      'actions/upload-artifact',
+      'actions/upload-artifact',
+    ]);
+    const steps = pkg.steps ?? [];
+    // Every step runs, in order; none is skipped on a condition but the screenshots' upload,
+    // which runs after a failure too.
+    expect(steps.map((step) => step.if)).toEqual(
+      steps.map((_, index) => (index === steps.length - 1 ? 'always()' : undefined)),
+    );
+
+    const setupNode = steps[1];
+    expect(String(setupNode?.with?.['node-version'])).toBe('24');
+    // Same trap as verify: setup-node v5 would call pnpm before corepack enable.
+    expect(setupNode?.with?.['package-manager-cache']).toBe(false);
+    expect(setupNode?.with?.cache).toBeUndefined();
+
+    // The downloads are cached by the pins alone: a changed components.json is a new cache.
+    const cache = steps[5];
+    expect(cache?.with?.path).toBe('installer/.cache');
+    expect(String(cache?.with?.key)).toMatch(
+      /\$\{\{\s*hashFiles\('installer\/components\.json'\)\s*\}\}$/,
+    );
+    expect(cache?.with?.['restore-keys']).toBeUndefined();
+
+    // The folder-test step runs the folder's tests and every `tests/repo/setup-*.test.ts` (Setup's
+    // step files, on the folder's own tools). vitest's filters match by substring, never as a glob,
+    // so the step names the shared prefix; what it selects is checked here the same way.
+    const filters = words(steps[8]?.run).slice(6);
+    const repoTests = readdirSync(join(import.meta.dirname)).map((name) => `tests/repo/${name}`);
+    const selected = repoTests.filter((path) => filters.some((filter) => path.includes(filter)));
+    const setupTests = repoTests.filter((path) =>
+      /^tests\/repo\/setup-[\w-]+\.test\.ts$/.test(path),
+    );
+    expect(setupTests).toContain('tests/repo/setup-data.test.ts');
+    expect(selected.sort()).toEqual(['tests/repo/installer-folder.test.ts', ...setupTests].sort());
+
+    // The folder tests and the install tests each get the folder they check, and nothing else:
+    // no database URL and no S3 settings reach a package step.
+    const env = (index: number) => Object.keys(steps[index]?.env ?? {});
+    expect(env(8)).toEqual(['RAMPART_PACKAGE_DIR']);
+    expect(String(steps[8]?.env?.RAMPART_PACKAGE_DIR)).toMatch(/installer\\out\\Rampart$/);
+    expect(env(14)).toEqual(['RAMPART_SETUP_DIR']);
+    expect(String(steps[14]?.env?.RAMPART_SETUP_DIR)).toMatch(/installer\\out\\setup$/);
+    for (const [index, step] of steps.entries()) {
+      if (![8, 14, 16, 17].includes(index)) expect(step.env, actions([step])[0]).toBeUndefined();
+    }
+    // The browser run installs again from the same Setup.exe files, and hands the trust test the
+    // downloads it saved, in the runner's own temp folder.
+    expect(env(16)).toEqual(['RAMPART_SETUP_DIR', 'RAMPART_TRUST_DOWNLOADS']);
+    expect(steps[16]?.env?.RAMPART_SETUP_DIR).toBe(steps[14]?.env?.RAMPART_SETUP_DIR);
+    expect(String(steps[16]?.env?.RAMPART_TRUST_DOWNLOADS)).toMatch(
+      /^\$\{\{\s*runner\.temp\s*\}\}\\rampart-trust$/,
+    );
+    expect(env(17)).toEqual(['RAMPART_TRUST_DOWNLOADS']);
+    expect(steps[17]?.env?.RAMPART_TRUST_DOWNLOADS).toBe(steps[16]?.env?.RAMPART_TRUST_DOWNLOADS);
+    expect(pkg.env).toBeUndefined();
+    expect(pkg.services).toBeUndefined();
+
+    // The browser's screenshots, after a failure too, kept 7 days.
+    const screens = steps.at(-1);
+    expect(screens?.with?.name).toBe('installed-screens');
+    expect(String(screens?.with?.path).trim()).toBe('test-results/installed/');
+    expect(screens?.with?.['retention-days']).toBe(7);
+
+    // The release Setup.exe files and their SHA-256 files, never a test build's, kept 7 days; a
+    // run that made none fails.
+    const upload = steps.at(-2);
+    expect(upload?.if).toBeUndefined();
+    expect(String(upload?.with?.path).trim().split(/\r?\n/)).toEqual([
+      'installer/out/setup/*.exe',
+      'installer/out/setup/*.sha256',
+      '!installer/out/setup/*-fail-*',
+    ]);
+    expect(upload?.with?.['retention-days']).toBe(7);
+    expect(upload?.with?.['if-no-files-found']).toBe('error');
+
+    // The same pinned commits the other jobs use, and the cache pinned like every action.
+    const pinOf = (name: string, jobName: string) =>
+      job(jobName).steps?.find((step) => step.uses?.startsWith(`${name}@`))?.uses;
+    expect(pinOf('actions/checkout', 'package')).toBe(pinOf('actions/checkout', 'verify'));
+    expect(pinOf('actions/setup-node', 'package')).toBe(pinOf('actions/setup-node', 'verify'));
+    expect(pinOf('actions/upload-artifact', 'package')).toBe(
+      pinOf('actions/upload-artifact', 'e2e'),
+    );
+    const cacheLine = usesLines(workflowText()).find((line) => line.includes('actions/cache@'));
+    expect(cacheLine !== undefined && isPinnedUsesLine(cacheLine), String(cacheLine)).toBe(true);
+  });
+
+  it('backup-update job updates, backs up and restores an installed Rampart', () => {
+    const backups = job('backup-update');
+    // Its own throwaway windows runner, beside the package job: updates install and remove
+    // Rampart over and over, and a job of its own keeps each under its time limit.
+    expect(backups['runs-on']).toBe('windows-latest');
+    expect(backups.strategy).toBeUndefined();
+    expect(backups.needs).toBeUndefined();
+    expect(backups['timeout-minutes']).toBe(60);
+    expect(backups.permissions).toEqual({ contents: 'read' });
+    expect(backups.env).toBeUndefined();
+    expect(backups.services).toBeUndefined();
+    const steps = backups.steps ?? [];
+    const order = actions(steps);
+    // The app folder and the compiler, exactly as the package job makes them.
+    const pkg = job('package').steps ?? [];
+    expect(steps.slice(0, 8)).toEqual(pkg.slice(0, 8));
+    expect(steps[8]).toEqual(pkg[9]);
+    expect(order.slice(8)).toEqual([
+      'node installer/build-setup.ts --install-inno',
+      // Version 1, the version 2 it updates to, and version 2 failing after migrate.
+      'node installer/build-setup.ts --version 1',
+      'node installer/build-setup.ts --version 2',
+      'node installer/build-setup.ts --version 2 --test-fail-at rampart',
+      'pnpm exec vitest run --project repo tests/repo/installer-update.test.ts',
+      'pnpm exec vitest run --project repo tests/repo/installer-backup.test.ts',
+      'actions/upload-artifact',
+    ]);
+    // The tests run one after the other on the same runner, each on the same Setup.exe files.
+    for (const index of [12, 13]) {
+      expect(Object.keys(steps[index]?.env ?? {}), order[index]).toEqual(['RAMPART_SETUP_DIR']);
+      expect(String(steps[index]?.env?.RAMPART_SETUP_DIR)).toMatch(/installer\\out\\setup$/);
+    }
+    for (const [index, step] of steps.entries()) {
+      if (![12, 13].includes(index)) expect(step.env, order[index]).toBeUndefined();
+    }
+    // Every step runs in order; the logs are kept after a failure too, for 7 days.
+    expect(steps.map((step) => step.if)).toEqual(
+      steps.map((_, index) => (index === steps.length - 1 ? 'always()' : undefined)),
+    );
+    const logs = steps.at(-1);
+    expect(logs?.uses).toBe(
+      job('package').steps?.find((step) => step.uses?.startsWith('actions/upload-artifact@'))?.uses,
+    );
+    expect(logs?.with?.name).toBe('backup-update-logs');
+    expect(String(logs?.with?.path).trim()).toBe('test-results/backup-update/');
+    expect(logs?.with?.['retention-days']).toBe(7);
+  });
+
+  it('clean-windows job proves the runtime step', () => {
+    const clean = job('clean-windows');
+    // One windows runner, its own job, never a matrix; it only reads the code.
+    expect(clean['runs-on']).toBe('windows-latest');
+    expect(clean.strategy).toBeUndefined();
+    expect(clean['timeout-minutes']).toBe(45);
+    expect(clean.permissions).toEqual({ contents: 'read' });
+    expect(clean.env).toBeUndefined();
+    expect(clean.services).toBeUndefined();
+    expect(clean.container).toBeUndefined();
+    const steps = clean.steps ?? [];
+    const order = actions(steps);
+    // The app folder, built exactly as the package job builds it.
+    expect(order.slice(0, 8)).toEqual(actions(job('package').steps).slice(0, 8));
+    expect(steps.slice(0, 8)).toEqual((job('package').steps ?? []).slice(0, 8));
+    expect(order.slice(8)).toEqual([
+      'Start-Service docker',
+      expect.stringMatching(/^docker pull /),
+      'pnpm exec vitest run --project repo tests/repo/installer-clean.test.ts',
+    ]);
+    expect(steps.map((step) => step.if)).toEqual(steps.map(() => undefined));
+    expect(steps[8]?.shell).toBe('pwsh');
+
+    // One image, pinned by digest: Windows Server Core for Windows Server 2025, the build
+    // windows-latest runs, so it can run with process isolation. The test gets the same image.
+    const pulled = words(steps[9]?.run);
+    expect(pulled).toHaveLength(3);
+    const image = pulled[2] ?? '';
+    expect(image).toMatch(
+      /^mcr\.microsoft\.com\/windows\/servercore:ltsc2025@sha256:[0-9a-f]{64}$/,
+    );
+    expect(PINNED_IMAGE.test(image)).toBe(true);
+    expect(steps[10]?.env).toEqual({
+      RAMPART_PACKAGE_DIR: '${{ github.workspace }}\\installer\\out\\Rampart',
+      RAMPART_CLEAN_IMAGE: image,
+    });
+    for (const [index, step] of steps.entries()) {
+      if (index !== 10) expect(step.env, order[index]).toBeUndefined();
+    }
   });
 
   it('secrets job runs gitleaks with fetch-depth 0', () => {

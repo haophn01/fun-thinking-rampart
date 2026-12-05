@@ -51,6 +51,8 @@ function fakeApi(saved: string[], answer: (body: { objectiveIds: string[] }) => 
       if (input === '/api/session')
         return Promise.resolve(json(200, { setupRequired: false, user: ADMIN, csrfToken: 'tok' }));
       if (input === '/api/health') return Promise.resolve(json(200, { status: 'ok', db: 'ok' }));
+      if (input === '/api/ops/wizard')
+        return Promise.resolve(json(200, { required: false, steps: [], finishedAt: null }));
       if (input === '/api/evidence' && method === 'GET')
         return Promise.resolve(json(200, { items: [evidence(saved)] }));
       const body = JSON.parse(init.body as string) as { objectiveIds: string[] };

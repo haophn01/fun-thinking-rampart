@@ -10,7 +10,8 @@ const objectiveIdsSchema = z.array(z.string().min(1).max(64)).max(MAX_OBJECTIVE_
 
 /**
  * One version of an evidence item: a stored `file`, or for an item flagged "contains CUI" a
- * `reference` saying where the file really lives.
+ * `reference` saying where the file really lives. A CUI item holds files too while CUI files are
+ * on (`/api/ops/cui-files`): they are stored sealed, and `sha256` and `size` are the file's own.
  */
 export const evidenceVersionSchema = z.discriminatedUnion('kind', [
   fileVersionSchema.extend({ kind: z.literal('file') }),
@@ -30,7 +31,9 @@ export const evidenceItemSchema = z.object({
   id: z.string(),
   title: z.string(),
   description: z.string().nullable(),
-  /** Fixed at creation. A flagged item never holds a file, only references. */
+  /**
+   * Fixed at creation. A flagged item holds references, and files only while CUI files are on.
+   */
   containsCui: z.boolean(),
   objectiveIds: z.array(z.string()),
   versions: z.array(evidenceVersionSchema),

@@ -1,0 +1,253 @@
+import {
+  statusResponseSchema,
+  updateCheckResponseSchema,
+  updateDismissResponseSchema,
+  type StatusResponse,
+  type UpdateCheckResponse,
+} from '@rampart/api/contract';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router';
+import { apiGet, apiSend } from '../../api/client';
+import { useSession } from '../../auth/session';
+import { Alert, AnswerBlock, Button, GaugeGrid, GaugeTile, ITDetails, StepsList } from '../../look';
+import { usePageTitle } from '../usePageTitle';
+import { CHECK_AGAIN_LABEL, DISMISS_LABEL, SHOW_ME_HOW } from './show-me-how';
+import styles from './status.module.css';
+
+const LOAD_FAILED = "Couldn't load the status page.";
+const RECHECK_FAILED = "Couldn't check just now. Try again in a minute.";
+
+const UPDATE_FAILED = "Couldn't check for updates just now. Try again in a minute.";
+const DISMISS_FAILED = "Couldn't do that just now. Try again in a minute.";
+
+/** What Check for updates found, in plain words. */
+const UPDATE_WORDS: Record<UpdateCheckResponse['state'], string> = {
+  'up-to-date': 'Rampart is up to date.',
+  available: 'A newer Rampart is ready.',
+  offline:
+    "Couldn't reach the place that shares updates. Check this computer's internet and try again.",
+  unavailable: "Rampart can't check for updates yet. Ask the person who helps you.",
+};
+
+type Load = { phase: 'loading' } | { phase: 'failed' } | { phase: 'ready'; status: StatusResponse };
+
+/** "Make this network private" becomes "How to make this network private". */
+function howTo(title: string): string {
+  return `How to ${title.charAt(0).toLowerCase()}${title.slice(1)}`;
+}
+
+function Details({ status }: { status: StatusResponse }) {
+  return (
+    <ITDetails>
+      <div className={styles.details}>
+        {status.details.map((line, i) => (
+          <p key={i}>{line}</p>
+        ))}
+        {status.checks
+          .filter((check) => check.details.length > 0)
+          .map((check) => (
+            <div key={check.id} className={styles.detailGroup}>
+              <p className={styles.detailTitle}>{check.line}</p>
+              {check.details.map((line, i) => (
+                <p key={i}>{line}</p>
+              ))}
+            </div>
+          ))}
+      </div>
+    </ITDetails>
+  );
+}
+
+/**
+ * The status page: one answer on top (all OK, or the one thing to do), then every check as a GO,
+ * NO GO or — tile, then "Details for your IT helper". "Show me how" opens the steps; "I did it.
+ * Check again" asks the api for a fresh run.
+ */
+export function StatusPage() {
+  usePageTitle('Status');
+  const navigate = useNavigate();
+  const isAdmin = useSession().user?.role === 'admin';
+  const [load, setLoad] = useState<Load>({ phase: 'loading' });
+  const [checking, setChecking] = useState(false);
+  const [recheckFailed, setRecheckFailed] = useState(false);
+  // The check whose steps are showing; an answer for any other check closes them.
+  const [showing, setShowing] = useState<string | null>(null);
+  const [update, setUpdate] = useState<UpdateCheckResponse | 'failed' | null>(null);
+  const [updateChecking, setUpdateChecking] = useState(false);
+  const [dismissFailed, setDismissFailed] = useState(false);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const read = useCallback(async (fresh: boolean) => {
+    const path = fresh ? '/api/ops/status?fresh=true' : '/api/ops/status';
+    try {
+      const status = await apiGet(path, statusResponseSchema);
+      if (!mounted.current) return;
+      setLoad({ phase: 'ready', status });
+      setRecheckFailed(false);
+    } catch {
+      if (!mounted.current) return;
+      // A failed recheck keeps the answer on screen; only a first load has nothing to keep.
+      if (fresh) setRecheckFailed(true);
+      else setLoad({ phase: 'failed' });
+    }
+  }, []);
+
+  useEffect(() => {
+    // The first read starts as the page opens: the loading state is already set.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void read(false);
+  }, [read]);
+
+  async function recheck() {
+    setChecking(true);
+    setRecheckFailed(false);
+    await read(true);
+    if (mounted.current) setChecking(false);
+  }
+
+  async function checkForUpdates() {
+    setUpdateChecking(true);
+    try {
+      const found = await apiSend(
+        'POST',
+        '/api/ops/updates/check',
+        undefined,
+        updateCheckResponseSchema,
+      );
+      if (mounted.current) setUpdate(found);
+      // The Updates tile reads what this check stored.
+      await read(true);
+    } catch {
+      if (mounted.current) setUpdate('failed');
+    }
+    if (mounted.current) setUpdateChecking(false);
+  }
+
+  async function dismissUpdateProblem() {
+    setDismissFailed(false);
+    try {
+      await apiSend('POST', '/api/ops/updates/dismiss', undefined, updateDismissResponseSchema);
+    } catch {
+      if (mounted.current) setDismissFailed(true);
+      return;
+    }
+    await read(true);
+  }
+
+  if (load.phase !== 'ready') {
+    return (
+      <section className={styles.page}>
+        <h1>Status</h1>
+        {load.phase === 'loading' ? (
+          <p role="status">Loading…</p>
+        ) : (
+          <Alert tone="error">
+            <p>{LOAD_FAILED}</p>
+            <Button
+              className={styles.retry}
+              onClick={() => {
+                setLoad({ phase: 'loading' });
+                void read(false);
+              }}
+            >
+              Retry
+            </Button>
+          </Alert>
+        )}
+      </section>
+    );
+  }
+
+  const { status } = load;
+  const { answer } = status;
+  const action = answer.kind === 'todo' ? answer.action : null;
+  const stepsShown = answer.kind === 'todo' && showing === answer.check;
+
+  return (
+    <section className={styles.page}>
+      <h1>Status</h1>
+      {answer.kind === 'ok' ? (
+        <AnswerBlock
+          kind="ok"
+          title="Rampart is running"
+          text={
+            status.checks.some((check) => check.state === 'na')
+              ? 'Nothing needs your attention. A check below couldn’t run; its reason is in that tile.'
+              : 'Nothing needs your attention.'
+          }
+        />
+      ) : (
+        <AnswerBlock
+          kind="todo"
+          title={answer.title}
+          text={answer.text}
+          action={
+            action?.kind === 'link'
+              ? // The block allows one button, so a link action is that button, not an anchor.
+                { label: action.label, onClick: () => void navigate(action.to) }
+              : {
+                  label: stepsShown ? CHECK_AGAIN_LABEL : answer.action.label,
+                  disabled: checking,
+                  onClick: () => {
+                    if (stepsShown) void recheck();
+                    else setShowing(answer.check);
+                  },
+                }
+          }
+        />
+      )}
+      {checking ? <p role="status">Checking…</p> : null}
+      {recheckFailed ? <Alert tone="error">{RECHECK_FAILED}</Alert> : null}
+      {answer.kind === 'todo' && action?.kind === 'steps' && stepsShown ? (
+        <StepsList label={howTo(answer.title)} steps={SHOW_ME_HOW[action.steps]} />
+      ) : null}
+      {answer.kind === 'todo' &&
+      action?.kind === 'steps' &&
+      action.steps === 'update-failed' &&
+      stepsShown &&
+      isAdmin ? (
+        <div className={styles.dismiss}>
+          <Button onClick={() => void dismissUpdateProblem()}>{DISMISS_LABEL}</Button>
+          {dismissFailed ? <Alert tone="error">{DISMISS_FAILED}</Alert> : null}
+        </div>
+      ) : null}
+      <GaugeGrid label="Checks">
+        {status.checks.map((check) => (
+          <GaugeTile key={check.id} state={check.state} line={check.line} />
+        ))}
+      </GaugeGrid>
+      <p className={styles.more}>
+        <span>Want to use Rampart on another computer?</span>
+        <Link className={styles.link} to="/trust">
+          Add another computer
+        </Link>
+      </p>
+      {isAdmin ? (
+        <div className={styles.updates}>
+          <Button disabled={updateChecking} onClick={() => void checkForUpdates()}>
+            Check for updates
+          </Button>
+          {update === 'failed' ? <Alert tone="error">{UPDATE_FAILED}</Alert> : null}
+          {update !== null && update !== 'failed' ? (
+            <Alert tone="info">
+              <p>{UPDATE_WORDS[update.state]}</p>
+              {update.state === 'available' && update.latest !== null && update.url !== null ? (
+                <a className={styles.link} href={update.url} rel="noreferrer">
+                  Version {update.latest}
+                </a>
+              ) : null}
+            </Alert>
+          ) : null}
+        </div>
+      ) : null}
+      <Details status={status} />
+    </section>
+  );
+}

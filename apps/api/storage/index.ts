@@ -64,3 +64,4 @@ export {
   type FileStoreConfig,
   type FileStoreDescription,
 } from './select';
+export { getSealed, putSealed, SEALED_MAGIC, SEALED_VERSION, type SealedFile } from './encrypted';

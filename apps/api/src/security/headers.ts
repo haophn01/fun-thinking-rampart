@@ -1,5 +1,6 @@
 import helmet from '@fastify/helmet';
 import type { SecuritySeam } from './context';
+import { servesOverHttps } from './mode';
 
 /**
  * The web app's CSP: everything from its own origin, nothing inline, no `eval`, no `data:`, and
@@ -10,7 +11,10 @@ export const WEB_CSP =
   "form-action 'self'; frame-ancestors 'none'; img-src 'self'; object-src 'none'; " +
   "script-src 'self'; script-src-attr 'none'; style-src 'self'";
 
-/** Hosted pages are https: any stray http subresource is upgraded rather than loaded in clear. */
+/**
+ * Pages behind HTTPS (hosted or installed) are https: any stray http subresource is upgraded
+ * rather than loaded in clear.
+ */
 export const HOSTED_WEB_CSP = `${WEB_CSP}; upgrade-insecure-requests`;
 
 /** The api serves JSON only, so its CSP lets nothing load or frame it (unchanged bytes). */
@@ -28,10 +32,13 @@ export function isApiPath(url: string): boolean {
   return path === '/api' || path.startsWith('/api/');
 }
 
-/** The CSP for a request's raw url: the api's on api paths, the web app's everywhere else. */
-export function cspFor(url: string, hosted: boolean): string {
+/**
+ * The CSP for a request's raw url: the api's on api paths, the web app's everywhere else, with
+ * `upgrade-insecure-requests` when the pages are served over HTTPS.
+ */
+export function cspFor(url: string, overHttps: boolean): string {
   if (isApiPath(url)) return API_CSP;
-  return hosted ? HOSTED_WEB_CSP : WEB_CSP;
+  return overHttps ? HOSTED_WEB_CSP : WEB_CSP;
 }
 
 /**
@@ -39,7 +46,7 @@ export function cspFor(url: string, hosted: boolean): string {
  * the root before the routes, so even the early 404 carries them.
  */
 export const registerSecurityHeaders: SecuritySeam = (app, ctx) => {
-  const { hosted } = ctx.config;
+  const overHttps = servesOverHttps(ctx.config);
   void app.register(helmet, {
     global: true,
     // Set per request below: the CSP depends on the path.
@@ -49,13 +56,13 @@ export const registerSecurityHeaders: SecuritySeam = (app, ctx) => {
     crossOriginOpenerPolicy: { policy: 'same-origin' },
     crossOriginResourcePolicy: { policy: 'same-origin' },
     // Locally the app is plain http on 127.0.0.1: HSTS there would pin the browser to https.
-    strictTransportSecurity: hosted
+    strictTransportSecurity: overHttps
       ? { maxAge: HSTS_MAX_AGE_SECONDS, includeSubDomains: true, preload: false }
       : false,
   });
 
   app.addHook('onRequest', (request, reply, done) => {
-    void reply.header('content-security-policy', cspFor(request.url, hosted));
+    void reply.header('content-security-policy', cspFor(request.url, overHttps));
     void reply.header('permissions-policy', PERMISSIONS_POLICY);
     done();
   });

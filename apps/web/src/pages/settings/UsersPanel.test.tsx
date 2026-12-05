@@ -35,7 +35,11 @@ function fakeApi(routes: Record<string, Handler>) {
         routes[`${call.method} ${call.path}`] ??
         (call.path === '/api/health'
           ? () => json(200, { status: 'ok', db: 'ok' })
-          : () => apiError(404, 'not_found'));
+          : call.path === '/api/ops/wizard'
+            ? () => json(200, { required: false, steps: [], finishedAt: null })
+            : call.path === '/api/ops/cui-files'
+              ? () => json(200, { available: true, on: false, changedAt: null })
+              : () => apiError(404, 'not_found'));
       return Promise.resolve(handler(call));
     }),
   );

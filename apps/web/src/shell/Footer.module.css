@@ -1,0 +1,29 @@
+/* A ruled strip at the foot of the page, like a drawing's title block: the credit, then About. */
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 24px;
+  padding: 8px 48px;
+  border-top: var(--rp-rule) solid var(--rp-ink);
+  font-size: var(--rp-text-body);
+}
+
+.credit {
+  color: var(--rp-graphite);
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--rp-control-min);
+  color: var(--rp-ink);
+  font-weight: 500;
+  text-decoration: underline;
+}
+
+@media (max-width: 767px) {
+  .footer {
+    padding: 8px 16px;
+  }
+}

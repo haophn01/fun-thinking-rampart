@@ -15,6 +15,9 @@ import {
   sspApproval,
   systemRole,
 } from '../db/tables';
+import { BACKUP_ROUTE_MATRIX } from '../ops/backup-matrix';
+import { CUI_ROUTE_MATRIX } from '../ops/cui-matrix';
+import { RESTORE_ROUTE_MATRIX } from '../ops/restore-matrix';
 import type { RouteEntry } from './route-table';
 
 /**
@@ -60,6 +63,11 @@ export interface MatrixEntry {
   sample: SampleRequest;
   /** A seeder for a route whose url names an assessment's row, or why the route has none. */
   idor: IdorSeeder | { notApplicable: string };
+  /**
+   * Set on a read that answers only on an installed Rampart: anywhere else (the matrix's own
+   * local apps) it refuses with this error, and why.
+   */
+  onlyInstalled?: { code: 'trust_unavailable' | 'restore_unavailable'; why: string };
 }
 
 /** The only `/api` routes outside the session guard. */
@@ -79,6 +87,12 @@ const FAKE_SHA = 'a'.repeat(64);
 const NO_URL_ID = { notApplicable: 'no row id in the url: it acts on the active assessment' };
 const SESSION_ROUTE = { notApplicable: 'the caller’s own session, not an assessment’s row' };
 const USERS_GLOBAL = { notApplicable: 'users are global, not per assessment' };
+const OPS_GLOBAL = { notApplicable: 'one install-wide ops setting, not an assessment’s row' };
+const PC_GLOBAL = { notApplicable: 'the computer Rampart runs on, the same for every assessment' };
+const TRUST_INSTALLED_ONLY = {
+  code: 'trust_unavailable',
+  why: 'only an installed Rampart has a root to share; elsewhere the download is 404',
+} as const;
 const CATALOG_ID = {
   notApplicable: 'catalog ids are the same for every assessment; the row is the active one’s',
 };
@@ -552,6 +566,49 @@ export const ROUTE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
     sample: { url: `/api/ssp/approvals/${NO_ROW}` },
     idor: async (ctx) => `/api/ssp/approvals/${await seedApproval(ctx)}`,
   },
+
+  // The ops api (installer): Get help for anyone, the helper and the wizard for admins.
+  'GET /api/ops/help': { access: 'public', sample: { url: '/api/ops/help' }, idor: OPS_GLOBAL },
+  'PUT /api/ops/helper': {
+    access: 'admin',
+    sample: {
+      url: '/api/ops/helper',
+      body: { name: 'Matrix Helper', phone: '555 0100', email: 'matrix.helper@example.com' },
+    },
+    idor: OPS_GLOBAL,
+  },
+  'GET /api/ops/wizard': { access: 'admin', sample: { url: '/api/ops/wizard' }, idor: OPS_GLOBAL },
+  'POST /api/ops/wizard/steps/:step': {
+    access: 'admin',
+    sample: { url: '/api/ops/wizard/steps/helper' },
+    idor: { notApplicable: 'the step is a wizard step’s name, the same for the whole install' },
+  },
+  'POST /api/ops/wizard/finish': {
+    access: 'admin',
+    sample: { url: '/api/ops/wizard/finish' },
+    idor: OPS_GLOBAL,
+  },
+  // The status page and the trust files, for any signed-in user.
+  'GET /api/ops/status': { access: 'session', sample: { url: '/api/ops/status' }, idor: PC_GLOBAL },
+  'GET /api/ops/trust': { access: 'session', sample: { url: '/api/ops/trust' }, idor: PC_GLOBAL },
+  'GET /api/ops/trust/windows': {
+    access: 'session',
+    sample: { url: '/api/ops/trust/windows' },
+    idor: PC_GLOBAL,
+    onlyInstalled: TRUST_INSTALLED_ONLY,
+  },
+  'GET /api/ops/trust/root.crt': {
+    access: 'session',
+    sample: { url: '/api/ops/trust/root.crt' },
+    idor: PC_GLOBAL,
+    onlyInstalled: TRUST_INSTALLED_ONLY,
+  },
+
+  // Backups, the Recovery Sheet, restore, updates and CUI files: each slice's routes in its own
+  // file.
+  ...BACKUP_ROUTE_MATRIX,
+  ...RESTORE_ROUTE_MATRIX,
+  ...CUI_ROUTE_MATRIX,
 };
 
 /** A route's matrix key, `<METHOD> <url>`. */

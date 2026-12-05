@@ -2,6 +2,7 @@
   "name": "@rampart/api",
   "version": "0.0.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "engines": {
     "node": ">=24"
@@ -17,7 +18,9 @@
     "db:generate": "drizzle-kit generate",
     "db:generate:pg": "drizzle-kit generate --config drizzle.pg.config.ts",
     "db:migrate": "tsx db/migrate.ts",
+    "db:provision": "tsx db/provision.ts",
     "admin:reset-mfa": "tsx src/auth/mfa/cli.ts",
+    "backup": "tsx ops/backup/cli.ts",
     "migrate:sqlite-to-postgres": "tsx db/sqlite-to-postgres/cli.ts"
   },
   "devDependencies": {

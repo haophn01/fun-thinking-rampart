@@ -66,6 +66,7 @@ export function stubApi(
         csrfToken: 'csrf-1',
       }),
     'GET /api/health': () => json(200, { status: 'ok', db: 'ok' }),
+    'GET /api/ops/wizard': () => json(200, { required: false, steps: [], finishedAt: null }),
     ...routes,
   };
   vi.stubGlobal(

@@ -227,3 +227,10 @@ erDiagram
 - **`templates/`:** the folder exists, every committed file is listed in `SOURCES.md` with its URL, date checked and terms, and the vendor templates are links only.
 - **Tests and look:** all existing tests and e2e still pass. The e2e smoke path is extended to fill the new sections and assert the v2 export headings. The look spec passes on the new routes and tabs at 1280 and 375 px.
 - **CI:** green on the final PR (verify and e2e on ubuntu and windows, plus gitleaks).
+
+## Queue log
+
+_Resolved handoff-queue entries, moved here when a later plan started._
+
+- `[2026-11-25 · PENDING · orchestrator → human · plan: ssp-export-v2]` gate 6 (escalation-valve): by policy, the final plan PR `ssp-export-v2` → `main` would be held for the human, because the plan adds migration 0005 (additive only). Undo: revert the final PR's merge commit on `main`. The added tables and columns stay in any local database, unused. **Resolution:** 2026-11-26: #23 was merged to `main` at 08:01Z by the `haophn01` account, before its round-1 fixes. Round 2 passed on ff4573d, and the fixes reached `main` through #25 (734b7dd) after green CI. **Answer (human):** you merge it
+- `[2026-11-25 · PENDING · orchestrator → human · plan: ssp-export-v2 · sprint: ssp-data · slice: D3]` one-way door in PR #15: migration 0005 adds 8 tables and 2 columns to every install's database on its next start, with existing rows kept. Undo: stop the app, restore `apps/api/data/rampart.pre-0005.sqlite`, then `git revert -m 1 8a62f7b`. **Resolution:** 2026-11-25: merged as d34fb5b; backup taken; the human's app migrated cleanly **Answer (human):** merge the migration wave

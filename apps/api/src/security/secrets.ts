@@ -13,11 +13,15 @@ export interface DerivedKeys {
   mfaSecret: Buffer;
   /** Keys the HMAC that stores recovery codes. */
   recoveryCode: Buffer;
+  /** Seals CUI evidence files at rest (`storage/encrypted.ts`). */
+  cuiFile: Buffer;
 }
 
 /** HKDF `info` strings: a new use gets a new string, and a changed one a new version. */
 const MFA_SECRET_INFO = 'rampart/mfa-secret/v1';
 const RECOVERY_CODE_INFO = 'rampart/recovery-code/v1';
+/** As the sprint contract spells it; every sealed CUI file needs this exact string to open. */
+const CUI_FILE_INFO = 'rampart cui-file v1';
 
 /**
  * Thrown for a wrong key, a wrong aad, any changed byte or a bad format. The message is always
@@ -39,6 +43,7 @@ export function deriveKeys(master: Buffer): DerivedKeys {
   return {
     mfaSecret: hkdf(master, MFA_SECRET_INFO),
     recoveryCode: hkdf(master, RECOVERY_CODE_INFO),
+    cuiFile: hkdf(master, CUI_FILE_INFO),
   };
 }
 

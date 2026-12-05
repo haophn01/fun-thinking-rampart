@@ -15,6 +15,20 @@
       "when": 1795916540988,
       "tag": "0001_audit_triggers",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796007900326,
+      "tag": "0002_ops_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796446209399,
+      "tag": "0003_cui_files",
+      "breakpoints": true
     }
   ]
 }

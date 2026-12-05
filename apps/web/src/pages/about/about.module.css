@@ -1,0 +1,53 @@
+/* About: one ruled sheet under the title, like a drawing's title block. */
+.page {
+  max-width: 720px;
+  min-width: 0;
+}
+
+.sheet {
+  display: grid;
+  gap: 16px;
+  padding: 24px;
+  background: var(--rp-sheet);
+  border: var(--rp-rule) solid var(--rp-ink);
+}
+
+.credit {
+  padding-bottom: 16px;
+  border-bottom: var(--rp-rule) solid var(--rp-ink);
+  font-family: var(--rp-font-display);
+  font-size: var(--rp-text-body-lg);
+  font-weight: 700;
+}
+
+.id {
+  white-space: nowrap;
+}
+
+.places {
+  display: grid;
+  gap: 12px;
+  padding: 0;
+  list-style: none;
+}
+
+/* A file or folder name stays whole, never broken at its hyphens. */
+.places code {
+  white-space: nowrap;
+}
+
+.places > li {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.where {
+  font-weight: 600;
+}
+
+@media (max-width: 767px) {
+  .sheet {
+    padding: 16px;
+  }
+}

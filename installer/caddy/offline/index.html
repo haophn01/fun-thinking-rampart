@@ -1,0 +1,248 @@
+<!doctype html>
+<!--
+  What Caddy shows when Rampart isn't answering (installer/caddy/Caddyfile.template,
+  handle_errors 502 503 504). Static on purpose: no script and nothing loaded, because the app
+  and its fonts are down with it. Only the six colours of apps/web/src/look/tokens.ts, the token
+  font stacks (their system fallbacks show), and no text under 16 px
+  (tests/repo/setup-machine.test.ts › the offline page keeps the look with no script).
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'"
+    />
+    <title>Rampart isn't answering</title>
+    <style>
+      :root {
+        --rp-vellum: #f2f1ec;
+        --rp-sheet: #ffffff;
+        --rp-ink: #111111;
+        --rp-graphite: #6b6b66;
+        --rp-red: #e10600;
+        --rp-blue: #1f4bff;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        background: var(--rp-vellum);
+        color: var(--rp-ink);
+      }
+      body {
+        font-family: 'Inter', ui-sans-serif, system-ui, 'Segoe UI', Arial, sans-serif;
+        font-size: 16px;
+        line-height: 1.45;
+      }
+      .page {
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 0 16px 48px;
+      }
+      .mast {
+        border-bottom: 1.5px solid var(--rp-ink);
+        padding: 14px 0 12px;
+        margin-bottom: 16px;
+      }
+      .brand {
+        font-family: 'Space Grotesk', ui-sans-serif, system-ui, 'Segoe UI', Arial, sans-serif;
+        font-weight: 700;
+        font-size: 20px;
+        margin: 0;
+      }
+      .answer {
+        background: var(--rp-red);
+        color: var(--rp-sheet);
+        padding: 20px 16px 24px;
+      }
+      .label {
+        font-family: 'Space Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+        font-weight: 700;
+        font-size: 16px;
+        letter-spacing: 0.06em;
+        margin: 0 0 8px;
+      }
+      h1 {
+        font-family: 'Space Grotesk', ui-sans-serif, system-ui, 'Segoe UI', Arial, sans-serif;
+        font-weight: 700;
+        font-size: 30px;
+        line-height: 1.1;
+        margin: 0 0 12px;
+      }
+      .answer p {
+        font-size: 18px;
+        margin: 0 0 20px;
+        max-width: 40em;
+      }
+      .again {
+        display: inline-block;
+        min-height: 48px;
+        padding: 12px 16px;
+        background: var(--rp-sheet);
+        color: var(--rp-ink);
+        border: 1.5px solid var(--rp-sheet);
+        font-weight: 600;
+        font-size: 16px;
+        text-decoration: none;
+      }
+      .again:focus-visible,
+      summary:focus-visible {
+        outline: 3px solid var(--rp-ink);
+        outline-offset: 3px;
+      }
+      h2 {
+        font-family: 'Space Grotesk', ui-sans-serif, system-ui, 'Segoe UI', Arial, sans-serif;
+        font-weight: 700;
+        font-size: 20px;
+        margin: 28px 0 12px;
+      }
+      .steps {
+        list-style: none;
+        counter-reset: step;
+        margin: 0;
+        padding: 0;
+        border-top: 1.5px solid var(--rp-ink);
+      }
+      .steps li {
+        counter-increment: step;
+        display: flex;
+        gap: 14px;
+        padding: 14px 0;
+        border-bottom: 1px solid var(--rp-ink);
+      }
+      .steps li::before {
+        content: counter(step);
+        flex: none;
+        width: 32px;
+        height: 32px;
+        border: 1.5px solid var(--rp-ink);
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: 'Space Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+        font-weight: 700;
+        font-size: 16px;
+      }
+      .steps b {
+        display: block;
+        font-weight: 600;
+        font-size: 18px;
+      }
+      .steps span {
+        color: var(--rp-graphite);
+      }
+      details {
+        margin-top: 24px;
+        background: var(--rp-sheet);
+        border: 1.5px solid var(--rp-ink);
+        padding: 0 16px;
+      }
+      summary {
+        list-style: none;
+        cursor: pointer;
+        min-height: 48px;
+        display: flex;
+        align-items: center;
+        font-weight: 600;
+        font-size: 16px;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      summary::-webkit-details-marker {
+        display: none;
+      }
+      summary::before {
+        content: '+';
+        font-family: 'Space Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+        font-size: 16px;
+        width: 24px;
+        text-decoration: none;
+      }
+      details[open] summary::before {
+        content: '-';
+      }
+      details ul {
+        margin: 0 0 16px;
+        padding-left: 24px;
+      }
+      details li {
+        margin-bottom: 8px;
+      }
+      code {
+        font-family: 'Space Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+        font-size: 16px;
+      }
+      @media (min-width: 768px) {
+        .page {
+          padding: 0 32px 64px;
+        }
+        .answer {
+          padding: 28px 32px 32px;
+        }
+        h1 {
+          font-size: 48px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <header class="mast">
+        <p class="brand">Rampart</p>
+      </header>
+      <main>
+        <section class="answer" aria-labelledby="answer-title">
+          <p class="label">1 THING TO DO</p>
+          <h1 id="answer-title">Rampart isn't answering</h1>
+          <p>
+            Rampart runs on one computer in your shop, and right now it isn't answering. Your work
+            is kept safe on that computer.
+          </p>
+          <a class="again" href="">Check again</a>
+        </section>
+
+        <h2>What to do</h2>
+        <ol class="steps">
+          <li>
+            <div>
+              <b>Restart the computer Rampart is on.</b>
+              <span
+                >Rampart starts again by itself. Wait two minutes, then choose Check again.</span
+              >
+            </div>
+          </li>
+          <li>
+            <div>
+              <b>Still not working? Ask the person who helps you with Rampart.</b>
+              <span>Tell them you saw this page. The details below are for them.</span>
+            </div>
+          </li>
+        </ol>
+
+        <details>
+          <summary>Details for your IT helper</summary>
+          <ul>
+            <li>
+              Caddy answered this request, but Rampart's service behind it, on 127.0.0.1, didn't
+              (HTTP 502, 503 or 504).
+            </li>
+            <li>
+              Check that the Windows services <code>RampartPostgres</code> and
+              <code>Rampart</code> are running (<code>services.msc</code>). Their logs are in the
+              data folder, under <code>logs\Rampart</code> and <code>logs\RampartPostgres</code>.
+              The data folder is <code>C:\ProgramData\Rampart</code> unless Setup was given another.
+            </li>
+            <li>
+              Running Setup again and choosing Repair starts every service again and keeps the data.
+            </li>
+          </ul>
+        </details>
+      </main>
+    </div>
+  </body>
+</html>

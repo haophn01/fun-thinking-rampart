@@ -1,6 +1,7 @@
 {
   "name": "rampart",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "engines": {
     "node": ">=24"
@@ -16,6 +17,7 @@
     "build": "pnpm -r build",
     "verify": "pnpm lint && pnpm typecheck && pnpm test && pnpm build",
     "db:migrate": "corepack pnpm --filter @rampart/api db:migrate",
+    "db:provision": "corepack pnpm --filter @rampart/api db:provision",
     "admin:reset-mfa": "corepack pnpm --filter @rampart/api admin:reset-mfa",
     "migrate:sqlite-to-postgres": "corepack pnpm --filter @rampart/api migrate:sqlite-to-postgres"
   },

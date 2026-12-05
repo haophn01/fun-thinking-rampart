@@ -21,6 +21,9 @@ export const AUTH_LIMITED_ROUTES: readonly string[] = [
   'POST /api/session/mfa/enroll',
   'POST /api/session/mfa/enroll/confirm',
   'POST /api/session/mfa/verify',
+  // Restoring before the first admin exists: open to anyone at the shop, so limited like setup.
+  'GET /api/setup/restore',
+  'POST /api/setup/restore',
 ];
 
 export const RATE_LIMITED_MESSAGE = 'Too many requests. Try again later.';

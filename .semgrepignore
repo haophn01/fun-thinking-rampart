@@ -6,6 +6,9 @@ coverage/
 playwright-report/
 test-results/
 .claude/
+# The Windows package's downloaded components and build output (installer/fetch.ts).
+installer/.cache/
+installer/out/
 # Test data: the known-vulnerable fixture and canned audit reports, not shipping code.
 tests/fixtures/
 # The .docx templates and their sources.

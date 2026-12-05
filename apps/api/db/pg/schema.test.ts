@@ -35,8 +35,10 @@ function snapshotFolder(dir: string): Record<string, string> {
 describe('pg schema', () => {
   it('exports the same tables as the SQLite schema', () => {
     const sqliteTables = tableExports(sqliteSchema, 'sqlite');
-    const pgTables = tableExports(pgSchema, 'pg');
+    // Every SQLite table, and the one table only Postgres has (`opsSettings`, installer sprint).
+    const pgTables = tableExports(pgSchema, 'pg').filter((name) => name !== 'opsSettings');
     expect(sqliteTables).toHaveLength(25);
+    expect(tableExports(pgSchema, 'pg')).toContain('opsSettings');
     expect(pgTables).toEqual(sqliteTables);
     // Same SQL names too, and the same export names overall (the enum lists are re-exported).
     for (const name of pgTables) {
@@ -50,7 +52,11 @@ describe('pg schema', () => {
         shape(sqliteTableConfig(sqliteTable).columns),
       );
     }
-    expect(Object.keys(pgSchema).sort()).toEqual(Object.keys(sqliteSchema).sort());
+    expect(
+      Object.keys(pgSchema)
+        .filter((name) => name !== 'opsSettings')
+        .sort(),
+    ).toEqual(Object.keys(sqliteSchema).sort());
     expect(pgSchema.ROLES).toBe(sqliteSchema.ROLES);
   });
 
@@ -65,8 +71,12 @@ describe('pg schema', () => {
     expect(Object.keys(before).sort()).toEqual([
       '0000_baseline.sql',
       '0001_audit_triggers.sql',
+      '0002_ops_settings.sql',
+      '0003_cui_files.sql',
       'meta/0000_snapshot.json',
       'meta/0001_snapshot.json',
+      'meta/0002_snapshot.json',
+      'meta/0003_snapshot.json',
       'meta/_journal.json',
     ]);
     expect(before['0000_baseline.sql']?.startsWith('CREATE EXTENSION IF NOT EXISTS citext;')).toBe(

@@ -1,0 +1,36 @@
+<!--
+  Rampart's Caddy, for WinSW 2.12 (sprint installer, contract "Services" and "HTTPS"). Setup
+  installs this template as {app}\services\templates\RampartCaddy.xml, and services.ts configure
+  renders it on every run to {app}\services\RampartCaddy.xml, beside WinSW-x64.exe copied as
+  RampartCaddy.exe. WinSW sets %BASE% to {app}\services.
+
+  It runs the program folder's caddy.exe on the Caddyfile https.ts renders, under the virtual
+  account NT SERVICE\RampartCaddy, which has no password to store. It is the only part of Rampart
+  that listens beyond this computer: HTTPS on one port, to Rampart on 127.0.0.1. Its own data and
+  config live under <dataDir>\caddy, which only this account and Administrators can change.
+-->
+<service>
+  <id>RampartCaddy</id>
+  <name>Rampart secure address</name>
+  <description>Lets the shop's other computers reach Rampart in a browser, over a secure connection.</description>
+  <executable>%BASE%\..\caddy\caddy.exe</executable>
+  <arguments>run --config "@@DATA_DIR@@\config\Caddyfile" --adapter caddyfile</arguments>
+  <workingdirectory>@@DATA_DIR@@\caddy</workingdirectory>
+  <startmode>Automatic</startmode>
+  <serviceaccount>
+    <domain>NT SERVICE</domain>
+    <user>RampartCaddy</user>
+  </serviceaccount>
+  <env name="XDG_DATA_HOME" value="@@DATA_DIR@@\caddy\data" />
+  <env name="XDG_CONFIG_HOME" value="@@DATA_DIR@@\caddy\config" />
+  <env name="TEMP" value="@@DATA_DIR@@\temp\RampartCaddy" />
+  <env name="TMP" value="@@DATA_DIR@@\temp\RampartCaddy" />
+  <logpath>@@DATA_DIR@@\logs\RampartCaddy</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>3</keepFiles>
+  </log>
+  <stoptimeout>30 sec</stoptimeout>
+  <onfailure action="restart" delay="10 sec" />
+  <resetfailure>1 hour</resetfailure>
+</service>

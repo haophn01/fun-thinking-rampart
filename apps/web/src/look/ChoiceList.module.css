@@ -1,0 +1,152 @@
+.group {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-family: var(--rp-font-body);
+  font-size: var(--rp-text-body);
+  font-weight: 600;
+}
+
+/* Visually hidden, still the group's name. */
+.hiddenLegend,
+.radio {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.choices {
+  display: grid;
+  gap: 10px;
+}
+
+.choice {
+  position: relative;
+  display: grid;
+  cursor: pointer;
+}
+
+/*
+ * Each choice is a full-width square target, at least 48 px tall. Its 1.5 px Ink rule thickens
+ * to 3 px when chosen, and the padding gives back the difference so nothing moves.
+ */
+.face {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  min-height: 48px;
+  padding: 12px 16px;
+  border: var(--rp-rule) solid var(--rp-ink);
+  border-radius: 0;
+  background: var(--rp-sheet);
+  color: var(--rp-ink);
+  text-align: left;
+}
+
+/* The recommended choice: outlined in Draft Blue, 3 px, chosen or not. */
+.choice[data-recommended] .face {
+  padding: 10.5px 14.5px;
+  border: 3px solid var(--rp-blue);
+}
+
+.radio:checked + .face {
+  padding: 10.5px 14.5px;
+  border-width: 3px;
+}
+
+/* A square mark, filled Ink when chosen: no default browser control. */
+.mark {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: var(--rp-rule) solid var(--rp-ink);
+  background: var(--rp-sheet);
+}
+
+.radio:checked + .face .mark::after {
+  content: '';
+  width: 12px;
+  height: 12px;
+  background: var(--rp-ink);
+}
+
+.words {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.label {
+  font-size: var(--rp-text-body);
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: break-word;
+}
+
+/* A solid blue tag with white words, like the gauge plugs. */
+.tag {
+  display: inline-block;
+  padding: 0 6px;
+  border: var(--rp-rule) solid var(--rp-blue);
+  background: var(--rp-blue);
+  color: var(--rp-sheet);
+  font-family: var(--rp-font-mono);
+  font-size: var(--rp-text-mono);
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.description {
+  background: var(--rp-sheet);
+  color: var(--rp-graphite);
+  font-size: var(--rp-text-body);
+  font-weight: 400;
+  line-height: 1.35;
+}
+
+.choice:hover .label {
+  text-decoration: underline;
+  text-decoration-thickness: var(--rp-rule);
+  text-underline-offset: 3px;
+}
+
+.radio:focus-visible + .face {
+  outline: var(--rp-focus-width) solid var(--rp-ink);
+  outline-offset: var(--rp-focus-offset);
+}
+
+/* Disabled: dashed Graphite, never opacity. */
+.group:disabled .choice {
+  cursor: not-allowed;
+}
+
+.group:disabled .face {
+  border-style: dashed;
+  border-color: var(--rp-graphite);
+  background: var(--rp-sheet);
+  color: var(--rp-graphite);
+}
+
+.group:disabled .mark {
+  border-color: var(--rp-graphite);
+  border-style: dashed;
+}
+
+.group:disabled .choice:hover .label {
+  text-decoration: none;
+}

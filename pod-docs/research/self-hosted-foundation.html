@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Research: Self-hosted Rampart</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body{font:15px/1.5 system-ui,Segoe UI,sans-serif;margin:0;background:#f4f5f7;color:#1c2330}
+header{background:#1c2a44;color:#fff;padding:24px 32px}
+header h1{margin:0 0 6px;font-size:24px}header p{margin:2px 0;color:#c9d3e6;font-size:13px}
+main{max-width:1100px;margin:0 auto;padding:16px 32px 48px}
+h2{margin-top:36px;border-bottom:2px solid #1c2a44;padding-bottom:4px}
+h3{margin:18px 0 6px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}
+.card{background:#fff;border:1px solid #d5d9e2;border-radius:8px;padding:12px 14px}
+.card h4{margin:0 0 4px;font-size:15px}
+.card p{margin:4px 0;font-size:13px}
+.meter{display:flex;gap:3px;margin:6px 0 2px}
+.meter i{width:26px;height:8px;border-radius:2px;background:#dde1ea}
+.meter.c1 i:nth-child(-n+1),.meter.c2 i:nth-child(-n+2),.meter.c3 i:nth-child(-n+3),.meter.c4 i:nth-child(-n+4),.meter.c5 i:nth-child(-n+5){background:#2b7a4b}
+.tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:9px;margin-right:4px}
+.alive{background:#d7f0e0;color:#17532f}.stale{background:#f6e3c8;color:#7a4a05}.unk{background:#e4e6eb;color:#444}
+.q .opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:8px}
+.opt{background:#eef2fa;border:1px solid #c7d1e6;border-radius:6px;padding:6px 8px;font-size:12.5px}
+.own{color:#7a3a9a;font-weight:600}
+ul{padding-left:20px}li{margin:4px 0}
+a{color:#1b5fbf}
+.note{background:#fff8e1;border:1px solid #ecd68a;border-radius:6px;padding:8px 12px;font-size:13px}
+.bar{display:flex;height:22px;border-radius:4px;overflow:hidden;font-size:11px;color:#fff;margin:6px 0}
+.bar div{display:flex;align-items:center;justify-content:center}
+</style></head><body>
+<header><h1>Research: Self-hosted, open-source Rampart</h1>
+<p>Generated 2026-11-29 · Depth: standard · Researchers: 3 · Searches: 21 · Pages read: 29</p>
+<p>Native Windows installer, bundled Postgres, AGPL-3.0, for small machine shops and defense subcontractors.</p></header>
+<main>
+<div class="note"><b>Assumptions.</b> Comparison basis is open source, self-hostable, covering CMMC, NIST 800-171 or GRC. CMMC state is as of late 2026 (Phase 2 paused). Items marked <span class="own">own idea</span> or "own inference" are the researchers' reasoning. The <code>alternatives</code> and <code>risks</code> angles were not run. Full report with all sources: <code>self-hosted-foundation.md</code>.</div>
+
+<h2>Headline</h2>
+<ul>
+<li><b>Closest thing:</b> <a href="https://github.com/intuitem/ciso-assistant-community">CISO Assistant Community</a> (AGPL-3.0, CMMC v2 and 800-171, 4.7k stars) is closest in licence and model but runs on Docker. <a href="https://github.com/nealfennimore/cmmc">nealfennimore/cmmc</a> is closest on features and installs natively but is single-user and ELv2.</li>
+<li><b>Biggest gap:</b> no open-source CMMC tool found that is multi-user, server-based and native on Windows.</li>
+<li><b>Top practice:</b> keep trademark and logo rules out of the AGPL 7(b) term (text attribution only) and put them in a separate trademark policy.</li>
+<li><b>Question that matters most:</b> will Rampart hold CUI evidence? It decides whether Rampart is a CUI Asset (all Level 2 requirements) or a Security Protection Asset.</li>
+</ul>
+
+<h2>What exists</h2>
+<div class="grid">
+<div class="card"><h4><a href="https://github.com/intuitem/ciso-assistant-community">CISO Assistant Community</a></h4>
+<span class="tag alive">alive: 4.7k stars, v4.3.5</span><span class="tag unk">AGPL-3.0</span>
+<div class="meter c3" title="closeness 3 of 5"><i></i><i></i><i></i><i></i><i></i></div><p>Closeness 3/5. General GRC with CMMC v2 and 800-171. Docker install; native Windows "EXPERIMENTAL". Open core: <code>enterprise</code> directory is commercial.</p></div>
+<div class="card"><h4><a href="https://github.com/nealfennimore/cmmc">nealfennimore/cmmc</a></h4>
+<span class="tag alive">alive: 45 stars, Nov 2026</span><span class="tag stale">ELv2 (not OSI)</span>
+<div class="meter c4"><i></i><i></i><i></i><i></i><i></i></div><p>Closeness 4/5 on features. Offline, SPRS score, evidence, SSP, POA&amp;M; native .exe/.msi (Tauri). Single-user, browser storage, no server, no audit chain.</p></div>
+<div class="card"><h4><a href="https://www.trout.software/blog/introducing-open-cmmc">Open-CMMC (Trout)</a></h4>
+<span class="tag alive">alive: 15 stars, Sep 2026</span><span class="tag unk">Apache-2.0</span>
+<div class="meter c2"><i></i><i></i><i></i><i></i><i></i></div><p>Complementary. On-prem CUI file storage with AES-256-GCM, ClamAV, audit chain, OIDC+MFA. Linux/FIPS only. Coverage claims inconsistent.</p></div>
+<div class="card"><h4><a href="https://eramba.org/get-community">Eramba Community</a></h4>
+<span class="tag unk">no release data</span><span class="tag unk">licence not found</span>
+<div class="meter c1"><i></i><i></i><i></i><i></i><i></i></div><p>General GRC. Docker or VM; not fully offline; no core-team support.</p></div>
+<div class="card"><h4><a href="https://github.com/bmarsh9/gapps">bmarsh9/gapps</a></h4>
+<span class="tag alive">704 stars, May 2026</span><span class="tag unk">licence not named</span>
+<div class="meter c2"><i></i><i></i><i></i><i></i><i></i></div><p>10 frameworks including CMMC. Docker plus Postgres.</p></div>
+<div class="card"><h4><a href="https://github.com/Cingulara/openrmf-docs">OpenRMF OSS</a></h4>
+<span class="tag unk">no dates</span><span class="tag unk">GPL-3.0</span>
+<div class="meter c1"><i></i><i></i><i></i><i></i><i></i></div><p>STIG and 800-53 RMF; no 800-171 or CMMC. Docker/Kubernetes with Keycloak.</p></div>
+<div class="card"><h4><a href="https://github.com/SecurityBagel/CMMC-Bagel">CMMC-Bagel</a></h4>
+<span class="tag stale">stale: Jan 2025</span><span class="tag unk">GPL-3.0</span>
+<div class="meter c1"><i></i><i></i><i></i><i></i><i></i></div><p>Power BI template for tracking, POA&amp;M, SPRS. Needs Power BI and Excel.</p></div>
+<div class="card"><h4>Vanta, Drata, Sprinto, Secureframe, PreVeil</h4>
+<span class="tag unk">no evidence of activity</span><span class="tag unk">commercial</span>
+<div class="meter c1"><i></i><i></i><i></i><i></i><i></i></div><p>Cloud SaaS. FedRAMP claims per a competitor (<a href="https://www.kiteworks.com/cmmc-compliance/cmmc-compliance-software-small-defense-contractors/">Kiteworks</a>, promotional).</p></div>
+</div>
+
+<h3>Building blocks</h3>
+<div class="grid">
+<div class="card"><h4><a href="https://www.postgresql.org/download/windows/">PostgreSQL zip binaries</a></h4><p>Official page says intended for inclusion in other installers. Licence of EDB build and whether pg_dump/psql ship: not verified.</p></div>
+<div class="card"><h4><a href="https://github.com/winsw/winsw">WinSW</a> (MIT)</h4><p>Wraps any exe as a Windows service from XML. Stable 2.x; 3.x pre-release.</p></div>
+<div class="card"><h4><a href="https://caddyserver.com/docs/automatic-https">Caddy internal CA</a></h4><p>Issues certs for IPs and local names. Auto-trust may fail as an unprivileged service; other PCs need the root installed.</p></div>
+<div class="card"><h4><a href="https://nodejs.org/api/single-executable-applications.html">Node.js SEA</a></h4><p>Active development; <code>--build-sea</code> added in v25.5.0 (Rampart is on Node 24); native addons cannot load from VFS.</p></div>
+<div class="card"><h4><a href="https://signpath.org/terms">SignPath Foundation</a></h4><p>Free OSS code signing. Needs OSI licence, verifiable build, MFA, public signing policy, manual release approval; discretionary.</p></div>
+</div>
+
+<h2>Gaps and angles</h2>
+<h3>Cost pressure (vendor surveys, before the July 2026 pause)</h3>
+<p>DoD small-entity Level 2 estimate $101,752 vs what small firms budget (<a href="https://www.preveil.com/blog/the-cmmc-affordability-gap/">PreVeil</a>):</p>
+<div class="bar"><div style="width:62%;background:#2b7a4b">62% budget under $50,000</div><div style="width:38%;background:#8a93a6">38% more</div></div>
+<p>DIY share of small firms rose from 46% to 55%; MSP use fell from 26% to 18%. DoD estimates exclude gap assessments and remediation (<a href="https://washingtontechnology.com/opinion/2026/05/real-reason-cmmc-costs-are-shocking-companies/413641/">Washington Technology</a>). Consultant rates run $250 to $400/hour (<a href="https://secureframe.com/blog/cmmc-small-business.md">Secureframe</a>).</p>
+<h3>Program status</h3>
+<p>On 2026-07-13 the Phase 2 transition was paused. Only Level 1 (Self) or Level 2 (Self) may be designated; DFARS 7012, SPRS and annual affirmations remain (<a href="https://secureframe.com/blog/cmmc-small-business.md">Secureframe</a>).</p>
+<h3>Scope: what Rampart becomes in the shop's boundary</h3>
+<div class="grid">
+<div class="card"><h4>CUI Asset</h4><p>Processes, stores or transmits CUI. Assessed against all Level 2 requirements (<a href="https://www.law.cornell.edu/cfr/text/32/170.19">32 CFR 170.19</a>). <span class="own">Own inference:</span> applies if Rampart stores CUI evidence.</p></div>
+<div class="card"><h4>Security Protection Asset</h4><p>Provides security functions; assessed against relevant requirements. <span class="own">Own inference:</span> arguably applies if only SSP, POA&amp;M, policies and scores are held. No source says whether those are CUI.</p></div>
+<div class="card"><h4>External Service Provider</h4><p>Remote help from the author may be an ESP relationship needing a service description and customer responsibility matrix. A provider handling neither CUI nor SPD is not an ESP (<a href="https://www.law.cornell.edu/cfr/text/32/170.19">32 CFR 170.19</a>).</p></div>
+</div>
+<h3>Other gaps</h3>
+<ul>
+<li>Mature open-source GRC tools need Docker; Eramba cannot run fully offline and leaves upgrades and backups to the user.</li>
+<li>The only on-prem CUI storage project is Linux and FIPS only.</li>
+<li>Windows upgrades can fail on a data-folder mismatch (<a href="https://forum.jellyfin.org/t-recovering-server-after-failed-upgrade-attempt">Jellyfin forum</a>, anecdotal).</li>
+<li>Windows HTTPS commonly fails on URL ACLs, missing chains and leftover bindings (<a href="https://docs.inedo.com/docs/installation-windows-https-support">Inedo</a>); self-signed certs need manual trust on each device (<a href="https://bitwarden.com/en-gb/help/certificates/">Bitwarden</a>).</li>
+<li>No evidence found in fetched pages for price, complexity or cloud-only complaints about GRC tools for very small firms.</li>
+</ul>
+
+<h2>Best practices</h2>
+<ul>
+<li>Keep trademark rules separate from the AGPL; keep the 7(b) term to a text notice (<a href="https://nextcloud.com/trademarks/">Nextcloud trademarks</a>, <a href="https://nextcloud.com/blog/euro-office-license-compliance-and-what-open-source-means">Nextcloud blog</a>; Nextcloud's own argument, no court ruling found).</li>
+<li>Sell support and convenience, not compliance content (<a href="https://eramba.org/get-community">Eramba</a>); open core split as in <a href="https://github.com/intuitem/ciso-assistant-community">CISO Assistant</a>.</li>
+<li>Avoid ELv2 if "open source" is the promise: it is source-available (<a href="https://github.com/nealfennimore/cmmc">nealfennimore/cmmc</a>).</li>
+<li>Document Rampart as an in-scope asset in the SSP, inventory and network diagram; keep the CUI boundary small (<a href="https://www.law.cornell.edu/cfr/text/32/170.19">32 CFR 170.19</a>, <a href="https://secureframe.com/blog/cmmc-small-business.md">Secureframe</a>).</li>
+<li>Back up before every upgrade; clean uninstall removes stale data folders (<a href="https://forum.jellyfin.org/t-recovering-server-after-failed-upgrade-attempt">Jellyfin</a>).</li>
+<li>Installer does URL ACL and certificate binding and logs errors; installs the local CA root into the machine store; offers a one-click root download for clients (<a href="https://docs.inedo.com/docs/installation-windows-https-support">Inedo</a>, <a href="https://caddyserver.com/docs/automatic-https">Caddy</a>, <a href="https://bitwarden.com/en-gb/help/certificates/">Bitwarden</a>).</li>
+<li>Bundle Postgres from the official zip; run services under WinSW; ship signed CI-built releases with manual approval (<a href="https://www.postgresql.org/download/windows/">postgresql.org</a>, <a href="https://github.com/winsw/winsw">WinSW</a>, <a href="https://signpath.org/terms">SignPath</a>).</li>
+</ul>
+
+<h2>Ideas to consider</h2>
+<ul>
+<li>Position Rampart as the open-source, multi-user, server-based, Windows-native CMMC tool (grows from the main gap).</li>
+<li>Plain-text 7(b) attribution plus a separate trademark policy (grows from Nextcloud).</li>
+<li>Use Open-CMMC's published controls as the CUI evidence hardening checklist.</li>
+<li>Paid layer is install, backup, update and support (grows from Eramba).</li>
+<li>Caddy as a third WinSW service; wizard exports <code>root.crt</code> (grows from Caddy docs). Apply to SignPath early; publish build hashes meanwhile.</li>
+<li>First-run wizard step for client certificate trust; upgrade flow refuses to start on a data-folder mismatch.</li>
+<li><span class="own">Own ideas:</span> skip SEA and ship node.exe plus app folder; scheduled pg_dump with a restore test shown on the health page; update with rollback by keeping the old folder; scope-statement, SSP boilerplate and CRM templates; two evidence modes (metadata only vs CUI on-prem); sustain-mode reminders; import from nealfennimore/cmmc exports.</li>
+</ul>
+
+<h2>Questions for the plan</h2>
+<div class="grid">
+<div class="card q"><h4>CUI evidence or metadata only?</h4><p>Decides CUI Asset vs SPA.</p><div class="opts"><div class="opt">Metadata only</div><div class="opt">Optional encrypted CUI evidence</div><div class="opt">CUI by default</div></div></div>
+<div class="card q"><h4>Is SSP/POA&amp;M content CUI?</h4><p>No authoritative source found; sets the hardening floor.</p><div class="opts"><div class="opt">Ask a C3PAO or Cyber AB</div><div class="opt">Encrypt everything</div><div class="opt">Treat as non-CUI</div></div></div>
+<div class="card q"><h4>Author's remote-help role</h4><p>May create an ESP obligation.</p><div class="opts"><div class="opt">No access</div><div class="opt">Screen-share only</div><div class="opt">Standing access plus written CRM</div></div></div>
+<div class="card q"><h4>HTTPS trust model</h4><p>Self-signed needs a client install step. Public CAs for local-only names: not verified.</p><div class="opts"><div class="opt">Rampart private CA (Caddy)</div><div class="opt">Shop's own certificate</div><div class="opt">Public DNS name and certificate</div><div class="opt">mkcert / step-ca (not researched)</div></div></div>
+<div class="card q"><h4>Any non-AGPL code (open core)?</h4><p>Decides CLA vs DCO and repo layout.</p><div class="opts"><div class="opt">Pure AGPL plus services</div><div class="opt">Open core</div><div class="opt">Dual licence</div></div></div>
+<div class="card q"><h4>Trademark policy timing</h4><p>AGPL does not cover marks; 7(b) cannot safely carry a logo rule.</p><div class="opts"><div class="opt">Short policy now</div><div class="opt">Defer</div><div class="opt">7(b) alone (not advised)</div></div></div>
+<div class="card q"><h4>How will the project earn money?</h4><div class="opts"><div class="opt">Paid install and support</div><div class="opt">Managed backups</div><div class="opt">Donations only</div></div></div>
+<div class="card q"><h4>Outbound internet needed?</h4><div class="opts"><div class="opt">Fully offline-capable</div><div class="opt">Optional update checks only</div></div></div>
+<div class="card q"><h4>Does the Phase 2 pause change the pitch?</h4><div class="opts"><div class="opt">Target self-assessment shops now</div><div class="opt">Wait</div></div></div>
+<div class="card q"><h4>Installer toolkit</h4><p>No official source found this run.</p><div class="opts"><div class="opt">WiX</div><div class="opt">Inno Setup</div><div class="opt">NSIS</div><div class="opt">Short spike first</div></div></div>
+<div class="card q"><h4>SEA or node.exe plus folder?</h4><p>SEA is in active development; <code>--build-sea</code> is v25.5.0+, Rampart is on Node 24.</p><div class="opts"><div class="opt">SEA</div><div class="opt">Bundled node.exe plus folder</div></div></div>
+<div class="card q"><h4>Service wrapper</h4><p>WinSW 3.x is pre-release; others have no evidence this run.</p><div class="opts"><div class="opt">WinSW 2.x</div><div class="opt">WinSW 3.x</div><div class="opt">NSSM / node-windows / pg_ctl register</div></div></div>
+<div class="card q"><h4>Postgres zip: pg_dump, psql, terms?</h4><p>Backup and restore design depends on it.</p><div class="opts"><div class="opt">Verify EDB terms and contents before design</div></div></div>
+<div class="card q"><h4>Code signing in v1</h4><p>SignPath has strict preconditions; SmartScreen and Azure Trusted Signing: no evidence found.</p><div class="opts"><div class="opt">SignPath</div><div class="opt">Azure Trusted Signing</div><div class="opt">Unsigned plus published hashes</div></div></div>
+<div class="card q"><h4>Stale data folders</h4><p>The Jellyfin failure came from a folder mismatch.</p><div class="opts"><div class="opt">Fixed path under ProgramData</div><div class="opt">Path in registry key</div><div class="opt">User-selectable</div></div></div>
+</div>
+
+<h2>Not found</h2>
+<ul>
+<li>Eramba licence name and trademark policy; CISO Assistant trademark policy; some last-commit dates; gapps licence name.</li>
+<li>How comparable projects package on Windows; pg_upgrade on Windows; pg_dump vs pg_basebackup; SmartScreen and Azure Trusted Signing; EDB binaries licence; mkcert and step-ca.</li>
+<li>DoD Scoping Guide PDF (HTTP 403). No conflicts between the three research parts.</li>
+</ul>
+<h2>Suspect pages</h2><p>none</p>
+
+<h2>Sources</h2>
+<ul>
+<li><a href="https://github.com/intuitem/ciso-assistant-community">CISO Assistant Community</a> · <a href="https://github.com/intuitem/ciso-assistant-community/releases">releases</a></li>
+<li><a href="https://github.com/Cingulara/openrmf-docs">OpenRMF docs</a> · <a href="https://github.com/Cingulara/openrmf-web">OpenRMF web</a></li>
+<li><a href="https://www.trout.software/blog/introducing-open-cmmc">Open-CMMC announcement</a> · <a href="https://github.com/topics/cmmc">GitHub topic cmmc</a></li>
+<li><a href="https://eramba.org/get-community">Eramba get-community</a> · <a href="https://github.com/eramba/docker">Eramba docker</a></li>
+<li><a href="https://github.com/bmarsh9/gapps">gapps</a> · <a href="https://github.com/nealfennimore/cmmc">nealfennimore/cmmc</a> · <a href="https://github.com/SecurityBagel/CMMC-Bagel">CMMC-Bagel</a></li>
+<li><a href="https://nextcloud.com/trademarks/">Nextcloud trademarks</a> · <a href="https://nextcloud.com/blog/euro-office-license-compliance-and-what-open-source-means">Nextcloud Euro-Office blog</a></li>
+<li><a href="https://www.law.cornell.edu/cfr/text/32/170.19">32 CFR 170.19</a> · <a href="https://www.preveil.com/blog/the-cmmc-affordability-gap/">PreVeil</a> · <a href="https://secureframe.com/blog/cmmc-scope.md">Secureframe scope</a> · <a href="https://secureframe.com/blog/cmmc-small-business.md">Secureframe small business</a></li>
+<li><a href="https://washingtontechnology.com/opinion/2026/05/real-reason-cmmc-costs-are-shocking-companies/413641/">Washington Technology</a> · <a href="https://www.kiteworks.com/cmmc-compliance/cmmc-compliance-software-small-defense-contractors/">Kiteworks</a></li>
+<li><a href="https://bitwarden.com/en-gb/help/certificates/">Bitwarden certificates</a> · <a href="https://docs.inedo.com/docs/installation-windows-https-support">Inedo HTTPS on Windows</a> · <a href="https://forum.jellyfin.org/t-recovering-server-after-failed-upgrade-attempt">Jellyfin forum</a></li>
+<li><a href="https://nodejs.org/api/single-executable-applications.html">Node.js SEA</a> · <a href="https://github.com/winsw/winsw">WinSW</a> · <a href="https://signpath.org/terms">SignPath terms</a> · <a href="https://caddyserver.com/docs/automatic-https">Caddy Automatic HTTPS</a> · <a href="https://www.postgresql.org/download/windows/">PostgreSQL Windows downloads</a></li>
+</ul>
+</main></body></html>

@@ -159,3 +159,167 @@ jobs:
       - run: >-
           semgrep scan --config p/default --config p/typescript --config p/react
           --severity ERROR --error --metrics off
+
+  # The Windows package, from the pinned components (installer/README.md): the app folder and its
+  # own tests, then Setup.exe built at two versions and its test builds, installed, repaired,
+  # refused, failed, uninstalled and reinstalled, then walked in a browser. (Updates, backups and
+  # restores run in the backup-update job below.) The install tests
+  # register Windows services, add a firewall rule and trust a root, which is safe only on a
+  # throwaway runner like this one; they refuse to run anywhere CI=true and RUNNER_OS=Windows
+  # aren't both set. Reading the code is all the job needs.
+  package:
+    name: package (windows)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          # Same as verify: the default cache would call pnpm before corepack enable.
+          package-manager-cache: false
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      # The downloads, by the pins alone; fetch.ts still checks every file's SHA-256 before use.
+      - uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: installer/.cache
+          key: installer-cache-${{ hashFiles('installer/components.json') }}
+      - run: node installer/fetch.ts
+      - run: node installer/assemble.ts
+      # The folder's own tests, and Setup's step files on the folder's tools (every
+      # tests/repo/setup-*.test.ts: vitest matches the prefix as a substring, not a glob).
+      - run: pnpm exec vitest run --project repo tests/repo/installer-folder.test.ts tests/repo/setup-
+        env:
+          RAMPART_PACKAGE_DIR: ${{ github.workspace }}\installer\out\Rampart
+      # Inno Setup in portable mode, from the verified installer in the cache, into installer\out.
+      - run: node installer/build-setup.ts --install-inno
+      # Version 1 is only ever refused over version 2 here, and is the browser run's install.
+      - run: node installer/build-setup.ts --version 1
+      - run: node installer/build-setup.ts --version 2
+      # Test builds of version 2: a first install that fails at its last step, and a Repair that
+      # fails after it stopped Rampart. Never uploaded.
+      - run: node installer/build-setup.ts --version 2 --test-fail-at health
+      - run: node installer/build-setup.ts --version 2 --test-fail-at acl
+      # Setup.exe for real on this throwaway runner: install, crashes, Repair, an older version,
+      # failures and uninstall (tests/repo/installer-setup.test.ts).
+      - run: pnpm exec vitest run --project repo tests/repo/installer-setup.test.ts
+        env:
+          RAMPART_SETUP_DIR: ${{ github.workspace }}\installer\out\setup
+      # A shop's first run in a browser: Rampart installed again from nothing, then Setup, two-step
+      # sign-in and the wizard to the status page in Chromium, which trusts only Windows' own store
+      # (tests/installed/wizard.spec.ts). It saves the wizard's trust downloads for the next step,
+      # which reaches Rampart by every name trusting only the root they carry.
+      - run: pnpm exec playwright install chromium
+      - run: pnpm exec playwright test --config playwright.installed.config.ts
+        env:
+          RAMPART_SETUP_DIR: ${{ github.workspace }}\installer\out\setup
+          RAMPART_TRUST_DOWNLOADS: ${{ runner.temp }}\rampart-trust
+      - run: pnpm exec vitest run --project repo tests/repo/installer-https.test.ts
+        env:
+          RAMPART_TRUST_DOWNLOADS: ${{ runner.temp }}\rampart-trust
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: rampart-setup
+          path: |
+            installer/out/setup/*.exe
+            installer/out/setup/*.sha256
+            !installer/out/setup/*-fail-*
+          retention-days: 7
+          if-no-files-found: error
+      # The browser's screenshots at 375 px and 1280 px, and its traces after a failure.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: installed-screens
+          path: test-results/installed/
+          retention-days: 7
+
+  # Updates, backups and restores of an installed Rampart, on a throwaway windows runner of its own
+  # beside the package job (each stays under its time limit): Setup.exe built as the package job
+  # builds it, at version 1, version 2 and version 2 failing after migrate. Version 2 updates
+  # version 1, fails and is put back, and finishes an interrupted update's rollback first
+  # (tests/repo/installer-update.test.ts). Then a backup made through the api, re-locked by a new
+  # Recovery Sheet, and restored by the restore task onto a fresh install with the words and with
+  # the backup password, into D:\rampart-backups (tests/repo/installer-backup.test.ts). The same
+  # guard as the package job: they refuse to run anywhere CI=true and RUNNER_OS=Windows aren't
+  # both set.
+  backup-update:
+    name: backup-update (windows)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          # Same as verify: the default cache would call pnpm before corepack enable.
+          package-manager-cache: false
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: installer/.cache
+          key: installer-cache-${{ hashFiles('installer/components.json') }}
+      - run: node installer/fetch.ts
+      - run: node installer/assemble.ts
+      - run: node installer/build-setup.ts --install-inno
+      - run: node installer/build-setup.ts --version 1
+      - run: node installer/build-setup.ts --version 2
+      # A test build of version 2 that fails after migrate (TestFailAt=rampart). Never uploaded.
+      - run: node installer/build-setup.ts --version 2 --test-fail-at rampart
+      - run: pnpm exec vitest run --project repo tests/repo/installer-update.test.ts
+        env:
+          RAMPART_SETUP_DIR: ${{ github.workspace }}\installer\out\setup
+      - run: pnpm exec vitest run --project repo tests/repo/installer-backup.test.ts
+        env:
+          RAMPART_SETUP_DIR: ${{ github.workspace }}\installer\out\setup
+      # Each Setup's and uninstall's log, after a failure too.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: backup-update-logs
+          path: test-results/backup-update/
+          retention-days: 7
+
+  # The Visual C++ runtime step on a Windows that has never had it. The runner has the runtime,
+  # so the check runs in a Windows Server Core container of the runner's own build (process
+  # isolation), pinned by digest, which lacks it (tests/repo/installer-clean.test.ts). The app
+  # folder is built as the package job builds it; nothing installs on the runner itself.
+  clean-windows:
+    name: clean-windows (runtime)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          # Same as verify: the default cache would call pnpm before corepack enable.
+          package-manager-cache: false
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: installer/.cache
+          key: installer-cache-${{ hashFiles('installer/components.json') }}
+      - run: node installer/fetch.ts
+      - run: node installer/assemble.ts
+      # Docker's engine can still be starting when a job begins; this waits for it.
+      - run: Start-Service docker
+        shell: pwsh
+      # Windows Server 2025 (build 26100), the runner's own build; about 5.6 GB, a few minutes.
+      - run: docker pull mcr.microsoft.com/windows/servercore:ltsc2025@sha256:a43c2d41a3d6e940dec865731e2f5db5c3e03f705f5300ef0b5817d3e01ecfb1
+      - run: pnpm exec vitest run --project repo tests/repo/installer-clean.test.ts
+        env:
+          RAMPART_PACKAGE_DIR: ${{ github.workspace }}\installer\out\Rampart
+          RAMPART_CLEAN_IMAGE: mcr.microsoft.com/windows/servercore:ltsc2025@sha256:a43c2d41a3d6e940dec865731e2f5db5c3e03f705f5300ef0b5817d3e01ecfb1

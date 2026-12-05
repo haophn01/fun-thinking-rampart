@@ -1,0 +1,69 @@
+/* The status page: the answer, the steps, the tiles and the IT details, one under the other. */
+.page {
+  display: grid;
+  gap: 24px;
+  max-width: 960px;
+  min-width: 0;
+}
+
+.retry {
+  margin-top: 12px;
+}
+
+.more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+  font-size: var(--rp-text-body-lg);
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--rp-control-min);
+  color: var(--rp-blue);
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.link:focus-visible {
+  outline: var(--rp-focus-width) solid var(--rp-ink);
+  outline-offset: var(--rp-focus-offset);
+}
+
+/* Inside "Details for your IT helper": copy-exact lines in Space Mono. */
+.details {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  font-family: var(--rp-font-mono);
+  font-size: var(--rp-text-mono);
+  overflow-wrap: anywhere;
+}
+
+/* The base paragraph rule breaks only at the end of a line: long values must wrap inside. */
+.details p {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.detailGroup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  padding-top: 8px;
+  border-top: var(--rp-rule) solid var(--rp-ink);
+}
+
+.detailTitle {
+  color: var(--rp-graphite);
+}
+
+/* Check for updates and the answer it gives, under the tiles. */
+.updates,
+.dismiss {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+}

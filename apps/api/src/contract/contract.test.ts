@@ -100,6 +100,19 @@ describe('api contract', () => {
       'invalid_mfa_code',
       'mfa_wrong_step',
       'file_refused',
+      'wizard_incomplete',
+      'trust_unavailable',
+      'backup_place_unusable',
+      'backups_not_ready',
+      'backup_busy',
+      'backup_not_found',
+      'recovery_words_wrong',
+      'recovery_sheet_not_pending',
+      'restore_unlock_failed',
+      'restore_newer_version',
+      'restore_unavailable',
+      'restore_task_failed',
+      'cui_files_unavailable',
     ]);
     expect(ERROR_STATUS.file_refused).toBe(415);
 

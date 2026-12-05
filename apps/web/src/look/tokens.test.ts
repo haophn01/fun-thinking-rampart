@@ -46,7 +46,10 @@ describe('token values', () => {
   it('sets every text size at 16 px or more, with the plan scale, mirrored in tokens.css', () => {
     expect(Object.keys(TEXT_SIZES_PX).length).toBeGreaterThan(0);
     for (const px of Object.values(TEXT_SIZES_PX)) expect(px).toBeGreaterThanOrEqual(16);
-    expect(new Set(Object.values(TEXT_SIZES_PX))).toEqual(new Set([64, 40, 28, 18, 16]));
+    // The plan scale, plus the gauge panel's top answer: 30 px on a phone, 48 px on a desktop.
+    expect(new Set(Object.values(TEXT_SIZES_PX))).toEqual(new Set([64, 48, 40, 30, 28, 18, 16]));
+    expect(TEXT_SIZES_PX.answer).toBe(30);
+    expect(TEXT_SIZES_PX['answer-lg']).toBe(48);
 
     const cssSizes = [...props].filter(([name]) => name.startsWith('--rp-text-'));
     expect(cssSizes.map(([name]) => name).sort()).toEqual(

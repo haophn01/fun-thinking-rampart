@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Self-hosted screens — three layouts in C · Inspection</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  /* The page frame (not part of any direction) */
+  body { margin: 0; background: #DDDCD6; font-family: Inter, sans-serif; color: #111; }
+  .intro { max-width: 1240px; margin: 0 auto; padding: 28px 16px 8px; }
+  .intro h1 { font-family: 'Space Grotesk', sans-serif; font-size: 32px; margin: 0 0 8px; }
+  .intro p { margin: 4px 0; font-size: 16px; max-width: 900px; }
+  .grid { display: grid; grid-template-columns: 160px repeat(3, 375px); gap: 16px; padding: 16px; width: max-content; margin: 0 auto; }
+  .rowlabel { font-family: 'Space Mono', monospace; font-size: 14px; padding-top: 8px; }
+  .colhead { font-family: 'Space Grotesk', sans-serif; font-size: 28px; }
+  .wrap { overflow-x: auto; }
+
+  /* Each direction defines its own tokens: the six from Look C, nothing added */
+  .dir { --vellum:#F2F1EC; --sheet:#FFFFFF; --ink:#111111; --graphite:#6B6B66; --red:#E10600; --blue:#1F4BFF;
+         --display:'Space Grotesk',sans-serif; --body:Inter,sans-serif; --mono:'Space Mono',monospace;
+         background: var(--vellum); color: var(--ink); font-family: var(--body); font-size: 16px; line-height: 1.45; }
+  .cell { width: 375px; box-sizing: border-box; }
+  .phone { width: 375px; min-height: 640px; box-sizing: border-box; padding: 16px; position: relative; border: 1.5px solid #111; }
+  .phone::before, .phone::after { content: '+'; position: absolute; top: 4px; font-family: var(--mono); color: var(--ink); font-size: 16px; }
+  .phone::before { left: 6px; } .phone::after { right: 6px; }
+  .mast { display: flex; justify-content: space-between; align-items: center; border-bottom: 1.5px solid var(--ink); padding: 8px 0 10px; margin-bottom: 14px; }
+  .brand { font-family: var(--display); font-size: 20px; }
+  .mono { font-family: var(--mono); }
+  .muted { color: var(--graphite); }
+  h2 { font-family: var(--display); font-size: 28px; line-height: 1.15; margin: 0 0 10px; }
+  h3 { font-family: var(--display); font-size: 20px; margin: 0 0 6px; }
+  .thesis { font-size: 16px; padding: 12px 16px; background: var(--sheet); border: 1.5px solid var(--ink); margin-bottom: 12px; }
+
+  /* Shared controls, drawn from Look C's components */
+  .btn { font: 600 16px var(--body); padding: 12px 16px; border: 1.5px solid var(--ink); background: var(--sheet); color: var(--ink); border-radius: 0; cursor: pointer; display: inline-block; min-height: 48px; box-sizing: border-box; }
+  .btn.primary { background: var(--red); color: #fff; border-color: var(--red); }
+  .btn.blue { background: var(--blue); color: #fff; border-color: var(--blue); }
+  .btn:disabled, .btn.disabled { background: var(--vellum); color: var(--graphite); border-color: var(--graphite); border-style: dashed; cursor: not-allowed; }
+  .btn.focus { outline: 3px solid var(--blue); outline-offset: 3px; }
+  .btn.block { width: 100%; text-align: center; }
+  .chip { font: 700 16px var(--mono); display: inline-flex; align-items: center; gap: 8px; }
+  .chip .g { display: inline-block; padding: 2px 8px; color: #fff; }
+  .chip.go .g { background: var(--blue); }
+  .chip.nogo .g { background: var(--red); }
+  .chip.na .g { color: var(--graphite); border: 1.5px dashed var(--graphite); background: transparent; }
+  .field { display: block; margin: 10px 0; }
+  .field label { display: block; font-weight: 600; }
+  .field input { font: 400 18px var(--mono); width: 100%; box-sizing: border-box; border: 0; border-bottom: 1.5px solid var(--ink); background: transparent; padding: 8px 0; color: var(--ink); }
+  .field input:focus { outline: none; border-bottom: 3px solid var(--blue); }
+  .field.ok input { border-bottom: 3px solid var(--blue); }
+  .field.bad input { border-bottom: 3px solid var(--red); }
+  .msg { font-size: 16px; margin-top: 4px; }
+  .msg.bad { background: var(--sheet); color: var(--red); padding: 4px 6px; border-left: 4px solid var(--red); }
+  .msg.ok { color: var(--blue); }
+  .help { font: 600 16px var(--body); border: 1.5px solid var(--ink); background: var(--sheet); padding: 6px 10px; }
+  .details { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; font-size: 16px; }
+  .balloon { display: inline-flex; width: 26px; height: 26px; border: 1.5px solid var(--ink); border-radius: 50%; align-items: center; justify-content: center; font: 700 14px var(--mono); flex: none; }
+  .stamp { display: inline-block; font: 700 22px var(--display); letter-spacing: 2px; padding: 4px 12px; border: 3px solid var(--red); color: var(--red); transform: rotate(-8deg); background: var(--sheet); }
+  .stamp.accept { border-color: var(--blue); color: var(--blue); }
+  .scale { height: 14px; border-bottom: 1.5px solid var(--ink); position: relative; background: repeating-linear-gradient(90deg, var(--ink) 0 1.5px, transparent 1.5px 10%); background-size: 100% 6px; background-repeat: no-repeat; background-position: bottom; }
+  .scale i { position: absolute; left: 0; bottom: 0; height: 6px; background: var(--ink); }
+  .strip { display: grid; grid-template-columns: 1fr 1fr; border-top: 1.5px solid var(--ink); margin-top: 16px; font: 400 14px var(--mono); }
+  .strip div { padding: 4px 6px; border-bottom: 1px solid var(--ink); }
+  .strip div:nth-child(odd) { border-right: 1px solid var(--ink); }
+  .stack > * + * { margin-top: 10px; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+
+  /* A · Inspection report */
+  .A table { width: 100%; border-collapse: collapse; background: var(--sheet); }
+  .A td, .A th { border-bottom: 1px solid var(--ink); padding: 8px 6px; text-align: left; vertical-align: top; font-size: 16px; }
+  .A th { font: 700 14px var(--mono); border-bottom: 1.5px solid var(--ink); }
+  .A .todo { border: 1.5px solid var(--red); background: var(--sheet); padding: 12px; margin: 12px 0; }
+
+  /* B · Gauge panel */
+  .B .head { background: var(--red); color: #fff; padding: 16px; margin-bottom: 12px; }
+  .B .head.okay { background: var(--blue); }
+  .B .head h2 { color: #fff; font-size: 30px; }
+  .B .head .btn { background: #fff; color: var(--ink); border-color: #fff; width: 100%; text-align: center; }
+  .B .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border: 1.5px solid var(--ink); }
+  .B .tile { background: var(--sheet); padding: 12px; border-right: 1px solid var(--ink); border-bottom: 1px solid var(--ink); min-height: 96px; }
+  .B .tile:nth-child(2n) { border-right: 0; }
+  .B .plug { display: block; font: 700 18px var(--mono); padding: 6px 0; text-align: center; color: #fff; margin-bottom: 6px; }
+  .B .plug.go { background: var(--blue); } .B .plug.nogo { background: var(--red); }
+  .B .plug.na { background: transparent; color: var(--graphite); border: 1.5px dashed var(--graphite); }
+
+  /* C · Traveler */
+  .C .trav { background: var(--sheet); border: 1.5px solid var(--ink); }
+  .C .trav .th { display: grid; grid-template-columns: 52px 1fr 86px; font: 700 14px var(--mono); border-bottom: 1.5px solid var(--ink); }
+  .C .trav .th div, .C .op div { padding: 8px 6px; }
+  .C .op { display: grid; grid-template-columns: 52px 1fr 86px; border-bottom: 1px solid var(--ink); align-items: center; }
+  .C .op .opn { font: 700 16px var(--mono); border-right: 1px solid var(--ink); align-self: stretch; }
+  .C .op .sign { border-left: 1px solid var(--ink); align-self: stretch; display: flex; align-items: center; justify-content: center; }
+  .C .mini { font: 700 13px var(--display); letter-spacing: 1px; padding: 2px 5px; border: 2px solid var(--blue); color: var(--blue); transform: rotate(-6deg); }
+  .C .mini.hold { border-color: var(--red); color: var(--red); }
+  .C .op.hold { outline: 2px solid var(--red); outline-offset: -2px; }
+
+  /* Desktop frames, scaled to fit beside each other */
+  .deskwrap { width: 375px; height: 300px; overflow: hidden; border: 1.5px solid #111; }
+  .desk { width: 1200px; transform: scale(.3125); transform-origin: top left; padding: 24px 40px; box-sizing: border-box; min-height: 960px; }
+  .desk .mast { font-size: 18px; }
+  .desk .nav { display: flex; gap: 24px; font-weight: 500; }
+  .desk .nav .on { border-bottom: 3px solid var(--red); }
+  .cols { display: grid; grid-template-columns: 2fr 1fr; gap: 32px; }
+
+  /* Recovery Sheet preview */
+  .sheetpv { background: var(--sheet); border: 1.5px solid var(--ink); padding: 16px; }
+  .words { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; font: 700 18px var(--mono); margin: 10px 0; }
+  .words span::before { content: attr(data-n) '. '; color: var(--graphite); font-weight: 400; }
+  .qr { width: 84px; height: 84px; background:
+        conic-gradient(var(--ink) 25%, transparent 0 50%, var(--ink) 0 75%, transparent 0) 0 0/21px 21px; border: 4px solid var(--ink); }
+</style>
+</head>
+<body>
+<div class="intro">
+  <h1>The new self-hosted screens: three layouts</h1>
+  <p>All three keep your look <b>C · Inspection</b> exactly: the same six colours, the same three fonts, GO / NO GO gauges, balloons, stamps and square buttons. They differ only in how the new screens are laid out for a shop with no IT person.</p>
+  <p><b>A · Inspection report</b> reads like the quality report a shop already fills in. <b>B · Gauge panel</b> puts one big answer on top and big blocks below. <b>C · Traveler</b> treats setup and upkeep as operations on a shop traveler card, each signed off with a stamp.</p>
+  <p class="mono">Scroll sideways on a small screen. Same content in every column.</p>
+</div>
+<div class="wrap">
+<div class="grid">
+  <div></div>
+  <div class="colhead">A · Inspection report</div>
+  <div class="colhead">B · Gauge panel</div>
+  <div class="colhead">C · Traveler</div>
+
+  <!-- Row 1: each direction whole: thesis + main screen (the status page) at 375 px -->
+  <div class="rowlabel">1 · Whole direction<br>status page, phone 375 px</div>
+
+  <div class="dir A cell"><div class="phone">
+    <div class="mast"><span class="brand">Rampart</span><span class="help">Get help</span></div>
+    <div class="thesis"><b>Thesis:</b> the server is inspected like a part. Each check is a characteristic with a GO / NO GO reading, and the report is stamped.</div>
+    <div class="row" style="justify-content:space-between"><h2>Status</h2><span class="stamp">HOLD</span></div>
+    <div class="todo"><b>1 thing to do</b><br>Plug in the backup drive <span class="mono">RAMPART-BACKUP</span>. The last good backup is 3 days old.<div style="margin-top:10px"><button class="btn primary block">I plugged it in. Check again</button></div></div>
+    <table>
+      <tr><th>#</th><th>Check</th><th>Reading</th></tr>
+      <tr><td><span class="balloon">1</span></td><td>Rampart is running</td><td><span class="chip go"><span class="g">GO</span></span></td></tr>
+      <tr><td><span class="balloon">2</span></td><td>Last good backup<br><span class="muted">3 days ago</span></td><td><span class="chip nogo"><span class="g">NO GO</span></span></td></tr>
+      <tr><td><span class="balloon">3</span></td><td>Backup test<br><span class="muted">passed Sunday</span></td><td><span class="chip go"><span class="g">GO</span></span></td></tr>
+      <tr><td><span class="balloon">4</span></td><td>Disk is encrypted</td><td><span class="chip go"><span class="g">GO</span></span></td></tr>
+      <tr><td><span class="balloon">5</span></td><td>Recovery Sheet checked<br><span class="muted">in March</span></td><td><span class="chip go"><span class="g">GO</span></span></td></tr>
+      <tr><td><span class="balloon">6</span></td><td>Updates<br><span class="muted">checked by hand</span></td><td><span class="chip na"><span class="g">—</span></span></td></tr>
+    </table>
+    <div style="margin-top:10px"><a class="details" href="#">Details for your IT helper</a></div>
+    <div class="strip"><div>IR 0042</div><div>SERVER SHOP-PC</div><div>CHECKS 6</div><div>2026-11-30</div></div>
+  </div></div>
+
+  <div class="dir B cell"><div class="phone">
+    <div class="mast"><span class="brand">Rampart</span><span class="help">Get help</span></div>
+    <div class="thesis"><b>Thesis:</b> one answer you can read across the room. The top says OK or the one thing to do, and big gauge blocks show the rest.</div>
+    <div class="head"><div class="mono">1 THING TO DO</div><h2>Plug in the backup drive</h2><p style="margin:0 0 12px">Your last good backup is 3 days old. Plug in the USB drive named RAMPART-BACKUP.</p><button class="btn">I plugged it in. Check again</button></div>
+    <div class="tiles">
+      <div class="tile"><span class="plug go">GO</span>Rampart is running</div>
+      <div class="tile"><span class="plug nogo">NO GO</span>Last good backup: 3 days ago</div>
+      <div class="tile"><span class="plug go">GO</span>Backup test passed Sunday</div>
+      <div class="tile"><span class="plug go">GO</span>Disk is encrypted</div>
+      <div class="tile"><span class="plug go">GO</span>Recovery Sheet checked in March</div>
+      <div class="tile"><span class="plug na">—</span>Updates: checked by hand</div>
+    </div>
+    <div style="margin-top:10px"><a class="details" href="#">Details for your IT helper</a></div>
+  </div></div>
+
+  <div class="dir C cell"><div class="phone">
+    <div class="mast"><span class="brand">Rampart</span><span class="help">Get help</span></div>
+    <div class="thesis"><b>Thesis:</b> keeping Rampart healthy is a routing of operations. Each one is signed off with a stamp, and the one on hold says what to do.</div>
+    <h2>Server traveler</h2>
+    <div class="trav">
+      <div class="th"><div>OP</div><div>Operation</div><div>Sign-off</div></div>
+      <div class="op"><div class="opn">10</div><div>Rampart running</div><div class="sign"><span class="mini">OK</span></div></div>
+      <div class="op hold"><div class="opn">20</div><div><b>Daily backup</b><br>Last good one 3 days ago. Plug in the drive <span class="mono">RAMPART-BACKUP</span>.<div style="margin-top:8px"><button class="btn primary">Check again</button></div></div><div class="sign"><span class="mini hold">HOLD</span></div></div>
+      <div class="op"><div class="opn">30</div><div>Weekly backup test<br><span class="muted">Sunday</span></div><div class="sign"><span class="mini">OK</span></div></div>
+      <div class="op"><div class="opn">40</div><div>Disk encrypted</div><div class="sign"><span class="mini">OK</span></div></div>
+      <div class="op"><div class="opn">50</div><div>Recovery Sheet check<br><span class="muted">yearly, March</span></div><div class="sign"><span class="mini">OK</span></div></div>
+      <div class="op"><div class="opn">60</div><div>Updates<br><span class="muted">checked by hand</span></div><div class="sign"><span class="chip na"><span class="g">—</span></span></div></div>
+    </div>
+    <div style="margin:14px 0 6px" class="row"><span>Final inspection:</span><span class="stamp">HOLD</span></div>
+    <a class="details" href="#">Details for your IT helper</a>
+  </div></div>
+
+  <!-- Row 2: palette -->
+  <div class="rowlabel">2 · Palette<br>(the same six in all three)</div>
+  <div class="dir A cell" style="padding:12px;border:1.5px solid #111"><div class="stack">
+    <div class="row"><span style="width:40px;height:28px;background:#F2F1EC;border:1px solid #111"></span><span class="mono">Vellum #F2F1EC</span></div>
+    <div class="row"><span style="width:40px;height:28px;background:#FFFFFF;border:1px solid #111"></span><span class="mono">Sheet #FFFFFF</span></div>
+    <div class="row"><span style="width:40px;height:28px;background:#111111"></span><span class="mono">Ink #111111</span></div>
+    <div class="row"><span style="width:40px;height:28px;background:#6B6B66"></span><span class="mono">Graphite #6B6B66</span></div>
+    <div class="row"><span style="width:40px;height:28px;background:#E10600"></span><span class="mono">Signal Red #E10600</span></div>
+    <div class="row"><span style="width:40px;height:28px;background:#1F4BFF"></span><span class="mono">Draft Blue #1F4BFF</span></div>
+  </div></div>
+  <div class="dir B cell" style="padding:12px;border:1.5px solid #111"><p>Same six tokens. B uses Signal Red and Draft Blue as <b>large solid blocks</b> (the top answer and the gauge plugs), with white text on them.</p></div>
+  <div class="dir C cell" style="padding:12px;border:1.5px solid #111"><p>Same six tokens. C uses red and blue mostly as <b>stamp ink</b> (thin borders and stamp words) on Sheet, so the page stays calm and paper-like.</p></div>
+
+  <!-- Row 3: type scale -->
+  <div class="rowlabel">3 · Type scale</div>
+  <div class="dir A cell" style="padding:12px;border:1.5px solid #111">
+    <div style="font:700 40px var(--display)">Status</div>
+    <div style="font:700 28px var(--display)">1 thing to do</div>
+    <div style="font:400 18px var(--body)">Plug in the backup drive.</div>
+    <div style="font:400 16px var(--body)">Body 16 · Inter 400/500/600</div>
+    <div style="font:400 16px var(--mono)">IR 0042 · Space Mono 16</div>
+  </div>
+  <div class="dir B cell" style="padding:12px;border:1.5px solid #111">
+    <div style="font:700 40px var(--display)">All OK</div>
+    <div style="font:700 30px var(--display)">Plug in the drive</div>
+    <div style="font:400 18px var(--body)">Your last good backup is 3 days old.</div>
+    <div style="font:400 16px var(--body)">Body 16 · Inter</div>
+    <div style="font:700 18px var(--mono)">GO · NO GO</div>
+  </div>
+  <div class="dir C cell" style="padding:12px;border:1.5px solid #111">
+    <div style="font:700 40px var(--display)">Traveler</div>
+    <div style="font:700 28px var(--display)">OP 20 Daily backup</div>
+    <div style="font:400 18px var(--body)">Plug in the drive RAMPART-BACKUP.</div>
+    <div style="font:400 16px var(--body)">Body 16 · Inter</div>
+    <div style="font:700 16px var(--mono)">OP 10 · 20 · 30</div>
+  </div>
+
+  <!-- Row 4: controls in every state (shared; laid out per direction) -->
+  <div class="rowlabel">4 · Controls<br>every state</div>
+  <div class="dir A cell" style="padding:12px;border:1.5px solid #111"><div class="stack">
+    <div class="row"><button class="btn primary">Start backup now</button><button class="btn">Cancel</button></div>
+    <div class="row"><button class="btn primary focus">Focused</button><button class="btn" disabled>Disabled</button></div>
+    <div class="row"><span class="chip go"><span class="g">GO</span>OK</span><span class="chip nogo"><span class="g">NO GO</span>Do this</span><span class="chip na"><span class="g">—</span>Not used</span></div>
+    <div class="field"><label>Who helps you with Rampart?</label><input placeholder="Name and phone"></div>
+    <div class="row"><span class="help">Get help</span><a class="details" href="#">Details for your IT helper</a></div>
+  </div></div>
+  <div class="dir B cell" style="padding:12px;border:1.5px solid #111"><div class="stack">
+    <button class="btn primary block">Start backup now</button>
+    <button class="btn block">Cancel</button>
+    <button class="btn primary block focus">Focused</button>
+    <button class="btn block" disabled>Disabled</button>
+    <div class="tiles" style="display:grid;grid-template-columns:1fr 1fr 1fr;border:1.5px solid #111"><div class="tile" style="min-height:0"><span class="plug go">GO</span></div><div class="tile" style="min-height:0"><span class="plug nogo">NO GO</span></div><div class="tile" style="min-height:0;border-right:0"><span class="plug na">—</span></div></div>
+    <div class="field"><label>Who helps you with Rampart?</label><input placeholder="Name and phone"></div>
+  </div></div>
+  <div class="dir C cell" style="padding:12px;border:1.5px solid #111"><div class="stack">
+    <div class="row"><button class="btn primary">Sign off</button><button class="btn">Later</button></div>
+    <div class="row"><button class="btn primary focus">Focused</button><button class="btn" disabled>Disabled</button></div>
+    <div class="row"><span class="mini" style="font:700 14px var(--display);padding:2px 6px;border:2px solid #1F4BFF;color:#1F4BFF;transform:rotate(-6deg)">OK</span><span class="mini hold" style="font:700 14px var(--display);padding:2px 6px;border:2px solid #E10600;color:#E10600;transform:rotate(-6deg)">HOLD</span><span class="chip na"><span class="g">—</span>Not used</span></div>
+    <div class="field"><label>Who helps you with Rampart?</label><input placeholder="Name and phone"></div>
+    <div class="row"><span class="help">Get help</span><a class="details" href="#">Details for your IT helper</a></div>
+  </div></div>
+
+  <!-- Row 5: the Recovery Sheet word check, every state -->
+  <div class="rowlabel">5 · Recovery Sheet check<br>empty · right · wrong</div>
+  <div class="dir A cell" style="padding:12px;border:1.5px solid #111">
+    <h3><span class="balloon">5</span> Check your Recovery Sheet</h3>
+    <div class="field"><label>Type word 3 from your sheet</label><input placeholder="word 3"></div>
+    <div class="field ok"><label>Type word 5</label><input value="seven"><div class="msg ok"><span class="chip go"><span class="g">GO</span></span> That's right.</div></div>
+    <div class="field bad"><label>Type word 5</label><input value="seven lamp"><div class="msg bad">Only one word. Word 5 is the fifth word on your sheet.</div></div>
+  </div>
+  <div class="dir B cell" style="padding:12px;border:1.5px solid #111">
+    <div class="mono">STEP 6 OF 6</div><h3>Is your Recovery Sheet printed?</h3>
+    <div class="field"><label>Type word 3</label><input placeholder="word 3"></div>
+    <div class="field ok"><label>Type word 5</label><input value="seven"><div class="msg ok">That's right.</div></div>
+    <div class="field bad"><label>Type word 5</label><input value="seven lamp"><div class="msg bad">Only one word. Word 5 is the fifth word on your sheet.</div></div>
+    <button class="btn blue block">Finish setup</button>
+  </div>
+  <div class="dir C cell" style="padding:12px;border:1.5px solid #111">
+    <div class="trav"><div class="op"><div class="opn">60</div><div><b>Recovery Sheet</b><div class="field"><label>Type word 3</label><input placeholder="word 3"></div><div class="field ok"><label>Type word 5</label><input value="seven"><div class="msg ok">Signed off.</div></div><div class="field bad"><label>Type word 5</label><input value="seven lamp"><div class="msg bad">Only one word, please.</div></div></div><div class="sign"><span class="mini">OK</span></div></div></div>
+  </div>
+
+  <!-- Row 6: setup wizard step -->
+  <div class="rowlabel">6 · Setup wizard<br>"Where do backups go?"</div>
+  <div class="dir A cell" style="padding:12px;border:1.5px solid #111">
+    <div class="mono">SETUP · CHECK 3 OF 6</div>
+    <div class="scale" style="margin:6px 0 12px"><i style="width:50%"></i></div>
+    <h3>Where should backups go?</h3>
+    <table><tr><td><input type="radio" checked> USB drive <b>RAMPART-BACKUP</b> (E:)<br><span class="muted">Found just now</span></td></tr><tr><td><input type="radio"> A folder on another computer</td></tr><tr><td><input type="radio"> Choose another place</td></tr></table>
+    <div class="row" style="margin-top:12px"><button class="btn">Back</button><button class="btn primary">Next</button></div>
+  </div>
+  <div class="dir B cell" style="padding:12px;border:1.5px solid #111">
+    <div class="mono">STEP 3 OF 6</div>
+    <div class="scale" style="margin:6px 0 12px"><i style="width:50%"></i></div>
+    <h3>Where should backups go?</h3>
+    <div class="stack"><button class="btn block" style="text-align:left;border-width:3px;border-color:var(--blue)">USB drive RAMPART-BACKUP (E:)<br><span class="muted">Found just now · recommended</span></button><button class="btn block" style="text-align:left">A folder on another computer</button><button class="btn block" style="text-align:left">Choose another place</button></div>
+    <div style="margin-top:12px"><button class="btn primary block">Next</button></div>
+  </div>
+  <div class="dir C cell" style="padding:12px;border:1.5px solid #111">
+    <div class="trav">
+      <div class="op"><div class="opn">10</div><div>Install</div><div class="sign"><span class="mini">OK</span></div></div>
+      <div class="op"><div class="opn">20</div><div>First admin</div><div class="sign"><span class="mini">OK</span></div></div>
+      <div class="op hold"><div class="opn">30</div><div><b>Backup place</b><br><label><input type="radio" checked> USB drive RAMPART-BACKUP (E:)</label><br><label><input type="radio"> Another computer's folder</label><div style="margin-top:8px"><button class="btn primary">Sign off</button></div></div><div class="sign"></div></div>
+      <div class="op"><div class="opn">40</div><div class="muted">Trust this computer</div><div class="sign"></div></div>
+    </div>
+  </div>
+
+  <!-- Row 7: the printed Recovery Sheet -->
+  <div class="rowlabel">7 · The printed<br>Recovery Sheet</div>
+  <div class="dir A cell"><div class="sheetpv">
+    <div class="row" style="justify-content:space-between"><h3>Rampart Recovery Sheet</h3><span class="balloon">!</span></div>
+    <p style="margin:4px 0">If this computer breaks, these 6 words open your backups. Nobody else has them, not even the makers of Rampart.</p>
+    <div class="words"><span data-n="1">maple</span><span data-n="2">river</span><span data-n="3">torch</span><span data-n="4">anchor</span><span data-n="5">seven</span><span data-n="6">lamp</span></div>
+    <div class="row"><div class="qr"></div><p style="margin:0;flex:1">Keep it with your business papers, in a safe. Print two: office and home.</p></div>
+    <div class="strip"><div>SHOP-PC</div><div>2026-11-30</div></div>
+  </div></div>
+  <div class="dir B cell"><div class="sheetpv">
+    <div class="head" style="background:var(--ink);color:#fff;padding:12px;margin:-16px -16px 12px"><div class="mono">KEEP THIS SAFE</div><div style="font:700 26px var(--display)">Recovery Sheet</div></div>
+    <p style="margin:4px 0">These 6 words open your backups if this computer breaks.</p>
+    <div class="words"><span data-n="1">maple</span><span data-n="2">river</span><span data-n="3">torch</span><span data-n="4">anchor</span><span data-n="5">seven</span><span data-n="6">lamp</span></div>
+    <div class="row"><div class="qr"></div><p style="margin:0;flex:1">Print two. One in the office safe, one at home.</p></div>
+  </div></div>
+  <div class="dir C cell"><div class="sheetpv">
+    <div class="row" style="justify-content:space-between"><h3>Recovery Sheet</h3><span class="stamp accept" style="font-size:16px">KEEP</span></div>
+    <p style="margin:4px 0">OP 60 of your server traveler. These 6 words open your backups if this computer breaks.</p>
+    <div class="words"><span data-n="1">maple</span><span data-n="2">river</span><span data-n="3">torch</span><span data-n="4">anchor</span><span data-n="5">seven</span><span data-n="6">lamp</span></div>
+    <div class="row"><div class="qr"></div><p style="margin:0;flex:1">Signed: ________ &nbsp; Kept in: ________</p></div>
+  </div></div>
+
+  <!-- Row 8: status page at desktop -->
+  <div class="rowlabel">8 · Status page<br>desktop (scaled)</div>
+  <div class="deskwrap"><div class="dir A desk">
+    <div class="mast"><span class="brand" style="font-size:28px">Rampart</span><span class="nav"><span>Dashboard</span><span>Assessment</span><span>POA&amp;M</span><span>SSP</span><span class="on">Status</span></span><span class="help">Get help</span></div>
+    <div class="cols"><div>
+      <div class="row" style="justify-content:space-between"><h2 style="font-size:40px">Status</h2><span class="stamp" style="font-size:32px">HOLD</span></div>
+      <table><tr><th>#</th><th>Check</th><th>Reading</th><th>Last checked</th></tr>
+      <tr><td><span class="balloon">1</span></td><td>Rampart is running</td><td><span class="chip go"><span class="g">GO</span></span></td><td class="mono">just now</td></tr>
+      <tr><td><span class="balloon">2</span></td><td>Last good backup</td><td><span class="chip nogo"><span class="g">NO GO</span></span></td><td class="mono">3 days ago</td></tr>
+      <tr><td><span class="balloon">3</span></td><td>Backup test</td><td><span class="chip go"><span class="g">GO</span></span></td><td class="mono">Sunday</td></tr>
+      <tr><td><span class="balloon">4</span></td><td>Disk is encrypted</td><td><span class="chip go"><span class="g">GO</span></span></td><td class="mono">just now</td></tr>
+      <tr><td><span class="balloon">5</span></td><td>Recovery Sheet checked</td><td><span class="chip go"><span class="g">GO</span></span></td><td class="mono">March</td></tr>
+      <tr><td><span class="balloon">6</span></td><td>Updates</td><td><span class="chip na"><span class="g">—</span></span></td><td class="mono">by hand</td></tr></table>
+    </div><div><div class="todo"><h3>1 thing to do</h3><p>Plug in the backup drive RAMPART-BACKUP. The last good backup is 3 days old.</p><button class="btn primary block">I plugged it in. Check again</button></div><p><a class="details" href="#">Details for your IT helper</a></p></div></div>
+  </div></div>
+  <div class="deskwrap"><div class="dir B desk">
+    <div class="mast"><span class="brand" style="font-size:28px">Rampart</span><span class="nav"><span>Dashboard</span><span>Assessment</span><span>POA&amp;M</span><span>SSP</span><span class="on">Status</span></span><span class="help">Get help</span></div>
+    <div class="head"><div class="mono">1 THING TO DO</div><h2 style="font-size:48px">Plug in the backup drive</h2><p>Your last good backup is 3 days old. Plug in the USB drive named RAMPART-BACKUP.</p><button class="btn" style="width:auto">I plugged it in. Check again</button></div>
+    <div class="tiles" style="grid-template-columns:repeat(3,1fr)">
+      <div class="tile"><span class="plug go">GO</span>Rampart is running</div><div class="tile"><span class="plug nogo">NO GO</span>Last good backup: 3 days ago</div><div class="tile" style="border-right:0"><span class="plug go">GO</span>Backup test passed Sunday</div>
+      <div class="tile" style="border-right:1px solid #111"><span class="plug go">GO</span>Disk is encrypted</div><div class="tile" style="border-right:1px solid #111"><span class="plug go">GO</span>Recovery Sheet checked in March</div><div class="tile" style="border-right:0"><span class="plug na">—</span>Updates: checked by hand</div>
+    </div>
+  </div></div>
+  <div class="deskwrap"><div class="dir C desk">
+    <div class="mast"><span class="brand" style="font-size:28px">Rampart</span><span class="nav"><span>Dashboard</span><span>Assessment</span><span>POA&amp;M</span><span>SSP</span><span class="on">Status</span></span><span class="help">Get help</span></div>
+    <div class="cols"><div><h2 style="font-size:40px">Server traveler</h2><div class="trav">
+      <div class="th"><div>OP</div><div>Operation</div><div>Sign-off</div></div>
+      <div class="op"><div class="opn">10</div><div>Rampart running</div><div class="sign"><span class="mini">OK</span></div></div>
+      <div class="op hold"><div class="opn">20</div><div><b>Daily backup.</b> Last good one 3 days ago. Plug in the drive RAMPART-BACKUP. <button class="btn primary">Check again</button></div><div class="sign"><span class="mini hold">HOLD</span></div></div>
+      <div class="op"><div class="opn">30</div><div>Weekly backup test</div><div class="sign"><span class="mini">OK</span></div></div>
+      <div class="op"><div class="opn">40</div><div>Disk encrypted</div><div class="sign"><span class="mini">OK</span></div></div>
+      <div class="op"><div class="opn">50</div><div>Recovery Sheet check</div><div class="sign"><span class="mini">OK</span></div></div>
+      <div class="op"><div class="opn">60</div><div>Updates (by hand)</div><div class="sign"><span class="chip na"><span class="g">—</span></span></div></div>
+    </div></div><div style="padding-top:60px"><p>Final inspection</p><span class="stamp" style="font-size:40px">HOLD</span><p style="margin-top:24px"><a class="details" href="#">Details for your IT helper</a></p></div></div>
+  </div></div>
+</div>
+</div>
+</body>
+</html>

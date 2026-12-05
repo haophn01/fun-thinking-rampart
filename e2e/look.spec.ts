@@ -11,6 +11,9 @@
 // broken from a fulfilled answer; it fits its box and the hash is in Space Mono), the app
 // shell's 429, and two-step sign-in's three screens
 // (enrollment, its recovery codes and the challenge), with the manual key in Space Mono.
+// The backup pages get them too: the Backups page (and its Change), a new Recovery Sheet (the
+// sheet itself, then its two words), and the yearly check, from contract-shaped fixtures.
+// The footer's credit and the About page it opens get them too.
 //
 // Playwright runs spec files in name order against one api and database, so this file runs before
 // shell.spec.ts and smoke.spec.ts, which both need a fresh install. It therefore starts an api of
@@ -33,8 +36,12 @@ import {
 import { loadCatalog } from '@rampart/catalog';
 import { REGULATION } from '@rampart/rules/poam';
 import {
+  AUTHOR_CREDIT,
+  PRODUCT_NAME,
   approvalResponseSchema,
   assessmentViewSchema,
+  backupPlacesResponseSchema,
+  backupsResponseSchema,
   assetResponseSchema,
   auditVerifyResponseSchema,
   diagramResponseSchema,
@@ -42,11 +49,14 @@ import {
   poamItemResponseSchema,
   policyResponseSchema,
   providerResponseSchema,
+  recoverySheetCreatedSchema,
+  recoverySheetStateSchema,
   requirementWriteResponseSchema,
   responsibilityRowResponseSchema,
   revisionResponseSchema,
   roleResponseSchema,
   sspProfileResponseSchema,
+  statusResponseSchema,
   systemProfileResponseSchema,
   userResponseSchema,
 } from '../apps/api/src/contract/index.ts';
@@ -686,6 +696,148 @@ async function measure(page: Page, width: number, name: string): Promise<string[
   return lines.map((line) => `${String(width)}px ${name} ${line}`);
 }
 
+// ---------- the status page's answers ----------
+
+// A2's /api/ops/status isn't on every branch this file runs on, so the browser's calls to it are
+// fulfilled from contract-shaped fixtures: one thing to do, then (after "Check again") all OK.
+const STATUS_TODO = statusResponseSchema.parse({
+  answer: {
+    kind: 'todo',
+    check: 'network',
+    title: 'Make this network private',
+    text: 'Other computers can only reach Rampart on a private network.',
+    action: { kind: 'steps', steps: 'network-private', label: 'Show me how' },
+  },
+  checks: [
+    { id: 'running', state: 'go', line: 'Rampart is running', details: ['Started 10:02'] },
+    {
+      id: 'network',
+      state: 'nogo',
+      line: 'Other computers can’t reach Rampart',
+      details: ['Profile: Public'],
+    },
+    { id: 'disk-encrypted', state: 'na', line: 'Couldn’t check the disk', details: [] },
+  ],
+  details: ['Version 1.0.0', 'Mode: installed', 'Data folder: C:\\ProgramData\\Rampart'],
+});
+const STATUS_OK = statusResponseSchema.parse({
+  answer: { kind: 'ok' },
+  checks: STATUS_TODO.checks.map((check) => ({
+    ...check,
+    state: 'go' as const,
+    line: check.id === 'network' ? 'Other computers can reach Rampart' : check.line,
+  })),
+  details: STATUS_TODO.details,
+});
+
+// ---------- the backup pages' answers ----------
+
+// The backup routes answer only on an installed Rampart (and A3's aren't on every branch this file
+// runs on), so the browser's calls to them are fulfilled from contract-shaped fixtures.
+const BACKUP_AT = '2026-12-03T02:00:00.000Z';
+const BACKUPS_SHOWN = backupsResponseSchema.parse({
+  available: true,
+  place: { kind: 'usb', path: 'E:\\Rampart backups', savedAt: '2026-11-30T10:00:00.000Z' },
+  placeReachable: true,
+  running: null,
+  lastBackup: {
+    at: BACKUP_AT,
+    outcome: 'failed',
+    kind: 'daily',
+    file: null,
+    bytes: null,
+    code: 'place_unreachable',
+    message: 'Rampart couldn’t reach E:\\Rampart backups. Plug the USB drive in.',
+  },
+  lastGood: {
+    at: '2026-12-02T02:00:00.000Z',
+    file: 'Rampart-backup-20261202T020000Z.rampart',
+    backupId: '11111111-1111-4111-8111-111111111111',
+  },
+  lastTest: {
+    at: '2026-12-01T03:00:00.000Z',
+    outcome: 'ok',
+    backupId: '11111111-1111-4111-8111-111111111111',
+    code: null,
+    message: null,
+  },
+  backups: ['20261202T020000Z', '20261201T020000Z', '20261130T150000Z'].map((stamp, i) => ({
+    fileName: `Rampart-backup-${stamp}.rampart`,
+    backupId: i === 2 ? null : '11111111-1111-4111-8111-111111111111',
+    installId: i === 2 ? null : '22222222-2222-4222-8222-222222222222',
+    createdAt:
+      i === 2
+        ? null
+        : `${stamp.slice(0, 4)}-${stamp.slice(4, 6)}-${stamp.slice(6, 8)}T02:00:00.000Z`,
+    kind: i === 2 ? null : i === 0 ? 'daily' : 'manual',
+    rampartVersion: i === 2 ? null : '1.0.0',
+    bytes: 52_428_800 + i,
+    sheetCurrent: i === 0,
+    opensHere: i !== 2,
+    damaged: i === 2,
+  })),
+});
+const SHEET_SHOWN = recoverySheetStateSchema.parse({
+  state: 'active',
+  activeSince: '2026-11-30T10:00:00.000Z',
+  checkedAt: '2026-11-30T10:00:00.000Z',
+  checkDue: true,
+  checkPosition: 3,
+  helperCopyAt: null,
+});
+const PLACES_SHOWN = backupPlacesResponseSchema.parse({
+  drives: [
+    { root: 'E:\\', label: 'BACKUP', kind: 'usb', freeBytes: 58e9, totalBytes: 64e9 },
+    { root: 'F:\\', label: '', kind: 'usb', freeBytes: null, totalBytes: null },
+  ],
+});
+
+/** A QR-like grid of `size` modules: the three finder squares and a scatter, as one SVG path. */
+function qrPath(size: number): string {
+  const parts: string[] = [];
+  for (const [x, y] of [
+    [0, 0],
+    [size - 7, 0],
+    [0, size - 7],
+  ] as const) {
+    parts.push(`M${String(x)} ${String(y)}h7v7h-7z`, `M${String(x + 2)} ${String(y + 2)}h3v3h-3z`);
+  }
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const finder = (x < 8 && y < 8) || (x >= size - 8 && y < 8) || (x < 8 && y >= size - 8);
+      if (!finder && (x * 7 + y * 13 + x * y) % 3 === 0) {
+        parts.push(`M${String(x)} ${String(y)}h1v1h-1z`);
+      }
+    }
+  }
+  return parts.join(' ');
+}
+const SHEET_MADE = recoverySheetCreatedSchema.parse({
+  sheetId: '33333333-3333-4333-8333-333333333333',
+  words: ['catapult', 'harmonica', 'overpass', 'unwritten', 'blizzard', 'dandelion'],
+  qr: { path: qrPath(29), size: 29 },
+  confirm: [2, 5],
+});
+
+/** Fulfils the backup routes in `context` from the fixtures above (the newest route wins). */
+async function routeBackups(context: BrowserContext) {
+  await context.route(
+    (url) =>
+      url.pathname.startsWith('/api/ops/backups') ||
+      url.pathname.startsWith('/api/ops/recovery-sheet'),
+    async (route) => {
+      const { pathname } = new URL(route.request().url());
+      const method = route.request().method();
+      if (pathname === '/api/ops/backups') await route.fulfill({ json: BACKUPS_SHOWN });
+      else if (pathname === '/api/ops/backups/places') await route.fulfill({ json: PLACES_SHOWN });
+      else if (pathname === '/api/ops/recovery-sheet' && method === 'POST') {
+        await route.fulfill({ status: 201, json: SHEET_MADE });
+      } else if (pathname === '/api/ops/recovery-sheet') await route.fulfill({ json: SHEET_SHOWN });
+      else await route.fulfill({ status: 404, json: { error: { code: 'not_found' } } });
+    },
+  );
+}
+
 // ---------- the test ----------
 
 /** A browser context signed in as the seeded admin, its `/api` calls routed to the look api. */
@@ -705,6 +857,13 @@ async function lookContext(
     (url) => url.pathname.startsWith('/api/'),
     async (route) => {
       const url = new URL(route.request().url());
+      if (url.pathname === '/api/ops/status') {
+        // The fixtures above, a fresh run being the all-OK one.
+        await route.fulfill({
+          json: url.searchParams.get('fresh') === 'true' ? STATUS_OK : STATUS_TODO,
+        });
+        return;
+      }
       const response = await route.fetch({ url: `${API_ORIGIN}${url.pathname}${url.search}` });
       await route.fulfill({ response });
     },
@@ -800,6 +959,218 @@ test.describe('look', () => {
     expect(served.headers()['content-security-policy']).toMatch(/^default-src 'self'; /);
     expect(checked, 'text elements checked').toBeGreaterThan(100);
     expect(cspChecked, 'pages checked for CSP violations').toBe(views.length * WIDTHS.length);
+    expect([...new Set(found)], [...new Set(found)].join('\n')).toEqual([]);
+  });
+
+  test('the footer and About hold the look', async ({ browser }, testInfo) => {
+    test.setTimeout(120_000);
+    const context = await lookContext(browser, testInfo.project.use.baseURL, storageState);
+    const page = await context.newPage();
+    const found: string[] = [];
+    let checked = 0;
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: 900 });
+      // The footer: the credit as visible text, then About, which opens the page.
+      await open(page, '/');
+      const footer = page.getByRole('contentinfo');
+      await expect(footer.getByText(AUTHOR_CREDIT, { exact: true })).toBeVisible();
+      found.push(...(await measure(page, width, '/ (footer)')));
+      await footer.getByRole('link', { name: 'About' }).click();
+      await expect(page).toHaveURL(/\/about$/);
+      await expect(
+        page.getByRole('heading', { level: 1, name: `About ${PRODUCT_NAME}` }),
+      ).toBeVisible();
+      await expect(page.getByRole('main').getByText(AUTHOR_CREDIT, { exact: true })).toBeVisible();
+      found.push(...(await measure(page, width, '/about')));
+      checked += (await page.evaluate(collectFacts)).texts.length;
+    }
+    await context.close();
+    expect(checked, 'text elements checked').toBeGreaterThan(10);
+    expect([...new Set(found)], [...new Set(found)].join('\n')).toEqual([]);
+  });
+
+  test('the status page holds the look', async ({ browser }, testInfo) => {
+    test.setTimeout(120_000);
+    const context = await lookContext(browser, testInfo.project.use.baseURL, storageState);
+    const page = await context.newPage();
+    const found: string[] = [];
+    let checked = 0;
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: 900 });
+      await open(page, '/status');
+      // One thing to do, the red block, with its one button.
+      const block = page.getByRole('region', { name: /1 THING TO DO/ });
+      await expect(block).toBeVisible();
+      await expect(block.getByRole('button')).toHaveCount(1);
+      found.push(...(await measure(page, width, '/status (one thing to do)')));
+      // "Show me how" opens the numbered steps and the button now says "Check again".
+      await block.getByRole('button', { name: 'Show me how' }).click();
+      await expect(page.getByRole('list', { name: /^How to / })).toBeVisible();
+      found.push(...(await measure(page, width, '/status (steps)')));
+      // The IT details, in Space Mono.
+      await page.getByRole('button', { name: /Details for your IT helper/ }).click();
+      await expect(page.getByText('Version 1.0.0')).toBeVisible();
+      found.push(...(await measure(page, width, '/status (IT details)')));
+      // "I did it. Check again" asks for a fresh run: the blue block with no button.
+      await block.getByRole('button', { name: 'I did it. Check again' }).click();
+      const ok = page.getByRole('region', { name: /ALL OK/ });
+      await expect(ok).toBeVisible();
+      await expect(ok.getByRole('button')).toHaveCount(0);
+      found.push(...(await measure(page, width, '/status (all OK)')));
+      checked += (await page.evaluate(collectFacts)).texts.length;
+    }
+    await context.close();
+    expect(checked, 'text elements checked').toBeGreaterThan(20);
+    expect([...new Set(found)], [...new Set(found)].join('\n')).toEqual([]);
+  });
+
+  test('the backup pages hold the look', async ({ browser }, testInfo) => {
+    test.setTimeout(120_000);
+    const context = await lookContext(browser, testInfo.project.use.baseURL, storageState);
+    await routeBackups(context);
+    const page = await context.newPage();
+    const found: string[] = [];
+    let checked = 0;
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: 900 });
+
+      // The Backups page: the place, the last ones in words, Back up now, the sheet, the list.
+      await open(page, '/backups');
+      await expect(page.getByRole('list', { name: 'Backups in this place' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Back up now' })).toBeVisible();
+      found.push(...(await measure(page, width, '/backups')));
+      checked += (await page.evaluate(collectFacts)).texts.length;
+      // Change: the wizard's choices, the USB drive first and recommended.
+      await page.getByRole('button', { name: 'Change' }).click();
+      await expect(page.getByText('Recommended')).toBeVisible();
+      await page.getByText('Another place', { exact: true }).click();
+      await expect(page.getByLabel('The folder', { exact: true })).toBeVisible();
+      found.push(...(await measure(page, width, '/backups (change)')));
+
+      // A new Recovery Sheet: the warning, the sheet, then its two words.
+      await open(page, '/backups/recovery-sheet');
+      found.push(...(await measure(page, width, '/backups/recovery-sheet')));
+      await page.getByRole('button', { name: 'Make a new sheet' }).click();
+      const sheet = page.getByRole('article', { name: 'Recovery Sheet' });
+      await expect(sheet.getByText('KEEP THIS SAFE')).toBeVisible();
+      await expect(sheet.getByRole('listitem')).toHaveCount(6);
+      await expect(sheet.getByRole('img', { name: /QR code/ })).toBeVisible();
+      // The words are in Space Mono.
+      const wordFont = await sheet
+        .getByText('catapult', { exact: true })
+        .evaluate((el) => getComputedStyle(el).fontFamily);
+      expect(wordFont).toMatch(/Space Mono/);
+      found.push(...(await measure(page, width, '/backups/recovery-sheet (sheet)')));
+      await page.getByRole('button', { name: 'Next' }).click();
+      await expect(page.getByLabel('Word 2')).toBeVisible();
+      found.push(...(await measure(page, width, '/backups/recovery-sheet (words)')));
+
+      // The yearly check.
+      await open(page, '/backups/check');
+      await expect(page.getByLabel('Word 3')).toBeVisible();
+      found.push(...(await measure(page, width, '/backups/check')));
+    }
+    await context.close();
+    expect(checked, 'text elements checked').toBeGreaterThan(20);
+    expect([...new Set(found)], [...new Set(found)].join('\n')).toEqual([]);
+  });
+
+  test('the restore screens hold the look', async ({ browser }, testInfo) => {
+    test.setTimeout(120_000);
+    const baseURL = testInfo.project.use.baseURL;
+    const found: string[] = [];
+    let checked = 0;
+
+    // This computer and another Rampart's backups: the confirm, the words, and Restoring.
+    const admin = await lookContext(browser, baseURL, storageState);
+    await routeBackups(admin);
+    const shown = BACKUPS_SHOWN as Extract<typeof BACKUPS_SHOWN, { available: true }>;
+    const withOther = {
+      ...shown,
+      backups: shown.backups.map((b, i) => (i === 1 ? { ...b, opensHere: false } : b)),
+    };
+    // Newest route wins: the list with one backup from another Rampart, and a restore that stays
+    // in progress so Restoring can be seen.
+    await admin.route(
+      (url) => url.pathname === '/api/ops/backups',
+      (route) => route.fulfill({ json: withOther }),
+    );
+    await admin.route(
+      (url) => url.pathname === '/api/ops/restore/result',
+      (route) => route.fulfill({ json: { state: 'idle', at: null, message: null } }),
+    );
+    await admin.route(
+      (url) => url.pathname === '/api/ops/restore',
+      (route) => route.fulfill({ status: 202, json: { state: 'staging' } }),
+    );
+    const adminPage = await admin.newPage();
+
+    // The Setup page on a new computer: a drive or folder, a backup, the words.
+    const fresh = await lookContext(browser, baseURL, SIGNED_OUT);
+    await fresh.route(
+      (url) => url.pathname === '/api/session',
+      (route) => route.fulfill({ json: { setupRequired: true, user: null, csrfToken: null } }),
+    );
+    await fresh.route(
+      (url) => url.pathname === '/api/setup/restore',
+      (route) => {
+        const place = new URL(route.request().url()).searchParams.get('place');
+        return route.fulfill({
+          json: {
+            available: true,
+            drives: PLACES_SHOWN.drives,
+            backups: place === null ? [] : withOther.backups,
+          },
+        });
+      },
+    );
+    const freshPage = await fresh.newPage();
+
+    for (const width of WIDTHS) {
+      await adminPage.setViewportSize({ width, height: 900 });
+      await open(adminPage, '/backups');
+      await adminPage
+        .getByRole('button', { name: /^Restore the backup from .*2026/ })
+        .first()
+        .click();
+      await expect(adminPage.getByRole('heading', { name: 'Restore this backup?' })).toBeVisible();
+      found.push(...(await measure(adminPage, width, '/backups (restore here)')));
+      checked += (await adminPage.evaluate(collectFacts)).texts.length;
+      await adminPage.getByRole('button', { name: 'Restore this backup' }).click();
+      await expect(adminPage.getByRole('heading', { name: /Restoring/ })).toBeVisible();
+      found.push(...(await measure(adminPage, width, '/backups (restoring)')));
+
+      await open(adminPage, '/backups');
+      await adminPage
+        .getByRole('button', { name: /^Restore the backup from .*2026/ })
+        .nth(1)
+        .click();
+      await expect(adminPage.getByLabel('Word 6')).toBeVisible();
+      found.push(...(await measure(adminPage, width, '/backups (restore another)')));
+      await adminPage.getByRole('button', { name: /Details for your IT helper/ }).click();
+      await expect(adminPage.getByLabel('Backup password')).toBeVisible();
+      found.push(...(await measure(adminPage, width, '/backups (restore another, details)')));
+
+      await freshPage.setViewportSize({ width, height: 900 });
+      await open(freshPage, '/');
+      await expect(freshPage.getByRole('button', { name: 'Restore from a backup' })).toBeVisible();
+      found.push(...(await measure(freshPage, width, 'setup page')));
+      await freshPage.getByRole('button', { name: 'Restore from a backup' }).click();
+      await expect(
+        freshPage.getByRole('heading', { name: 'Where are your backups?' }),
+      ).toBeVisible();
+      found.push(...(await measure(freshPage, width, 'setup restore (place)')));
+      await freshPage.getByRole('radio').first().check({ force: true });
+      await freshPage.getByRole('button', { name: 'Next' }).click();
+      await expect(freshPage.getByRole('heading', { name: 'Which backup?' })).toBeVisible();
+      found.push(...(await measure(freshPage, width, 'setup restore (backup)')));
+      await freshPage.getByRole('button', { name: 'Next' }).click();
+      await expect(freshPage.getByLabel('Word 1')).toBeVisible();
+      found.push(...(await measure(freshPage, width, 'setup restore (words)')));
+    }
+    await admin.close();
+    await fresh.close();
+    expect(checked, 'text elements checked').toBeGreaterThan(5);
     expect([...new Set(found)], [...new Set(found)].join('\n')).toEqual([]);
   });
 
