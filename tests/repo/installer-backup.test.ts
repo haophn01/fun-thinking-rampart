@@ -40,6 +40,7 @@ import {
   engineResultLineSchema,
   recoverySheetCreatedSchema,
   recoverySheetStateSchema,
+  restoreResultFileSchema,
   restoreStateResponseSchema,
   setupRestoreResponseSchema,
   statusResponseSchema,
@@ -61,8 +62,11 @@ import {
 } from '../../installer/setup/database.ts';
 import {
   JOURNAL_FOLDER,
+  JOURNAL_FILE,
   JOURNAL_STEPS,
   LOG_FILE,
+  RECOVERY_SENTENCES,
+  type JournalStep,
   type RestoreDeps,
 } from '../../installer/setup/restore.ts';
 import { TASK_NAME } from '../../installer/setup/tasks.ts';
@@ -918,6 +922,123 @@ async function restoreBefore(file: string, unlock: unknown): Promise<void> {
   await expectServing();
 }
 
+// ---------------------------------------------------------------------------------------------
+// A restore cut short, as a power cut leaves it.
+
+const cutHelper = join(root, 'tests', 'repo', 'helpers', 'restore-cut.ts');
+const journalFile = win32.join(dataDir, JOURNAL_FOLDER, JOURNAL_FILE);
+const restoreLog = win32.join(dataDir, JOURNAL_FOLDER, LOG_FILE);
+const resultFile = win32.join(dataDir, 'restore', 'result.json');
+const stagedDir = win32.join(dataDir, 'restore', 'staged');
+/** A row only the data before each cut holds: the backup each cut restores never has it. */
+const CUT_MARKER = 'c2-cut-marker';
+
+interface CutEnd {
+  outcome: 'restored' | 'rolled-back';
+  /** Whose data Rampart is on after the recovery: the data before the cut, or the backup's. */
+  data: 'old' | 'new';
+  message: (made: string) => string;
+}
+const putBack: CutEnd = {
+  outcome: 'rolled-back',
+  data: 'old',
+  message: () => RECOVERY_SENTENCES.putBack,
+};
+const nothingChanged: CutEnd = {
+  outcome: 'rolled-back',
+  data: 'old',
+  message: () => RECOVERY_SENTENCES.nothingChanged,
+};
+
+/** How a restore cut short at each step ends: the contract's table in "The restore journal". */
+const CUT_ENDS: Record<JournalStep, CutEnd> = {
+  stopping: nothingChanged,
+  // Cut before the rename ran: `rampart` is still the live data.
+  renaming: nothingChanged,
+  creating: putBack,
+  restoring: putBack,
+  files: putBack,
+  keys: putBack,
+  starting: { outcome: 'restored', data: 'new', message: RECOVERY_SENTENCES.finished },
+  'rolling-back': putBack,
+};
+
+/**
+ * The restore task's `apply`, from the repo's restore.ts with the real tools and services, ended
+ * at `step` like a power cut (restore-cut.ts). An administrator runs it here, with the few
+ * variables SYSTEM's task gets and the two the helper's own guard reads.
+ */
+function cutAt(step: JournalStep) {
+  const env: Record<string, string> = { PATH: system32('') };
+  for (const name of ['SystemRoot', 'windir', 'TEMP', 'TMP', 'CI', 'RUNNER_OS']) {
+    const value = process.env[name];
+    if (value !== undefined) env[name] = value;
+  }
+  const ran = spawnSync(
+    process.execPath,
+    [cutHelper, step, 'apply', '--data-dir', dataDir, '--app-dir', programDir],
+    { env, encoding: 'utf8', timeout: 900_000, windowsHide: true },
+  );
+  return { status: ran.status, out: `${ran.stdout}${ran.stderr}`, error: ran.error };
+}
+
+/**
+ * The PC starting again after the power cut: every service stops, then each starts in boot order.
+ * Rampart may refuse its start (a journal is there): Windows restarts it until the task is done.
+ */
+async function powerCycle(): Promise<void> {
+  const sc = (verb: 'start' | 'stop', id: string) => tool(system32('sc.exe'), [verb, id]);
+  for (const id of [...SERVICE_IDS].reverse()) {
+    sc('stop', id);
+    const state = await waitFor(
+      () => serviceState(id),
+      (now) => now === 'stopped',
+      120_000,
+    );
+    expect(state, `${id} didn't stop\n${serviceLogs()}`).toBe('stopped');
+  }
+  for (const id of SERVICE_IDS) {
+    const started = sc('start', id);
+    // 1056: Windows already restarted it.
+    expect([0, 1056], `${id}: ${started.out}`).toContain(started.status);
+    if (id !== 'RampartPostgres') continue;
+    const state = await waitFor(
+      () => serviceState(id),
+      (now) => now === 'running',
+      120_000,
+    );
+    expect(state, `${id} didn't start\n${serviceLogs()}`).toBe('running');
+  }
+}
+
+/** result.json as the restore task last wrote it; null when there is none or it doesn't parse. */
+function restoreResult() {
+  try {
+    const text = readFileSync(resultFile, 'utf8').replace(/^\uFEFF/, '');
+    return restoreResultFileSchema.parse(JSON.parse(text));
+  } catch {
+    return null;
+  }
+}
+
+/** What the restore task wrote to restore.log after `offset` bytes. */
+function restoreLogSince(offset: number): string {
+  if (!existsSync(restoreLog)) return '(no restore.log)';
+  const bytes = readFileSync(restoreLog);
+  // At 1 MiB it rolls over to restore.log.1 and starts again.
+  return (bytes.length >= offset ? bytes.subarray(offset) : bytes).toString('utf8');
+}
+
+/** Each key file a restore replaces, by SHA-256 (null when it isn't there). */
+function keyHashes(): Record<string, string | null> {
+  const found: Record<string, string | null> = {};
+  for (const name of ['rampart-secret.key', 'backup-lock.json', 'backup-password']) {
+    const path = win32.join(dataDir, 'key', name);
+    found[name] = existsSync(path) ? sha256(readFileSync(path)) : null;
+  }
+  return found;
+}
+
 const ROW_TEXT = `n4-row-text-only-in-the-database-${randomBytes(4).toString('hex')}`;
 const FILE_TEXT = `n4-file-bytes-only-in-a-stored-file-${randomBytes(4).toString('hex')}`;
 
@@ -1130,6 +1251,120 @@ describe('backups on a CI runner', () => {
     // The restore task, as SYSTEM, put the backup's key in place of the one Setup's install made.
     expectKeyLocked(installedKey);
   });
+
+  it(
+    'a restore cut short at each step comes back as the old data or the new',
+    { timeout: 5_400_000 },
+    async () => {
+      if (admin === null) throw new Error('the first check made no admin');
+      const signedIn: Admin = admin;
+      // The backup every cut restores. Its chain ends at `backupHead` (Back up now's own event
+      // may or may not be in it), and it never holds the marker row.
+      const seen = backupsIn();
+      const backupHead = psql(
+        `select hash from audit_event where id = (select max(id) from audit_event where action <> 'ops.backup_started')`,
+      );
+      const started = await (await signIn(signedIn))('POST', '/api/ops/backups/run');
+      expect(started.status, started.text).toBe(202);
+      const file = await newBackup(seen);
+      // Signed in after the backup was made: this sign-in's events are only in the old data.
+      let api = await signIn(signedIn);
+      const seconds: Record<string, number> = {};
+      for (const step of JOURNAL_STEPS) {
+        const began = Date.now();
+        expect(existsSync(journalFile), `${step}: a journal before the restore`).toBe(false);
+        const staged = await engine(['stage-restore', '--file', win32.join(PLACE, file)], {
+          method: 'password',
+          password,
+        });
+        expect(staged.answer, engineLog()).toMatchObject({ ok: true });
+        const record = JSON.parse(readFileSync(win32.join(stagedDir, 'staged.json'), 'utf8')) as {
+          backupId: string;
+          createdAt: string;
+        };
+        const made = new Date(record.createdAt).toISOString().slice(0, 10);
+
+        // The old data: the marker row, the chain's head as Verify reads it, the keys and files.
+        psql(
+          `delete from ops_settings where key = '${CUT_MARKER}'; insert into ops_settings (key, value, updated_at) values ('${CUT_MARKER}', '"${step}"', '${new Date().toISOString()}')`,
+        );
+        const verified = await api('GET', '/api/audit/verify');
+        expect(verified.status, verified.text).toBe(200);
+        const before = auditVerifyResponseSchema.parse(verified.json);
+        expect(before.ok, verified.text).toBe(true);
+        const head = before.headHash ?? '';
+        expect(head, 'the chain has a head').not.toBe('');
+        const keysBefore = keyHashes();
+        const filesBefore = storedFiles();
+
+        // The power cut: the journal names the step, and nothing after it ran.
+        const cutFrom = Date.now();
+        const cut = cutAt(step);
+        expect(cut.error, step).toBeUndefined();
+        expect(cut.status, `${step}\n${cut.out.slice(-6_000)}`).toBe(CUT_EXIT);
+        expect(existsSync(journalFile), `${step}: the cut left its journal`).toBe(true);
+        const logFrom = existsSync(restoreLog) ? statSync(restoreLog).size : 0;
+
+        // The PC starts again. Rampart's start finds the journal and starts the restore task
+        // (nothing else starts it), whose apply recovers before anything else.
+        await powerCycle();
+        const result = await waitFor(
+          () => (existsSync(journalFile) ? null : restoreResult()),
+          (found) => found !== null && Date.parse(found.at) >= cutFrom,
+          900_000,
+        );
+        const logged = restoreLogSince(logFrom);
+        expect(result, `${step}: no recovery\n${logged}\n${serviceLogs()}`).not.toBeNull();
+        await expectServing();
+        const end = CUT_ENDS[step];
+        expect(result, `${step}\n${logged}`).toEqual({
+          schema: 1,
+          outcome: end.outcome,
+          backupId: record.backupId,
+          at: result?.at,
+          message: end.message(made),
+          cutShort: true,
+        });
+        expect(logged, step).toContain(`apply: ${end.message(made)}`);
+        expect(existsSync(journalFile), `${step}: a journal after the recovery`).toBe(false);
+        expect(existsSync(stagedDir), `${step}: staged\\ after the recovery`).toBe(false);
+
+        // Whose data: the marker row and Verify's head, after a new sign-in on whatever is there.
+        api = await signIn(signedIn);
+        const after = await api('GET', '/api/audit/verify');
+        expect(after.status, after.text).toBe(200);
+        expect(auditVerifyResponseSchema.parse(after.json).ok, `${step}\n${after.text}`).toBe(true);
+        const holds = (hash: string) =>
+          psql(`select count(*) from audit_event where hash = '${hash}'`);
+        const marker = psql(`select value from ops_settings where key = '${CUT_MARKER}'`);
+        if (end.data === 'old') {
+          expect(marker, step).toBe(`"${step}"`);
+          expect(holds(head), `${step}: Verify's head before the cut`).toBe('1');
+          expect(keyHashes(), step).toEqual(keysBefore);
+        } else {
+          expect(marker, step).toBe('');
+          expect(holds(head), `${step}: Verify's head before the cut`).toBe('0');
+          expect(holds(backupHead), `${step}: the backup's head`).toBe('1');
+        }
+        expect(storedFiles(), step).toEqual(filesBefore);
+
+        // The status page says how it ended, in the restore task's words.
+        const status = await api('GET', '/api/ops/status');
+        expect(status.status, status.text).toBe(200);
+        expect(statusResponseSchema.parse(status.json).restoreNotice, step).toEqual({
+          outcome: result?.outcome,
+          at: result?.at,
+          message: result?.message,
+        });
+        seconds[step] = Math.round((Date.now() - began) / 1_000);
+      }
+      // How long each cut took, for the job's time limit.
+      writeFileSync(join(logDir, 'restore-cut-seconds.json'), JSON.stringify(seconds, null, 2));
+      // A key the cut at `starting` put in place is locked as Setup's install locked it.
+      expectKeyLocked(installedKey);
+      rememberInstall();
+    },
+  );
 
   it(
     'no log holds a password, the key, a Recovery Sheet word or a session token',
