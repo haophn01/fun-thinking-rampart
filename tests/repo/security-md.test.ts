@@ -51,6 +51,13 @@ const INSTALLER_COMPONENTS = [
   'ops api',
 ] as const;
 
+/** The rows the backup-update sprint added: backups, the restore task and updates. */
+const BACKUP_UPDATE_COMPONENTS = [
+  'backups and the Recovery Sheet',
+  'the restore task',
+  'updates',
+] as const;
+
 /** The runtime start checks of installed mode, which `installed-start.ts` defines. */
 const INSTALLED_START = 'apps/api/src/security/installed-start.ts';
 
@@ -177,6 +184,10 @@ describe('SECURITY.md', () => {
       /name constraints/i,
       /unsigned/i,
       /carried by hand/i,
+      /restore task runs as SYSTEM/,
+      /backup role can create databases/,
+      /restore is open before the first admin/,
+      /network folder must open without a password/,
     ]) {
       expect(gaps).toMatch(needle);
     }
@@ -314,6 +325,32 @@ describe('SECURITY.md', () => {
           if (!startup.includes(`id: '${token}'`) && !runtime.includes(`'${token}'`)) {
             problems.push(`${component} ${letter}: ${token} isn't a startup rule`);
           }
+        }
+      });
+    }
+    expect(problems).toEqual([]);
+  });
+
+  it("the backup-update sprint's rows cite what exists", () => {
+    const rows = tableRows(section(securityText(), 'Threat model (STRIDE)'));
+    const problems: string[] = [];
+    const cited = (cell: string) => backticked(/\(([^()]*)\)\s*$/.exec(cell)?.[1] ?? '');
+    for (const component of BACKUP_UPDATE_COMPONENTS) {
+      const row = rows.find((r) => r[0] === component);
+      if (row === undefined) {
+        problems.push(`${component}: no row`);
+        continue;
+      }
+      const cells = row.slice(1);
+      if (cells.length !== 6) problems.push(`${component}: ${String(cells.length)} cells, not 6`);
+      cells.forEach((cell, i) => {
+        const letter = 'STRIDE'[i] ?? '?';
+        if (cell.length < 20) problems.push(`${component} ${letter}: empty or too short`);
+        const paths = cited(cell);
+        if (paths.length === 0) problems.push(`${component} ${letter}: no code path`);
+        for (const p of paths) {
+          const problem = repoPathProblem(p, 'any');
+          if (problem !== null) problems.push(`${component} ${letter}: ${problem}`);
         }
       });
     }
