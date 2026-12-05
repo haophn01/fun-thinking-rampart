@@ -20,6 +20,7 @@ interface Job {
   container?: string | { image?: string };
   services?: Record<string, { image?: string }>;
   'timeout-minutes'?: number;
+  needs?: string | string[];
   strategy?: { 'fail-fast'?: boolean; matrix?: { os?: string[] } };
   steps?: Step[];
 }
@@ -202,13 +203,14 @@ describe('pod-ci workflow', () => {
       'audit',
       'semgrep',
       'package',
+      'backup-update',
       'clean-windows',
     ]);
     expect(workflow.permissions).toEqual({ contents: 'read', 'pull-requests': 'read' });
-    // No job widens the top-level permissions; the two Windows install jobs narrow them to
-    // reading the code.
+    // No job widens the top-level permissions; the Windows install jobs narrow them to reading
+    // the code.
     for (const [name, each] of Object.entries(workflow.jobs ?? {})) {
-      if (name === 'package' || name === 'clean-windows') {
+      if (['package', 'backup-update', 'clean-windows'].includes(name)) {
         expect(each.permissions, name).toEqual({ contents: 'read' });
       } else {
         expect(each.permissions, name).toBeUndefined();
@@ -531,12 +533,13 @@ describe('pod-ci workflow', () => {
       'node installer/assemble.ts',
       'pnpm exec vitest run --project repo tests/repo/installer-folder.test.ts tests/repo/setup-',
       'node installer/build-setup.ts --install-inno',
+      // Version 1 is only ever refused over version 2 here (and is the browser run's fresh
+      // install); the fail-at builds are version 2's first install failing at its last step and
+      // its Repair failing after it stopped Rampart.
       'node installer/build-setup.ts --version 1',
-      // Version 2 is only ever refused over version 1; the fail-at builds are version 1's
-      // first install failing at its last step and its Repair failing after it stopped Rampart.
       'node installer/build-setup.ts --version 2',
-      'node installer/build-setup.ts --version 1 --test-fail-at health',
-      'node installer/build-setup.ts --version 1 --test-fail-at acl',
+      'node installer/build-setup.ts --version 2 --test-fail-at health',
+      'node installer/build-setup.ts --version 2 --test-fail-at acl',
       'pnpm exec vitest run --project repo tests/repo/installer-setup.test.ts',
       // Then the shop's first run in a browser on a fresh install, and the trust downloads it
       // saved, checked on a fresh trust store.
@@ -629,6 +632,54 @@ describe('pod-ci workflow', () => {
     );
     const cacheLine = usesLines(workflowText()).find((line) => line.includes('actions/cache@'));
     expect(cacheLine !== undefined && isPinnedUsesLine(cacheLine), String(cacheLine)).toBe(true);
+  });
+
+  it('backup-update job updates, backs up and restores an installed Rampart', () => {
+    const backups = job('backup-update');
+    // Its own throwaway windows runner, beside the package job: updates install and remove
+    // Rampart over and over, and a job of its own keeps each under its time limit.
+    expect(backups['runs-on']).toBe('windows-latest');
+    expect(backups.strategy).toBeUndefined();
+    expect(backups.needs).toBeUndefined();
+    expect(backups['timeout-minutes']).toBe(60);
+    expect(backups.permissions).toEqual({ contents: 'read' });
+    expect(backups.env).toBeUndefined();
+    expect(backups.services).toBeUndefined();
+    const steps = backups.steps ?? [];
+    const order = actions(steps);
+    // The app folder and the compiler, exactly as the package job makes them.
+    const pkg = job('package').steps ?? [];
+    expect(steps.slice(0, 8)).toEqual(pkg.slice(0, 8));
+    expect(steps[8]).toEqual(pkg[9]);
+    expect(order.slice(8)).toEqual([
+      'node installer/build-setup.ts --install-inno',
+      // Version 1, the version 2 it updates to, and version 2 failing after migrate.
+      'node installer/build-setup.ts --version 1',
+      'node installer/build-setup.ts --version 2',
+      'node installer/build-setup.ts --version 2 --test-fail-at rampart',
+      'pnpm exec vitest run --project repo tests/repo/installer-update.test.ts',
+      'pnpm exec vitest run --project repo tests/repo/installer-backup.test.ts',
+      'actions/upload-artifact',
+    ]);
+    // The tests run one after the other on the same runner, each on the same Setup.exe files.
+    for (const index of [12, 13]) {
+      expect(Object.keys(steps[index]?.env ?? {}), order[index]).toEqual(['RAMPART_SETUP_DIR']);
+      expect(String(steps[index]?.env?.RAMPART_SETUP_DIR)).toMatch(/installer\\out\\setup$/);
+    }
+    for (const [index, step] of steps.entries()) {
+      if (![12, 13].includes(index)) expect(step.env, order[index]).toBeUndefined();
+    }
+    // Every step runs in order; the logs are kept after a failure too, for 7 days.
+    expect(steps.map((step) => step.if)).toEqual(
+      steps.map((_, index) => (index === steps.length - 1 ? 'always()' : undefined)),
+    );
+    const logs = steps.at(-1);
+    expect(logs?.uses).toBe(
+      job('package').steps?.find((step) => step.uses?.startsWith('actions/upload-artifact@'))?.uses,
+    );
+    expect(logs?.with?.name).toBe('backup-update-logs');
+    expect(String(logs?.with?.path).trim()).toBe('test-results/backup-update/');
+    expect(logs?.with?.['retention-days']).toBe(7);
   });
 
   it('clean-windows job proves the runtime step', () => {

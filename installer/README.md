@@ -76,9 +76,15 @@ The `package` job in `.github/workflows/pod-ci.yml` runs on `windows-latest`, wi
 1. Build the repo, then restore `installer/.cache` keyed on `components.json`.
 2. Run `fetch.ts`, then `assemble.ts`.
 3. Run `tests/repo/installer-folder.test.ts` and every `tests/repo/setup-*.test.ts` on the folder.
-4. Install Inno Setup, and build Setup.exe at versions 1 and 2, and version 1's two fail-at builds (`health` and `acl`).
-5. Run `tests/repo/installer-setup.test.ts` with `RAMPART_SETUP_DIR`. On the runner it fails a first install and retries it, fails a Repair, checks the services, HTTPS, the firewall rule, the trusted root, the listeners, `install.json` and the ACLs, kills the database and Rampart's node process, repairs over a running install (twice, once with the app's password file deleted), refuses version 2, and uninstalls and reinstalls.
+4. Install Inno Setup, and build Setup.exe at versions 1 and 2, and version 2's two fail-at builds (`health` and `acl`).
+5. Run `tests/repo/installer-setup.test.ts` with `RAMPART_SETUP_DIR`. On the runner it installs version 2: it fails a first install and retries it, fails a Repair, checks the services, the restore task, HTTPS, the firewall rule, the trusted root, the listeners, `install.json` and the ACLs, kills the database and Rampart's node process, repairs over a running install (twice, once with the app's password file deleted), refuses version 1 over it, and uninstalls and reinstalls.
 6. Upload the release Setup.exe files and their `.sha256`, kept for 7 days.
+
+The `backup-update` job runs beside it on its own `windows-latest` runner, within 60 minutes. It builds the app folder and Setup.exe the same way, at versions 1 and 2 and version 2 failing at `rampart` (after migrate), then:
+
+1. `tests/repo/installer-update.test.ts`: version 1 with its backups set up through the api; a failed update to 2 put back (exit 5, the same rows and audit chain); an update stopped after `prepare` put back by the next Setup; then a good update that backs up first and keeps `Rampart-previous`.
+2. `tests/repo/installer-backup.test.ts`: a fresh version 1, the wizard's backup steps through the api with the place `D:\rampart-backups`, a first backup with no plain text in it, a new Recovery Sheet the old words no longer open, the restore test, then uninstall with "Also delete my data" and a restore onto a fresh install by the restore task, once with the sheet's words and once with the backup password.
+3. Upload each Setup's and uninstall's log, kept for 7 days.
 
 ## Not yet
 
