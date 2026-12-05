@@ -45,6 +45,7 @@ import {
   recoveryWordsWrongDetailsSchema,
   restoreListQuerySchema,
   restoreListResponseSchema,
+  restoreNoticeSchema,
   restoreRequestSchema,
   restoreResultFileSchema,
   restoreStartedResponseSchema,
@@ -761,6 +762,32 @@ describe('the ops contract', () => {
         JSON.stringify(cutShort),
       ).toBe(false);
     }
+  });
+
+  it("result.json may say a restore couldn't put everything back", () => {
+    // The worst outcome has its own value, so every screen can show it as an error; a file from
+    // before it (any of the other three) still parses as it did.
+    const message =
+      "Rampart couldn't restore this backup, and couldn't put everything back as it was. Ask your IT helper before using Rampart.";
+    const result = { schema: 1, outcome: 'not-put-back', backupId: BACKUP_ID, at: AT, message };
+    expect(restoreResultFileSchema.safeParse(result).success).toBe(true);
+    expect(restoreResultFileSchema.parse(result)).toEqual(result);
+    expect(restoreResultFileSchema.parse({ ...result, cutShort: true })).toEqual({
+      ...result,
+      cutShort: true,
+    });
+    for (const outcome of ['restored', 'rolled-back', 'refused']) {
+      const older = { ...result, outcome, message: 'Done.' };
+      expect(restoreResultFileSchema.parse(older), outcome).toEqual(older);
+    }
+    // The restore's state and the status page's notice carry it as it is.
+    expect(restoreStateResponseSchema.parse({ state: 'not-put-back', at: AT, message })).toEqual({
+      state: 'not-put-back',
+      at: AT,
+      message,
+    });
+    const notice = { outcome: 'not-put-back', at: AT, message };
+    expect(restoreNoticeSchema.parse(notice)).toEqual(notice);
   });
 
   it('the status checks and actions for backups and updates', () => {

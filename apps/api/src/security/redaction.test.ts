@@ -14,10 +14,12 @@ import {
   mfaEnrollmentResponseSchema,
   recoverySheetCreatedSchema,
   recoverySheetStateSchema,
+  type BackupDrive,
   type EngineSecret,
 } from '../contract';
 import { openPgDb } from '../db';
 import { createLogger } from '../logger';
+import { listDrives } from '../ops/places-probe';
 import {
   ADMIN,
   HARNESS_MFA_SECRET,
@@ -39,6 +41,23 @@ vi.mock('../../ops/backup', async (importOriginal) => {
   return { ...actual, newSheetWords: vi.fn(actual.newSheetWords) };
 });
 
+// This PC's drive list runs a PowerShell script, and is empty off Windows: the setup restore
+// (P1: before the first admin, only a drive in this computer) gets a USB stick instead.
+vi.mock('../ops/places-probe', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../ops/places-probe')>();
+  return { ...actual, listDrives: vi.fn(actual.listDrives) };
+});
+
+/** A USB stick in the PC, and a folder on it: the setup restore's place. */
+const STICK: BackupDrive = {
+  root: 'E:\\',
+  label: 'BACKUP',
+  kind: 'usb',
+  freeBytes: 58e9,
+  totalBytes: 64e9,
+};
+const STICK_PLACE = 'E:\\Rampart backups';
+
 const harnesses: Harness[] = [];
 
 async function harness(options: HarnessOptions): Promise<Harness> {
@@ -48,6 +67,7 @@ async function harness(options: HarnessOptions): Promise<Harness> {
 }
 
 afterEach(async () => {
+  vi.mocked(listDrives).mockReset();
   for (const made of harnesses.splice(0)) await made.close();
 });
 
@@ -607,7 +627,9 @@ async function secretFlows(root: string): Promise<void> {
   const rare = [...loadWordlist()].sort((a, b) => b.length - a.length).slice(0, 6);
   for (const word of rare) keep(word);
 
-  // Before the first admin: a restore from Setup's page, with the sheet's words.
+  // Before the first admin: a restore from Setup's page, with the sheet's words, from a folder on
+  // a USB stick in this PC (the engine is a stand-in, so nothing reads it).
+  vi.mocked(listDrives).mockResolvedValue([STICK]);
   const before = installedFolders(root, 'before');
   const first = await harness({ logLevel: 'trace', env: installedEnv(before.dataDir) });
   first.ops.answerEngine(stagingEngine(before.dataDir));
@@ -618,7 +640,7 @@ async function secretFlows(root: string): Promise<void> {
       400,
       () =>
         shop.post('/api/setup/restore', {
-          place: before.place,
+          place: STICK_PLACE,
           file: SAMPLE_FILE,
           unlock: { method: 'sheet', words: SAMPLE_INFO.words.slice(0, 5) },
         }),
@@ -627,7 +649,7 @@ async function secretFlows(root: string): Promise<void> {
       400,
       () =>
         shop.post('/api/setup/restore', {
-          place: before.place,
+          place: STICK_PLACE,
           file: SAMPLE_FILE,
           unlock: words,
           words: SAMPLE_INFO.words,
@@ -637,7 +659,7 @@ async function secretFlows(root: string): Promise<void> {
       400,
       () =>
         shop.post('/api/setup/restore', {
-          place: before.place,
+          place: STICK_PLACE,
           file: SAMPLE_FILE,
           unlock: { method: 'password', password: keep('g1-setup-restore-password-'.repeat(8)) },
         }),
@@ -653,7 +675,7 @@ async function secretFlows(root: string): Promise<void> {
     [
       202,
       () =>
-        shop.post('/api/setup/restore', { place: before.place, file: SAMPLE_FILE, unlock: words }),
+        shop.post('/api/setup/restore', { place: STICK_PLACE, file: SAMPLE_FILE, unlock: words }),
     ],
   ]);
 

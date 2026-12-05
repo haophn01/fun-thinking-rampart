@@ -169,6 +169,25 @@ function listeningPorts(pid: number): number[] {
   return [...ports].sort((a, b) => a - b);
 }
 
+/** Every UDP listener netstat shows, as its port and the process that holds it. */
+function udpListeners(): { port: number; pid: number }[] {
+  const netstat = join(process.env.SYSTEMROOT ?? 'C:\\Windows', 'System32', 'netstat.exe');
+  const out = spawnSync(netstat, ['-a', '-n', '-o', '-p', 'udp'], {
+    encoding: 'utf8',
+    shell: false,
+  }).stdout;
+  const udp = spawnSync(netstat, ['-a', '-n', '-o', '-p', 'udpv6'], {
+    encoding: 'utf8',
+    shell: false,
+  }).stdout;
+  const found: { port: number; pid: number }[] = [];
+  for (const line of `${out}\n${udp}`.split(/\r?\n/)) {
+    const match = /^\s*UDP\s+\S+:(\d+)\s+\*:\*\s+(\d+)\s*$/.exec(line);
+    if (match !== null) found.push({ port: Number(match[1]), pid: Number(match[2]) });
+  }
+  return found;
+}
+
 /**
  * Stops `child` (the process this file started, by its own handle) and waits until it has
  * exited, so nothing it holds open is still held. One that doesn't exit in time is a failure.
@@ -454,6 +473,12 @@ describe.skipIf(!runs)('Caddy from the app folder', () => {
 
     // Nothing answers on 80 or an admin port: Caddy listens on the https port alone.
     expect(listeningPorts(pid)).toEqual([HTTPS_PORT]);
+    // And nothing on UDP: HTTP/3 is off, so Caddy opens no UDP listener, and none is on the https
+    // port. Every Windows PC has some UDP listener, so an empty list means netstat wasn't read.
+    const udp = udpListeners();
+    expect(udp.length).toBeGreaterThan(0);
+    expect(udp.filter((entry) => entry.pid === pid)).toEqual([]);
+    expect(udp.filter((entry) => entry.port === HTTPS_PORT)).toEqual([]);
     expect(await accepts(ADMIN_PORT)).toBe(false);
 
     // With the app stopped, the offline page answers with the 502 kept.
@@ -491,13 +516,15 @@ describe.skipIf(!runs)('Caddy from the app folder', () => {
     const reach = (path: string) => get(path, { ...at, ca: stack.rootPem, verify: stack.verify });
 
     // A proxied page carries the app's headers exactly once each, as the app sent them: Caddy
-    // adds no second CSP, and no Server header.
+    // adds no second CSP, no Server or Via header that names it, and no Alt-Svc offering HTTP/3.
     const page = await reach('/assessment');
     expect(page.status).toBe(200);
     for (const [name, value] of Object.entries(APP_HEADERS)) {
       expect(once(page, name), name).toBe(value);
     }
-    expect(headerNames(page).has('server')).toBe(false);
+    for (const name of ['server', 'via', 'alt-svc']) {
+      expect(headerNames(page).has(name), name).toBe(false);
+    }
     expect(page.body).toBe('<!doctype html><title>Rampart</title>');
 
     // With the app stopped, Caddy's own page carries its own headers, once each, with a CSP
@@ -524,7 +551,9 @@ describe.skipIf(!runs)('Caddy from the app folder', () => {
       expect(once(offline, 'referrer-policy'), path).toBe('no-referrer');
       expect(once(offline, 'permissions-policy'), path).toBe(PERMISSIONS_POLICY);
       expect(once(offline, 'cache-control'), path).toBe('no-store');
-      expect(headerNames(offline).has('server'), path).toBe(false);
+      for (const name of ['server', 'via', 'alt-svc']) {
+        expect(headerNames(offline).has(name), `${path} ${name}`).toBe(false);
+      }
     }
     expect(stack.exited()).toBe(false);
     await stack.stop();

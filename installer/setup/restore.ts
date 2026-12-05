@@ -27,8 +27,9 @@
 // Nothing changes before step 4. A refusal (steps 1 and 2, or Rampart's data not where it should
 // be) leaves Rampart running and records `refused`; a failure after step 4 drops the new
 // database, renames the old one back, puts the key files back, removes the files it added,
-// starts Rampart and records `rolled-back`. Either way it writes `<dataDir>\restore\result.json`
-// (`{ schema: 1, outcome, backupId, at, message }`, the message in plain words for the shop) and
+// starts Rampart and records `rolled-back` (`not-put-back` when the put-back fails too). Either
+// way it writes `<dataDir>\restore\result.json` (`{ schema: 1, outcome, backupId, at, message }`,
+// the message in plain words for the shop) and
 // deletes `staged\`. Rampart's own account can write `staged\`, and this runs as SYSTEM: nothing
 // in it may be a link or a junction (SYSTEM would follow it out of the folder), and it is checked
 // again once Rampart is stopped, since until then Rampart's account can still change it.
@@ -1143,7 +1144,14 @@ async function rollBack(base: Base, journal: Journal): Promise<string[]> {
 
 // ---------- result.json ----------
 
-type Outcome = 'restored' | 'rolled-back' | 'refused';
+/**
+ * The contract's restore outcomes (`RESTORE_OUTCOMES`): `not-put-back` is a failure whose
+ * put-back failed too, NOT_PUT_BACK's case, which every screen shows as an error.
+ */
+type Outcome = 'restored' | 'rolled-back' | 'not-put-back' | 'refused';
+const OUTCOMES: readonly Outcome[] = ['restored', 'rolled-back', 'not-put-back', 'refused'];
+const isOutcome = (value: unknown): value is Outcome =>
+  (OUTCOMES as readonly unknown[]).includes(value);
 
 function writeResult(
   dataDir: string,
@@ -1182,7 +1190,7 @@ function resultEnded(dataDir: string, journal: Journal): Outcome | null {
       backupId === journal.backupId &&
       isTime(at) &&
       Date.parse(at) >= Date.parse(journal.startedAt) &&
-      (outcome === 'restored' || outcome === 'rolled-back' || outcome === 'refused');
+      isOutcome(outcome);
     return ended ? outcome : null;
   } catch {
     return null;
@@ -1334,11 +1342,17 @@ async function rollBackAndEnd(
   cutShort: boolean,
 ): Promise<number> {
   const problems = await rollBack(base, journal);
-  const message = problems.length === 0 ? words : NOT_PUT_BACK;
+  const putBack = problems.length === 0;
+  const message = putBack ? words : NOT_PUT_BACK;
   report(base.deps, message, [...details, ...problems]);
   await endRun(
     base,
-    { outcome: 'rolled-back', backupId: journal.backupId, message, cutShort },
+    {
+      outcome: putBack ? 'rolled-back' : 'not-put-back',
+      backupId: journal.backupId,
+      message,
+      cutShort,
+    },
     true,
   );
   return 1;

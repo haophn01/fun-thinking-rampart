@@ -165,7 +165,7 @@ describe('setup on the computer Rampart is installed on', () => {
     await user.click(await screen.findByRole('button', { name: 'Restore from a backup' }));
 
     // A folder can be typed, and the hint offers only a folder on this computer's drives.
-    const typed = await screen.findByRole('radio', { name: /another computer/ });
+    const typed = await screen.findByRole('radio', { name: 'Another folder on this computer' });
     expect(typed).toHaveAccessibleDescription('Type it like D:\\Rampart backups.');
 
     // A shared folder, typed: the server's sentence, on the same step, to choose again.
@@ -210,7 +210,7 @@ describe('setup on the computer Rampart is installed on', () => {
     });
     renderApp();
     await user.click(await screen.findByRole('button', { name: 'Restore from a backup' }));
-    await user.click(await screen.findByRole('radio', { name: /another computer/ }));
+    await user.click(await screen.findByRole('radio', { name: 'Another folder on this computer' }));
     await user.type(screen.getByLabelText('The folder'), 'D:\\Backups');
     await user.click(screen.getByRole('button', { name: 'Next' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(RESTORE_HERE_ONLY);

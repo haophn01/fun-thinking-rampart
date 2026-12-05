@@ -250,7 +250,8 @@ export function createRestoreRunner(options: RestoreRunnerOptions): RestoreRunne
       return { ok: true };
     }
     fail(folder, answer.message);
-    log.warn({ code: answer.code }, 'restore task did not start');
+    // Not `code`: the log guard hides every `code` (a TOTP code is one), and the IT helper needs it.
+    log.warn({ taskCode: answer.code }, 'restore task did not start');
     return { ok: false, message: answer.message };
   }
 
@@ -309,7 +310,7 @@ export function createRestoreRunner(options: RestoreRunnerOptions): RestoreRunne
       // The rest happens after the 202: the result route says how it went.
       void staging.then(async (answer) => {
         if (!answer.ok) {
-          log.warn({ code: answer.code }, 'restore staging failed after unlocking');
+          log.warn({ engineCode: answer.code }, 'restore staging failed after unlocking');
           fail(folder, answer.code === 'internal' ? MESSAGES.stagingFailed : answer.message);
           return;
         }
