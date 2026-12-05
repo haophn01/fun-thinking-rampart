@@ -183,6 +183,8 @@ describe('installed pages answer only through Caddy', () => {
     writeInstall();
     const read = readInstallInfo(dataDir);
     expect(httpsPageAddress(read, '/')).toBe('https://SHOP-PC:8443/');
+    // An empty query is kept as sent (inject drops it, so it is checked here).
+    expect(httpsPageAddress(read, '/?')).toBe('https://SHOP-PC:8443/?');
     expect(httpsPageAddress(read, '/a/b?c=d&e=/f')).toBe('https://SHOP-PC:8443/a/b?c=d&e=/f');
     // A request line in absolute form names a host: only the address's own host is used.
     expect(httpsPageAddress(read, 'http://evil.example/x')).toBe('https://SHOP-PC:8443/');
