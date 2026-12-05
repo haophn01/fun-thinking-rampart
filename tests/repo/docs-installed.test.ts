@@ -26,6 +26,32 @@ const BACKUP_DOCS = [
 ] as const;
 /** The two docs this sprint adds keep the feature-details layout. */
 const NEW_DOCS = ['pod-docs/feature-details/backups.md', 'pod-docs/feature-details/updates.md'];
+/** The cui-and-open sprint's docs: the brief and the five feature docs it adds or changes. */
+const CUI_DOC = 'pod-docs/feature-details/cui-files.md';
+const CUI_OPEN_DOCS = [
+  BRIEF,
+  CUI_DOC,
+  'pod-docs/feature-details/evidence.md',
+  'pod-docs/feature-details/backups.md',
+  'pod-docs/feature-details/updates.md',
+  INSTALLED_DOC,
+] as const;
+/**
+ * Files the same sprint writes in the same wave (the notices, the helper's docs, W1's screens and
+ * their tests): a doc may name them before they land. Once one exists, it is checked like any other.
+ */
+const PLANNED_FILES = new Set([
+  'THIRD-PARTY-NOTICES.md',
+  'docs/helper-guide.md',
+  'docs/hardening-guide.md',
+  'docs/ssp-rampart.md',
+  'docs/esp-helper.md',
+  'apps/web/src/pages/settings/CuiFilesPanel.tsx',
+  'apps/web/src/pages/settings/cui-files.test.tsx',
+  'apps/web/src/pages/evidence/cui-upload.test.tsx',
+]);
+/** A planned file that has not landed yet. */
+const notYet = (path: string): boolean => PLANNED_FILES.has(path) && !existsSync(join(root, path));
 /** Where an error code, or any other snake_case name a doc cites, must be written in the code. */
 const CODE_FOLDERS = ['apps/api', 'apps/web/src', 'installer'];
 /** Names a doc may write that are not in the code: a GitHub event and a Caddy option. */
@@ -305,6 +331,119 @@ describe('the installed-mode docs', () => {
         }
       }
     }
+    expect(problems).toEqual([]);
+  });
+
+  it('the cui-and-open docs cite only what exists', () => {
+    const corpus = sourceText();
+    const { staticIds, runtimeIds } = definedInstalledRules();
+    const defined = new Set([...staticIds, ...runtimeIds]);
+    const problems: string[] = [];
+
+    // cui-files.md is new and keeps the feature-details layout.
+    expect(existsSync(join(root, CUI_DOC)), `${CUI_DOC} exists`).toBe(true);
+    for (const heading of [
+      'What it is',
+      'How it works',
+      "Why it's this way",
+      'Watch out',
+      'Tests',
+      'History',
+    ]) {
+      if (!read(CUI_DOC).includes(`\n## ${heading}\n`)) {
+        problems.push(`${CUI_DOC}: no "## ${heading}"`);
+      }
+    }
+
+    for (const doc of CUI_OPEN_DOCS) {
+      const text = read(doc);
+      for (const path of backticked(text).filter(looksLikeRepoPath).filter(startsAtRepoRoot)) {
+        if (notYet(path)) continue;
+        if (GENERATED_PREFIXES.some((prefix) => path.startsWith(prefix))) continue;
+        const problem = pathProblem(path);
+        if (problem !== null) problems.push(`${doc}: ${problem}`);
+      }
+      for (const m of text.matchAll(/\]\((?!https?:|#)([^)#\s]+)(?:#[^)]*)?\)/g)) {
+        const target = m[1] ?? '';
+        if (!existsSync(join(root, dirname(doc), target))) {
+          problems.push(`${doc}: ${target}: link target does not exist`);
+        }
+      }
+      for (const ref of testRefs(text)) {
+        if (notYet(ref.file)) continue;
+        const full = join(root, ref.file);
+        if (!existsSync(full) || !statSync(full).isFile()) {
+          problems.push(`${doc}: ${ref.file}: test file does not exist`);
+          continue;
+        }
+        const source = readFileSync(full, 'utf8');
+        if (!["'", '"', '`'].some((q) => source.includes(`${q}${ref.name}${q}`))) {
+          problems.push(`${doc}: ${ref.file}: no test named "${ref.name}"`);
+        }
+      }
+      for (const token of new Set(
+        backticked(text).filter((t) => /^[a-z]+(?:_[a-z0-9]+)+$/.test(t)),
+      )) {
+        if (!NOT_CODE_NAMES.has(token) && !corpus.includes(token)) {
+          problems.push(`${doc}: ${token} is not in the code`);
+        }
+      }
+      for (const id of namedRules(text)) {
+        if (!defined.has(id) && !NOT_RULES.has(id)) {
+          problems.push(`${doc}: ${id} is not a startup rule`);
+        }
+      }
+      // Words that were true before this sprint and are now wrong.
+      for (const stale of [
+        /only a reference to where the file really lives/i,
+        /files of CUI-flagged evidence are references, not stored files/i,
+        /No CUI in V1/,
+        /still runs the human's live install as the superuser until sprint cui-and-open/i,
+        /written here from the sprint contract/i,
+        /must carry a source offer before any `?Setup\.exe`? is given out \(sprint cui-and-open\)/i,
+      ]) {
+        if (stale.test(text)) problems.push(`${doc}: still says ${String(stale)}`);
+      }
+    }
+
+    // What cui-files.md says about the sealed store is what the code pins.
+    const cui = read(CUI_DOC);
+    expect(read('apps/api/src/security/secrets.ts')).toContain('rampart cui-file v1');
+    expect(read('apps/api/storage/encrypted.ts')).toContain('RCUI');
+    expect(read('apps/api/src/contract/ops.ts')).toContain('CUI_CHECKLIST');
+    for (const phrase of [
+      'AES-256-GCM',
+      'rampart cui-file v1',
+      'RCUI',
+      'HKDF',
+      'GET /api/ops/cui-files',
+      'PUT /api/ops/cui-files',
+      'ops.cui_files_changed',
+      'cui_file_refused',
+      'cui_files_unavailable',
+      'CUI_CHECKLIST',
+      'Defender',
+    ]) {
+      if (!cui.includes(phrase)) problems.push(`${CUI_DOC}: does not say ${phrase}`);
+    }
+
+    // The brief, backups and the move: `export` is the engine's own entry, not one of its commands.
+    expect(read('apps/api/ops/backup/cli.ts')).toContain("'export'");
+    const brief = read(BRIEF);
+    for (const phrase of [
+      'backup.js export',
+      'docs/runbook-move-to-installer.md',
+      '/about',
+      '/api/ops/cui-files',
+    ]) {
+      if (!brief.includes(phrase)) problems.push(`${BRIEF}: does not say ${phrase}`);
+    }
+    const backups = read('pod-docs/feature-details/backups.md');
+    for (const phrase of ['storage_key', 'export']) {
+      if (!backups.includes(phrase)) problems.push(`backups.md: does not say ${phrase}`);
+    }
+    expect(read('pod-docs/feature-details/evidence.md')).toContain('cui-files.md');
+
     expect(problems).toEqual([]);
   });
 });

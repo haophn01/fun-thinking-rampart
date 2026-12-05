@@ -102,8 +102,8 @@ function testRefs(text: string): { file: string; name: string }[] {
   }));
 }
 
-describe('the shop’s guides', () => {
-  it('the shop’s guides use plain words and cite what exists', () => {
+describe("the shop's guides", () => {
+  it("the shop's guides use plain words and cite what exists", () => {
     const corpus = sourceText();
     const problems: string[] = [];
     for (const guide of GUIDES) {
