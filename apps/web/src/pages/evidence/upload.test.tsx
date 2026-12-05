@@ -62,6 +62,9 @@ function fakeApi(items: unknown[], write: (call: Call) => Response) {
       if (input === '/api/ops/wizard')
         return Promise.resolve(json(200, { required: false, steps: [], finishedAt: null }));
       // The backup warning strip asks for the status once; it is not what this test is about.
+      // The Evidence page reads the CUI files setting once; these tests keep it off.
+      if (input === '/api/ops/cui-files')
+        return Promise.resolve(json(200, { available: true, on: false, changedAt: null }));
       if (input === '/api/ops/status')
         return Promise.resolve(json(200, { answer: { kind: 'ok' }, checks: [], details: [] }));
       if (input === '/api/evidence' && method === 'GET')

@@ -244,7 +244,7 @@ function fakePackage(
   meta: Record<string, unknown>,
   files: Record<string, string> = {},
 ): void {
-  writeJson(join(dir, 'package.json'), meta);
+  writeJson(join(dir, 'package.json'), { license: 'MIT', ...meta });
   write(join(dir, 'index.js'), `export const name = ${JSON.stringify(meta.name)};\n`);
   for (const [path, content] of Object.entries(files)) write(join(dir, path), content);
 }
@@ -308,6 +308,8 @@ function fakeInputs(): Fake {
   write(join(repo, 'apps', 'web', 'dist', '.env.local'), 'VITE_X=1');
   write(join(repo, 'apps', 'web', 'src', 'main.tsx'), '// source\n');
   fakePackage(join(repo, 'packages', 'catalog'), { name: '@rampart/catalog', version: '0.0.0' });
+  write(join(repo, 'LICENSE'), 'The Rampart licence, with its 7(b) term\n');
+  write(join(repo, 'THIRD-PARTY-NOTICES.md'), '# Third-party notices\n\nThe hand-written part.\n');
 
   // pnpm's store: each package with its dependencies as siblings; the api links to its own.
   const store = join(repo, 'node_modules', '.pnpm');
@@ -321,6 +323,7 @@ function fakeInputs(): Fake {
       peerDependenciesMeta: { typescript: { optional: true } },
     },
     {
+      LICENSE: 'Fastify licence text',
       'test/fixture.key': 'a test key',
       '.env': 'X=1',
       'node_modules/.bin/tool.cmd': '@echo off',
@@ -386,6 +389,70 @@ function fakeInputs(): Fake {
   };
   for (const [name, target] of Object.entries(linked)) {
     link(target, join(api, 'node_modules', ...name.split('/')));
+  }
+
+  // The pages' production tree: web's dependencies from the same store, a workspace package
+  // (whose code is the repo's own) left out, and a package with a licence field but no file.
+  const web = join(repo, 'apps', 'web');
+  writeJson(join(web, 'package.json'), {
+    name: '@rampart/web',
+    version: '0.0.0',
+    private: true,
+    dependencies: {
+      '@fontsource/inter': '^5.0.0',
+      '@rampart/catalog': 'workspace:*',
+      react: '^19.0.0',
+      'react-dom': '^19.0.0',
+    },
+    devDependencies: { vite: '^7.0.0' },
+  });
+  fakePackage(
+    join(store, 'react@19.0.0', 'node_modules', 'react'),
+    { name: 'react', version: '19.0.0' },
+    { LICENSE: 'MIT licence of React', 'cjs/react.development.js': '// not a licence' },
+  );
+  fakePackage(
+    join(store, 'react-dom@19.0.0', 'node_modules', 'react-dom'),
+    {
+      name: 'react-dom',
+      version: '19.0.0',
+      dependencies: { scheduler: '^0.25.0' },
+      peerDependencies: { react: '^19.0.0' },
+    },
+    { LICENSE: 'MIT licence of React DOM', NOTICE: 'A notice of React DOM' },
+  );
+  link(
+    join(store, 'react@19.0.0', 'node_modules', 'react'),
+    join(store, 'react-dom@19.0.0', 'node_modules', 'react'),
+  );
+  fakePackage(join(store, 'react-dom@19.0.0', 'node_modules', 'scheduler'), {
+    name: 'scheduler',
+    version: '0.25.0',
+  });
+  fakePackage(
+    join(store, '@fontsource+inter@5.0.0', 'node_modules', '@fontsource', 'inter'),
+    { name: '@fontsource/inter', version: '5.0.0', license: 'OFL-1.1' },
+    { LICENSE: 'SIL Open Font Licence 1.1' },
+  );
+  fakePackage(join(store, 'vite@7.0.0', 'node_modules', 'vite'), {
+    name: 'vite',
+    version: '7.0.0',
+  });
+  const webLinked: Record<string, string> = {
+    '@fontsource/inter': join(
+      store,
+      '@fontsource+inter@5.0.0',
+      'node_modules',
+      '@fontsource',
+      'inter',
+    ),
+    '@rampart/catalog': join(repo, 'packages', 'catalog'),
+    react: join(store, 'react@19.0.0', 'node_modules', 'react'),
+    'react-dom': join(store, 'react-dom@19.0.0', 'node_modules', 'react-dom'),
+    vite: join(store, 'vite@7.0.0', 'node_modules', 'vite'),
+  };
+  for (const [name, target] of Object.entries(webLinked)) {
+    link(target, join(web, 'node_modules', ...name.split('/')));
   }
 
   // The verified cache, as installer/fetch.ts leaves it.
@@ -530,11 +597,18 @@ describe('the app folder', () => {
       'app/api/package.json',
       'app/web/dist/assets/index-abc.js',
       'app/web/dist/index.html',
+      'app/api/node_modules/fastify/LICENSE',
       'caddy/caddy.exe',
+      'licenses/THIRD-PARTY-NOTICES.txt',
       'licenses/caddy/LICENSE',
       'licenses/node/LICENSE',
       'licenses/postgres/commandlinetools_3rd_party_licenses.txt',
       'licenses/postgres/server_license.txt',
+      'licenses/rampart/LICENSE',
+      'licenses/web/@fontsource/inter@5.0.0/LICENSE',
+      'licenses/web/react-dom@19.0.0/LICENSE',
+      'licenses/web/react-dom@19.0.0/NOTICE',
+      'licenses/web/react@19.0.0/LICENSE',
       'licenses/winsw/LICENSE.txt',
       'node/LICENSE',
       'node/node.exe',
@@ -667,6 +741,135 @@ describe('the app folder', () => {
     expect(linkedIn.lines.join('\n')).toContain('is a link');
     expect(existsSync(linkedIn.out)).toBe(false);
   });
+
+  it(
+    "the app folder carries Rampart's licence and every notice",
+    { timeout: 120_000 },
+    async () => {
+      const fake = fakeInputs();
+      expect(await runAssemble([], fake.options), fake.lines.join('\n')).toBe(0);
+      // Rampart's own licence, byte for byte.
+      expect(readFileSync(join(fake.out, 'licenses', 'rampart', 'LICENSE'))).toEqual(
+        readFileSync(join(fake.repo, 'LICENSE')),
+      );
+      const text = readFileSync(join(fake.out, 'licenses', 'THIRD-PARTY-NOTICES.txt'), 'utf8');
+      // The hand-written file comes first, whole.
+      expect(text.startsWith(readFileSync(join(fake.repo, 'THIRD-PARTY-NOTICES.md'), 'utf8'))).toBe(
+        true,
+      );
+      const lines = text.split('\n');
+
+      // Every package the api's node_modules holds has its line: name@version, licence, and the
+      // licence file's path in the folder (or none, for a package that holds only a licence field).
+      const api = filesUnder(join(fake.out, 'app', 'api', 'node_modules'))
+        .filter((path) => path.endsWith('/package.json') || path === 'package.json')
+        .map((path) => path.replace(/package\.json$/, ''));
+      expect(api.length).toBeGreaterThanOrEqual(8);
+      for (const dir of api) {
+        const meta = JSON.parse(
+          readFileSync(join(fake.out, 'app', 'api', 'node_modules', dir, 'package.json'), 'utf8'),
+        ) as { name: string; version: string };
+        expect(
+          lines.some((line) => line.startsWith(`${meta.name}@${meta.version} | MIT | `)),
+          `${meta.name}@${meta.version}`,
+        ).toBe(true);
+      }
+      expect(lines).toContain('fastify@5.0.0 | MIT | app/api/node_modules/fastify/LICENSE');
+      expect(lines).toContain('docx@9.0.0 | MIT | (the package has no licence file)');
+      // The one nested above another version of the same name is listed with its own path.
+      expect(lines).toContain('abstract@2.0.0 | MIT | (the package has no licence file)');
+
+      // The pages' packages: listed, and their licence files copied to licenses/web.
+      expect(lines).toContain('react@19.0.0 | MIT | licenses/web/react@19.0.0/LICENSE');
+      expect(lines).toContain(
+        'react-dom@19.0.0 | MIT | licenses/web/react-dom@19.0.0/LICENSE, licenses/web/react-dom@19.0.0/NOTICE',
+      );
+      expect(lines).toContain('scheduler@0.25.0 | MIT | (the package has no licence file)');
+      expect(lines).toContain(
+        '@fontsource/inter@5.0.0 | OFL-1.1 | licenses/web/@fontsource/inter@5.0.0/LICENSE',
+      );
+      expect(
+        readFileSync(join(fake.out, 'licenses', 'web', 'react@19.0.0', 'LICENSE'), 'utf8'),
+      ).toBe('MIT licence of React');
+      // What isn't a licence file stays out, and so do a workspace package and a devDependency.
+      expect(text).not.toContain('react.development.js');
+      expect(text).not.toContain('@rampart/catalog@');
+      expect(text).not.toContain('vite@');
+
+      // A package with neither a licence field nor a licence file stops assemble, named, in
+      // either group; and a build without Rampart's own licence or notices stops it too.
+      const bareApi = fakeInputs();
+      writeJson(
+        join(
+          bareApi.repo,
+          'node_modules',
+          '.pnpm',
+          'docx@9.0.0',
+          'node_modules',
+          'docx',
+          'package.json',
+        ),
+        { name: 'docx', version: '9.0.0', dependencies: { fflate: '^0.8.0' } },
+      );
+      expect(await runAssemble([], bareApi.options)).toBe(1);
+      expect(bareApi.lines.join('\n')).toContain('docx@9.0.0 has no licence');
+      expect(existsSync(bareApi.out)).toBe(false);
+      const bareWeb = fakeInputs();
+      writeJson(
+        join(
+          bareWeb.repo,
+          'node_modules',
+          '.pnpm',
+          'react-dom@19.0.0',
+          'node_modules',
+          'scheduler',
+          'package.json',
+        ),
+        { name: 'scheduler', version: '0.25.0' },
+      );
+      expect(await runAssemble([], bareWeb.options)).toBe(1);
+      expect(bareWeb.lines.join('\n')).toContain('scheduler@0.25.0 has no licence');
+      expect(existsSync(bareWeb.out)).toBe(false);
+      for (const file of ['LICENSE', 'THIRD-PARTY-NOTICES.md']) {
+        const missing = fakeInputs();
+        rmSync(join(missing.repo, file));
+        expect(await runAssemble([], missing.options), file).toBe(1);
+        expect(missing.lines.join('\n'), file).toContain(`${file} is missing`);
+        expect(existsSync(missing.out), file).toBe(false);
+      }
+
+      // A licence given as the older object form, or a list of them, is read too.
+      const old = fakeInputs();
+      writeJson(
+        join(
+          old.repo,
+          'node_modules',
+          '.pnpm',
+          'react-dom@19.0.0',
+          'node_modules',
+          'scheduler',
+          'package.json',
+        ),
+        { name: 'scheduler', version: '0.25.0', license: { type: 'ISC' } },
+      );
+      writeJson(
+        join(
+          old.repo,
+          'node_modules',
+          '.pnpm',
+          'docx@9.0.0',
+          'node_modules',
+          'fflate',
+          'package.json',
+        ),
+        { name: 'fflate', version: '0.8.0', licenses: [{ type: 'MIT' }, { type: 'Apache-2.0' }] },
+      );
+      expect(await runAssemble([], old.options), old.lines.join('\n')).toBe(0);
+      const oldText = readFileSync(join(old.out, 'licenses', 'THIRD-PARTY-NOTICES.txt'), 'utf8');
+      expect(oldText).toContain('scheduler@0.25.0 | ISC | ');
+      expect(oldText).toContain('fflate@0.8.0 | MIT OR Apache-2.0 | ');
+    },
+  );
 
   it('the manifest names every file', { timeout: 120_000 }, async () => {
     const fake = fakeInputs();

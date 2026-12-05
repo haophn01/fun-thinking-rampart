@@ -34,7 +34,9 @@ function fakeApi(routes: Record<string, Handler>) {
           ? () => json(200, { status: 'ok', db: 'ok' })
           : call.path === '/api/ops/wizard'
             ? () => json(200, { required: false, steps: [], finishedAt: null })
-            : () => json(404, { error: { code: 'not_found', message: 'nf', requestId: 'r' } }));
+            : call.path === '/api/ops/cui-files'
+              ? () => json(200, { available: true, on: false, changedAt: null })
+              : () => json(404, { error: { code: 'not_found', message: 'nf', requestId: 'r' } }));
       return Promise.resolve(handler(call));
     }),
   );

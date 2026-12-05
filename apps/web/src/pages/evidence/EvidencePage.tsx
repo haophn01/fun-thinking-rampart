@@ -5,9 +5,13 @@ import { EvidenceItemCard } from './EvidenceItem';
 import styles from './evidence.module.css';
 import { useEvidence } from './useEvidence';
 
-/** Shown on every state of the page: Rampart V1 never stores CUI. */
+/** Shown on every state of the page while CUI files are off. */
 const CUI_BANNER =
   "Don't upload CUI. Rampart V1 isn't approved to store CUI. Mark CUI evidence as Contains CUI and record where the file lives.";
+
+/** Shown while CUI files are on: a CUI item can hold files, kept locked. */
+const CUI_FILES_ON_BANNER =
+  'CUI files are on. A CUI item can hold files, which Rampart keeps locked, or you can record where the file lives. Scan files before you add them.';
 
 /** The Evidence page: items, file versions, CUI references and links to objectives. */
 export function EvidencePage() {
@@ -18,7 +22,7 @@ export function EvidencePage() {
   return (
     <section className={styles.page}>
       <h1>Evidence</h1>
-      <Alert tone="info">{CUI_BANNER}</Alert>
+      <Alert tone="info">{state.cuiFiles ? CUI_FILES_ON_BANNER : CUI_BANNER}</Alert>
       {load.status === 'loading' && <p className={styles.muted}>Loading…</p>}
       {load.status === 'error' && (
         <Alert tone="error" title="The evidence could not be loaded">
@@ -37,7 +41,7 @@ export function EvidencePage() {
             <h2 id="evidence-new" className={styles.sectionHead}>
               New evidence item
             </h2>
-            <EvidenceForm onCreate={state.create} />
+            <EvidenceForm onCreate={state.create} cuiFiles={state.cuiFiles} />
           </section>
           {load.items.length === 0 ? (
             <p className={styles.muted}>No evidence yet.</p>
