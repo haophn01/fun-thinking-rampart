@@ -215,18 +215,6 @@ async function collectCspViolations(page: Page): Promise<void> {
   });
 }
 
-/** RED PROBE (one CI round only): `check` must fail; its failure is printed for the log. */
-async function redOnce(label: string, check: () => void | Promise<void>): Promise<void> {
-  let red = '';
-  try {
-    await check();
-  } catch (error) {
-    red = error instanceof Error ? error.message : String(error);
-  }
-  console.log(`RED PROBE ${label}: ${red || '(stayed green)'}`);
-  expect(red, `${label} stayed green`).not.toBe('');
-}
-
 async function cspViolations(page: Page): Promise<string[]> {
   return page.evaluate(() => [...(window.__cspViolations ?? [])]);
 }
@@ -486,19 +474,6 @@ test.describe('the installed Rampart in a browser', () => {
           expect(values(name), `${path} ${name}`).toEqual([value]);
         }
         for (const name of NEVER_SENT) expect(values(name), `${path} ${name}`).toEqual([]);
-        if (path === '/') {
-          await redOnce('the local CSP', () => {
-            expect(values('content-security-policy')).toEqual([
-              (PAGE_HEADERS['content-security-policy'] ?? '').replace(
-                '; upgrade-insecure-requests',
-                '',
-              ),
-            ]);
-          });
-          await redOnce('no HSTS', () => {
-            expect(values('strict-transport-security')).toEqual([]);
-          });
-        }
         // The page itself, signed in, not the sign-in screen or Not found.
         await expect(
           page.getByRole('heading', { level: 1, name: heading, exact: true }),
@@ -512,17 +487,6 @@ test.describe('the installed Rampart in a browser', () => {
       );
       expect(answers.length).toBeGreaterThan(pages.length);
       expect(named).toEqual([]);
-      await redOnce('content-type counted as never sent', async () => {
-        const typed = (await Promise.all(answers)).filter(({ names }) =>
-          names.includes('content-type'),
-        );
-        expect(typed.map(({ url }) => url)).toEqual([]);
-      });
-      await redOnce('a heading no page has', async () => {
-        await expect(page.getByRole('heading', { level: 1, name: 'Page not found' })).toBeVisible({
-          timeout: 2_000,
-        });
-      });
 
       // The collector sees a violation when there is one: a data: image the CSP blocks.
       await page.evaluate(() => {
