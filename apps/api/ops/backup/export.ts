@@ -24,6 +24,7 @@ import {
 } from './format';
 import type { KeyCost } from './lock-file';
 import { loginArgs, pgBinDir, pgTool, startTool, toolEnv, type PgLogin } from './pg-tools';
+import { buildMigrations } from './stage';
 import { countTables, referencedFiles, schemaStamp } from './run';
 import {
   backupPasswordId,
@@ -273,17 +274,6 @@ async function usableFolder(folder: string): Promise<void> {
     ]);
   }
   await rm(probe, { force: true });
-}
-
-/** How many migrations this build has: the journal beside the bundle, or in the source tree. */
-function buildMigrations(): number {
-  for (const relative of ['../db/pg/migrations/', '../../db/pg/migrations/']) {
-    const journal = fileURLToPath(new URL(`${relative}meta/_journal.json`, import.meta.url));
-    if (!existsSync(journal)) continue;
-    const entries = (JSON.parse(readFileSync(journal, 'utf8')) as { entries?: unknown }).entries;
-    if (Array.isArray(entries)) return entries.length;
-  }
-  throw new EngineError('internal', MESSAGES.internal, ["this build's migrations can't be found"]);
 }
 
 const VERSION = /^\d{1,9}(?:\.\d{1,9}){0,2}$/;
