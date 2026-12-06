@@ -4,6 +4,14 @@ on:
   pull_request:
   push:
     branches: [main]
+  # By hand from the Actions tab: the ai-bench job on the models named here (`all` for the five
+  # candidates). Empty on every other event, where the job runs its pipeline model alone.
+  workflow_dispatch:
+    inputs:
+      bench_models:
+        description: 'Models for the ai-bench job: all, or tags separated by commas'
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -414,3 +422,118 @@ jobs:
           name: move-rehearsal-logs
           path: test-results/move-rehearsal/
           retention-days: 7
+
+  # The AI bench (sprint ai-bench) on a real Ollama, on a throwaway windows runner of its own: the
+  # pinned Ollama zip (apps/api/ai-bench/ollama-pin.json; never OllamaSetup.exe, so nothing
+  # installs) fetched and checked by apps/api/ai-bench/fetch-ollama.ts, expanded under the runner's
+  # temp folder and served in the background with its models under the workspace, then the built
+  # command (apps/api/dist/ai-bench.js) pulls each model and drafts against it, and the report goes
+  # up as an artifact after a failure too. Pull request and push runs prove the pipeline with
+  # qwen3:0.6b alone (its model is cached); the full five-model bench is this same job started by
+  # hand from the Actions tab with `bench_models` = `all` (330 minutes, no model cache: 12.5 GB).
+  ai-bench:
+    name: ai-bench (windows)
+    runs-on: windows-latest
+    timeout-minutes: ${{ inputs.bench_models && 330 || 45 }}
+    permissions:
+      contents: read
+    env:
+      AI_BENCH_MODELS: ${{ inputs.bench_models || 'qwen3:0.6b' }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          # Same as verify: the default cache would call pnpm before corepack enable.
+          package-manager-cache: false
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      # The zip, by the pin alone; fetch-ollama.ts still checks its SHA-256 every run.
+      - uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: ${{ runner.temp }}\ollama\ollama-windows-amd64.zip
+          key: ollama-${{ hashFiles('apps/api/ai-bench/ollama-pin.json') }}
+      # The pipeline model (523 MB), only when it is the one model of the run.
+      - uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        if: env.AI_BENCH_MODELS == 'qwen3:0.6b'
+        with:
+          path: ${{ github.workspace }}\.ollama-models
+          key: ollama-models-${{ hashFiles('apps/api/ai-bench/ollama-pin.json') }}-qwen3-0.6b
+      - run: node apps/api/ai-bench/fetch-ollama.ts --dest "$env:RUNNER_TEMP\ollama"
+      # The server's whole life in ONE step: the runner ends a step's background processes with
+      # the step (Start-Process children included), so a server started in one step is gone in the
+      # next, and the Windows CLI, with no server to talk to, tries to launch the desktop app the
+      # zip doesn't have ("could not locate ollama app").
+      # 1. Ollama up: the zip into bin, served in the background with the cached models folder,
+      #    and answering /api/version within 60 s (its log is printed when it doesn't). The free
+      #    space of the drives holding the temp folder (the zip and bin) and the workspace (the
+      #    models) is printed before and after the expansion, with the expanded size: the job's
+      #    disk budget.
+      # 2. The pull, after a heartbeat: each tag the command names, one per line on stdout,
+      #    pulled through the same ollama.exe.
+      # 3. The run, then the server stopped; the bench's exit code (0 ok, 3 a draft failed) is the
+      #    step's, and the last 40 lines of the server's logs are printed on a failure.
+      - run: |
+          $ollama = Join-Path $env:RUNNER_TEMP 'ollama'
+          $bin = Join-Path $ollama 'bin'
+          $drives = @((Split-Path -Qualifier $env:RUNNER_TEMP), (Split-Path -Qualifier $env:GITHUB_WORKSPACE)) | ForEach-Object { $_.TrimEnd(':') } | Select-Object -Unique
+          $freeSpace = { Get-PSDrive -Name $drives | Select-Object Name, @{n='FreeGB';e={[math]::Round($_.Free/1GB,1)}} | Format-Table -AutoSize | Out-String }
+          Write-Output 'free space before the expansion:'
+          Write-Output (& $freeSpace)
+          Expand-Archive -LiteralPath (Join-Path $ollama 'ollama-windows-amd64.zip') -DestinationPath $bin -Force
+          $expandedGB = [math]::Round((Get-ChildItem -LiteralPath $bin -Recurse -File | Measure-Object -Property Length -Sum).Sum / 1GB, 1)
+          Write-Output "expanded to $bin ($expandedGB GB); free space after:"
+          Write-Output (& $freeSpace)
+          $env:OLLAMA_MODELS = Join-Path $env:GITHUB_WORKSPACE '.ollama-models'
+          New-Item -ItemType Directory -Force -Path $env:OLLAMA_MODELS | Out-Null
+          $log = Join-Path $ollama 'serve.log'
+          $errors = Join-Path $ollama 'serve.err.log'
+          $exe = Join-Path $bin 'ollama.exe'
+          $server = Start-Process -PassThru -FilePath $exe -ArgumentList 'serve' -WindowStyle Hidden -RedirectStandardOutput $log -RedirectStandardError $errors
+          $stopServer = {
+            Stop-Process -Id $server.Id -ErrorAction SilentlyContinue
+            $gone = (Get-Date).AddSeconds(10)
+            while (-not $server.HasExited -and (Get-Date) -lt $gone) { Start-Sleep -Milliseconds 200 }
+          }
+          $showLogs = {
+            Write-Output "the last 40 lines of $log and $errors`:"
+            Get-Content -Path $log -Tail 40 -ErrorAction SilentlyContinue
+            Get-Content -Path $errors -Tail 40 -ErrorAction SilentlyContinue
+          }
+          $deadline = (Get-Date).AddSeconds(60)
+          $version = $null
+          while ($null -eq $version -and (Get-Date) -lt $deadline) {
+            try { $version = Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/version' -TimeoutSec 5 } catch { Start-Sleep -Seconds 1 }
+          }
+          if ($null -eq $version) {
+            Get-Content -Path $log, $errors -ErrorAction SilentlyContinue
+            Write-Error 'Ollama did not answer /api/version within 60 s'
+            exit 1
+          }
+          Write-Output "Ollama $($version.version) is up"
+          try { $heartbeat = Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/version' -TimeoutSec 5 } catch {
+            & $stopServer; & $showLogs; Write-Error "Ollama stopped answering before the pull: $_"; exit 1
+          }
+          Write-Output "Ollama $($heartbeat.version) still up before the pull"
+          $tags = @(node apps/api/dist/ai-bench.js models --models $env:AI_BENCH_MODELS)
+          if ($LASTEXITCODE -ne 0) { $listing = $LASTEXITCODE; & $stopServer; exit $listing }
+          foreach ($tag in $tags) {
+            if ($tag -eq '') { continue }
+            Write-Output "pulling $tag"
+            & $exe pull $tag
+            if ($LASTEXITCODE -ne 0) { & $stopServer; & $showLogs; Write-Error "the pull of $tag failed"; exit 1 }
+          }
+          node apps/api/dist/ai-bench.js run --out test-results/ai-bench --models $env:AI_BENCH_MODELS --label "GitHub windows-latest runner (CPU only)"
+          $code = $LASTEXITCODE
+          & $stopServer
+          if ($code -ne 0) { & $showLogs }
+          exit $code
+        shell: pwsh
+      # results.json, the report and each draft, after a failure too (exit 3 still writes them).
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: ai-bench-report
+          path: test-results/ai-bench/
+          retention-days: 14
