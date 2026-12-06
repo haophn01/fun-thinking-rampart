@@ -461,10 +461,19 @@ jobs:
           path: ${{ github.workspace }}\.ollama-models
           key: ollama-models-${{ hashFiles('apps/api/ai-bench/ollama-pin.json') }}-qwen3-0.6b
       - run: node apps/api/ai-bench/fetch-ollama.ts --dest "$env:RUNNER_TEMP\ollama"
-      # Ollama up: the zip into bin, served in the background with the cached models folder, and
-      # answering /api/version within 60 s (its log is printed when it doesn't). The free space of
-      # the drives holding the temp folder (the zip and bin) and the workspace (the models) is
-      # printed before and after the expansion, with the expanded size: the job's disk budget.
+      # The server's whole life in ONE step: the runner ends a step's background processes with
+      # the step (Start-Process children included), so a server started in one step is gone in the
+      # next, and the Windows CLI, with no server to talk to, tries to launch the desktop app the
+      # zip doesn't have ("could not locate ollama app").
+      # 1. Ollama up: the zip into bin, served in the background with the cached models folder,
+      #    and answering /api/version within 60 s (its log is printed when it doesn't). The free
+      #    space of the drives holding the temp folder (the zip and bin) and the workspace (the
+      #    models) is printed before and after the expansion, with the expanded size: the job's
+      #    disk budget.
+      # 2. The pull, after a heartbeat: each tag the command names, one per line on stdout,
+      #    pulled through the same ollama.exe.
+      # 3. The run, then the server stopped; the bench's exit code (0 ok, 3 a draft failed) is the
+      #    step's, and the last 40 lines of the server's logs are printed on a failure.
       - run: |
           $ollama = Join-Path $env:RUNNER_TEMP 'ollama'
           $bin = Join-Path $ollama 'bin'
@@ -480,7 +489,18 @@ jobs:
           New-Item -ItemType Directory -Force -Path $env:OLLAMA_MODELS | Out-Null
           $log = Join-Path $ollama 'serve.log'
           $errors = Join-Path $ollama 'serve.err.log'
-          Start-Process -FilePath (Join-Path $bin 'ollama.exe') -ArgumentList 'serve' -WindowStyle Hidden -RedirectStandardOutput $log -RedirectStandardError $errors
+          $exe = Join-Path $bin 'ollama.exe'
+          $server = Start-Process -PassThru -FilePath $exe -ArgumentList 'serve' -WindowStyle Hidden -RedirectStandardOutput $log -RedirectStandardError $errors
+          $stopServer = {
+            Stop-Process -Id $server.Id -ErrorAction SilentlyContinue
+            $gone = (Get-Date).AddSeconds(10)
+            while (-not $server.HasExited -and (Get-Date) -lt $gone) { Start-Sleep -Milliseconds 200 }
+          }
+          $showLogs = {
+            Write-Output "the last 40 lines of $log and $errors`:"
+            Get-Content -Path $log -Tail 40 -ErrorAction SilentlyContinue
+            Get-Content -Path $errors -Tail 40 -ErrorAction SilentlyContinue
+          }
           $deadline = (Get-Date).AddSeconds(60)
           $version = $null
           while ($null -eq $version -and (Get-Date) -lt $deadline) {
@@ -492,20 +512,24 @@ jobs:
             exit 1
           }
           Write-Output "Ollama $($version.version) is up"
-        shell: pwsh
-      # Each tag the command names, one per line on stdout, pulled through the same ollama.exe.
-      - run: |
-          $ollama = Join-Path $env:RUNNER_TEMP 'ollama\bin\ollama.exe'
+          try { $heartbeat = Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/version' -TimeoutSec 5 } catch {
+            & $stopServer; & $showLogs; Write-Error "Ollama stopped answering before the pull: $_"; exit 1
+          }
+          Write-Output "Ollama $($heartbeat.version) still up before the pull"
           $tags = @(node apps/api/dist/ai-bench.js models --models $env:AI_BENCH_MODELS)
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($LASTEXITCODE -ne 0) { $listing = $LASTEXITCODE; & $stopServer; exit $listing }
           foreach ($tag in $tags) {
             if ($tag -eq '') { continue }
             Write-Output "pulling $tag"
-            & $ollama pull $tag
-            if ($LASTEXITCODE -ne 0) { Write-Error "the pull of $tag failed"; exit 1 }
+            & $exe pull $tag
+            if ($LASTEXITCODE -ne 0) { & $stopServer; & $showLogs; Write-Error "the pull of $tag failed"; exit 1 }
           }
+          node apps/api/dist/ai-bench.js run --out test-results/ai-bench --models $env:AI_BENCH_MODELS --label "GitHub windows-latest runner (CPU only)"
+          $code = $LASTEXITCODE
+          & $stopServer
+          if ($code -ne 0) { & $showLogs }
+          exit $code
         shell: pwsh
-      - run: node apps/api/dist/ai-bench.js run --out test-results/ai-bench --models $env:AI_BENCH_MODELS --label "GitHub windows-latest runner (CPU only)"
       # results.json, the report and each draft, after a failure too (exit 3 still writes them).
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
