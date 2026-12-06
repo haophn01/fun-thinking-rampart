@@ -38,6 +38,8 @@ export interface CannedAnswer {
   body: string;
   /** Default `application/json`. */
   contentType?: string;
+  /** More headers, such as a `location` on a 302. */
+  headers?: Record<string, string>;
 }
 
 /** One request the fake received, its body read in full. */
@@ -100,6 +102,7 @@ function parseJson(text: string): unknown {
 function send(response: ServerResponse, answer: CannedAnswer): void {
   const body = Buffer.from(answer.body, 'utf8');
   response.writeHead(answer.status, {
+    ...answer.headers,
     'content-type': answer.contentType ?? 'application/json',
     'content-length': String(body.byteLength),
   });

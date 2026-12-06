@@ -169,6 +169,131 @@ describe('the Ollama client', () => {
     ).rejects.toThrow(RangeError);
     expect(fake.requests).toEqual([]);
   });
+
+  it('each failure is a plain-words error of its kind', async () => {
+    const PROMPT = 'SENTINEL-PROMPT-7f3a: the shop statement';
+    const BODY = 'SENTINEL-BODY-c41e';
+    const errors: OllamaError[] = [];
+    const failing = async (promise: Promise<unknown>): Promise<OllamaError> => {
+      const error = await ollamaError(promise);
+      errors.push(error);
+      return error;
+    };
+    const client = createOllamaClient({ baseUrl: fake.baseUrl });
+    const ask = (model = 'qwen3:0.6b', timeoutMs = 5_000) =>
+      client.generate({ model, prompt: PROMPT, timeoutMs });
+
+    // A closed port: the connection is refused, so Ollama isn't running. Node's own fetch.
+    const closed = createOllamaClient({
+      baseUrl: `http://127.0.0.1:${String(await closedPort())}`,
+    });
+    for (const promise of [
+      closed.version(),
+      closed.models(),
+      closed.generate({ model: 'm', prompt: PROMPT, timeoutMs: 5_000 }),
+    ]) {
+      const error = await failing(promise);
+      expect(error.kind).toBe('not_running');
+      expect(error.message).toBe("Ollama isn't running on this computer");
+    }
+    // Any other rejection of fetch (a reset, a DNS failure) reads the same.
+    const reset = createOllamaClient({
+      baseUrl: fake.baseUrl,
+      fetch: () => Promise.reject(new TypeError(`fetch failed ${BODY}`)),
+    });
+    expect((await failing(reset.version())).kind).toBe('not_running');
+
+    // A 404 on generate: the model isn't there, and the message names the tag.
+    const missing = await failing(ask('nope:1b'));
+    expect(missing.kind).toBe('model_missing');
+    expect(missing.message).toBe(
+      "The model nope:1b isn't in Ollama on this computer; pull it first",
+    );
+    // Asked to check first, the tags are read, the tag isn't there, and no generate is sent.
+    fake.requests.length = 0;
+    const unlisted = await failing(
+      client.generate({ model: 'nope:1b', prompt: PROMPT, timeoutMs: 5_000, checkFirst: true }),
+    );
+    expect(unlisted.kind).toBe('model_missing');
+    expect(unlisted.message).toContain('nope:1b');
+    expect(fake.requests.map((seen) => seen.path)).toEqual(['/api/tags']);
+    // A 404 on version or tags isn't a missing model: something else answered.
+    fake.nextAnswers.push({ status: 404, body: '404 page not found', contentType: 'text/plain' });
+    const notOllama = await failing(client.version());
+    expect(notOllama.kind).toBe('unexpected_answer');
+    expect(notOllama.message).toBe('Ollama answered something unexpected (HTTP 404)');
+
+    // A hang past timeoutMs: stopped, within timeoutMs + 1 s, the limit named in seconds.
+    fake.hang = true;
+    const started = performance.now();
+    const hung = await failing(ask('qwen3:0.6b', 300));
+    const elapsed = performance.now() - started;
+    fake.hang = false;
+    expect(hung.kind).toBe('timed_out');
+    expect(hung.message).toBe('The model took longer than 0.3 s and was stopped');
+    expect(elapsed).toBeGreaterThanOrEqual(250);
+    expect(elapsed).toBeLessThan(1_300);
+    // version() and models() have their own 5 s limit; the signal firing reads the same way.
+    const slow = createOllamaClient({
+      baseUrl: fake.baseUrl,
+      fetch: () => Promise.reject(new DOMException('The operation was aborted', 'TimeoutError')),
+    });
+    const slowVersion = await failing(slow.version());
+    expect(slowVersion.kind).toBe('timed_out');
+    expect(slowVersion.message).toBe('The model took longer than 5 s and was stopped');
+
+    // Anything that isn't the shape expected, each named in the message's parenthesis.
+    const unexpected: [CannedBody: string | { status: number; body: string }, what: string][] = [
+      [`<html>${BODY}</html>`, "the answer wasn't JSON"],
+      [JSON.stringify([BODY]), "the answer wasn't JSON"],
+      [JSON.stringify({ response: BODY, done: false }), "done wasn't true"],
+      [JSON.stringify({ response: BODY }), "done wasn't true"],
+      [JSON.stringify({ response: 7, done: true, total_duration: 1 }), "response wasn't text"],
+      [JSON.stringify({ response: BODY, done: true }), 'total_duration was missing'],
+      [{ status: 500, body: BODY }, 'HTTP 500'],
+      [{ status: 400, body: JSON.stringify({ error: BODY }) }, 'HTTP 400'],
+      [{ status: 302, body: '', headers: { location: `${fake.baseUrl}/api/version` } }, 'HTTP 302'],
+    ];
+    for (const [canned, what] of unexpected) {
+      fake.requests.length = 0;
+      fake.nextAnswers.push(typeof canned === 'string' ? { status: 200, body: canned } : canned);
+      const error = await failing(ask());
+      expect(error.kind, what).toBe('unexpected_answer');
+      expect(error.message, what).toBe(`Ollama answered something unexpected (${what})`);
+      // One request each: a redirect is never followed.
+      expect(fake.requests, what).toHaveLength(1);
+    }
+    // The listing has its own shape.
+    for (const [body, what] of [
+      [JSON.stringify({}), 'models was missing'],
+      [JSON.stringify({ models: [{ size: 1 }] }), 'a model without a name'],
+      [JSON.stringify({ models: [{ name: 'x:1b' }] }), 'a model without a size'],
+      [JSON.stringify({ models: ['x:1b'] }), 'a model that is not an object'],
+    ]) {
+      fake.nextAnswers.push({ status: 200, body: body ?? '' });
+      const error = await failing(client.models());
+      expect(error.kind, what).toBe('unexpected_answer');
+      expect(error.message, what).toBe(`Ollama answered something unexpected (${what ?? ''})`);
+    }
+    fake.nextAnswers.push({ status: 200, body: JSON.stringify({ versions: BODY }) });
+    expect((await failing(client.version())).message).toBe(
+      'Ollama answered something unexpected (version was missing)',
+    );
+
+    // Every error is an OllamaError with no cause, and no message holds the prompt or a body.
+    expect(errors.length).toBeGreaterThan(20);
+    for (const error of errors) {
+      expect(error).toBeInstanceOf(OllamaError);
+      expect(error.name).toBe('OllamaError');
+      expect(error.cause).toBeUndefined();
+      expect(error.message).not.toContain('SENTINEL');
+      expect(String(error)).not.toContain('SENTINEL');
+      expect(JSON.stringify(error)).not.toContain('SENTINEL');
+    }
+    expect(new Set(errors.map((error) => error.kind))).toEqual(
+      new Set(['not_running', 'model_missing', 'timed_out', 'unexpected_answer']),
+    );
+  });
 });
 
 // Kept for the later tests: a port nothing listens on, and the error a promise rejects with.
