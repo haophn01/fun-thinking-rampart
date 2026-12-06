@@ -106,6 +106,7 @@ describe('ai-bench', () => {
       [],
       ['frobnicate'],
       ['run'],
+      ['run', '--out', ''],
       ['run', '--out', join(base, 'x'), '--no-such-flag'],
       ['run', '--out', join(base, 'x'), 'extra'],
       ['run', '--out', join(base, 'x'), '--timeout-seconds', '0'],

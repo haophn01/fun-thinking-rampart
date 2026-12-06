@@ -367,6 +367,30 @@ describe('runBench', () => {
     expect(report).toContain('| slow:1b | 0.0 GB | 10 | 10 of 10 | 1 |');
     expect(read(out, 'ratings.md')).toContain('| slow:1b | AC.L2-3.1.1 | failed | ');
     expect(read(out, 'ratings.md')).toContain('failed: The model took longer than 0.5 s');
+
+    // A failure that isn't the client's (here its own RangeError on a limit of 0): recorded as
+    // `other` with the error's words, every sample failed, the report still written, exit 3.
+    const otherOut = join(tempDir('h1-other'), 'out');
+    const other = done(
+      await runBench({
+        models: [{ tag: 'alpha:4b' }],
+        baseUrl: hanging.baseUrl,
+        out: otherOut,
+        label: null,
+        timeoutSeconds: 0,
+      }),
+    );
+    expect(other.exitCode).toBe(3);
+    expect(other.summary).toMatchObject({ drafted: 0, skipped: 1, failed: 11 });
+    const otherDraft = model(other.run, 'alpha:4b').drafts[0];
+    expect(otherDraft).toMatchObject({ kind: 'failed', error: 'other' });
+    if (otherDraft?.kind === 'failed') expect(otherDraft.message).toContain('timeoutMs');
+    expect(filesUnder(otherOut)).toEqual([
+      'ai-bench.html',
+      'ai-bench.md',
+      'ratings.md',
+      'results.json',
+    ]);
   });
 
   it('candidates', { timeout: 60_000 }, async () => {
@@ -423,5 +447,21 @@ describe('runBench', () => {
       if (body.model.startsWith('qwen3:')) expect(body.think, body.model).toBe(false);
       else expect('think' in body, body.model).toBe(false);
     }
+
+    // A tag without `:` is Ollama's `<tag>:latest`: the tags check accepts it and reads its size.
+    const latest = await fake([{ name: 'plain:latest', size: 7_000_000_000, text: GOOD }]);
+    const latestOut = join(tempDir('h1-latest'), 'out');
+    const accepted = done(
+      await runBench({
+        models: resolveModels('plain'),
+        baseUrl: latest.baseUrl,
+        out: latestOut,
+        label: null,
+        timeoutSeconds: 10,
+      }),
+    );
+    expect(accepted.exitCode).toBe(0);
+    expect(model(accepted.run, 'plain').sizeBytes).toBe(7_000_000_000);
+    expect(drafted(model(accepted.run, 'plain'))).toHaveLength(11);
   });
 });
