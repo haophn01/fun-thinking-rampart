@@ -126,9 +126,11 @@ describe('rubric', () => {
     // Each invented name once, in order of first appearance.
     const twice = '[a] Set by Zentrix; Zentrix again, then Quillbase. [b] Done. [c] Done.';
     expect(score(twice).no_invented_names.detail).toBe('Zentrix, Quillbase');
-    // A capital inside a word, a number, a lowercase word and an empty draft are not names.
+    // A capital inside a word, a number and a lowercase word are not names.
     expect(score('[a] the eBrake and 3Dmill tools; [b] [c] done.').no_invented_names.ok).toBe(true);
-    expect(score('').no_invented_names).toEqual({ ok: true, detail: '' });
+    // A draft with no words vouches for nothing: it fails, saying so.
+    expect(score('').no_invented_names).toEqual({ ok: false, detail: 'empty draft' });
+    expect(score(' \n\t ').no_invented_names).toEqual({ ok: false, detail: 'empty draft' });
   });
 
   it('under 300 words', () => {
@@ -177,5 +179,60 @@ describe('rubric', () => {
     });
     expect(markup('[a] a single * star and _one_ underscore pass.').ok).toBe(true);
     expect(markup('')).toEqual({ ok: true, detail: '' });
+  });
+
+  it('the score', () => {
+    const CHECKS = [
+      'present_tense',
+      'objectives_addressed',
+      'no_invented_names',
+      'under_300_words',
+      'no_markup',
+    ] as const;
+
+    const clean = score(PRESENT_TENSE_DRAFT);
+    expect(clean).toEqual({
+      present_tense: { ok: true, detail: '' },
+      objectives_addressed: { ok: true, detail: '' },
+      no_invented_names: { ok: true, detail: '' },
+      under_300_words: { ok: true, detail: '' },
+      no_markup: { ok: true, detail: '' },
+      score: 5,
+      pass: true,
+    });
+
+    // Each check failing alone takes one point and the pass.
+    const oneFailing: Record<(typeof CHECKS)[number], string> = {
+      present_tense: `${PRESENT_TENSE_DRAFT} The rest will follow.`,
+      objectives_addressed: PRESENT_TENSE_DRAFT.replace('[c] ', ''),
+      no_invented_names: `${PRESENT_TENSE_DRAFT} Phones run Zentrix.`,
+      under_300_words: `${PRESENT_TENSE_DRAFT} ${'word '.repeat(300)}`,
+      no_markup: `${PRESENT_TENSE_DRAFT} **done**`,
+    };
+    for (const check of CHECKS) {
+      const result = score(oneFailing[check]);
+      expect(result[check].ok, check).toBe(false);
+      expect(result.score, check).toBe(4);
+      expect(result.pass, check).toBe(false);
+      for (const other of CHECKS) if (other !== check) expect(result[other].ok, other).toBe(true);
+    }
+
+    // Everything wrong at once: nothing passes.
+    const worst = score(`Set by Zentrix; it <b>will</b> ${'word '.repeat(300)}`);
+    expect(worst.score).toBe(0);
+    expect(worst.pass).toBe(false);
+
+    // An empty draft scores exactly under_300_words, no_markup and present_tense: three.
+    for (const empty of ['', ' \n\t ']) {
+      const result = score(empty);
+      expect(CHECKS.filter((check) => result[check].ok)).toEqual([
+        'present_tense',
+        'under_300_words',
+        'no_markup',
+      ]);
+      expect(result.no_invented_names.detail).not.toBe('');
+      expect(result.score).toBe(3);
+      expect(result.pass).toBe(false);
+    }
   });
 });

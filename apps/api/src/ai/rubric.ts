@@ -112,8 +112,13 @@ function candidateNames(draft: string): string[] {
   return names;
 }
 
-/** Every name in the draft is somewhere in the prompt, case-sensitively: nothing invented. */
+/**
+ * Every name in the draft is somewhere in the prompt, case-sensitively: nothing invented. A draft
+ * with no words has nothing to vouch for and fails (the contract: an empty draft scores exactly
+ * `present_tense`, `under_300_words` and `no_markup`).
+ */
 function noInventedNames(draft: string, prompt: string): RubricCheck {
+  if (wordCount(draft) === 0) return { ok: false, detail: 'empty draft' };
   return checkOf(candidateNames(draft).filter((name) => !prompt.includes(name)));
 }
 
