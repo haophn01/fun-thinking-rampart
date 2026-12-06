@@ -157,6 +157,31 @@ function underWordLimit(draft: string): RubricCheck {
   return count <= WORD_LIMIT ? ok : { ok: false, detail: `${count} words` };
 }
 
+/**
+ * Markup a plain-text statement must not hold: `<` opening a tag, a closing tag or a comment;
+ * bold or underline marks; a line starting with `#` (a heading, indented or not); a backtick.
+ */
+const MARKUP = /<[A-Za-z/!]|\*\*|__|^[ \t]*#.*$|`/gm;
+/** The most characters of a heading line the detail repeats. */
+const HEADING_DETAIL_LENGTH = 30;
+
+/** How a markup match is named in the detail: as found, a heading line trimmed and cut. */
+function markupName(match: string): string {
+  if (!match.trimStart().startsWith('#')) return match;
+  const line = match.trim();
+  return line.length > HEADING_DETAIL_LENGTH ? `${line.slice(0, HEADING_DETAIL_LENGTH)}…` : line;
+}
+
+/** No markup; the detail names each kind found once, in order of first appearance. */
+function noMarkup(draft: string): RubricCheck {
+  const found: string[] = [];
+  for (const match of draft.matchAll(MARKUP)) {
+    const name = markupName(match[0]);
+    if (!found.includes(name)) found.push(name);
+  }
+  return checkOf(found);
+}
+
 export function scoreDraft(input: ScoreDraftInput): RubricResult {
   const { draft, prompt, objectiveIds } = input;
   const checks = {
@@ -164,7 +189,7 @@ export function scoreDraft(input: ScoreDraftInput): RubricResult {
     objectives_addressed: objectivesAddressed(draft, objectiveIds),
     no_invented_names: noInventedNames(draft, prompt),
     under_300_words: underWordLimit(draft),
-    no_markup: ok,
+    no_markup: noMarkup(draft),
   };
   const score = Object.values(checks).filter((check) => check.ok).length;
   return { ...checks, score, pass: score === 5 };

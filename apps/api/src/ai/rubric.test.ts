@@ -147,4 +147,35 @@ describe('rubric', () => {
     expect(score('').under_300_words).toEqual({ ok: true, detail: '' });
     expect(score(' \n\t ').under_300_words).toEqual({ ok: true, detail: '' });
   });
+
+  it('no markup', () => {
+    const markup = (draft: string) => score(draft).no_markup;
+    expect(markup('[a] Users are <b>listed</b>.')).toEqual({ ok: false, detail: '<b, </' });
+    expect(markup('[a] Users are listed.</p>')).toEqual({ ok: false, detail: '</' });
+    expect(markup('[a] Users <!-- hidden --> are listed.')).toEqual({ ok: false, detail: '<!' });
+    expect(markup('[a] Users are **bold** here.')).toEqual({ ok: false, detail: '**' });
+    expect(markup('[a] Users are __underlined__ here.')).toEqual({ ok: false, detail: '__' });
+    expect(markup('# heading\n[a] Users are listed.')).toEqual({
+      ok: false,
+      detail: '# heading',
+    });
+    expect(markup('[a] Users.\n  ## Second heading, indented')).toEqual({
+      ok: false,
+      detail: '## Second heading, indented',
+    });
+    expect(markup('[a] Run `ls` daily.')).toEqual({ ok: false, detail: '`' });
+    // Several kinds: each named once, in order of first appearance; a long heading is cut.
+    const mixed = `# ${'Heading '.repeat(10)}\n**[a]** <b>Users</b> \`x\` **done** <i>`;
+    expect(markup(mixed).detail).toBe('# Heading Heading Heading Head…, **, <b, </, `, <i');
+
+    // Plain text that looks close passes.
+    const plain = '[a] a < b and a <3 and 3.1.1[a] hold; [b] and [c] are covered.\n- a dash list word';
+    expect(markup(plain)).toEqual({ ok: true, detail: '' });
+    expect(markup('[a] Users are listed. #1 priority, a hash mid-line # too.')).toEqual({
+      ok: true,
+      detail: '',
+    });
+    expect(markup('[a] a single * star and _one_ underscore pass.').ok).toBe(true);
+    expect(markup('')).toEqual({ ok: true, detail: '' });
+  });
 });
