@@ -5,6 +5,6 @@ export {
   makeTempDir,
   STALE_AFTER_MS,
   TEMP_MARKER,
-  useTempDir,
+  suiteTempDir,
   type TempDirDeps,
 } from '../../../apps/api/src/testing/temp-dir.ts';

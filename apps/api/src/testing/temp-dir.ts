@@ -18,7 +18,7 @@ import { afterAll as vitestAfterAll } from 'vitest';
  * The test suites' temp folders: one place makes them, marks them and removes them after the
  * suite, so a run leaves nothing behind in the machine's temp folder.
  *
- *   const tempDir = useTempDir();          // at the suite's top level: registers one afterAll
+ *   const tempDir = suiteTempDir();          // at the suite's top level: registers one afterAll
  *   const dir = tempDir('ops');            // <os.tmpdir()>/rampart-ops-XXXXXX, with the marker
  *
  * `afterAll` removes every folder the suite made: on Windows first `icacls <folder> /reset /t /c
@@ -26,7 +26,7 @@ import { afterAll as vitestAfterAll } from 'vitest';
  * can go, then `rmSync({ recursive, force, maxRetries: 5 })`. A folder that still can't be
  * removed is moved whole (`renameSync`) into `RAMPART_LEFTOVERS_DIR` (default `D:\Delete` when
  * that folder exists), else left in place; either way one `console.warn` line names it. Nothing
- * is ever deleted file by file. The first `useTempDir()` in a process sweeps the temp folder:
+ * is ever deleted file by file. The first `suiteTempDir()` in a process sweeps the temp folder:
  * only folders named `rampart-*` that hold the marker and are over 6 h old; a folder without
  * the marker (a developer's own `rampart-pg-*`) is never touched, and a junction or symlink is
  * never followed. Every dependency is injectable so the helper's own tests touch nothing real.
@@ -87,7 +87,7 @@ const defaults: TempDirDeps = {
 
 /**
  * A new empty folder `rampart-<label>-XXXXXX` under `parent` (the temp folder unless given),
- * with the marker inside. The caller removes it: `useTempDir` registers that; a helper that runs
+ * with the marker inside. The caller removes it: `suiteTempDir` registers that; a helper that runs
  * outside vitest (a fixture builder) uses this directly and removes the folder itself.
  */
 export function makeTempDir(label: string, parent: string = osTmpdir()): string {
@@ -108,7 +108,7 @@ export function makeTempDir(label: string, parent: string = osTmpdir()): string 
  * drive) and the one `afterAll` this registers removes every folder it made. A suite's own
  * `afterEach` removal is fine too: a folder already gone is skipped.
  */
-export function useTempDir(
+export function suiteTempDir(
   overrides: Partial<TempDirDeps> = {},
 ): (label: string, parent?: string) => string {
   const deps: TempDirDeps = { ...defaults, ...overrides };

@@ -18,7 +18,7 @@ import {
   DEFAULT_LEFTOVERS_DIR,
   STALE_AFTER_MS,
   TEMP_MARKER,
-  useTempDir,
+  suiteTempDir,
   type TempDirDeps,
 } from './temp-dir';
 
@@ -107,7 +107,7 @@ describe('temp-dir', () => {
   it('makes marked folders and removes them after the suite', () => {
     const root = sandbox();
     const fixture = fake(root);
-    const tempDir = useTempDir(fixture.deps);
+    const tempDir = suiteTempDir(fixture.deps);
 
     const x = tempDir('x');
     const y = tempDir('y');
@@ -148,7 +148,7 @@ describe('temp-dir', () => {
   it('resets the ACL before removing on Windows', () => {
     const root = sandbox();
     const windows = fake(root, { platform: 'win32', env: { SystemRoot: 'C:\\Windows' } });
-    const tempDir = useTempDir(windows.deps);
+    const tempDir = suiteTempDir(windows.deps);
     const folder = tempDir('acl');
     finishSuite(windows);
     expect(windows.calls).toEqual([
@@ -160,7 +160,7 @@ describe('temp-dir', () => {
 
     // Without SystemRoot the tool is still System32's by absolute path, never a PATH lookup.
     const bare = fake(root, { platform: 'win32', env: {} });
-    const bareFolder = useTempDir(bare.deps)('acl-bare');
+    const bareFolder = suiteTempDir(bare.deps)('acl-bare');
     finishSuite(bare);
     expect(bare.calls[0]).toBe(
       `run C:\\Windows\\System32\\icacls.exe ${bareFolder} /reset /t /c /q /l`,
@@ -174,19 +174,19 @@ describe('temp-dir', () => {
         throw new Error('spawn icacls.exe ENOENT');
       },
     });
-    const stubborn = useTempDir(failing.deps)('acl-fails');
+    const stubborn = suiteTempDir(failing.deps)('acl-fails');
     finishSuite(failing);
     expect(existsSync(stubborn)).toBe(false);
     expect(failing.calls).toEqual([`rm ${stubborn}`]);
 
     // Elsewhere no tool runs.
     const linux = fake(root, { platform: 'linux', env: { SystemRoot: 'C:\\Windows' } });
-    const linuxFolder = useTempDir(linux.deps)('acl-linux');
+    const linuxFolder = suiteTempDir(linux.deps)('acl-linux');
     finishSuite(linux);
     expect(linux.calls).toEqual([`rm ${linuxFolder}`]);
     expect(existsSync(linuxFolder)).toBe(false);
     const mac = fake(root, { platform: 'darwin', env: { SystemRoot: 'C:\\Windows' } });
-    const macFolder = useTempDir(mac.deps)('acl-darwin');
+    const macFolder = suiteTempDir(mac.deps)('acl-darwin');
     finishSuite(mac);
     expect(mac.calls).toEqual([`rm ${macFolder}`]);
     expect(existsSync(macFolder)).toBe(false);
@@ -199,7 +199,7 @@ describe('temp-dir', () => {
 
     // The leftovers folder exists: the folder goes there whole, and one warning names both.
     const moved = fake(root, { rm: rmRefuses, env: { RAMPART_LEFTOVERS_DIR: leftovers } });
-    const tempDir = useTempDir(moved.deps);
+    const tempDir = suiteTempDir(moved.deps);
     const folder = tempDir('locked');
     mkdirSync(join(folder, 'key'));
     writeFileSync(join(folder, 'key', 'rampart-secret.key'), 'k'.repeat(64));
@@ -218,7 +218,7 @@ describe('temp-dir', () => {
     // No leftovers folder: it stays where it is, whole, and the warning says so.
     const missing = join(root, 'not-there');
     const stays = fake(root, { rm: rmRefuses, env: { RAMPART_LEFTOVERS_DIR: missing } });
-    const stuck = useTempDir(stays.deps)('stuck');
+    const stuck = suiteTempDir(stays.deps)('stuck');
     writeFileSync(join(stuck, 'note.txt'), 'note');
     finishSuite(stays);
     expect(readdirSync(stuck).sort()).toEqual([TEMP_MARKER, 'note.txt']);
@@ -238,7 +238,7 @@ describe('temp-dir', () => {
         });
       },
     });
-    const pinned = useTempDir(crossDrive.deps)('pinned');
+    const pinned = suiteTempDir(crossDrive.deps)('pinned');
     writeFileSync(join(pinned, 'note.txt'), 'note');
     finishSuite(crossDrive);
     expect(readdirSync(pinned).sort()).toEqual([TEMP_MARKER, 'note.txt']);
@@ -256,7 +256,7 @@ describe('temp-dir', () => {
         renames.push([from, to]);
       },
     });
-    const plain = useTempDir(byDefault.deps)('plain');
+    const plain = suiteTempDir(byDefault.deps)('plain');
     finishSuite(byDefault);
     if (existsSync(DEFAULT_LEFTOVERS_DIR)) {
       expect(renames).toEqual([[plain, join(DEFAULT_LEFTOVERS_DIR, basename(plain))]]);
@@ -282,7 +282,7 @@ describe('temp-dir', () => {
 
     const flag = { done: false };
     const first = fake(root, { sweep: flag });
-    useTempDir(first.deps);
+    suiteTempDir(first.deps);
     expect(existsSync(stale)).toBe(false);
     expect(readdirSync(fresh).sort()).toEqual([TEMP_MARKER, 'nested', 'top.txt']);
     expect(existsSync(onTheLine)).toBe(true);
@@ -298,19 +298,19 @@ describe('temp-dir', () => {
     // Once per process: a second helper with the same flag sweeps nothing.
     const later = markedFolder(root, 'rampart-later-abc123', 9 * HOUR);
     const second = fake(root, { sweep: flag });
-    useTempDir(second.deps);
+    suiteTempDir(second.deps);
     expect(existsSync(later)).toBe(true);
     expect(second.calls).toEqual([]);
 
     // A new process would.
     const third = fake(root, { sweep: { done: false } });
-    useTempDir(third.deps);
+    suiteTempDir(third.deps);
     expect(existsSync(later)).toBe(false);
     expect(third.calls).toEqual([`rm ${later}`]);
 
     // A temp folder that can't be listed is left alone, and the suite still gets its helper.
     const nowhere = fake(join(root, 'nowhere'), { sweep: { done: false } });
-    expect(() => useTempDir(nowhere.deps)).not.toThrow();
+    expect(() => suiteTempDir(nowhere.deps)).not.toThrow();
     expect(nowhere.calls).toEqual([]);
   });
 });
