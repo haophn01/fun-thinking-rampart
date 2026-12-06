@@ -2,14 +2,12 @@ import { createDecipheriv, createHash, randomBytes, randomUUID } from 'node:cryp
 import {
   appendFileSync,
   existsSync,
-  mkdtempSync,
   readFileSync,
   rmSync,
   statSync,
   truncateSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -39,6 +37,9 @@ import {
   type SlotKey,
 } from './index';
 import { openBackup, readBackupHeader, relockBackup, type StoredSlotKey } from './index';
+import { suiteTempDir } from '../../src/testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 const WORDS = ['wizard', 'oxygen', 'unwrapped', 'tulip', 'jockey', 'yo-yo'];
 const OTHER_WORDS = ['wizard', 'oxygen', 'unwrapped', 'tulip', 'jockey', 'zoom'];
@@ -200,7 +201,7 @@ const sheetUnlock: BackupUnlock = { method: 'sheet', words: WORDS };
 const passwordUnlock: BackupUnlock = { method: 'password', password: PASSWORD };
 
 beforeAll(async () => {
-  folder = mkdtempSync(join(tmpdir(), 'rampart-format-'));
+  folder = tempDir('format');
   const sheetId = '33333333-3333-4333-8333-333333333333';
   keys = {
     sheet: await slotKey('sheet', sheetId, sheetSecret(WORDS), newKdf(FAST)),

@@ -1,5 +1,4 @@
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { is } from 'drizzle-orm';
@@ -9,6 +8,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { hashPassword, verifyPassword } from '../src/auth/password';
 import { openDb, runMigrations, type DbHandle } from './client';
 import * as schema from './schema';
+import { suiteTempDir } from '../src/testing/temp-dir';
+
+const newTempDir = suiteTempDir();
 
 const MIGRATIONS = fileURLToPath(new URL('./migrations', import.meta.url));
 const AT = '2026-11-26T00:00:00.000Z';
@@ -92,7 +94,7 @@ function track(handle: DbHandle): DbHandle {
 }
 
 function tempDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'rampart-sec-auth-db-'));
+  const dir = newTempDir('sec-auth-db');
   tempDirs.push(dir);
   return dir;
 }
