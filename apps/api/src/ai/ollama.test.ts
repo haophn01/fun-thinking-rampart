@@ -294,6 +294,75 @@ describe('the Ollama client', () => {
       new Set(['not_running', 'model_missing', 'timed_out', 'unexpected_answer']),
     );
   });
+
+  it('only this computer', async () => {
+    // A fetch that records every call: with a refused address it must stay at zero.
+    const calls: string[] = [];
+    const spy = (url: string) => {
+      calls.push(url);
+      return Promise.reject(new Error('no request may reach here'));
+    };
+    const refused = [
+      'http://example.com:11434',
+      'https://ollama.example.com',
+      'http://192.168.1.20:11434',
+      'http://10.0.0.5',
+      'http://127.0.0.1.example.com:11434',
+      'http://127.0.0.2:11434',
+      'http://0.0.0.0:11434',
+      'http://[::]:11434',
+      'http://[fe80::1]:11434',
+      'http://my-pc:11434',
+      'http://localhost.localdomain:11434',
+      '127.0.0.1:11434',
+      'localhost:11434',
+      'ollama',
+      '',
+      'ftp://127.0.0.1:11434',
+      'file:///C:/ollama',
+      'http://',
+      'not a url at all',
+    ];
+    for (const baseUrl of refused) {
+      let error: unknown;
+      try {
+        createOllamaClient({ baseUrl, fetch: spy });
+      } catch (thrown) {
+        error = thrown;
+      }
+      expect(error, baseUrl).toBeInstanceOf(OllamaError);
+      expect((error as OllamaError).kind, baseUrl).toBe('not_local');
+      expect((error as OllamaError).message, baseUrl).toMatch(/this computer|web address/);
+      expect((error as OllamaError).message, baseUrl).not.toContain('example');
+    }
+    expect(calls).toEqual([]);
+
+    // 127.0.0.1, localhost and [::1] are this computer, on any port, http or https, with or
+    // without a path or a trailing slash; the request then goes to that address.
+    const accepted = [
+      'http://127.0.0.1:11434',
+      'http://127.0.0.1',
+      'https://127.0.0.1:4443',
+      'http://localhost:11434',
+      'http://localhost:11434/',
+      'http://LOCALHOST:11434',
+      'http://[::1]:11434',
+      'http://[::1]',
+      'http://127.0.0.1:65535',
+    ];
+    for (const baseUrl of accepted) {
+      calls.length = 0;
+      const client = createOllamaClient({ baseUrl, fetch: spy });
+      expect(client.baseUrl, baseUrl).toBe(baseUrl.replace(/\/+$/, ''));
+      await expect(client.version(), baseUrl).rejects.toMatchObject({ kind: 'not_running' });
+      expect(calls, baseUrl).toEqual([`${baseUrl.replace(/\/+$/, '')}/api/version`]);
+    }
+
+    // The default is accepted without a word.
+    expect(createOllamaClient({ fetch: spy }).baseUrl).toBe(DEFAULT_OLLAMA_URL);
+    // And the fake, on 127.0.0.1, answers for real.
+    await expect(createOllamaClient({ baseUrl: fake.baseUrl }).version()).resolves.toBe('0.40.21');
+  });
 });
 
 // Kept for the later tests: a port nothing listens on, and the error a promise rejects with.

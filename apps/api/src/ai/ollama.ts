@@ -102,8 +102,30 @@ function modelMissing(tag: string): OllamaError {
   );
 }
 
-/** The base URL without its trailing slashes. */
+/** The hosts that are this computer, as the URL parser writes them. */
+const LOCAL_HOSTS: ReadonlySet<string> = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+/**
+ * The base URL without its trailing slashes, or a `not_local` throw: an http or https address
+ * whose host is `127.0.0.1`, `localhost` or `::1`. Anything else, a hostname or another address
+ * included, is refused before any request, so nothing leaves this computer.
+ */
 function localBaseUrl(baseUrl: string): string {
+  let url: URL;
+  try {
+    url = new URL(baseUrl);
+  } catch {
+    throw new OllamaError(
+      'not_local',
+      `The Ollama address isn't a web address such as ${DEFAULT_OLLAMA_URL}`,
+    );
+  }
+  if ((url.protocol !== 'http:' && url.protocol !== 'https:') || !LOCAL_HOSTS.has(url.hostname)) {
+    throw new OllamaError(
+      'not_local',
+      'The Ollama address must be on this computer (127.0.0.1, localhost or ::1); nothing leaves it',
+    );
+  }
   return baseUrl.replace(/\/+$/, '');
 }
 
