@@ -1,0 +1,316 @@
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  DEFAULT_LEFTOVERS_DIR,
+  STALE_AFTER_MS,
+  TEMP_MARKER,
+  useTempDir,
+  type TempDirDeps,
+} from './temp-dir';
+
+const HOUR = 60 * 60 * 1000;
+const NOW = Date.UTC(2026, 11, 6, 12, 0, 0);
+const RM_OPTIONS = { recursive: true, force: true, maxRetries: 5 } as const;
+
+// The sandbox stands in for the real temp folder: every helper under test gets it as `tmpdir`,
+// so no test here reads or sweeps the machine's own. It is the one `mkdtempSync` call these
+// suites keep, and it carries the marker so a crashed run's sandbox is swept like any other.
+const sandboxes: string[] = [];
+
+function sandbox(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'rampart-temp-dir-test-'));
+  writeFileSync(join(dir, TEMP_MARKER), '');
+  sandboxes.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  for (const dir of sandboxes.splice(0)) rmSync(dir, RM_OPTIONS);
+});
+
+interface Fake {
+  deps: TempDirDeps;
+  hooks: (() => void)[];
+  warnings: string[];
+  calls: string[];
+}
+
+/** Deps that touch only `root`: the hooks, warnings and tool calls are recorded, not run. */
+function fake(root: string, overrides: Partial<TempDirDeps> = {}): Fake {
+  const hooks: (() => void)[] = [];
+  const warnings: string[] = [];
+  const calls: string[] = [];
+  const deps: TempDirDeps = {
+    now: () => NOW,
+    tmpdir: () => root,
+    platform: 'linux',
+    env: {},
+    run: (file, args) => {
+      calls.push(`run ${file} ${args.join(' ')}`);
+    },
+    rename: renameSync,
+    rm: (folder) => {
+      calls.push(`rm ${folder}`);
+      rmSync(folder, RM_OPTIONS);
+    },
+    warn: (line) => {
+      warnings.push(line);
+    },
+    afterAll: (fn) => {
+      hooks.push(fn);
+    },
+    sweep: { done: true },
+    ...overrides,
+  };
+  return { deps, hooks, warnings, calls };
+}
+
+/** Runs the one `afterAll` the helper registered. */
+function finishSuite(fixture: Fake): void {
+  expect(fixture.hooks).toHaveLength(1);
+  fixture.hooks[0]?.();
+}
+
+/** A folder with a marker and a few files in it, its mtime set to `ageMs` before NOW. */
+function markedFolder(root: string, name: string, ageMs: number, marker = true): string {
+  const folder = join(root, name);
+  mkdirSync(join(folder, 'nested'), { recursive: true });
+  writeFileSync(join(folder, 'nested', 'deep.txt'), 'deep');
+  writeFileSync(join(folder, 'top.txt'), 'top');
+  if (marker) writeFileSync(join(folder, TEMP_MARKER), '');
+  const at = new Date(NOW - ageMs);
+  utimesSync(folder, at, at);
+  return folder;
+}
+
+const rmRefuses: TempDirDeps['rm'] = (folder) => {
+  throw Object.assign(new Error(`EPERM: operation not permitted, rm '${folder}'`), {
+    code: 'EPERM',
+  });
+};
+
+describe('temp-dir', () => {
+  it('makes marked folders and removes them after the suite', () => {
+    const root = sandbox();
+    const fixture = fake(root);
+    const tempDir = useTempDir(fixture.deps);
+
+    const x = tempDir('x');
+    const y = tempDir('y');
+    expect(dirname(x)).toBe(root);
+    expect(basename(x)).toMatch(/^rampart-x-[A-Za-z0-9]{6}$/);
+    expect(basename(y)).toMatch(/^rampart-y-[A-Za-z0-9]{6}$/);
+    expect(x).not.toBe(y);
+    expect(existsSync(join(x, TEMP_MARKER))).toBe(true);
+    expect(existsSync(join(y, TEMP_MARKER))).toBe(true);
+    expect(lstatSync(join(x, TEMP_MARKER)).isFile()).toBe(true);
+    writeFileSync(join(x, 'kept-until-the-end.txt'), 'x');
+
+    // A label names the suite, never a path.
+    expect(() => tempDir('')).toThrow(/label/);
+    expect(() => tempDir('a/b')).toThrow(/label/);
+    expect(() => tempDir('a\\b')).toThrow(/label/);
+    expect(() => tempDir('..')).toThrow(/label/);
+
+    // A folder may sit elsewhere (another drive, inside another folder) and is marked the same.
+    const elsewhere = join(root, 'elsewhere');
+    mkdirSync(elsewhere);
+    const z = tempDir('z', elsewhere);
+    expect(dirname(z)).toBe(elsewhere);
+    expect(existsSync(join(z, TEMP_MARKER))).toBe(true);
+
+    // A suite's own afterEach may have removed one already: that is not a problem.
+    rmSync(y, RM_OPTIONS);
+
+    finishSuite(fixture);
+    expect(existsSync(x)).toBe(false);
+    expect(existsSync(y)).toBe(false);
+    expect(existsSync(z)).toBe(false);
+    expect(fixture.warnings).toEqual([]);
+    expect(fixture.calls).toEqual([`rm ${x}`, `rm ${z}`]);
+    expect(readdirSync(root).sort()).toEqual([TEMP_MARKER, 'elsewhere']);
+  });
+
+  it('resets the ACL before removing on Windows', () => {
+    const root = sandbox();
+    const windows = fake(root, { platform: 'win32', env: { SystemRoot: 'C:\\Windows' } });
+    const tempDir = useTempDir(windows.deps);
+    const folder = tempDir('acl');
+    finishSuite(windows);
+    expect(windows.calls).toEqual([
+      `run C:\\Windows\\System32\\icacls.exe ${folder} /reset /t /c /q /l`,
+      `rm ${folder}`,
+    ]);
+    expect(existsSync(folder)).toBe(false);
+    expect(windows.warnings).toEqual([]);
+
+    // Without SystemRoot the tool is still System32's by absolute path, never a PATH lookup.
+    const bare = fake(root, { platform: 'win32', env: {} });
+    const bareFolder = useTempDir(bare.deps)('acl-bare');
+    finishSuite(bare);
+    expect(bare.calls[0]).toBe(
+      `run C:\\Windows\\System32\\icacls.exe ${bareFolder} /reset /t /c /q /l`,
+    );
+
+    // A reset that fails is no reason to keep the folder.
+    const failing = fake(root, {
+      platform: 'win32',
+      env: { SystemRoot: 'C:\\Windows' },
+      run: () => {
+        throw new Error('spawn icacls.exe ENOENT');
+      },
+    });
+    const stubborn = useTempDir(failing.deps)('acl-fails');
+    finishSuite(failing);
+    expect(existsSync(stubborn)).toBe(false);
+    expect(failing.calls).toEqual([`rm ${stubborn}`]);
+
+    // Elsewhere no tool runs.
+    const linux = fake(root, { platform: 'linux', env: { SystemRoot: 'C:\\Windows' } });
+    const linuxFolder = useTempDir(linux.deps)('acl-linux');
+    finishSuite(linux);
+    expect(linux.calls).toEqual([`rm ${linuxFolder}`]);
+    expect(existsSync(linuxFolder)).toBe(false);
+    const mac = fake(root, { platform: 'darwin', env: { SystemRoot: 'C:\\Windows' } });
+    const macFolder = useTempDir(mac.deps)('acl-darwin');
+    finishSuite(mac);
+    expect(mac.calls).toEqual([`rm ${macFolder}`]);
+    expect(existsSync(macFolder)).toBe(false);
+  });
+
+  it("what can't be removed is moved, never deleted", () => {
+    const root = sandbox();
+    const leftovers = join(root, 'Delete');
+    mkdirSync(leftovers);
+
+    // The leftovers folder exists: the folder goes there whole, and one warning names both.
+    const moved = fake(root, { rm: rmRefuses, env: { RAMPART_LEFTOVERS_DIR: leftovers } });
+    const tempDir = useTempDir(moved.deps);
+    const folder = tempDir('locked');
+    mkdirSync(join(folder, 'key'));
+    writeFileSync(join(folder, 'key', 'rampart-secret.key'), 'k'.repeat(64));
+    writeFileSync(join(folder, 'note.txt'), 'note');
+    finishSuite(moved);
+    const target = join(leftovers, basename(folder));
+    expect(existsSync(folder)).toBe(false);
+    expect(readdirSync(target).sort()).toEqual([TEMP_MARKER, 'key', 'note.txt']);
+    expect(readFileSync(join(target, 'key', 'rampart-secret.key'), 'utf8')).toBe('k'.repeat(64));
+    expect(readFileSync(join(target, 'note.txt'), 'utf8')).toBe('note');
+    expect(moved.warnings).toHaveLength(1);
+    expect(moved.warnings[0]).toContain(folder);
+    expect(moved.warnings[0]).toContain(target);
+    expect(moved.calls).toEqual([]);
+
+    // No leftovers folder: it stays where it is, whole, and the warning says so.
+    const missing = join(root, 'not-there');
+    const stays = fake(root, { rm: rmRefuses, env: { RAMPART_LEFTOVERS_DIR: missing } });
+    const stuck = useTempDir(stays.deps)('stuck');
+    writeFileSync(join(stuck, 'note.txt'), 'note');
+    finishSuite(stays);
+    expect(readdirSync(stuck).sort()).toEqual([TEMP_MARKER, 'note.txt']);
+    expect(stays.warnings).toHaveLength(1);
+    expect(stays.warnings[0]).toContain(stuck);
+    expect(stays.warnings[0]).toContain('left in place');
+    expect(stays.warnings[0]).toContain(`${missing} doesn't exist`);
+    expect(existsSync(missing)).toBe(false);
+
+    // A move that fails (another drive: EXDEV) leaves it in place too, and says why.
+    const crossDrive = fake(root, {
+      rm: rmRefuses,
+      env: { RAMPART_LEFTOVERS_DIR: leftovers },
+      rename: () => {
+        throw Object.assign(new Error('EXDEV: cross-device link not permitted'), {
+          code: 'EXDEV',
+        });
+      },
+    });
+    const pinned = useTempDir(crossDrive.deps)('pinned');
+    writeFileSync(join(pinned, 'note.txt'), 'note');
+    finishSuite(crossDrive);
+    expect(readdirSync(pinned).sort()).toEqual([TEMP_MARKER, 'note.txt']);
+    expect(crossDrive.warnings).toHaveLength(1);
+    expect(crossDrive.warnings[0]).toContain(pinned);
+    expect(crossDrive.warnings[0]).toContain('left in place');
+    expect(crossDrive.warnings[0]).toContain('EXDEV');
+
+    // Unset, the leftovers folder is D:\Delete when it exists; the move is only ever a rename.
+    const renames: [string, string][] = [];
+    const byDefault = fake(root, {
+      rm: rmRefuses,
+      env: {},
+      rename: (from, to) => {
+        renames.push([from, to]);
+      },
+    });
+    const plain = useTempDir(byDefault.deps)('plain');
+    finishSuite(byDefault);
+    if (existsSync(DEFAULT_LEFTOVERS_DIR)) {
+      expect(renames).toEqual([[plain, join(DEFAULT_LEFTOVERS_DIR, basename(plain))]]);
+    } else {
+      expect(renames).toEqual([]);
+      expect(byDefault.warnings[0]).toContain(DEFAULT_LEFTOVERS_DIR);
+    }
+    expect(byDefault.warnings).toHaveLength(1);
+  });
+
+  it('sweeps only marked stale folders', () => {
+    const root = sandbox();
+    const stale = markedFolder(root, 'rampart-old-abc123', 7 * HOUR);
+    const fresh = markedFolder(root, 'rampart-fresh-abc123', 5 * HOUR);
+    const onTheLine = markedFolder(root, 'rampart-exact-abc123', STALE_AFTER_MS);
+    const theirs = markedFolder(root, 'rampart-pg-howard', 48 * HOUR, false);
+    const unrelated = markedFolder(root, 'other-old-abc123', 7 * HOUR);
+    const linkTarget = markedFolder(root, 'target-of-link', 7 * HOUR);
+    const link = join(root, 'rampart-link-abc123');
+    symlinkSync(linkTarget, link, 'junction');
+    const file = join(root, 'rampart-app.log');
+    writeFileSync(file, 'a log, not a folder');
+
+    const flag = { done: false };
+    const first = fake(root, { sweep: flag });
+    useTempDir(first.deps);
+    expect(existsSync(stale)).toBe(false);
+    expect(readdirSync(fresh).sort()).toEqual([TEMP_MARKER, 'nested', 'top.txt']);
+    expect(existsSync(onTheLine)).toBe(true);
+    expect(readdirSync(theirs).sort()).toEqual(['nested', 'top.txt']);
+    expect(existsSync(unrelated)).toBe(true);
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(readdirSync(linkTarget).sort()).toEqual([TEMP_MARKER, 'nested', 'top.txt']);
+    expect(existsSync(file)).toBe(true);
+    expect(first.calls).toEqual([`rm ${stale}`]);
+    expect(first.warnings).toEqual([]);
+    expect(flag.done).toBe(true);
+
+    // Once per process: a second helper with the same flag sweeps nothing.
+    const later = markedFolder(root, 'rampart-later-abc123', 9 * HOUR);
+    const second = fake(root, { sweep: flag });
+    useTempDir(second.deps);
+    expect(existsSync(later)).toBe(true);
+    expect(second.calls).toEqual([]);
+
+    // A new process would.
+    const third = fake(root, { sweep: { done: false } });
+    useTempDir(third.deps);
+    expect(existsSync(later)).toBe(false);
+    expect(third.calls).toEqual([`rm ${later}`]);
+
+    // A temp folder that can't be listed is left alone, and the suite still gets its helper.
+    const nowhere = fake(join(root, 'nowhere'), { sweep: { done: false } });
+    expect(() => useTempDir(nowhere.deps)).not.toThrow();
+    expect(nowhere.calls).toEqual([]);
+  });
+});
