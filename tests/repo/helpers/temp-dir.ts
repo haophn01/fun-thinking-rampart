@@ -2,6 +2,7 @@
 // removes them after the suite (apps/api/src/testing/temp-dir.ts).
 export {
   DEFAULT_LEFTOVERS_DIR,
+  dropTempDir,
   makeTempDir,
   STALE_AFTER_MS,
   TEMP_MARKER,

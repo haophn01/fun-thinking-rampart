@@ -3,7 +3,7 @@
 // (db/client.ts) up to `level`, then rows in every table that level has. Everything in it is
 // made up: no real person, key or file. Never point a test at an install's own data folder.
 import { randomBytes } from 'node:crypto';
-import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type Database from 'better-sqlite3';
@@ -20,7 +20,7 @@ import { hashPassword } from '../../../src/auth/password';
 import { deriveKeys, encryptSecret } from '../../../src/security/secrets';
 import { docxEntries, samplePdf, samplePng, zipOf } from '../../../src/uploads/testing/samples';
 import { sha256Hex } from '../../../storage';
-import { makeTempDir } from '../../../src/testing/temp-dir';
+import { dropTempDir, makeTempDir } from '../../../src/testing/temp-dir';
 import { openDb, runMigrations } from '../../client';
 
 /** The legacy SQLite migrations, `apps/api/db/migrations`. */
@@ -928,7 +928,7 @@ export async function buildSqliteFixture(
     }
     if (walPath === null) writeFileSync(sqlitePath, readFileSync(stagedPath));
   } finally {
-    rmSync(staging, { recursive: true, force: true });
+    dropTempDir(staging);
   }
 
   const filesPath = join(dir, 'files');

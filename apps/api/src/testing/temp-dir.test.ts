@@ -12,10 +12,13 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, relative, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   DEFAULT_LEFTOVERS_DIR,
+  dropTempDir,
+  makeTempDir,
   STALE_AFTER_MS,
   TEMP_MARKER,
   suiteTempDir,
@@ -109,15 +112,21 @@ describe('temp-dir', () => {
     const fixture = fake(root);
     const tempDir = suiteTempDir(fixture.deps);
 
+    // The suite gets an empty `work` folder inside the marked one, so a check that nothing was
+    // written to its folder sees only its own files.
     const x = tempDir('x');
     const y = tempDir('y');
-    expect(dirname(x)).toBe(root);
-    expect(basename(x)).toMatch(/^rampart-x-[A-Za-z0-9]{6}$/);
-    expect(basename(y)).toMatch(/^rampart-y-[A-Za-z0-9]{6}$/);
-    expect(x).not.toBe(y);
-    expect(existsSync(join(x, TEMP_MARKER))).toBe(true);
-    expect(existsSync(join(y, TEMP_MARKER))).toBe(true);
-    expect(lstatSync(join(x, TEMP_MARKER)).isFile()).toBe(true);
+    const markedX = dirname(x);
+    const markedY = dirname(y);
+    expect(basename(x)).toBe('work');
+    expect(readdirSync(x)).toEqual([]);
+    expect(dirname(markedX)).toBe(root);
+    expect(basename(markedX)).toMatch(/^rampart-x-[A-Za-z0-9]{6}$/);
+    expect(basename(markedY)).toMatch(/^rampart-y-[A-Za-z0-9]{6}$/);
+    expect(markedX).not.toBe(markedY);
+    expect(existsSync(join(markedX, TEMP_MARKER))).toBe(true);
+    expect(lstatSync(join(markedX, TEMP_MARKER)).isFile()).toBe(true);
+    expect(readdirSync(markedY).sort()).toEqual([TEMP_MARKER, 'work']);
     writeFileSync(join(x, 'kept-until-the-end.txt'), 'x');
 
     // A label names the suite, never a path.
@@ -130,40 +139,52 @@ describe('temp-dir', () => {
     const elsewhere = join(root, 'elsewhere');
     mkdirSync(elsewhere);
     const z = tempDir('z', elsewhere);
-    expect(dirname(z)).toBe(elsewhere);
-    expect(existsSync(join(z, TEMP_MARKER))).toBe(true);
+    expect(dirname(dirname(z))).toBe(elsewhere);
+    expect(existsSync(join(dirname(z), TEMP_MARKER))).toBe(true);
 
-    // A suite's own afterEach may have removed one already: that is not a problem.
+    // A suite's own afterEach may have removed its folder already: the marked one still goes.
     rmSync(y, RM_OPTIONS);
 
     finishSuite(fixture);
-    expect(existsSync(x)).toBe(false);
-    expect(existsSync(y)).toBe(false);
-    expect(existsSync(z)).toBe(false);
+    expect(existsSync(markedX)).toBe(false);
+    expect(existsSync(markedY)).toBe(false);
+    expect(existsSync(dirname(z))).toBe(false);
     expect(fixture.warnings).toEqual([]);
-    expect(fixture.calls).toEqual([`rm ${x}`, `rm ${z}`]);
+    expect(fixture.calls).toEqual([`rm ${markedX}`, `rm ${markedY}`, `rm ${dirname(z)}`]);
     expect(readdirSync(root).sort()).toEqual([TEMP_MARKER, 'elsewhere']);
+
+    // Removing again is a no-op: nothing runs for a folder that is gone.
+    finishSuite(fixture);
+    expect(fixture.calls).toHaveLength(3);
+
+    // Outside vitest a helper makes one directly and drops it itself, the same way.
+    const direct = makeTempDir('direct', root);
+    expect(readdirSync(dirname(direct)).sort()).toEqual([TEMP_MARKER, 'work']);
+    const dropped = fake(root);
+    dropTempDir(direct, dropped.deps);
+    expect(existsSync(dirname(direct))).toBe(false);
+    expect(dropped.calls).toEqual([`rm ${dirname(direct)}`]);
   });
 
   it('resets the ACL before removing on Windows', () => {
     const root = sandbox();
     const windows = fake(root, { platform: 'win32', env: { SystemRoot: 'C:\\Windows' } });
     const tempDir = suiteTempDir(windows.deps);
-    const folder = tempDir('acl');
+    const marked = dirname(tempDir('acl'));
     finishSuite(windows);
     expect(windows.calls).toEqual([
-      `run C:\\Windows\\System32\\icacls.exe ${folder} /reset /t /c /q /l`,
-      `rm ${folder}`,
+      `run C:\\Windows\\System32\\icacls.exe ${marked} /reset /t /c /q /l`,
+      `rm ${marked}`,
     ]);
-    expect(existsSync(folder)).toBe(false);
+    expect(existsSync(marked)).toBe(false);
     expect(windows.warnings).toEqual([]);
 
     // Without SystemRoot the tool is still System32's by absolute path, never a PATH lookup.
     const bare = fake(root, { platform: 'win32', env: {} });
-    const bareFolder = suiteTempDir(bare.deps)('acl-bare');
+    const bareMarked = dirname(suiteTempDir(bare.deps)('acl-bare'));
     finishSuite(bare);
     expect(bare.calls[0]).toBe(
-      `run C:\\Windows\\System32\\icacls.exe ${bareFolder} /reset /t /c /q /l`,
+      `run C:\\Windows\\System32\\icacls.exe ${bareMarked} /reset /t /c /q /l`,
     );
 
     // A reset that fails is no reason to keep the folder.
@@ -174,22 +195,22 @@ describe('temp-dir', () => {
         throw new Error('spawn icacls.exe ENOENT');
       },
     });
-    const stubborn = suiteTempDir(failing.deps)('acl-fails');
+    const stubborn = dirname(suiteTempDir(failing.deps)('acl-fails'));
     finishSuite(failing);
     expect(existsSync(stubborn)).toBe(false);
     expect(failing.calls).toEqual([`rm ${stubborn}`]);
 
     // Elsewhere no tool runs.
     const linux = fake(root, { platform: 'linux', env: { SystemRoot: 'C:\\Windows' } });
-    const linuxFolder = suiteTempDir(linux.deps)('acl-linux');
+    const linuxMarked = dirname(suiteTempDir(linux.deps)('acl-linux'));
     finishSuite(linux);
-    expect(linux.calls).toEqual([`rm ${linuxFolder}`]);
-    expect(existsSync(linuxFolder)).toBe(false);
+    expect(linux.calls).toEqual([`rm ${linuxMarked}`]);
+    expect(existsSync(linuxMarked)).toBe(false);
     const mac = fake(root, { platform: 'darwin', env: { SystemRoot: 'C:\\Windows' } });
-    const macFolder = suiteTempDir(mac.deps)('acl-darwin');
+    const macMarked = dirname(suiteTempDir(mac.deps)('acl-darwin'));
     finishSuite(mac);
-    expect(mac.calls).toEqual([`rm ${macFolder}`]);
-    expect(existsSync(macFolder)).toBe(false);
+    expect(mac.calls).toEqual([`rm ${macMarked}`]);
+    expect(existsSync(macMarked)).toBe(false);
   });
 
   it("what can't be removed is moved, never deleted", () => {
@@ -201,17 +222,21 @@ describe('temp-dir', () => {
     const moved = fake(root, { rm: rmRefuses, env: { RAMPART_LEFTOVERS_DIR: leftovers } });
     const tempDir = suiteTempDir(moved.deps);
     const folder = tempDir('locked');
+    const marked = dirname(folder);
     mkdirSync(join(folder, 'key'));
     writeFileSync(join(folder, 'key', 'rampart-secret.key'), 'k'.repeat(64));
     writeFileSync(join(folder, 'note.txt'), 'note');
     finishSuite(moved);
-    const target = join(leftovers, basename(folder));
-    expect(existsSync(folder)).toBe(false);
-    expect(readdirSync(target).sort()).toEqual([TEMP_MARKER, 'key', 'note.txt']);
-    expect(readFileSync(join(target, 'key', 'rampart-secret.key'), 'utf8')).toBe('k'.repeat(64));
-    expect(readFileSync(join(target, 'note.txt'), 'utf8')).toBe('note');
+    const target = join(leftovers, basename(marked));
+    expect(existsSync(marked)).toBe(false);
+    expect(readdirSync(target).sort()).toEqual([TEMP_MARKER, 'work']);
+    expect(readdirSync(join(target, 'work')).sort()).toEqual(['key', 'note.txt']);
+    expect(readFileSync(join(target, 'work', 'key', 'rampart-secret.key'), 'utf8')).toBe(
+      'k'.repeat(64),
+    );
+    expect(readFileSync(join(target, 'work', 'note.txt'), 'utf8')).toBe('note');
     expect(moved.warnings).toHaveLength(1);
-    expect(moved.warnings[0]).toContain(folder);
+    expect(moved.warnings[0]).toContain(marked);
     expect(moved.warnings[0]).toContain(target);
     expect(moved.calls).toEqual([]);
 
@@ -221,9 +246,10 @@ describe('temp-dir', () => {
     const stuck = suiteTempDir(stays.deps)('stuck');
     writeFileSync(join(stuck, 'note.txt'), 'note');
     finishSuite(stays);
-    expect(readdirSync(stuck).sort()).toEqual([TEMP_MARKER, 'note.txt']);
+    expect(readdirSync(dirname(stuck)).sort()).toEqual([TEMP_MARKER, 'work']);
+    expect(readdirSync(stuck)).toEqual(['note.txt']);
     expect(stays.warnings).toHaveLength(1);
-    expect(stays.warnings[0]).toContain(stuck);
+    expect(stays.warnings[0]).toContain(dirname(stuck));
     expect(stays.warnings[0]).toContain('left in place');
     expect(stays.warnings[0]).toContain(`${missing} doesn't exist`);
     expect(existsSync(missing)).toBe(false);
@@ -241,9 +267,9 @@ describe('temp-dir', () => {
     const pinned = suiteTempDir(crossDrive.deps)('pinned');
     writeFileSync(join(pinned, 'note.txt'), 'note');
     finishSuite(crossDrive);
-    expect(readdirSync(pinned).sort()).toEqual([TEMP_MARKER, 'note.txt']);
+    expect(readdirSync(pinned)).toEqual(['note.txt']);
     expect(crossDrive.warnings).toHaveLength(1);
-    expect(crossDrive.warnings[0]).toContain(pinned);
+    expect(crossDrive.warnings[0]).toContain(dirname(pinned));
     expect(crossDrive.warnings[0]).toContain('left in place');
     expect(crossDrive.warnings[0]).toContain('EXDEV');
 
@@ -256,7 +282,7 @@ describe('temp-dir', () => {
         renames.push([from, to]);
       },
     });
-    const plain = suiteTempDir(byDefault.deps)('plain');
+    const plain = dirname(suiteTempDir(byDefault.deps)('plain'));
     finishSuite(byDefault);
     if (existsSync(DEFAULT_LEFTOVERS_DIR)) {
       expect(renames).toEqual([[plain, join(DEFAULT_LEFTOVERS_DIR, basename(plain))]]);
@@ -312,5 +338,33 @@ describe('temp-dir', () => {
     const nowhere = fake(join(root, 'nowhere'), { sweep: { done: false } });
     expect(() => suiteTempDir(nowhere.deps)).not.toThrow();
     expect(nowhere.calls).toEqual([]);
+  });
+
+  it('every suite uses the helper', () => {
+    const repo = fileURLToPath(new URL('../../../../', import.meta.url));
+    const own = join(repo, 'apps', 'api', 'src', 'testing', 'temp-dir.test.ts');
+    const skipped = new Set(['node_modules', 'dist', '.cache', 'out']);
+    const direct = /\bmkdtemp(?:Sync)?\s*\(/;
+    const imported =
+      /import\s*(?:type\s*)?\{[^}]*\bmkdtemp(?:Sync)?\b[^}]*\}\s*from\s*['"]node:fs(?:\/promises)?['"]/;
+    const offenders: string[] = [];
+    for (const area of [join(repo, 'apps', 'api'), join(repo, 'tests', 'repo')]) {
+      for (const entry of readdirSync(area, { recursive: true, withFileTypes: true })) {
+        if (!entry.isFile() || !entry.name.endsWith('.test.ts')) continue;
+        const path = join(entry.parentPath, entry.name);
+        if (path === own) continue;
+        if (
+          relative(area, path)
+            .split(sep)
+            .some((part) => skipped.has(part))
+        )
+          continue;
+        const code = readFileSync(path, 'utf8');
+        if (direct.test(code) || imported.test(code)) {
+          offenders.push(relative(repo, path).split(sep).join('/'));
+        }
+      }
+    }
+    expect(offenders.sort()).toEqual([]);
   });
 });

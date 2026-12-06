@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import {
   existsSync,
   lstatSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   renameSync,
@@ -11,25 +12,28 @@ import {
   type Dirent,
 } from 'node:fs';
 import { tmpdir as osTmpdir } from 'node:os';
-import { basename, join, win32 } from 'node:path';
+import { basename, dirname, join, win32 } from 'node:path';
 import { afterAll as vitestAfterAll } from 'vitest';
 
 /**
  * The test suites' temp folders: one place makes them, marks them and removes them after the
  * suite, so a run leaves nothing behind in the machine's temp folder.
  *
- *   const tempDir = suiteTempDir();          // at the suite's top level: registers one afterAll
- *   const dir = tempDir('ops');            // <os.tmpdir()>/rampart-ops-XXXXXX, with the marker
+ *   const tempDir = suiteTempDir();       // at the suite's top level: registers one afterAll
+ *   const dir = tempDir('ops');           // <os.tmpdir()>/rampart-ops-XXXXXX/work, empty
  *
- * `afterAll` removes every folder the suite made: on Windows first `icacls <folder> /reset /t /c
- * /q /l` from System32 by absolute path (no shell), so a key file the app locked to another ACL
- * can go, then `rmSync({ recursive, force, maxRetries: 5 })`. A folder that still can't be
- * removed is moved whole (`renameSync`) into `RAMPART_LEFTOVERS_DIR` (default `D:\Delete` when
- * that folder exists), else left in place; either way one `console.warn` line names it. Nothing
- * is ever deleted file by file. The first `suiteTempDir()` in a process sweeps the temp folder:
- * only folders named `rampart-*` that hold the marker and are over 6 h old; a folder without
- * the marker (a developer's own `rampart-pg-*`) is never touched, and a junction or symlink is
- * never followed. Every dependency is injectable so the helper's own tests touch nothing real.
+ * `rampart-<label>-XXXXXX` is the marked folder: it holds the marker file `.rampart-test-temp`
+ * and `work`, the empty folder the suite gets, so a suite that checks "nothing was written here"
+ * sees nothing but its own files. `afterAll` removes every marked folder the suite made: on
+ * Windows first `icacls <folder> /reset /t /c /q /l` from System32 by absolute path (argument
+ * array, no shell), so a key file the app locked to another ACL can go, then `rmSync({
+ * recursive, force, maxRetries: 5 })`. A folder that still can't be removed is moved whole
+ * (`renameSync`) into `RAMPART_LEFTOVERS_DIR` (default `D:\Delete` when that folder exists), else
+ * left in place; either way one `console.warn` line names it. Nothing is ever deleted file by
+ * file. The first `suiteTempDir()` in a process sweeps the temp folder: only folders named
+ * `rampart-*` that hold the marker and are over 6 h old; a folder without the marker (a
+ * developer's own `rampart-pg-*`) is never touched, and a junction or symlink is never followed.
+ * Every dependency is injectable so the helper's own tests touch nothing real.
  */
 
 /** The file inside every folder this helper made: the sweep removes only folders that hold it. */
@@ -40,6 +44,9 @@ export const STALE_AFTER_MS = 6 * 60 * 60 * 1000;
 
 /** Where a folder that can't be removed goes when `RAMPART_LEFTOVERS_DIR` isn't set. */
 export const DEFAULT_LEFTOVERS_DIR = 'D:\\Delete';
+
+/** The empty folder inside the marked one that the suite gets. */
+const WORK = 'work';
 
 const TOOL_TIMEOUT_MS = 30_000;
 
@@ -86,27 +93,35 @@ const defaults: TempDirDeps = {
 };
 
 /**
- * A new empty folder `rampart-<label>-XXXXXX` under `parent` (the temp folder unless given),
- * with the marker inside. The caller removes it: `suiteTempDir` registers that; a helper that runs
- * outside vitest (a fixture builder) uses this directly and removes the folder itself.
+ * A new empty folder for a test: `<parent>/rampart-<label>-XXXXXX/work`, the marker beside it
+ * in the marked folder (`parent` is the temp folder unless given). `suiteTempDir` removes it
+ * after the suite; a helper that runs outside vitest (a fixture builder) uses this directly and
+ * removes it itself with `dropTempDir`.
  */
 export function makeTempDir(label: string, parent: string = osTmpdir()): string {
   if (label === '' || /[\\/]/.test(label) || label.includes('..')) {
     throw new Error(`A temp folder's label names the suite, not a path: ${JSON.stringify(label)}`);
   }
-  const folder = mkdtempSync(join(parent, `rampart-${label}-`));
+  const marked = mkdtempSync(join(parent, `rampart-${label}-`));
   writeFileSync(
-    join(folder, TEMP_MARKER),
+    join(marked, TEMP_MARKER),
     'Made by a Rampart test run (apps/api/src/testing/temp-dir.ts); safe to delete once it ends.\n',
   );
+  const folder = join(marked, WORK);
+  mkdirSync(folder);
   return folder;
+}
+
+/** Removes a folder `makeTempDir` returned, marked folder and all, with the steps above. */
+export function dropTempDir(folder: string, overrides: Partial<TempDirDeps> = {}): void {
+  removeMarkedDir(dirname(folder), { ...defaults, ...overrides });
 }
 
 /**
  * Call once at a suite's top level. The returned `tempDir(label, parent?)` makes a marked folder
  * (under the temp folder, or under `parent` for one that must sit elsewhere, such as another
  * drive) and the one `afterAll` this registers removes every folder it made. A suite's own
- * `afterEach` removal is fine too: a folder already gone is skipped.
+ * `afterEach` removal of the folder it was given is fine too: the marked folder still goes here.
  */
 export function suiteTempDir(
   overrides: Partial<TempDirDeps> = {},
@@ -118,11 +133,11 @@ export function suiteTempDir(
   }
   const made: string[] = [];
   deps.afterAll(() => {
-    for (const folder of made.splice(0)) removeTempDir(folder, deps);
+    for (const marked of made.splice(0)) removeMarkedDir(marked, deps);
   });
   return (label, parent = deps.tmpdir()) => {
     const folder = makeTempDir(label, parent);
-    made.push(folder);
+    made.push(dirname(folder));
     return folder;
   };
 }
@@ -146,10 +161,10 @@ function errorCode(error: unknown): string {
 }
 
 /**
- * Removes one folder the helper made, with the steps above. Never deletes anything inside it one
- * by one: the folder goes whole, moves whole, or stays whole.
+ * Removes one marked folder with the steps above. Never deletes anything inside it one by one:
+ * the folder goes whole, moves whole, or stays whole.
  */
-export function removeTempDir(folder: string, deps: TempDirDeps): void {
+function removeMarkedDir(folder: string, deps: TempDirDeps): void {
   if (!existsSync(folder)) return;
   if (deps.platform === 'win32') {
     // `/l` keeps the reset on a link itself: a test's junction into the repo is never followed.
@@ -216,6 +231,6 @@ export function sweepStaleTempDirs(deps: TempDirDeps): void {
     const folder = join(root, entry.name);
     const info = statSync(folder, { throwIfNoEntry: false });
     if (info === undefined || info.mtimeMs >= cutoff) continue;
-    removeTempDir(folder, deps);
+    removeMarkedDir(folder, deps);
   }
 }
