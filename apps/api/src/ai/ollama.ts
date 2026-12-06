@@ -95,6 +95,13 @@ function timedOut(timeoutMs: number): OllamaError {
   return new OllamaError('timed_out', `The model took longer than ${seconds} s and was stopped`);
 }
 
+function modelMissing(tag: string): OllamaError {
+  return new OllamaError(
+    'model_missing',
+    `The model ${tag} isn't in Ollama on this computer; pull it first`,
+  );
+}
+
 /** The base URL without its trailing slashes. */
 function localBaseUrl(baseUrl: string): string {
   return baseUrl.replace(/\/+$/, '');
@@ -121,6 +128,12 @@ function parseObject(text: string): Record<string, unknown> | undefined {
 
 function finiteNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/** Nanoseconds to seconds, or null when the value isn't a number. */
+function secondsOrNull(nanoseconds: unknown): number | null {
+  const value = finiteNumber(nanoseconds);
+  return value === null ? null : value / 1e9;
 }
 
 function stringOrNull(value: unknown): string | null {
@@ -183,6 +196,27 @@ function parseModel(entry: unknown): OllamaModel {
   };
 }
 
+/** Whether `tag` is in the listing: as written, or as `<tag>:latest` when it names no tag. */
+function listingHas(listing: readonly OllamaModel[], tag: string): boolean {
+  const full = tag.includes(':') ? tag : `${tag}:latest`;
+  return listing.some((model) => model.name === tag || model.name === full);
+}
+
+/** The generate answer's shape: `done` true, `response` text, `total_duration` a number. */
+function parseGenerate(body: Record<string, unknown>): GenerateResult {
+  if (body.done !== true) throw unexpected("done wasn't true");
+  if (typeof body.response !== 'string') throw unexpected("response wasn't text");
+  const totalSeconds = secondsOrNull(body.total_duration);
+  if (totalSeconds === null) throw unexpected('total_duration was missing');
+  return {
+    text: body.response,
+    evalTokens: finiteNumber(body.eval_count),
+    evalSeconds: secondsOrNull(body.eval_duration),
+    loadSeconds: secondsOrNull(body.load_duration),
+    totalSeconds,
+  };
+}
+
 export function createOllamaClient(options: OllamaClientOptions = {}): OllamaClient {
   const baseUrl = localBaseUrl(options.baseUrl ?? DEFAULT_OLLAMA_URL);
   const fetchImpl: FetchLike = options.fetch ?? ((url, init) => fetch(url, init));
@@ -203,14 +237,32 @@ export function createOllamaClient(options: OllamaClientOptions = {}): OllamaCli
     return body.models.map(parseModel);
   }
 
-  function generate(): Promise<GenerateResult> {
-    return Promise.resolve({
-      text: '',
-      evalTokens: null,
-      evalSeconds: null,
-      loadSeconds: null,
-      totalSeconds: 0,
-    });
+  async function generate(asked: GenerateRequest): Promise<GenerateResult> {
+    if (!Number.isFinite(asked.timeoutMs) || asked.timeoutMs <= 0) {
+      throw new RangeError('timeoutMs must be a positive number of milliseconds');
+    }
+    if (asked.checkFirst === true && !listingHas(await models(), asked.model)) {
+      throw modelMissing(asked.model);
+    }
+    const body: Record<string, unknown> = {
+      model: asked.model,
+      prompt: asked.prompt,
+      stream: false,
+      options: GENERATE_OPTIONS,
+    };
+    if (asked.think !== undefined) body.think = asked.think;
+    const answer = await request(
+      fetchImpl,
+      `${baseUrl}/api/generate`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      },
+      asked.timeoutMs,
+    );
+    if (answer.status === 404) throw modelMissing(asked.model);
+    return parseGenerate(parseAnswer(answer));
   }
 
   return { baseUrl, version, models, generate };
