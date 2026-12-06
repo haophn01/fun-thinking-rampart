@@ -16,6 +16,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import tsupConfig from '../../apps/api/tsup.config.ts';
 import {
+  BUNDLES,
   MARKER,
   MARKER_TEXT,
   runAssemble,
@@ -62,7 +63,10 @@ describe('the api build', () => {
       provision: 'db/provision.ts',
       'reset-mfa': 'src/auth/mfa/cli.ts',
       backup: 'ops/backup/cli.ts',
+      'ai-bench': 'ai-bench/cli.ts',
     });
+    // The bench is built for CI but never packed: the app folder's bundles stay the five.
+    expect(BUNDLES).toEqual(['server', 'migrate', 'provision', 'reset-mfa', 'backup']);
     // `pnpm start` runs dist/server.js, and the folder keeps that path.
     expect(config.outDir).toBe('dist');
 
@@ -81,6 +85,8 @@ describe('the api build', () => {
     // Recovery Sheet's wordlist and its attribution go beside them: sheet.ts, bundled into
     // server.js and backup.js, reads ./wordlist/eff-large.txt from its own folder.
     expect(readdirSync(out).sort()).toEqual([
+      'ai-bench.js',
+      'ai-bench.js.map',
       'backup.js',
       'backup.js.map',
       'migrate.js',
@@ -123,6 +129,9 @@ describe('the api build', () => {
     const backup = run('backup.js', []);
     expect(backup.status, backup.out).toBe(1);
     expect(backup.out).toContain('usage: backup.js');
+    const bench = run('ai-bench.js', []);
+    expect(bench.status, bench.out).toBe(1);
+    expect(bench.out).toContain('usage: ai-bench.js');
 
     // backup.js from outside the source tree, laid out as the app folder lays it out (the
     // migrations at ../db/pg/migrations): the format 1 sample, opened with its Recovery Sheet
