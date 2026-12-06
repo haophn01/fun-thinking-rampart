@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plan overview — Local AI: SSP drafts from a model on the shop's PC</title>
+<style>
+  body { margin: 0; background: #F2F1EC; color: #111111; font: 16px/1.5 Inter, system-ui, sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font: 700 34px/1.15 "Space Grotesk", system-ui, sans-serif; margin: 0 0 8px; }
+  h2 { font: 700 22px/1.2 "Space Grotesk", system-ui, sans-serif; margin: 40px 0 12px; border-top: 2px solid #111; padding-top: 12px; }
+  .goal { background: #fff; border: 2px solid #111; padding: 16px 20px; }
+  .goal ul { margin: 8px 0 0; padding-left: 20px; }
+  table { width: 100%; border-collapse: collapse; background: #fff; border: 2px solid #111; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid #ccc; }
+  th { background: #111; color: #fff; font-weight: 600; }
+  code { font-family: "Space Mono", ui-monospace, monospace; font-size: 15px; }
+  .tag { font-family: "Space Mono", ui-monospace, monospace; font-weight: 700; padding: 0 6px; }
+  .new { background: #1F4BFF; color: #fff; }
+  .changed { background: #111; color: #fff; }
+  .diagram { background: #fff; border: 2px solid #111; padding: 16px; overflow-x: auto; }
+  .muted { color: #6B6B66; }
+  .stop { border-left: 6px solid #E10600; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Local AI — SSP drafts from a model on the shop's own PC</h1>
+  <p class="muted">Plan <code>local-ai</code> · 2 sprints · <code>pod-docs/plans/local-ai.md</code></p>
+
+  <div class="goal">
+    <strong>Goal:</strong> a first draft of each requirement's SSP implementation statement, written by a small model running on the same PC through Ollama, so nothing leaves the computer. When it's done:
+    <ul>
+      <li>an admin turns AI on (it's off by default), and the settings page shows exactly what is sent and says it stays on this PC;</li>
+      <li>"Draft the missing statements" queues a draft for every requirement that has something to say, and the drafts are written overnight, one at a time;</li>
+      <li>each draft waits on the SSP tab "AI drafts" as <em>AI draft — not reviewed</em>, and a person accepts, edits or discards it; a draft never changes a status or becomes a record on its own;</li>
+      <li>the user guide and install guide say how to get Ollama and what the PC needs.</li>
+    </ul>
+    <p><strong>Not in it:</strong> any cloud model, any other AI feature (POA&amp;M, evidence mapping, policies, Q&amp;A), sending uploaded files or evidence text to a model, and Rampart installing Ollama or a model.</p>
+  </div>
+
+  <p class="goal stop" style="margin-top:16px"><strong>The stop rule:</strong> sprint 1 measures five 3–4B models on your PC and on a CPU-only CI runner against 12 sample requirements. If no model clears the bar (at least 9 of 12 drafts usable or needing only edits, and under 90 s a draft on the runner), the plan ends there with the report, and no screen is built.</p>
+
+  <h2>Parts</h2>
+  <table>
+    <tr><th>Part</th><th></th><th>Where</th><th>Does</th></tr>
+    <tr><td>Ollama client</td><td><span class="tag new">NEW</span></td><td><code>apps/api/src/ai</code></td><td>Finds Ollama at <code>127.0.0.1:11434</code>, lists its models, writes one draft with a time limit; the only code that talks to a model</td></tr>
+    <tr><td>Prompt builder</td><td><span class="tag new">NEW</span></td><td><code>apps/api/src/ai</code></td><td>A pure function from the requirement, its objectives and statuses, the current statement, the system name and the workspace's names to the versioned prompt; the preview shows its exact output</td></tr>
+    <tr><td>Bench harness</td><td><span class="tag new">NEW</span></td><td><code>apps/api/ai-bench</code></td><td>Drafts 12 sample requirements with each candidate model, times them, scores the rubric, writes the report and your ratings sheet</td></tr>
+    <tr><td>AI setting</td><td><span class="tag new">NEW</span></td><td><code>apps/api/src/ops</code></td><td>Off / On, quiet hours, the picked model; admin-and-installed only, audited</td></tr>
+    <tr><td>Draft jobs</td><td><span class="tag new">NEW</span></td><td><code>apps/api/src/ai</code></td><td>One draft at a time, inside quiet hours unless asked now; a failed job waits an hour</td></tr>
+    <tr><td>Draft store</td><td><span class="tag new">NEW</span></td><td><code>apps/api/db/pg</code> (migration 0006)</td><td>One row per draft: requirement, state, text, model, prompt version, who decided</td></tr>
+    <tr><td>Review api</td><td><span class="tag new">NEW</span></td><td><code>apps/api/src/ssp-data/ai-drafts</code></td><td>List, accept (writes the statement with an audit event), discard, "Draft this one", "Draft the missing statements"</td></tr>
+    <tr><td>Review tab and settings page</td><td><span class="tag new">NEW</span></td><td><code>apps/web/src/pages/ssp</code>, <code>…/settings</code>, <code>…/assessment</code></td><td>The SSP tab "AI drafts", Settings › AI with the preview, and the "AI draft waiting" line on a requirement's detail; the existing look, unchanged</td></tr>
+    <tr><td>Docs</td><td><span class="tag changed">CHANGED</span></td><td><code>USER-GUIDE.md</code>, <code>docs/install-guide.md</code>, <code>SECURITY.md</code></td><td>Plain words for the shop, the Ollama steps, the model as an untrusted component in the threat model</td></tr>
+  </table>
+
+  <h2>How they connect</h2>
+  <div class="diagram"><pre class="mermaid">
+flowchart LR
+  S[Settings › AI page] -->|PUT /api/ops/ai| O[AI setting]
+  S -->|GET preview| P[Prompt builder]
+  T[SSP tab AI drafts] -->|list, accept, discard, draft| R[Review api]
+  D[Requirement detail] -->|Draft this one| R
+  R -->|queue a row| Q[Draft store]
+  J[Draft jobs] -->|next queued row| Q
+  J -->|requirement, statuses, names| P
+  P -->|the prompt| C[Ollama client]
+  C -->|HTTP 127.0.0.1:11434| L[(Ollama on this PC)]
+  J -->|drafted text| Q
+  R -->|accepted text + audit| A[(implementation statement, audit_event)]
+  B[Bench harness] -->|12 samples × 5 models| C
+  B -->|report, ratings| N[pod-docs/research/ai-bench.md]
+  </pre></div>
+
+  <h2>Main flow: an admin turns AI on and asks for the missing statements; a reviewer accepts one the next morning</h2>
+  <div class="diagram"><pre class="mermaid">
+sequenceDiagram
+  participant Admin
+  participant Web
+  participant Api
+  participant Jobs as Draft jobs
+  participant Ollama
+  Admin->>Web: Settings › AI: On
+  Web->>Api: PUT /api/ops/ai {on: true}
+  Api->>Api: admin + installed? Ollama answers? audit ops.ai_changed
+  Admin->>Web: SSP › AI drafts: Draft the missing statements
+  Web->>Api: POST /api/ssp/ai-drafts/draft-missing
+  Api->>Api: one queued row per requirement with a Met objective and no statement
+  Note over Jobs: quiet hours begin (or Run now)
+  Jobs->>Api: build the prompt for the next queued row
+  Jobs->>Ollama: POST /api/generate (model, prompt), 10 min limit
+  Ollama-->>Jobs: the draft text
+  Jobs->>Api: row = drafted (text, model, prompt version)
+  Admin->>Web: SSP › AI drafts: read, edit, Accept
+  Web->>Api: POST /api/ssp/ai-drafts/:id/accept {text}
+  Api->>Api: writeTx: statement = text; audit ssp.ai_draft_accepted; row = accepted
+  </pre></div>
+
+  <h2>Sprints</h2>
+  <table>
+    <tr><th>Sprint</th><th>Goal</th><th>Depends on</th></tr>
+    <tr><td><code>ai-bench</code></td><td>The Ollama client and the prompt builder, the bench harness, the report from your PC and from a CI runner, the rubric scores and your ratings, and the model pick recorded as a decision (or the stop, if no model clears the bar)</td><td>—</td></tr>
+    <tr><td><code>ai-drafts</code></td><td>The AI setting and its page, the draft store, the jobs with quiet hours, the review tab and the detail line, accept with its audit event, and the docs</td><td><code>ai-bench</code></td></tr>
+  </table>
+
+  <h2>Data</h2>
+  <p>One new table, <strong><code>ssp_ai_draft</code></strong>, and three <code>ops_settings</code> keys. Objective statuses are never written by anything in this plan; the implementation statement changes only when a person accepts a draft.</p>
+  <div class="diagram"><pre class="mermaid">
+erDiagram
+  ASSESSMENT_REQUIREMENT ||--o{ SSP_AI_DRAFT : "drafts for"
+  SSP_AI_DRAFT {
+    text id PK
+    text assessment_id FK
+    text requirement_id
+    text state "queued | running | drafted | accepted | discarded | failed"
+    text draft_text
+    text model
+    text prompt_version
+    text failure "plain words, no secret"
+    timestamp queued_at
+    timestamp drafted_at
+    timestamp decided_at
+    text decided_by FK
+  }
+  OPS_SETTINGS {
+    text key "ai.on, ai.quiet_hours, ai.model"
+    text value
+  }
+  AUDIT_EVENT {
+    text action "ops.ai_changed | ssp.ai_draft_accepted | ssp.ai_draft_discarded"
+  }
+  SSP_AI_DRAFT ||--o| AUDIT_EVENT : "accept writes"
+  </pre></div>
+</main>
+<script type="module">
+  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs';
+  mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+</script>
+</body>
+</html>

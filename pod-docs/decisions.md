@@ -407,3 +407,16 @@ Consequences: the final plan PR is still the human's to merge ("Wave PRs, hold f
 Context: after an uninstall deletes Rampart's three services, Windows keeps holding their profiles (`C:\Windows\ServiceProfiles\{Rampart,RampartPostgres,RampartCaddy}` and their `ProfileList` keys). Unloading the hives didn't free them on a CI runner (run 47540244049).
 Decision: uninstall tries once, then leaves them and logs each one by name and SID ("Windows still holds NT SERVICE\<name>'s profile (<SID>); it stays, and is Windows' own record of a removed service account"). The install guide and the user guide say so, and `tests/repo/helpers/machine-snapshot.ts` (`WINDOWS_KEEPS_PROFILES`) allows exactly those 6 entries.
 Consequences: an uninstalled PC keeps 3 empty profile folders and 3 registry keys that are Windows' own. To change it: ask for removal at the next reboot instead (a RunOnce step, and one more CI round on `beta-pc`).
+
+## 2026-12-05 — Plan local-ai: the bench, the inputs, the review tab and the merge order (the human)
+Context: the plan interview for `pod-docs/plans/local-ai.md`, on top of "How AI comes to Rampart" above. Ollama isn't installed on the human's PC; the PC has an RTX 5070 laptop GPU, unlike a shop's.
+Decision (the human took every recommendation):
+- The bench runs on the human's PC (they install Ollama themselves) and on a CI Windows runner, whose CPU-only numbers set the bar.
+- Candidates: Qwen3 4B, Gemma 3 4B, Phi-4-mini 3.8B, Llama 3.2 3B, Granite 4 3B, on 12 sample requirements from a made-up shop. Bar: at least 9 of 12 usable-or-needs-edits by the human's rating, the agent's rubric (present tense, every objective addressed, no invented tool or vendor, under 300 words), and under 90 s a draft on the runner. No winner → the plan stops after sprint `ai-bench`.
+- The model is given the requirement and objective text, objective statuses, the current statement, the system name, and the SSP workspace's names (role titles, asset categories, provider names and matrix party). Nothing else, ever.
+- Drafts are reviewed on an SSP tab "AI drafts" (plus a line on the requirement detail); accept writes the statement with `ssp.ai_draft_accepted` naming model and prompt version; discarded drafts go after 30 days.
+- "Draft the missing statements" = every requirement with a Met objective and an empty statement; one job at a time, inside quiet hours (7 pm to 6 am) unless "Run now" or "Draft this one".
+- Ollama runs in the signed-in user's session; Rampart never starts it. The settings page says what is sent and that nothing leaves this computer, with a preview; no signed notice.
+- Two sprints: `ai-bench`, then `ai-drafts`. The human merges beta-install's PR #115 before local-ai code cuts from `main`.
+
+Consequences: a plan that can end after one sprint by design, with a report instead of a feature.
