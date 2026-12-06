@@ -130,4 +130,21 @@ describe('rubric', () => {
     expect(score('[a] the eBrake and 3Dmill tools; [b] [c] done.').no_invented_names.ok).toBe(true);
     expect(score('').no_invented_names).toEqual({ ok: true, detail: '' });
   });
+
+  it('under 300 words', () => {
+    const words = (count: number) => Array.from({ length: count }, (_, i) => `w${i}`).join(' ');
+    expect(score(words(300)).under_300_words).toEqual({ ok: true, detail: '' });
+    expect(score(words(301)).under_300_words).toEqual({ ok: false, detail: '301 words' });
+    expect(score(words(302)).under_300_words.detail).toBe('302 words');
+
+    // Runs of whitespace and newlines count once; leading and trailing whitespace counts nothing.
+    const spaced = `  \n${words(300).split(' ').join('  \n\t ')}\n\n `;
+    expect(score(spaced).under_300_words).toEqual({ ok: true, detail: '' });
+    const spaced301 = `${words(301).split(' ').join('\r\n\r\n')}\n`;
+    expect(score(spaced301).under_300_words).toEqual({ ok: false, detail: '301 words' });
+
+    // Empty and whitespace-only drafts have no words.
+    expect(score('').under_300_words).toEqual({ ok: true, detail: '' });
+    expect(score(' \n\t ').under_300_words).toEqual({ ok: true, detail: '' });
+  });
 });

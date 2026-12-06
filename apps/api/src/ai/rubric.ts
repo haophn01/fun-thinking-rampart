@@ -143,13 +143,27 @@ function presentTense(draft: string): RubricCheck {
   return checkOf(findFutureTenseTerms(draft));
 }
 
+/** The most words a draft may have: the prompt asks for 250, the rubric allows slack. */
+const WORD_LIMIT = 300;
+
+/** The whitespace-split words of `draft`: a run of spaces and newlines is one break. */
+function wordCount(draft: string): number {
+  return draft.split(/\s+/).filter((word) => word !== '').length;
+}
+
+/** At most 300 words; the detail is the count when over. */
+function underWordLimit(draft: string): RubricCheck {
+  const count = wordCount(draft);
+  return count <= WORD_LIMIT ? ok : { ok: false, detail: `${count} words` };
+}
+
 export function scoreDraft(input: ScoreDraftInput): RubricResult {
   const { draft, prompt, objectiveIds } = input;
   const checks = {
     present_tense: presentTense(draft),
     objectives_addressed: objectivesAddressed(draft, objectiveIds),
     no_invented_names: noInventedNames(draft, prompt),
-    under_300_words: ok,
+    under_300_words: underWordLimit(draft),
     no_markup: ok,
   };
   const score = Object.values(checks).filter((check) => check.ok).length;
