@@ -1,11 +1,6 @@
 import { FUTURE_TENSE_TERMS } from '@rampart/rules';
 import { describe, expect, it } from 'vitest';
-import {
-  RUBRIC_ALLOWED_NAMES,
-  bracketLetter,
-  scoreDraft,
-  type ScoreDraftInput,
-} from './rubric';
+import { RUBRIC_ALLOWED_NAMES, bracketLetter, scoreDraft, type ScoreDraftInput } from './rubric';
 
 // A prompt as P1 builds it, cut to what the rubric reads: the shop's own names sit in it, so a
 // draft that repeats them invents nothing.
@@ -123,7 +118,7 @@ describe('rubric', () => {
     // A name from the prompt passes: the shop's own, with punctuation and a possessive around it.
     const shop =
       '[a] Access is granted by the IT Lead at Harborline Machining; ' +
-      "[b] Harborline's processes (see Harborline) are listed, \"Harborline.\" [c] Done.";
+      '[b] Harborline\'s processes (see Harborline) are listed, "Harborline." [c] Done.';
     expect(score(shop).no_invented_names).toEqual({ ok: true, detail: '' });
 
     // Each invented name once, in order of first appearance.
@@ -137,7 +132,8 @@ describe('rubric', () => {
   });
 
   it('under 300 words', () => {
-    const words = (count: number) => Array.from({ length: count }, (_, i) => `w${i}`).join(' ');
+    const words = (count: number) =>
+      Array.from({ length: count }, (_, i) => `w${String(i)}`).join(' ');
     expect(score(words(300)).under_300_words).toEqual({ ok: true, detail: '' });
     expect(score(words(301)).under_300_words).toEqual({ ok: false, detail: '301 words' });
     expect(score(words(302)).under_300_words.detail).toBe('302 words');
@@ -174,7 +170,8 @@ describe('rubric', () => {
     expect(markup(mixed).detail).toBe('# Heading Heading Heading Head…, **, <b, </, `, <i');
 
     // Plain text that looks close passes.
-    const plain = '[a] a < b and a <3 and 3.1.1[a] hold; [b] and [c] are covered.\n- a dash list word';
+    const plain =
+      '[a] a < b and a <3 and 3.1.1[a] hold; [b] and [c] are covered.\n- a dash list word';
     expect(markup(plain)).toEqual({ ok: true, detail: '' });
     expect(markup('[a] Users are listed. #1 priority, a hash mid-line # too.')).toEqual({
       ok: true,

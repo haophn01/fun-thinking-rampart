@@ -75,7 +75,7 @@ const ALLOWED = new Set(RUBRIC_ALLOWED_NAMES);
 /** A bracketed objective letter standing alone (`[a]`): a marker, not a word of the sentence. */
 const MARKER = /^\[[a-z]\]$/;
 /** What wraps a word: opening punctuation before it, closing punctuation after it. */
-const LEADING_PUNCTUATION = /^[("'\[{“‘]+/;
+const LEADING_PUNCTUATION = /^[("'[{“‘]+/;
 const TRAILING_PUNCTUATION = /[)"'\]},;:.!?”’]+$/;
 /** A possessive on a name (`Harborline's`). */
 const POSSESSIVE = /['’]s$/;
@@ -159,7 +159,7 @@ function wordCount(draft: string): number {
 /** At most 300 words; the detail is the count when over. */
 function underWordLimit(draft: string): RubricCheck {
   const count = wordCount(draft);
-  return count <= WORD_LIMIT ? ok : { ok: false, detail: `${count} words` };
+  return count <= WORD_LIMIT ? ok : { ok: false, detail: `${String(count)} words` };
 }
 
 /**
