@@ -183,9 +183,6 @@ function slotKeys(lock: BackupLock): SlotKey[] {
   ];
 }
 
-/** Nothing to read. */
-async function* emptyStream(): AsyncIterable<Buffer> {}
-
 /** `source` as it reads, stopping when the job is aborted. */
 async function* watched(job: EngineJob, source: AsyncIterable<unknown>): AsyncIterable<Buffer> {
   for await (const part of source) {
@@ -263,7 +260,7 @@ export async function runBackup(job: EngineJob, reason: BackupKind): Promise<Eng
         );
         async function* database(): AsyncIterable<Buffer> {
           let first = true;
-          for await (const part of watched(job, dump.child.stdout ?? emptyStream())) {
+          for await (const part of watched(job, dump.stdout)) {
             if (first) {
               first = false;
               await job.phase('writing');
@@ -309,7 +306,8 @@ export async function runBackup(job: EngineJob, reason: BackupKind): Promise<Eng
           });
           return { createdAt, name, partial, backupId, bytes, tables, files };
         } finally {
-          // A dump still running (the write failed part way) is stopped.
+          // A dump still running (the write failed part way) is stopped, and what it wrote dropped.
+          dump.stdout.destroy();
           if (dump.child.exitCode === null) dump.child.kill();
           await dump.exited;
         }

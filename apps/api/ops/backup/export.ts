@@ -386,8 +386,6 @@ function atSnapshot(db: AppDb, snapshot: string): AppDb {
   return view;
 }
 
-async function* noBytes(): AsyncIterable<Buffer> {}
-
 /**
  * The export itself: refuses with an `EngineError`, or answers once the backup and its unlock
  * file are both in `<folder>`. Whatever it wrote is removed on the way out of a failure.
@@ -468,7 +466,7 @@ export async function exportBackup(request: ExportRequest, job: ExportJob): Prom
         );
         async function* database(): AsyncIterable<Buffer> {
           let first = true;
-          for await (const part of dump.child.stdout ?? noBytes()) {
+          for await (const part of dump.stdout) {
             if (first) {
               first = false;
               job.phase('writing');
@@ -511,6 +509,8 @@ export async function exportBackup(request: ExportRequest, job: ExportJob): Prom
           });
           return { createdAt, name, partial, backupId, bytes, tables, files, chain };
         } finally {
+          // A dump still running (the write failed part way) is stopped, and what it wrote dropped.
+          dump.stdout.destroy();
           if (dump.child.exitCode === null) dump.child.kill();
           await dump.exited;
         }

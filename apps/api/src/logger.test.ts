@@ -139,7 +139,7 @@ describe('redaction paths', () => {
     const { log, lines } = captured();
     // Short or many, so never remembered by value: the key decides.
     const words = ['abacus', 'cabin', 'dwelling', 'echo', 'fable', 'gadget'];
-    const unlock = { method: 'password', password: 'G1UN-L0CK-PASS-W0RD' };
+    const unlock = { method: 'password', password: 'G1UN-L0CK-PASS-W0RD' }; // gitleaks:allow (made up for the test)
     const backupPassword = 'G1BK-PASS-W0RD-0123'; // gitleaks:allow (made up for the test)
     const sheet = { words: ['hamper', 'idle'], confirm: [2, 5] };
     // The yearly check sends one word.

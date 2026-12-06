@@ -124,6 +124,8 @@ export async function testNewest(job: EngineJob): Promise<EngineResult<'test'>> 
           );
           // A pipe it stops reading reports through its exit code, not as a crash here.
           restore.child.stdin?.on('error', () => undefined);
+          // Nothing it prints is needed: dropped as it comes, so it never waits on a full pipe.
+          restore.stdout.resume();
         }
         if (event.type === 'data' && event.kind === 'database' && restore !== null) {
           await feed(restore, event.bytes);
