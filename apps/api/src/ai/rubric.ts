@@ -36,9 +36,18 @@ export const RUBRIC_ALLOWED_NAMES: ReadonlySet<string> = new Set(['I']);
 
 const ok: RubricCheck = { ok: true, detail: '' };
 
-/** The bracketed letter of an objective id: `[a]` from `3.1.1[a]`. */
+/** The bracketed letter of an objective id: `[a]` from `3.1.1[a]`. An id without one throws. */
 export function bracketLetter(objectiveId: string): string {
-  return objectiveId;
+  const letter = /\[[a-z]\]$/.exec(objectiveId)?.[0];
+  if (letter === undefined) {
+    throw new Error(`objective id ${JSON.stringify(objectiveId)} has no bracketed letter`);
+  }
+  return letter;
+}
+
+/** Every objective's bracketed letter is somewhere in the draft, whatever the objective's status. */
+function objectivesAddressed(draft: string, objectiveIds: readonly string[]): RubricCheck {
+  return checkOf(objectiveIds.map(bracketLetter).filter((letter) => !draft.includes(letter)));
 }
 
 /** `ok` when `found` is empty; otherwise the found items, comma-joined. */
@@ -52,10 +61,10 @@ function presentTense(draft: string): RubricCheck {
 }
 
 export function scoreDraft(input: ScoreDraftInput): RubricResult {
-  const { draft } = input;
+  const { draft, objectiveIds } = input;
   const checks = {
     present_tense: presentTense(draft),
-    objectives_addressed: ok,
+    objectives_addressed: objectivesAddressed(draft, objectiveIds),
     no_invented_names: ok,
     under_300_words: ok,
     no_markup: ok,

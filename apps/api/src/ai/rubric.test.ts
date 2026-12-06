@@ -1,6 +1,6 @@
 import { FUTURE_TENSE_TERMS } from '@rampart/rules';
 import { describe, expect, it } from 'vitest';
-import { scoreDraft, type ScoreDraftInput } from './rubric';
+import { bracketLetter, scoreDraft, type ScoreDraftInput } from './rubric';
 
 // A prompt as P1 builds it, cut to what the rubric reads: the shop's own names sit in it, so a
 // draft that repeats them invents nothing.
@@ -44,5 +44,32 @@ describe('rubric', () => {
     // Two terms: both named, once each, in list order as `findFutureTenseTerms` gives them.
     const two = score('[a] We will roll this out; the date is TBD. [b] Done. [c] Done.');
     expect(two.present_tense).toEqual({ ok: false, detail: 'will, TBD' });
+  });
+
+  it('every objective addressed', () => {
+    expect(bracketLetter('3.1.1[a]')).toBe('[a]');
+    expect(bracketLetter('3.13.11[f]')).toBe('[f]');
+    expect(() => bracketLetter('3.1.1')).toThrow('3.1.1');
+
+    const missing = score('[a] Users are listed. [b] Processes are not identified today.');
+    expect(missing.objectives_addressed).toEqual({ ok: false, detail: '[c]' });
+
+    // Every missing letter is named, in objective order.
+    const twoMissing = score('[b] Processes are not identified today.').objectives_addressed;
+    expect(twoMissing).toEqual({ ok: false, detail: '[a], [c]' });
+
+    // The letter counts wherever it sits, even inside other text.
+    const inside = score('Objective 3.1.1[a] is met; see 3.1.1[b] and 3.1.1[c].');
+    expect(inside.objectives_addressed).toEqual({ ok: true, detail: '' });
+
+    // Status doesn't matter: [c] is Not Assessed in the prompt and still has to be addressed;
+    // the check reads only the ids it is given.
+    expect(score('[a] Yes. [b] No.', { objectiveIds: ['3.1.1[a]', '3.1.1[b]'] }).pass).toBe(true);
+    const all = score(PRESENT_TENSE_DRAFT).objectives_addressed;
+    expect(all).toEqual({ ok: true, detail: '' });
+
+    // No objectives: nothing to miss. An uppercase letter in the draft is a different letter.
+    expect(score('Nothing.', { objectiveIds: [] }).objectives_addressed.ok).toBe(true);
+    expect(score('[A] [B] [C]').objectives_addressed.detail).toBe('[a], [b], [c]');
   });
 });
