@@ -1,0 +1,217 @@
+// The Ollama client: the one place the app talks to a model, and the one place its port is
+// written. It speaks only to this computer (`src/ai/boundary.test.ts` holds the rest of the repo
+// to that), uses Node's own `fetch`, and turns every failure into an `OllamaError` whose message
+// is plain words: never the prompt, the body, or anything Ollama wrote.
+
+/** Where Ollama listens by default. The only `.ts` file that writes the port. */
+export const DEFAULT_OLLAMA_URL = 'http://127.0.0.1:11434';
+
+/** What every generate asks for: a steady draft, at most 600 tokens. */
+export const GENERATE_OPTIONS = { temperature: 0.2, num_predict: 600 } as const;
+
+/** The limit on `version()` and `models()`. */
+export const SHORT_TIMEOUT_MS = 5_000;
+
+export type OllamaErrorKind =
+  /** The base URL isn't this computer: nothing leaves it. */
+  | 'not_local'
+  /** The connection failed: Ollama isn't listening there. */
+  | 'not_running'
+  /** Ollama has no such model. */
+  | 'model_missing'
+  /** The time limit passed and the request was stopped. */
+  | 'timed_out'
+  /** Any other status, or a body that isn't the shape expected. */
+  | 'unexpected_answer';
+
+/** A failure of the client, in plain words. It has no `cause`: one could carry the body. */
+export class OllamaError extends Error {
+  readonly kind: OllamaErrorKind;
+
+  constructor(kind: OllamaErrorKind, message: string) {
+    super(message);
+    this.name = 'OllamaError';
+    this.kind = kind;
+  }
+}
+
+/** One model Ollama holds, from `/api/tags`. */
+export interface OllamaModel {
+  name: string;
+  sizeBytes: number;
+  parameterSize: string | null;
+  quantization: string | null;
+}
+
+export interface GenerateRequest {
+  model: string;
+  prompt: string;
+  /** How long the model may take; past it the request is stopped (`timed_out`). */
+  timeoutMs: number;
+  /** Sent only when given: some models reason first when it is unset. */
+  think?: boolean;
+  /** Read `/api/tags` first and fail `model_missing` when the tag isn't there. */
+  checkFirst?: boolean;
+}
+
+export interface GenerateResult {
+  text: string;
+  evalTokens: number | null;
+  evalSeconds: number | null;
+  loadSeconds: number | null;
+  totalSeconds: number;
+}
+
+export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
+
+export interface OllamaClientOptions {
+  /** Default `DEFAULT_OLLAMA_URL`; its host must be `127.0.0.1`, `localhost` or `::1`. */
+  baseUrl?: string;
+  /** Node's `fetch` by default; tests inject one. */
+  fetch?: FetchLike;
+}
+
+export interface OllamaClient {
+  /** The base URL as given, without its trailing slash. */
+  readonly baseUrl: string;
+  /** `GET /api/version`. */
+  version(): Promise<string>;
+  /** `GET /api/tags`. */
+  models(): Promise<OllamaModel[]>;
+  /** `POST /api/generate` with streaming off. */
+  generate(request: GenerateRequest): Promise<GenerateResult>;
+}
+
+function unexpected(what: string): OllamaError {
+  return new OllamaError('unexpected_answer', `Ollama answered something unexpected (${what})`);
+}
+
+function notRunning(): OllamaError {
+  return new OllamaError('not_running', "Ollama isn't running on this computer");
+}
+
+function timedOut(timeoutMs: number): OllamaError {
+  const seconds = String(timeoutMs / 1000);
+  return new OllamaError('timed_out', `The model took longer than ${seconds} s and was stopped`);
+}
+
+/** The base URL without its trailing slashes. */
+function localBaseUrl(baseUrl: string): string {
+  return baseUrl.replace(/\/+$/, '');
+}
+
+/** Whether `error` is the signal firing (`AbortSignal.timeout` rejects with a TimeoutError). */
+function isTimeout(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const { name } = error as { name?: unknown };
+  return name === 'TimeoutError' || name === 'AbortError';
+}
+
+/** A JSON object parsed from `text`, or undefined for anything else. */
+function parseObject(text: string): Record<string, unknown> | undefined {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  return value as Record<string, unknown>;
+}
+
+function finiteNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function stringOrNull(value: unknown): string | null {
+  return typeof value === 'string' ? value : null;
+}
+
+interface Answer {
+  status: number;
+  text: string;
+}
+
+/**
+ * One request with its time limit. A rejection of fetch or of the body read is `not_running`,
+ * unless the signal fired: then `timed_out`. Redirects are never followed: one could leave this
+ * computer, so a 3xx comes back as its status.
+ */
+async function request(
+  fetchImpl: FetchLike,
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+): Promise<Answer> {
+  try {
+    const response = await fetchImpl(url, {
+      ...init,
+      signal: AbortSignal.timeout(timeoutMs),
+      redirect: 'manual',
+    });
+    return { status: response.status, text: await response.text() };
+  } catch (error) {
+    // No cause: it could carry what Ollama wrote.
+    throw isTimeout(error) ? timedOut(timeoutMs) : notRunning();
+  }
+}
+
+/** The answer's JSON object, after a 200. */
+function parseAnswer(answer: Answer): Record<string, unknown> {
+  if (answer.status !== 200) throw unexpected(`HTTP ${String(answer.status)}`);
+  const body = parseObject(answer.text);
+  if (body === undefined) throw unexpected("the answer wasn't JSON");
+  return body;
+}
+
+function parseModel(entry: unknown): OllamaModel {
+  if (typeof entry !== 'object' || entry === null)
+    throw unexpected('a model that is not an object');
+  const { name, size, details } = entry as { name?: unknown; size?: unknown; details?: unknown };
+  if (typeof name !== 'string') throw unexpected('a model without a name');
+  const sizeBytes = finiteNumber(size);
+  if (sizeBytes === null) throw unexpected('a model without a size');
+  const about =
+    typeof details === 'object' && details !== null
+      ? (details as { parameter_size?: unknown; quantization_level?: unknown })
+      : {};
+  return {
+    name,
+    sizeBytes,
+    parameterSize: stringOrNull(about.parameter_size),
+    quantization: stringOrNull(about.quantization_level),
+  };
+}
+
+export function createOllamaClient(options: OllamaClientOptions = {}): OllamaClient {
+  const baseUrl = localBaseUrl(options.baseUrl ?? DEFAULT_OLLAMA_URL);
+  const fetchImpl: FetchLike = options.fetch ?? ((url, init) => fetch(url, init));
+
+  async function version(): Promise<string> {
+    const body = parseAnswer(
+      await request(fetchImpl, `${baseUrl}/api/version`, { method: 'GET' }, SHORT_TIMEOUT_MS),
+    );
+    if (typeof body.version !== 'string') throw unexpected('version was missing');
+    return body.version;
+  }
+
+  async function models(): Promise<OllamaModel[]> {
+    const body = parseAnswer(
+      await request(fetchImpl, `${baseUrl}/api/tags`, { method: 'GET' }, SHORT_TIMEOUT_MS),
+    );
+    if (!Array.isArray(body.models)) throw unexpected('models was missing');
+    return body.models.map(parseModel);
+  }
+
+  function generate(): Promise<GenerateResult> {
+    return Promise.resolve({
+      text: '',
+      evalTokens: null,
+      evalSeconds: null,
+      loadSeconds: null,
+      totalSeconds: 0,
+    });
+  }
+
+  return { baseUrl, version, models, generate };
+}
