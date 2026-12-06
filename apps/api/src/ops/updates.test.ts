@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { asc } from 'drizzle-orm';
 import type { LightMyRequestResponse } from 'fastify';
@@ -23,6 +22,9 @@ import {
   type HarnessOptions,
 } from '../testing/harness';
 import { readOpsSetting } from './settings';
+import { suiteTempDir } from '../testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 const CHECK = '/api/ops/updates/check';
 const DISMISS = '/api/ops/updates/dismiss';
@@ -33,7 +35,7 @@ const harnesses: Harness[] = [];
 let root = '';
 
 beforeAll(() => {
-  root = mkdtempSync(join(tmpdir(), 'rampart-updates-'));
+  root = tempDir('updates');
 });
 
 afterAll(() => {

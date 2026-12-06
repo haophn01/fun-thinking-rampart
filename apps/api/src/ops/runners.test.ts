@@ -1,6 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { EngineProgress } from '../contract';
@@ -15,6 +14,9 @@ import {
   type EngineRunnerOptions,
   type SpawnFn,
 } from './runners';
+import { suiteTempDir } from '../testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 // The engine runs as a real child process here: a stand-in `backup.js` that does what a file in
 // its data folder says, and writes down what it was given (its argv, env and stdin).
@@ -92,7 +94,7 @@ let script = '';
 let count = 0;
 
 beforeAll(() => {
-  root = mkdtempSync(join(tmpdir(), 'rampart-runners-'));
+  root = tempDir('runners');
   script = join(root, 'backup.mjs');
   writeFileSync(script, STAND_IN);
 });

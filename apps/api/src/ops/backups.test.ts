@@ -4,7 +4,6 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   rmSync,
   writeFileSync,
@@ -49,6 +48,9 @@ import {
   relockThenBackUp,
 } from './backups';
 import { writeOpsSetting } from './settings';
+import { suiteTempDir } from '../testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 const PLACE = '/api/ops/backups/place';
 const BACKUPS = '/api/ops/backups';
@@ -64,9 +66,9 @@ const isWindows = process.platform === 'win32';
 const made: string[] = [];
 const harnesses: Harness[] = [];
 
-/** A new empty folder under `base`, removed after the run. */
-function tempFolder(base = tmpdir(), prefix = 'rampart-a3-'): string {
-  const folder = mkdtempSync(join(base, prefix));
+/** A new empty folder under `base` (the temp folder unless given), removed after the run. */
+function tempFolder(base?: string, label = 'a3'): string {
+  const folder = tempDir(label, base);
   made.push(folder);
   return folder;
 }
@@ -316,7 +318,7 @@ describe('where backups go is checked before it is saved', () => {
   it.runIf(isWindows)('refuses each reason on its path, saving nothing', async () => {
     const dataDir = installedFolder();
     const { h, admin } = await world(dataDir);
-    const other = OTHER_DRIVE === null ? null : tempFolder(OTHER_DRIVE, '.rampart-a3-place-');
+    const other = OTHER_DRIVE === null ? null : tempFolder(OTHER_DRIVE, 'a3-place');
     const cases: [string, string][] = [
       ['Backups', 'invalid'],
       [`D:\\${'a'.repeat(250)}`, 'too_long'],
@@ -357,7 +359,7 @@ describe('where backups go is checked before it is saved', () => {
     async () => {
       const dataDir = installedFolder();
       const { h, admin } = await world(dataDir);
-      const other = tempFolder(OTHER_DRIVE ?? '', '.rampart-a3-place-');
+      const other = tempFolder(OTHER_DRIVE ?? '', 'a3-place');
       const place = join(other, 'Rampart backups');
 
       const saved = await admin.put(PLACE, { kind: 'usb', path: `${place}\\` });

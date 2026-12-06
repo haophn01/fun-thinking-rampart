@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { getFips } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -11,6 +11,9 @@ import { loadConfig } from '../config';
 import { describePg, pgTestUrl } from '../testing/pg/env';
 import { createScratchDatabase, type ScratchDatabase } from '../testing/pg/scratch';
 import { assertSafeStartup, STARTUP_RULE_IDS, StartupCheckError } from './startup';
+import { suiteTempDir } from '../testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 const apiRoot = resolve(import.meta.dirname, '..', '..');
 
@@ -657,7 +660,7 @@ describe('DATABASE_URL is required', () => {
     ]);
 
     // The real server: it exits 1 naming the rule, before it opens or creates anything.
-    const dir = mkdtempSync(join(tmpdir(), 'rampart-startup-url-'));
+    const dir = tempDir('startup-url');
     try {
       const databasePath = join(dir, 'never.sqlite');
       const result = spawnSync(process.execPath, ['--import', 'tsx', 'src/server.ts'], {
@@ -798,7 +801,7 @@ describe('server refuses an unsafe hosted config before opening the database', (
     prepare?: (dir: string) => void,
     preload?: string,
   ) {
-    const dir = mkdtempSync(join(tmpdir(), 'rampart-startup-'));
+    const dir = tempDir('startup');
     dirs.push(dir);
     prepare?.(dir);
     const databasePath = join(dir, 'never.sqlite');
@@ -948,7 +951,7 @@ describe('server refuses a bad key before opening the database', () => {
   });
 
   it('a corrupt key file exits 1 naming the file, leaves it alone and creates no database', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'rampart-startup-key-'));
+    const dir = tempDir('startup-key');
     dirs.push(dir);
     const keyPath = join(dir, 'rampart-secret.key');
     const corrupt = `${'ab12'.repeat(15)}xyz
@@ -1031,7 +1034,7 @@ describe('server checks its bucket at startup', () => {
    * starts is killed after a minute.
    */
   async function runServer(env: Record<string, string>, prepare?: (dir: string) => void) {
-    const dir = mkdtempSync(join(tmpdir(), 'rampart-startup-s3-'));
+    const dir = tempDir('startup-s3');
     dirs.push(dir);
     prepare?.(dir);
     const child = spawn(process.execPath, ['--import', 'tsx', 'src/server.ts'], {
@@ -1179,7 +1182,7 @@ describePg('local mode still migrates at start', () => {
     // An empty database: the local start migrates it and chains it, as before installed mode.
     const database = await createScratchDatabase(pgTestUrl() ?? '', 'localstart');
     databases.push(database);
-    const dir = mkdtempSync(join(tmpdir(), 'rampart-startup-local-'));
+    const dir = tempDir('startup-local');
     dirs.push(dir);
     const env: Record<string, string> = {
       PATH: process.env.PATH ?? '',

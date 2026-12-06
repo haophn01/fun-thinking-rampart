@@ -1,18 +1,12 @@
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openDb, runMigrations, type DbHandle } from './client';
+import { suiteTempDir } from '../src/testing/temp-dir';
+
+const newTempDir = suiteTempDir();
 
 const MIGRATIONS = fileURLToPath(new URL('./migrations', import.meta.url));
 const ASSESSMENT_TABLES = [
@@ -89,7 +83,7 @@ function track(handle: DbHandle): DbHandle {
 }
 
 function tempDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'rampart-db-'));
+  const dir = newTempDir('db');
   tempDirs.push(dir);
   return dir;
 }

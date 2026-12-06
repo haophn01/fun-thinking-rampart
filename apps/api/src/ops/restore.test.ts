@@ -1,13 +1,5 @@
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { networkInterfaces, tmpdir } from 'node:os';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { networkInterfaces } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { asc } from 'drizzle-orm';
@@ -37,6 +29,9 @@ import {
 import { listDrives } from './places-probe';
 import { restorePlaceProblem } from './restore';
 import { writeOpsSetting } from './settings';
+import { suiteTempDir } from '../testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 // This PC's drive list runs a PowerShell script: a test that needs drives says which, here. The
 // rest get the real list, which is empty off Windows (the harness's PC).
@@ -129,7 +124,7 @@ const harnesses: Harness[] = [];
 let root = '';
 
 beforeAll(() => {
-  root = mkdtempSync(join(tmpdir(), 'rampart-restore-'));
+  root = tempDir('restore');
 });
 
 afterAll(() => {

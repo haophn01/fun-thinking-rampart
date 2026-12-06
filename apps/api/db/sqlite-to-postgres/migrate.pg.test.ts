@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { asc } from 'drizzle-orm';
@@ -31,6 +30,9 @@ import {
   type FixtureOptions,
   type SqliteFixture,
 } from './testing/fixture';
+import { suiteTempDir } from '../../src/testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 // The tool against a real Postgres (TEST_DATABASE_URL), each run into a scratch database of its
 // own, with a memory bucket (the store is a seam from code; cli.pg.test.ts runs it on RustFS).
@@ -75,7 +77,7 @@ afterEach(async () => {
 });
 
 function scratchDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'rampart-migrate-test-'));
+  const dir = tempDir('migrate-test');
   dirs.push(dir);
   return dir;
 }

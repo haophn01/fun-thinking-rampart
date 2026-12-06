@@ -4,7 +4,6 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
   rmSync,
@@ -34,6 +33,9 @@ import {
   writeLockFile,
 } from './index';
 import { sampleBytes } from './testing/make-sample';
+import { suiteTempDir } from '../../src/testing/temp-dir';
+
+const newTempDir = suiteTempDir();
 
 // The engine as the app's runner and Setup's update step run it: `node backup.js <command>
 // --data-dir <dir> [--parent-pid <pid>] [args]`, the secret only on stdin. Every run must end
@@ -58,7 +60,7 @@ afterEach(() => {
 });
 
 function tempDir(label: string): string {
-  const dir = mkdtempSync(join(tmpdir(), `rampart-e2-cli-${label}-`));
+  const dir = newTempDir(`e2-cli-${label}`);
   temps.push(dir);
   return dir;
 }

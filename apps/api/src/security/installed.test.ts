@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -8,6 +7,9 @@ import { SESSION_COOKIE } from '../contract';
 import { ADMIN, createHarness, type Harness, type HarnessOptions } from '../testing/harness';
 import { API_CSP, HOSTED_WEB_CSP, WEB_CSP } from './headers';
 import { servesOverHttps } from './mode';
+import { suiteTempDir } from '../testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 // Installed mode: the app on 127.0.0.1 behind the bundled Caddy, which terminates HTTPS for the
 // shop's network. So it serves as hosted mode does behind its proxy (the __Host- cookie, HSTS,
@@ -21,9 +23,9 @@ let dataDir = '';
 let webDist = '';
 
 beforeAll(() => {
-  dataDir = mkdtempSync(join(tmpdir(), 'rampart-installed-'));
+  dataDir = tempDir('installed');
   // SERVE_WEB serves a built web app, so the test gets one with just an index.html.
-  webDist = mkdtempSync(join(tmpdir(), 'rampart-installed-web-'));
+  webDist = tempDir('installed-web');
   writeFileSync(join(webDist, 'index.html'), '<!doctype html><title>Rampart</title>');
 });
 

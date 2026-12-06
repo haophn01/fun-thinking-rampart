@@ -10,20 +10,15 @@
 // Setup.exe; with RAMPART_TRUST_DOWNLOADS set anywhere else the file fails before anything runs.
 import { spawnSync } from 'node:child_process';
 import { X509Certificate } from 'node:crypto';
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { request } from 'node:https';
 import { isIPv4 } from 'node:net';
 import { join, win32 } from 'node:path';
 import { checkServerIdentity, type PeerCertificate } from 'node:tls';
 import { describe, expect, it } from 'vitest';
+import { suiteTempDir } from './helpers/temp-dir.ts';
+
+const tempDir = suiteTempDir();
 
 const root = join(import.meta.dirname, '..', '..');
 const REFUSAL = 'refusing to run the installed trust checks outside CI';
@@ -322,7 +317,7 @@ describe('the trust downloads on an installed Rampart', () => {
       expect(bySystemStore()).toMatch(/^refused /);
 
       // A copy of the download with the internet zone's mark, as an emailed file has.
-      const work = mkdtempSync(join(tmpdir(), 'rampart-trust-run-'));
+      const work = tempDir('trust-run');
       const cmd = join(work, saved.windows.file);
       copyFileSync(join(downloads, saved.windows.file), cmd);
       writeFileSync(

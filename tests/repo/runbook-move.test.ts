@@ -1,10 +1,13 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { PLACEHOLDERS, RUNBOOK, powershellBlocks, type Block } from './helpers/runbook-blocks.ts';
+import { suiteTempDir } from './helpers/temp-dir.ts';
+
+const tempDir = suiteTempDir();
 
 // docs/runbook-move-to-installer.md is what the human types to move their Docker install onto
 // Rampart installed by Setup, on the same computer: a cold copy, Setup.exe, `backup.js export`,
@@ -301,7 +304,7 @@ describe('the move runbook', () => {
   const shell = powershell();
 
   it.runIf(shell !== null)('every block parses in PowerShell', { timeout: 120_000 }, () => {
-    const dir = mkdtempSync(join(tmpdir(), 'rampart-move-parse-'));
+    const dir = tempDir('move-parse');
     try {
       const file = join(dir, 'blocks.json');
       writeFileSync(file, JSON.stringify(powershellBlocks(read(RUNBOOK))), 'utf8');

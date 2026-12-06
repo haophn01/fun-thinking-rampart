@@ -1,5 +1,4 @@
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { inspect } from 'node:util';
 import { getTableName, is } from 'drizzle-orm';
@@ -10,6 +9,9 @@ import { pgTestUrl, describePg } from '../../src/testing/pg/env';
 import { createScratchDatabase, type ScratchDatabase } from '../../src/testing/pg/scratch';
 import * as sqliteSchema from '../schema';
 import { MIGRATION_LOCK_KEY, runPgMigrations } from './migrate';
+import { suiteTempDir } from '../../src/testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 const MIGRATIONS = resolve(import.meta.dirname, 'migrations');
 
@@ -72,7 +74,7 @@ interface Journal {
 
 /** A migrations folder: the real baseline, then a second migration that fails part way. */
 function folderWithFailingSecond(): string {
-  const folder = join(mkdtempSync(join(tmpdir(), 'rampart-pg-migrate-')), 'migrations');
+  const folder = join(tempDir('pg-migrate'), 'migrations');
   dirs.push(resolve(folder, '..'));
   mkdirSync(join(folder, 'meta'), { recursive: true });
   const journal = JSON.parse(
@@ -94,7 +96,7 @@ function folderWithFailingSecond(): string {
 
 /** A migrations folder holding the real migrations up to and including `lastTag`. */
 function folderUpTo(lastTag: string): string {
-  const folder = join(mkdtempSync(join(tmpdir(), 'rampart-pg-migrate-')), 'migrations');
+  const folder = join(tempDir('pg-migrate'), 'migrations');
   dirs.push(resolve(folder, '..'));
   mkdirSync(join(folder, 'meta'), { recursive: true });
   const journal = JSON.parse(

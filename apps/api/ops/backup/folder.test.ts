@@ -1,7 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -9,7 +8,6 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { listBackups, relockAll } from './folder';
@@ -27,6 +25,9 @@ import {
   type BackupLock,
   type SlotKey,
 } from './index';
+import { suiteTempDir } from '../../src/testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 const PASSWORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'; // gitleaks:allow (a made-up test value)
 const OTHER_PASSWORD = 'ZYXWVTSRQPNMKJHGFEDCBA9876543210'; // gitleaks:allow (a made-up test value)
@@ -131,7 +132,7 @@ function snapshot(folder: string): Map<string, string> {
 }
 
 beforeAll(async () => {
-  root = mkdtempSync(join(tmpdir(), 'rampart-folder-'));
+  root = tempDir('folder');
   // The product's cost: re-locking must not run scrypt at all, or 14 files would take minutes.
   lock = await activeLock(INSTALL, PASSWORD, WORDS);
   newLock = await withSheet(lock, NEW_WORDS);

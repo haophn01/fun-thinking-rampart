@@ -1,6 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { asc } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -8,6 +7,9 @@ import { openPgDb } from '../db';
 import { auditEvent } from '../db/tables';
 import { leaseDatabase, type Lease } from '../testing/pg/databases';
 import { verifyAuditChain } from './chain';
+import { suiteTempDir } from '../testing/temp-dir';
+
+const newTempDir = suiteTempDir();
 
 const apiRoot = resolve(import.meta.dirname, '..', '..');
 /** A1's own port, so this never meets the human's app or another slice's server. */
@@ -22,7 +24,7 @@ afterEach(async () => {
 });
 
 function tempDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'rampart-prepare-'));
+  const dir = newTempDir('prepare');
   dirs.push(dir);
   return dir;
 }

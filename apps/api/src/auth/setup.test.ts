@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { networkInterfaces, tmpdir, type NetworkInterfaceInfo } from 'node:os';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { networkInterfaces, type NetworkInterfaceInfo } from 'node:os';
 import { join } from 'node:path';
 import { catalogKey, loadCatalog } from '@rampart/catalog';
 import { asc } from 'drizzle-orm';
@@ -10,6 +10,9 @@ import { assessment, auditEvent, session, user } from '../db/tables';
 import { first } from '../db';
 import { errorEnvelopeSchema, sessionResponseSchema } from '../contract';
 import { ADMIN, START, createHarness, type Harness } from '../testing/harness';
+import { suiteTempDir } from '../testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 // This PC's network interfaces are outside the app: a test that needs an address of its own says
 // which. The rest get the real list.
@@ -36,7 +39,7 @@ afterAll(() => {
 
 /** An installed Rampart's env, with a data folder holding install.json as Setup writes it. */
 function installedEnv(): Record<string, string> {
-  const dir = mkdtempSync(join(tmpdir(), 'rampart-setup-'));
+  const dir = tempDir('setup');
   dataDirs.push(dir);
   mkdirSync(join(dir, 'config'));
   writeFileSync(

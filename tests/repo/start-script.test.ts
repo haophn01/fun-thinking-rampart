@@ -1,6 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import webConfig from '../../apps/web/vite.config.ts';
@@ -16,6 +15,9 @@ import {
   type Runner,
   type StartOptions,
 } from '../../scripts/start.ts';
+import { suiteTempDir } from './helpers/temp-dir.ts';
+
+const tempDir = suiteTempDir();
 
 const root = join(import.meta.dirname, '..', '..');
 const SHIMS = 'C:\\tmp\\rampart-pnpm';
@@ -231,7 +233,7 @@ describe('scripts/start.ts', () => {
   });
 
   it('a nested pnpm call reaches pnpm through the written shim', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'rampart-start-test-'));
+    const dir = tempDir('start-test');
     try {
       const pnpm = pnpmCommand(process.env, process.execPath, existsSync);
       writePnpmShims(dir, pnpm);

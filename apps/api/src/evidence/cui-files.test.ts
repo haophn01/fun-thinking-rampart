@@ -1,7 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import {
@@ -16,6 +14,9 @@ import { auditEvent, evidenceVersion } from '../db/tables';
 import { writeOpsSetting } from '../ops/settings';
 import { createHarness, type Client, type Harness } from '../testing/harness';
 import { samplePdf } from '../uploads/testing/samples';
+import { suiteTempDir } from '../testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 const made: string[] = [];
 const harnesses: Harness[] = [];
@@ -32,7 +33,7 @@ afterAll(() => {
 async function world(installed = true): Promise<{ h: Harness; admin: Client }> {
   const env: Record<string, string> = {};
   if (installed) {
-    const dataDir = mkdtempSync(join(tmpdir(), 'rampart-c1-'));
+    const dataDir = tempDir('c1');
     made.push(dataDir);
     Object.assign(env, { INSTALLED: 'true', RAMPART_DATA_DIR: dataDir });
   }

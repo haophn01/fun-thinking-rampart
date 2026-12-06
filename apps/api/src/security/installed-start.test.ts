@@ -2,14 +2,12 @@ import {
   closeSync,
   linkSync,
   mkdirSync,
-  mkdtempSync,
   openSync,
   readdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FileStore } from '../../storage';
@@ -32,6 +30,9 @@ import {
   type InstalledStartSteps,
   type StartClock,
 } from './installed-start';
+import { suiteTempDir } from '../testing/temp-dir';
+
+const newTempDir = suiteTempDir();
 
 // The installed start's runtime checks, with every probe swapped for a recorder: each step is
 // seen in order, and a failure stops the start before anything later is touched.
@@ -42,7 +43,7 @@ afterEach(() => {
 });
 
 function tempDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'rampart-installed-start-'));
+  const dir = newTempDir('installed-start');
   dirs.push(dir);
   return dir;
 }

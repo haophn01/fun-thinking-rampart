@@ -1,6 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { asc, eq } from 'drizzle-orm';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import {
@@ -13,6 +11,9 @@ import { writeTx } from '../db';
 import { auditEvent, opsSettings } from '../db/tables';
 import { createHarness, type Client, type Harness } from '../testing/harness';
 import { readCuiFiles } from './cui-files';
+import { suiteTempDir } from '../testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 const made: string[] = [];
 const harnesses: Harness[] = [];
@@ -29,7 +30,7 @@ afterAll(() => {
 async function world(installed: boolean) {
   const env: Record<string, string> = {};
   if (installed) {
-    const dataDir = mkdtempSync(join(tmpdir(), 'rampart-c1-'));
+    const dataDir = tempDir('c1');
     made.push(dataDir);
     Object.assign(env, { INSTALLED: 'true', RAMPART_DATA_DIR: dataDir });
   }

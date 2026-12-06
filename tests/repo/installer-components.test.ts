@@ -1,7 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -11,6 +10,9 @@ import {
   type Component,
   type FetchOptions,
 } from '../../installer/fetch.ts';
+import { suiteTempDir } from './helpers/temp-dir.ts';
+
+const tempDir = suiteTempDir();
 
 const root = join(import.meta.dirname, '..', '..');
 const componentsPath = join(root, 'installer', 'components.json');
@@ -119,7 +121,7 @@ let cacheDir: string;
 let lines: string[];
 
 beforeEach(() => {
-  work = mkdtempSync(join(tmpdir(), 'rampart-fetch-'));
+  work = tempDir('fetch');
   cacheDir = join(work, 'cache');
   lines = [];
 });

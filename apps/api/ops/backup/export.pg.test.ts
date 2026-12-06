@@ -3,7 +3,6 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
   renameSync,
@@ -12,7 +11,6 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:net';
-import { tmpdir } from 'node:os';
 import { delimiter, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import postgres from 'postgres';
@@ -36,6 +34,9 @@ import { EXPORT_WORDS, exportAnswerSchema, runExportCli, type ExportSeams } from
 import { BACKUP_FILE_NAME } from './format';
 import { formatBackupPassword, parseSheetWords } from './sheet';
 import { startTool } from './pg-tools';
+import { suiteTempDir } from '../../src/testing/temp-dir';
+
+const newTempDir = suiteTempDir();
 
 // `backup.js export` against a scratch local-mode install: a migrated database on
 // TEST_DATABASE_URL's server, signed in to as a limited role with a password, a folder file
@@ -108,7 +109,7 @@ afterEach(async () => {
 }, 120_000);
 
 function tempDir(label: string): string {
-  const dir = mkdtempSync(join(tmpdir(), `rampart-m1-${label}-`));
+  const dir = newTempDir(`m1-${label}`);
   cleanups.push(() => {
     rmSync(dir, { recursive: true, force: true });
   });

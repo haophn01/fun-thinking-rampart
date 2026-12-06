@@ -1,5 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { checkKeyFileLocked, lockKeyFile } from '../../src/security/key-acl';
@@ -12,6 +11,9 @@ import {
   type BackupLock,
 } from './lock-file';
 import { backupPasswordId, deriveSlotKey } from './index';
+import { suiteTempDir } from '../../src/testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 const PASSWORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'; // gitleaks:allow (a made-up test value)
 const INSTALL_ID = '22222222-2222-4222-8222-222222222222';
@@ -24,7 +26,7 @@ let folder: string;
 let path: string;
 
 beforeEach(() => {
-  folder = mkdtempSync(join(tmpdir(), 'rampart-lock-'));
+  folder = tempDir('lock');
   path = join(folder, 'backup-lock.json');
 });
 

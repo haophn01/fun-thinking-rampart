@@ -1,11 +1,13 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { InjectOptions, LightMyRequestResponse } from 'fastify';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { readInstallInfo } from '../ops/install-file';
 import { createHarness, type Harness, type HarnessOptions } from '../testing/harness';
 import { httpsPageAddress } from './https-only';
+import { suiteTempDir } from '../testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 // Installed mode: pages answer only through Caddy, which terminates HTTPS on this computer and
 // tells the app so with X-Forwarded-Proto from 127.0.0.1. A page asked for any other way gets a
@@ -23,7 +25,7 @@ let dataDir = '';
 let webDist = '';
 
 beforeAll(() => {
-  work = mkdtempSync(join(tmpdir(), 'rampart-https-only-'));
+  work = tempDir('https-only');
   webDist = join(work, 'web');
   mkdirSync(join(webDist, 'assets'), { recursive: true });
   writeFileSync(join(webDist, 'index.html'), PAGE);
@@ -31,7 +33,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
-  dataDir = mkdtempSync(join(work, 'data-'));
+  dataDir = tempDir('https-only-data', work);
 });
 
 afterAll(() => {
