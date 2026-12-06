@@ -1,7 +1,7 @@
 import { createServer as createNetServer, type AddressInfo } from 'node:net';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createOllamaClient, DEFAULT_OLLAMA_URL, OllamaError } from './ollama';
-import { startFakeOllama, type FakeOllama } from './testing/fake-ollama';
+import { startFakeOllama, type CannedAnswer, type FakeOllama } from './testing/fake-ollama';
 
 // The client against a fake Ollama on 127.0.0.1 (no real Ollama anywhere in these tests), with
 // Node's own fetch, so what the wire carries is what is checked.
@@ -243,7 +243,7 @@ describe('the Ollama client', () => {
     expect(slowVersion.message).toBe('The model took longer than 5 s and was stopped');
 
     // Anything that isn't the shape expected, each named in the message's parenthesis.
-    const unexpected: [CannedBody: string | { status: number; body: string }, what: string][] = [
+    const unexpected: [canned: string | CannedAnswer, what: string][] = [
       [`<html>${BODY}</html>`, "the answer wasn't JSON"],
       [JSON.stringify([BODY]), "the answer wasn't JSON"],
       [JSON.stringify({ response: BODY, done: false }), "done wasn't true"],
