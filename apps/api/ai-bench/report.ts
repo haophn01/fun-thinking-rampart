@@ -1,0 +1,411 @@
+/**
+ * The bench's report: `ai-bench.md`, `ai-bench.html` and `ratings.md` from one or more `BenchRun`s,
+ * plus every draft as plain text under `drafts/`. Pure apart from the injected `write`, so a test
+ * sees every path and text without touching a disk.
+ */
+import type { RubricResult } from '../src/ai/rubric';
+import type { BenchRun, DraftedDraft, DraftResult, ModelRun } from './types';
+
+/** A draft is quick enough when it took this many seconds or fewer. */
+export const UNDER_BAR_SECONDS = 90;
+
+const DASH = '—';
+const NOTHING_TO_SAY = 'nothing to say yet';
+const RATING_HEADER = 'Your rating (usable / needs edits / wrong)';
+
+const CHECKS: { key: keyof Pick<RubricResult, CheckKey>; label: string }[] = [
+  { key: 'present_tense', label: 'Present tense' },
+  { key: 'objectives_addressed', label: 'Objectives addressed' },
+  { key: 'no_invented_names', label: 'No invented names' },
+  { key: 'under_300_words', label: 'Under 300 words' },
+  { key: 'no_markup', label: 'No markup' },
+];
+type CheckKey =
+  'present_tense' | 'objectives_addressed' | 'no_invented_names' | 'under_300_words' | 'no_markup';
+
+export interface ModelSummary {
+  /** Drafts the model wrote (skipped and failed samples are not drafts). */
+  drafts: number;
+  /** Drafts whose rubric passed all five checks. */
+  passes: number;
+  skipped: number;
+  failed: number;
+  medianSeconds: number | null;
+  maxSeconds: number | null;
+  /** Every draft took 90 s or less and none failed; null when nothing ran at all. */
+  allUnderBar: boolean | null;
+  medianTokensPerSecond: number | null;
+}
+
+export interface WriteReportInput {
+  runs: BenchRun[];
+  /** Every path written starts with this. */
+  out: string;
+  write: (path: string, text: string) => void | Promise<void>;
+}
+
+/** Escapes `& < > " '` so any text is safe inside HTML text or an attribute. */
+export function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/** The middle value, or the mean of the middle two; null for none. */
+export function median(values: readonly number[]): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  const hi = sorted[mid] as number;
+  return sorted.length % 2 === 1 ? hi : ((sorted[mid - 1] as number) + hi) / 2;
+}
+
+function isDrafted(d: DraftResult): d is DraftedDraft {
+  return d.kind === 'drafted';
+}
+
+export function summarizeModel(model: ModelRun): ModelSummary {
+  const drafted = model.drafts.filter(isDrafted);
+  const failed = model.drafts.filter((d) => d.kind === 'failed').length;
+  const skipped = model.drafts.filter((d) => d.kind === 'skipped').length;
+  const seconds = drafted.map((d) => d.seconds);
+  const rates = drafted.flatMap((d) => (d.tokensPerSecond === null ? [] : [d.tokensPerSecond]));
+  const ran = drafted.length + failed > 0;
+  return {
+    drafts: drafted.length,
+    passes: drafted.filter((d) => d.rubric.pass).length,
+    skipped,
+    failed,
+    medianSeconds: median(seconds),
+    maxSeconds: seconds.length ? Math.max(...seconds) : null,
+    allUnderBar: ran ? failed === 0 && seconds.every((s) => s <= UNDER_BAR_SECONDS) : null,
+    medianTokensPerSecond: median(rates),
+  };
+}
+
+function sameMachine(a: BenchRun, b: BenchRun): boolean {
+  return (
+    a.machine.cpu === b.machine.cpu &&
+    a.machine.threads === b.machine.threads &&
+    a.machine.memoryGb === b.machine.memoryGb &&
+    a.machine.os === b.machine.os &&
+    a.machine.label === b.machine.label &&
+    a.ollamaVersion === b.ollamaVersion &&
+    a.promptVersion === b.promptVersion
+  );
+}
+
+/**
+ * Folds runs of one machine (same computer, label, Ollama and prompt) into one run, so the report
+ * has one section per machine. A later run of a model replaces the earlier one in its place.
+ * Different machines stay apart, in the order given. The inputs are not changed.
+ */
+export function mergeRuns(runs: readonly BenchRun[]): BenchRun[] {
+  const merged: BenchRun[] = [];
+  for (const run of runs) {
+    const into = merged.find((m) => sameMachine(m, run));
+    if (!into) {
+      merged.push({ ...run, models: [...run.models] });
+      continue;
+    }
+    for (const model of run.models) {
+      const at = into.models.findIndex((m) => m.tag === model.tag);
+      if (at === -1) into.models.push(model);
+      else into.models[at] = model;
+    }
+  }
+  return merged;
+}
+
+// ---- formatting ----
+
+function num(value: number | null): string {
+  return value === null ? DASH : value.toFixed(1);
+}
+
+function size(bytes: number | null): string {
+  return bytes === null ? DASH : `${(bytes / 1e9).toFixed(1)} GB`;
+}
+
+function yesNo(value: boolean | null): string {
+  return value === null ? DASH : value ? 'yes' : 'no';
+}
+
+/** One table cell: a pipe or a line break in the text can't split the row. */
+function mdCell(text: string): string {
+  return text.replace(/\r?\n|\r/g, ' ').replace(/\|/g, '\\|');
+}
+
+function checkCell(check: { ok: boolean; detail: string }): string {
+  if (check.ok) return 'pass';
+  return check.detail ? `fail: ${check.detail}` : 'fail';
+}
+
+function machineLine(run: BenchRun): string {
+  const m = run.machine;
+  const label = m.label ?? 'no label';
+  return `${label} · ${m.cpu} · ${String(m.threads)} threads · ${String(m.memoryGb)} GB memory · ${m.os} · Ollama ${run.ollamaVersion} · prompt ${run.promptVersion} · started ${run.startedAt}`;
+}
+
+function runTitle(run: BenchRun, index: number): string {
+  return `Machine ${String(index + 1)}: ${run.machine.label ?? 'no label'}`;
+}
+
+function modelLabel(run: BenchRun, tag: string, several: boolean): string {
+  return several ? `${tag} (${run.machine.label ?? 'no label'})` : tag;
+}
+
+function safeSegment(text: string): string {
+  const cleaned = text.replace(/[^A-Za-z0-9._-]/g, '_');
+  return /^\.*$/.test(cleaned) ? '_' : cleaned;
+}
+
+function joinOut(out: string, relative: string): string {
+  const base = out.length > 1 ? out.replace(/[\\/]+$/, '') : out;
+  return `${base}/${relative}`;
+}
+
+interface Table {
+  headers: string[];
+  rows: string[][];
+}
+
+function mdTable(table: Table): string {
+  const line = (cells: string[]) => `| ${cells.map(mdCell).join(' | ')} |`;
+  const rule = `|${table.headers.map(() => '---').join('|')}|`;
+  return [line(table.headers), rule, ...table.rows.map(line)].join('\n');
+}
+
+function htmlTable(table: Table): string {
+  const head = table.headers.map((h) => `<th>${escapeHtml(h)}</th>`).join('');
+  const body = table.rows
+    .map((r) => `<tr>${r.map((c) => `<td>${escapeHtml(c)}</td>`).join('')}</tr>`)
+    .join('\n');
+  return `<table><tr>${head}</tr>\n${body}</table>`;
+}
+
+const SUMMARY_HEADERS = [
+  'Model',
+  'Size',
+  'Drafts',
+  'Rubric passes',
+  'Failed',
+  'Median s',
+  'Max s',
+  'All under 90 s',
+  'Median tokens/s',
+];
+
+function summaryRow(model: ModelRun): string[] {
+  const s = summarizeModel(model);
+  return [
+    model.tag,
+    size(model.sizeBytes),
+    String(s.drafts),
+    `${String(s.passes)} of ${String(s.drafts)}`,
+    String(s.failed),
+    num(s.medianSeconds),
+    num(s.maxSeconds),
+    yesNo(s.allUnderBar),
+    num(s.medianTokensPerSecond),
+  ];
+}
+
+const DETAIL_HEADERS = [
+  'Model',
+  'Requirement',
+  'Seconds',
+  'Tokens/s',
+  'Score',
+  ...CHECKS.map((c) => c.label),
+];
+
+function detailRow(model: ModelRun, d: DraftResult): string[] {
+  const rest = (n: number) => Array.from({ length: n }, () => DASH);
+  if (d.kind === 'skipped') {
+    return [
+      model.tag,
+      d.requirementId,
+      `skipped: ${NOTHING_TO_SAY}`,
+      ...rest(DETAIL_HEADERS.length - 3),
+    ];
+  }
+  if (d.kind === 'failed') {
+    return [model.tag, d.requirementId, `failed: ${d.message}`, ...rest(DETAIL_HEADERS.length - 3)];
+  }
+  return [
+    model.tag,
+    d.requirementId,
+    num(d.seconds),
+    num(d.tokensPerSecond),
+    String(d.rubric.score),
+    ...CHECKS.map((c) => checkCell(d.rubric[c.key])),
+  ];
+}
+
+const LIMITS = [
+  'The rubric is mechanical: it checks tense, that every objective letter is present, invented names, length and markup. It does not judge whether a draft is true or useful; that is the ratings sheet.',
+  "A name that appears in the shop's own text (its statement, roles, providers) passes the invented-names check, so a model that repeats a name from the shop's own statement is not caught.",
+  'Seconds are wall clock around one request. Medians, maximums and the 90 s bar count drafts only; a skipped sample is not a draft, and a failed one counts against the bar.',
+];
+
+function draftsFolder(runIndex: number, several: boolean, tag: string): string {
+  const root = several ? `drafts/run-${String(runIndex + 1)}` : 'drafts';
+  return `${root}/${safeSegment(tag)}`;
+}
+
+function fenced(text: string): string {
+  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((m) => m.length));
+  const fence = '`'.repeat(Math.max(3, longest + 1));
+  return `${fence}\n${text}\n${fence}`;
+}
+
+function markdownReport(runs: BenchRun[]): string {
+  const out: string[] = ['# Local AI bench report', ''];
+  if (runs.length === 0) return [...out, 'No runs.', ''].join('\n');
+  runs.forEach((run, i) => {
+    out.push(`## ${runTitle(run, i)}`, '', machineLine(run), '');
+    out.push(
+      '### Summary',
+      '',
+      mdTable({ headers: SUMMARY_HEADERS, rows: run.models.map(summaryRow) }),
+      '',
+    );
+    out.push(
+      '### Every sample',
+      '',
+      mdTable({
+        headers: DETAIL_HEADERS,
+        rows: run.models.flatMap((m) => m.drafts.map((d) => detailRow(m, d))),
+      }),
+      '',
+    );
+    const skipped = run.models.flatMap((m) =>
+      m.drafts.filter((d) => d.kind === 'skipped').map((d) => `${m.tag}: ${d.requirementId}`),
+    );
+    if (skipped.length > 0) {
+      out.push(`Skipped (${NOTHING_TO_SAY}): ${skipped.join(', ')}`, '');
+    }
+    out.push('### Drafts', '');
+    for (const m of run.models) {
+      for (const d of m.drafts.filter(isDrafted)) {
+        out.push(`#### ${m.tag}: ${d.requirementId}`, '', fenced(d.text), '');
+      }
+    }
+  });
+  out.push('## Limits', '', ...LIMITS.map((l) => `- ${l}`), '');
+  return out.join('\n');
+}
+
+const PAGE_STYLE = `body{font-family:Segoe UI,Arial,sans-serif;margin:0;background:#f4f5f7;color:#1c2330;line-height:1.45}
+header{background:#1c2b45;color:#fff;padding:24px 32px}
+header h1{margin:0 0 6px;font-size:24px}header p{margin:2px 0;font-size:13px;color:#c9d3e6}
+main{max-width:1100px;margin:0 auto;padding:16px 24px 48px}
+h2{margin-top:36px;border-bottom:2px solid #1c2b45;padding-bottom:4px}
+h3{margin:18px 0 6px}
+table{border-collapse:collapse;background:#fff;width:100%;font-size:14px;margin:8px 0}td,th{border:1px solid #ccd;padding:6px 8px;text-align:left;vertical-align:top}
+pre{background:#fff;border:1px solid #ccd;border-radius:6px;padding:10px;white-space:pre-wrap;font-size:13px}
+.warn{background:#fff4e0;border-left:4px solid #e08a00;padding:10px 14px;border-radius:4px;margin:10px 0;font-size:14px}
+ul{padding-left:20px}li{margin:4px 0;font-size:14px}`;
+
+function htmlReport(runs: BenchRun[]): string {
+  const body: string[] = [];
+  if (runs.length === 0) body.push('<p>No runs.</p>');
+  runs.forEach((run, i) => {
+    body.push(`<h2>${escapeHtml(runTitle(run, i))}</h2>`, `<p>${escapeHtml(machineLine(run))}</p>`);
+    body.push(
+      '<h3>Summary</h3>',
+      htmlTable({ headers: SUMMARY_HEADERS, rows: run.models.map(summaryRow) }),
+    );
+    body.push(
+      '<h3>Every sample</h3>',
+      htmlTable({
+        headers: DETAIL_HEADERS,
+        rows: run.models.flatMap((m) => m.drafts.map((d) => detailRow(m, d))),
+      }),
+    );
+    const skipped = run.models.flatMap((m) =>
+      m.drafts.filter((d) => d.kind === 'skipped').map((d) => `${m.tag}: ${d.requirementId}`),
+    );
+    if (skipped.length > 0) {
+      body.push(`<p>Skipped (${NOTHING_TO_SAY}): ${escapeHtml(skipped.join(', '))}</p>`);
+    }
+    body.push('<h3>Drafts</h3>');
+    for (const m of run.models) {
+      for (const d of m.drafts.filter(isDrafted)) {
+        body.push(
+          `<h4>${escapeHtml(`${m.tag}: ${d.requirementId}`)}</h4>`,
+          `<pre>${escapeHtml(d.text)}</pre>`,
+        );
+      }
+    }
+  });
+  body.push(
+    '<h2>Limits</h2>',
+    `<div class="warn"><ul>${LIMITS.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul></div>`,
+  );
+  return `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Local AI bench report</title>
+<style>
+${PAGE_STYLE}
+</style></head><body>
+<header><h1>Local AI bench report</h1>
+<p>${String(runs.length)} ${runs.length === 1 ? 'machine' : 'machines'}. Drafts are plain text, shown as received.</p></header>
+<main>
+${body.join('\n')}
+</main></body></html>
+`;
+}
+
+function ratingsSheet(runs: BenchRun[]): string {
+  const several = runs.length > 1;
+  const rows: string[][] = [];
+  for (const run of runs) {
+    for (const m of run.models) {
+      const model = modelLabel(run, m.tag, several);
+      for (const d of m.drafts) {
+        if (d.kind === 'drafted') {
+          rows.push([model, d.requirementId, `${String(d.rubric.score)} of 5`, num(d.seconds), '']);
+        } else if (d.kind === 'skipped') {
+          rows.push([model, d.requirementId, 'skipped', DASH, `skipped: ${NOTHING_TO_SAY}`]);
+        } else {
+          rows.push([model, d.requirementId, 'failed', num(d.seconds), `failed: ${d.message}`]);
+        }
+      }
+    }
+  }
+  return [
+    '# Ratings',
+    '',
+    `Fill the last column for each drafted sample: usable, needs edits, or wrong.`,
+    '',
+    mdTable({
+      headers: ['Model', 'Requirement', 'Rubric score', 'Seconds', RATING_HEADER],
+      rows,
+    }),
+    '',
+  ].join('\n');
+}
+
+/**
+ * Writes the report, the ratings sheet and each draft's plain text through `write`, every path
+ * starting with `out`. Runs of one machine are merged first.
+ */
+export async function writeReport({ runs, out, write }: WriteReportInput): Promise<void> {
+  const merged = mergeRuns(runs);
+  const several = merged.length > 1;
+  for (const [i, run] of merged.entries()) {
+    for (const m of run.models) {
+      for (const d of m.drafts.filter(isDrafted)) {
+        const path = `${draftsFolder(i, several, m.tag)}/${safeSegment(d.requirementId)}.txt`;
+        await write(joinOut(out, path), d.text);
+      }
+    }
+  }
+  await write(joinOut(out, 'ai-bench.md'), markdownReport(merged));
+  await write(joinOut(out, 'ai-bench.html'), htmlReport(merged));
+  await write(joinOut(out, 'ratings.md'), ratingsSheet(merged));
+}
