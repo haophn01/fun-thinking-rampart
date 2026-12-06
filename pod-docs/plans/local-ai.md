@@ -1,8 +1,8 @@
 # Plan: Local AI: SSP narrative drafts from a model on the shop's own PC
+<!-- autopilot-run: started=2026-12-06T03:39:06.257Z sprints=1 waves=4 -->
 
 _Generated: 2026-12-05 · Status: active_
 Port base: 3200
-<!-- autopilot-run: started=2026-12-06T03:39:06.257Z sprints=0 waves=0 -->
 
 ## Goal
 Give a shop a first draft of each requirement's SSP implementation statement, written by a small language model running on the same PC through Ollama, so that nothing leaves the computer. Drafts land in a review queue marked "AI draft — not reviewed", and a person accepts, edits or discards each one; no draft becomes a record on its own. The plan starts by measuring whether 3–4B models are good and fast enough on a CPU-only PC, and stops after that sprint if none is.
@@ -123,7 +123,7 @@ erDiagram
 
 | Sprint | Goal | Status | Depends on |
 |--------|------|--------|------------|
-| ai-bench | The Ollama client and the prompt builder, the bench harness, the report from your PC and from a CI runner, the rubric scores and your ratings, and the model pick recorded as a decision (or the stop, if no model clears the bar) | planned | — |
+| ai-bench | The Ollama client and the prompt builder, the bench harness, the report from your PC and from a CI runner, the rubric scores and your ratings, and the model pick recorded as a decision (or the stop, if no model clears the bar) | done | — |
 | ai-drafts | The AI setting and its page, the draft store, the jobs with quiet hours, the review tab and the detail line, accept with its audit event, and the docs | planned | ai-bench |
 
 Status: `planned` / `active` / `done`. `Depends on` is the only dependency between sprints.

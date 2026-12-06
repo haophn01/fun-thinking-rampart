@@ -420,3 +420,8 @@ Decision (the human took every recommendation):
 - Two sprints: `ai-bench`, then `ai-drafts`. The human merges beta-install's PR #115 before local-ai code cuts from `main`.
 
 Consequences: a plan that can end after one sprint by design, with a report instead of a feature.
+
+## 2026-12-06 — The bench bar reads 9 of the 11 drafted samples (agent default — override anytime)
+Context: the 12 sample requirements include one with no Met objective and no statement, which the prompt builder skips as "nothing to say yet" by design, so each model drafts 11, not 12. The plan says "at least 9 of 12 usable-or-needs-edits".
+Decision (default): the bar is **9 of the 11 drafted samples** rated usable or needs-edits by the human, and the skip is a separate required behaviour (the model must not be asked for that one at all). Override: add a 13th requirement to the fixture so 12 are drafted, or read it as 9 of 12 with the skip counted as a pass.
+Consequences: the report shows `passes / drafted`; the orchestrator applies this reading when it writes the pick or the stop.
