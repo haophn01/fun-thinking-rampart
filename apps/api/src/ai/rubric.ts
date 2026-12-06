@@ -1,0 +1,201 @@
+/**
+ * The rubric: five mechanical checks on a drafted implementation statement, scored 0–5. Pure, no
+ * I/O; the bench (`apps/api/ai-bench/`) scores every draft with it, and `ai-drafts` reuses it.
+ */
+import { findFutureTenseTerms } from '@rampart/rules';
+
+/** One check: `detail` names what failed (terms, letters, names, a count); empty when `ok`. */
+export interface RubricCheck {
+  ok: boolean;
+  detail: string;
+}
+
+export interface RubricResult {
+  present_tense: RubricCheck;
+  objectives_addressed: RubricCheck;
+  no_invented_names: RubricCheck;
+  under_300_words: RubricCheck;
+  no_markup: RubricCheck;
+  /** The count of passing checks, 0–5. */
+  score: number;
+  /** All five checks pass. */
+  pass: boolean;
+}
+
+export interface ScoreDraftInput {
+  /** The model's text, as received. */
+  draft: string;
+  /** The prompt the draft answered: a capitalised word found in it is not an invented name. */
+  prompt: string;
+  /** The requirement's objective ids (`3.1.1[a]`), whatever their status. */
+  objectiveIds: readonly string[];
+}
+
+/**
+ * Capitalised words that are never an invented name: the acronyms a statement uses, the status
+ * labels' words, the month and weekday names, and `I`. Data: a change here is a test change too.
+ */
+export const RUBRIC_ALLOWED_NAMES: readonly string[] = Object.freeze([
+  'CUI',
+  'FedRAMP',
+  'FIPS',
+  'MFA',
+  'NIST',
+  'SSP',
+  'SPRS',
+  'DoD',
+  'Not',
+  'Met',
+  'Applicable',
+  'Assessed',
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+  'Sunday',
+  'I',
+]);
+
+const ALLOWED = new Set(RUBRIC_ALLOWED_NAMES);
+
+/** A bracketed objective letter standing alone (`[a]`): a marker, not a word of the sentence. */
+const MARKER = /^\[[a-z]\]$/;
+/** What wraps a word: opening punctuation before it, closing punctuation after it. */
+const LEADING_PUNCTUATION = /^[("'[{“‘]+/;
+const TRAILING_PUNCTUATION = /[)"'\]},;:.!?”’]+$/;
+/** A possessive on a name (`Harborline's`). */
+const POSSESSIVE = /['’]s$/;
+/** A token that ends a sentence: `.`, `!` or `?`, maybe inside closing quotes or brackets. */
+const SENTENCE_END = /[.!?][)"'\]”’]*$/;
+
+/** `token` without its wrapping punctuation and possessive: the word itself. */
+function wordOf(token: string): string {
+  return token
+    .replace(LEADING_PUNCTUATION, '')
+    .replace(TRAILING_PUNCTUATION, '')
+    .replace(POSSESSIVE, '');
+}
+
+/**
+ * The words of `draft` that look like names: starting with an uppercase letter, not the first
+ * word of a sentence, not allowlisted. Each once, in order of first appearance. A `[a]` marker
+ * opens every paragraph the prompt asks for, so it is skipped and the word after it is still the
+ * sentence's first.
+ */
+function candidateNames(draft: string): string[] {
+  const names: string[] = [];
+  for (const line of draft.split('\n')) {
+    let sentenceStart = true;
+    for (const token of line.split(/\s+/).filter((part) => part !== '')) {
+      if (MARKER.test(token)) continue;
+      const word = wordOf(token);
+      if (!sentenceStart && /^\p{Lu}/u.test(word) && !ALLOWED.has(word) && !names.includes(word)) {
+        names.push(word);
+      }
+      sentenceStart = SENTENCE_END.test(token);
+    }
+  }
+  return names;
+}
+
+/**
+ * Every name in the draft is somewhere in the prompt, case-sensitively: nothing invented. A draft
+ * with no words has nothing to vouch for and fails (the contract: an empty draft scores exactly
+ * `present_tense`, `under_300_words` and `no_markup`).
+ */
+function noInventedNames(draft: string, prompt: string): RubricCheck {
+  if (wordCount(draft) === 0) return { ok: false, detail: 'empty draft' };
+  return checkOf(candidateNames(draft).filter((name) => !prompt.includes(name)));
+}
+
+const ok: RubricCheck = { ok: true, detail: '' };
+
+/** The bracketed letter of an objective id: `[a]` from `3.1.1[a]`. An id without one throws. */
+export function bracketLetter(objectiveId: string): string {
+  const letter = /\[[a-z]\]$/.exec(objectiveId)?.[0];
+  if (letter === undefined) {
+    throw new Error(`objective id ${JSON.stringify(objectiveId)} has no bracketed letter`);
+  }
+  return letter;
+}
+
+/** Every objective's bracketed letter is somewhere in the draft, whatever the objective's status. */
+function objectivesAddressed(draft: string, objectiveIds: readonly string[]): RubricCheck {
+  return checkOf(objectiveIds.map(bracketLetter).filter((letter) => !draft.includes(letter)));
+}
+
+/** `ok` when `found` is empty; otherwise the found items, comma-joined. */
+function checkOf(found: readonly string[]): RubricCheck {
+  return found.length === 0 ? ok : { ok: false, detail: found.join(', ') };
+}
+
+/** No future-tense term (`will`, `TBD`, …): the statement says what is done today. */
+function presentTense(draft: string): RubricCheck {
+  return checkOf(findFutureTenseTerms(draft));
+}
+
+/** The most words a draft may have: the prompt asks for 250, the rubric allows slack. */
+const WORD_LIMIT = 300;
+
+/** The whitespace-split words of `draft`: a run of spaces and newlines is one break. */
+function wordCount(draft: string): number {
+  return draft.split(/\s+/).filter((word) => word !== '').length;
+}
+
+/** At most 300 words; the detail is the count when over. */
+function underWordLimit(draft: string): RubricCheck {
+  const count = wordCount(draft);
+  return count <= WORD_LIMIT ? ok : { ok: false, detail: `${String(count)} words` };
+}
+
+/**
+ * Markup a plain-text statement must not hold: `<` opening a tag, a closing tag or a comment;
+ * bold or underline marks; a line starting with `#` (a heading, indented or not); a backtick.
+ */
+const MARKUP = /<[A-Za-z/!]|\*\*|__|^[ \t]*#.*$|`/gm;
+/** The most characters of a heading line the detail repeats. */
+const HEADING_DETAIL_LENGTH = 30;
+
+/** How a markup match is named in the detail: as found, a heading line trimmed and cut. */
+function markupName(match: string): string {
+  if (!match.trimStart().startsWith('#')) return match;
+  const line = match.trim();
+  return line.length > HEADING_DETAIL_LENGTH ? `${line.slice(0, HEADING_DETAIL_LENGTH)}…` : line;
+}
+
+/** No markup; the detail names each kind found once, in order of first appearance. */
+function noMarkup(draft: string): RubricCheck {
+  const found: string[] = [];
+  for (const match of draft.matchAll(MARKUP)) {
+    const name = markupName(match[0]);
+    if (!found.includes(name)) found.push(name);
+  }
+  return checkOf(found);
+}
+
+export function scoreDraft(input: ScoreDraftInput): RubricResult {
+  const { draft, prompt, objectiveIds } = input;
+  const checks = {
+    present_tense: presentTense(draft),
+    objectives_addressed: objectivesAddressed(draft, objectiveIds),
+    no_invented_names: noInventedNames(draft, prompt),
+    under_300_words: underWordLimit(draft),
+    no_markup: noMarkup(draft),
+  };
+  const score = Object.values(checks).filter((check) => check.ok).length;
+  return { ...checks, score, pass: score === 5 };
+}
