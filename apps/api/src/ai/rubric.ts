@@ -31,8 +31,91 @@ export interface ScoreDraftInput {
   objectiveIds: readonly string[];
 }
 
-/** Capitalised words that are never an invented name. */
-export const RUBRIC_ALLOWED_NAMES: ReadonlySet<string> = new Set(['I']);
+/**
+ * Capitalised words that are never an invented name: the acronyms a statement uses, the status
+ * labels' words, the month and weekday names, and `I`. Data: a change here is a test change too.
+ */
+export const RUBRIC_ALLOWED_NAMES: readonly string[] = Object.freeze([
+  'CUI',
+  'FedRAMP',
+  'FIPS',
+  'MFA',
+  'NIST',
+  'SSP',
+  'SPRS',
+  'DoD',
+  'Not',
+  'Met',
+  'Applicable',
+  'Assessed',
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+  'Sunday',
+  'I',
+]);
+
+const ALLOWED = new Set(RUBRIC_ALLOWED_NAMES);
+
+/** A bracketed objective letter standing alone (`[a]`): a marker, not a word of the sentence. */
+const MARKER = /^\[[a-z]\]$/;
+/** What wraps a word: opening punctuation before it, closing punctuation after it. */
+const LEADING_PUNCTUATION = /^[("'\[{“‘]+/;
+const TRAILING_PUNCTUATION = /[)"'\]},;:.!?”’]+$/;
+/** A possessive on a name (`Harborline's`). */
+const POSSESSIVE = /['’]s$/;
+/** A token that ends a sentence: `.`, `!` or `?`, maybe inside closing quotes or brackets. */
+const SENTENCE_END = /[.!?][)"'\]”’]*$/;
+
+/** `token` without its wrapping punctuation and possessive: the word itself. */
+function wordOf(token: string): string {
+  return token
+    .replace(LEADING_PUNCTUATION, '')
+    .replace(TRAILING_PUNCTUATION, '')
+    .replace(POSSESSIVE, '');
+}
+
+/**
+ * The words of `draft` that look like names: starting with an uppercase letter, not the first
+ * word of a sentence, not allowlisted. Each once, in order of first appearance. A `[a]` marker
+ * opens every paragraph the prompt asks for, so it is skipped and the word after it is still the
+ * sentence's first.
+ */
+function candidateNames(draft: string): string[] {
+  const names: string[] = [];
+  for (const line of draft.split('\n')) {
+    let sentenceStart = true;
+    for (const token of line.split(/\s+/).filter((part) => part !== '')) {
+      if (MARKER.test(token)) continue;
+      const word = wordOf(token);
+      if (!sentenceStart && /^\p{Lu}/u.test(word) && !ALLOWED.has(word) && !names.includes(word)) {
+        names.push(word);
+      }
+      sentenceStart = SENTENCE_END.test(token);
+    }
+  }
+  return names;
+}
+
+/** Every name in the draft is somewhere in the prompt, case-sensitively: nothing invented. */
+function noInventedNames(draft: string, prompt: string): RubricCheck {
+  return checkOf(candidateNames(draft).filter((name) => !prompt.includes(name)));
+}
 
 const ok: RubricCheck = { ok: true, detail: '' };
 
@@ -61,11 +144,11 @@ function presentTense(draft: string): RubricCheck {
 }
 
 export function scoreDraft(input: ScoreDraftInput): RubricResult {
-  const { draft, objectiveIds } = input;
+  const { draft, prompt, objectiveIds } = input;
   const checks = {
     present_tense: presentTense(draft),
     objectives_addressed: objectivesAddressed(draft, objectiveIds),
-    no_invented_names: ok,
+    no_invented_names: noInventedNames(draft, prompt),
     under_300_words: ok,
     no_markup: ok,
   };

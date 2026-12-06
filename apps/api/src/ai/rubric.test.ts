@@ -1,6 +1,11 @@
 import { FUTURE_TENSE_TERMS } from '@rampart/rules';
 import { describe, expect, it } from 'vitest';
-import { bracketLetter, scoreDraft, type ScoreDraftInput } from './rubric';
+import {
+  RUBRIC_ALLOWED_NAMES,
+  bracketLetter,
+  scoreDraft,
+  type ScoreDraftInput,
+} from './rubric';
 
 // A prompt as P1 builds it, cut to what the rubric reads: the shop's own names sit in it, so a
 // draft that repeats them invents nothing.
@@ -71,5 +76,58 @@ describe('rubric', () => {
     // No objectives: nothing to miss. An uppercase letter in the draft is a different letter.
     expect(score('Nothing.', { objectiveIds: [] }).objectives_addressed.ok).toBe(true);
     expect(score('[A] [B] [C]').objectives_addressed.detail).toBe('[a], [b], [c]');
+  });
+
+  it('no invented names', () => {
+    const invented = '[a] Laptops are enrolled in Microsoft Intune. [b] Done. [c] Done.';
+    expect(score(invented).no_invented_names).toEqual({
+      ok: false,
+      detail: 'Microsoft, Intune',
+    });
+    // The same words in the prompt (the shop's own statement names them) pass: the report's limit.
+    const named = score(invented, { prompt: `${PROMPT}\nCurrent statement\nMicrosoft Intune.` });
+    expect(named.no_invented_names).toEqual({ ok: true, detail: '' });
+    // Case-sensitively: the prompt holding "intune" doesn't cover "Intune".
+    const lower = score(invented, { prompt: `${PROMPT}\nmicrosoft intune` }).no_invented_names;
+    expect(lower).toEqual({ ok: false, detail: 'Microsoft, Intune' });
+
+    // A sentence-initial word never counts: after `.`, `!`, `?`, a newline or the start.
+    const initial = 'Laptops are enrolled. Phones too! Tablets? Yes.\nDesktops as well.';
+    expect(score(initial).no_invented_names).toEqual({ ok: true, detail: '' });
+    // Closing quotes or brackets after the stop still end the sentence.
+    expect(score('They said "done." Then (we checked.) Later it held.').no_invented_names.ok).toBe(
+      true,
+    );
+    // A `[a]` marker opens a paragraph in every draft, so the word after it is sentence-initial.
+    const marked = '[a] Laptops are listed.\n[b] Phones are not identified today.\n[c] Later.';
+    expect(score(marked).no_invented_names).toEqual({ ok: true, detail: '' });
+    // Mid-sentence, a capital stays a name even right after a marker.
+    expect(score('Objectives [a] Laptops and [b] Phones.').no_invented_names.detail).toBe(
+      'Laptops, Phones',
+    );
+
+    // Allowlisted words and `I` never count; the status labels are in the list.
+    const allowed =
+      '[a] Users with CUI access use MFA per NIST and FIPS modes on the SSP, the SPRS score, ' +
+      'FedRAMP and DoD rules; [b] is Not Met, [c] is Not Applicable, not Assessed, and I checked ' +
+      'it on Monday, January and December.';
+    expect(score(allowed).no_invented_names).toEqual({ ok: true, detail: '' });
+    for (const word of RUBRIC_ALLOWED_NAMES) {
+      const one = score(`[a] Done with ${word} today. [b] Done. [c] Done.`).no_invented_names;
+      expect(one.ok, word).toBe(true);
+    }
+
+    // A name from the prompt passes: the shop's own, with punctuation and a possessive around it.
+    const shop =
+      '[a] Access is granted by the IT Lead at Harborline Machining; ' +
+      "[b] Harborline's processes (see Harborline) are listed, \"Harborline.\" [c] Done.";
+    expect(score(shop).no_invented_names).toEqual({ ok: true, detail: '' });
+
+    // Each invented name once, in order of first appearance.
+    const twice = '[a] Set by Zentrix; Zentrix again, then Quillbase. [b] Done. [c] Done.';
+    expect(score(twice).no_invented_names.detail).toBe('Zentrix, Quillbase');
+    // A capital inside a word, a number, a lowercase word and an empty draft are not names.
+    expect(score('[a] the eBrake and 3Dmill tools; [b] [c] done.').no_invented_names.ok).toBe(true);
+    expect(score('').no_invented_names).toEqual({ ok: true, detail: '' });
   });
 });
