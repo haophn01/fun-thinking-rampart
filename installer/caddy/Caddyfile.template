@@ -1,14 +1,18 @@
 # Rampart's Caddy configuration. Setup renders it (installer/setup/https.ts caddyfile) to
 # <dataDir>\config\Caddyfile on every run, so an edit there is replaced by the next Repair.
 # Caddy serves only HTTPS, on one port, for this computer's names, from its own local root, and
-# passes every request to Rampart on loopback. Nothing listens on port 80, and there is no
-# admin endpoint. Setup fills in each marker between double at signs, only with a validated value.
+# passes every request to Rampart on loopback. Nothing listens on port 80, there is no admin
+# endpoint, and HTTP/3 is off, so Caddy opens no UDP listener and offers none (no Alt-Svc).
+# Setup fills in each marker between double at signs, only with a validated value.
 {
 	admin off
 	auto_https disable_redirects
 	skip_install_trust
 	storage file_system "@@STORAGE_DIR@@"
 	https_port @@HTTPS_PORT@@
+	servers {
+		protocols h1 h2
+	}
 	log {
 		output file "@@LOG_FILE@@" {
 			roll_size 10MiB
@@ -19,12 +23,28 @@
 
 @@SITE_ADDRESSES@@ {
 	tls internal
+	# Rampart's answers pass through as it sent them, its security headers included: Caddy adds
+	# none of its own and takes away only the Server and Via headers that would name it.
+	header -Server
+	header -Via
 	reverse_proxy 127.0.0.1:@@APP_PORT@@
 	# Rampart isn't answering: a plain page that says what to do, with the error's status kept.
+	# Its headers are Caddy's own, and its CSP lets in only the page's one style block, by hash.
+	# Permissions-Policy is the app's PERMISSIONS_POLICY (tests/repo/setup-machine.test.ts).
 	handle_errors 502 503 504 {
 		root * "@@OFFLINE_DIR@@"
 		rewrite * /index.html
-		header Cache-Control "no-store"
+		header {
+			Content-Security-Policy "default-src 'none'; style-src '@@OFFLINE_STYLE_HASH@@'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+			Strict-Transport-Security "max-age=31536000; includeSubDomains"
+			X-Content-Type-Options "nosniff"
+			X-Frame-Options "DENY"
+			Referrer-Policy "no-referrer"
+			Permissions-Policy "camera=(), geolocation=(), microphone=(), payment=(), usb=()"
+			Cache-Control "no-store"
+			-Server
+			-Via
+		}
 		file_server {
 			status {err.status_code}
 		}

@@ -446,13 +446,27 @@ export const stagedRestoreSchema = z.object({
 });
 export type StagedRestore = z.infer<typeof stagedRestoreSchema>;
 
+/**
+ * How the restore task ended: the backup is in use (`restored`), the data was put back as it was
+ * (`rolled-back`), the data couldn't all be put back (`not-put-back`, the worst: every screen
+ * shows it as an error), or nothing was changed (`refused`). `not-put-back` came after the
+ * others, so an older result.json never holds it.
+ */
+export const RESTORE_OUTCOMES = ['restored', 'rolled-back', 'not-put-back', 'refused'] as const;
+export type RestoreOutcome = (typeof RESTORE_OUTCOMES)[number];
+
 /** `<dataDir>\restore\result.json`, the restore task's outcome in plain words. */
 export const restoreResultFileSchema = z.object({
   schema: z.literal(1),
-  outcome: z.enum(['restored', 'rolled-back', 'refused']),
+  outcome: z.enum(RESTORE_OUTCOMES),
   backupId: z.uuid().nullable(),
   at: z.iso.datetime(),
   message: z.string().min(1),
+  /**
+   * `true` when this outcome recovered a restore that was cut short (a power cut, a crash);
+   * absent otherwise, as in every file written before the restore journal.
+   */
+  cutShort: z.literal(true).optional(),
 });
 export type RestoreResultFile = z.infer<typeof restoreResultFileSchema>;
 
@@ -601,14 +615,27 @@ export const statusAnswerSchema = z.discriminatedUnion('kind', [
 export type StatusAnswer = z.infer<typeof statusAnswerSchema>;
 
 /**
+ * How a restore that was cut short ended, from `result.json`: shown on the status page for 7
+ * days after it, in the restore task's own plain words.
+ */
+export const restoreNoticeSchema = restoreResultFileSchema.pick({
+  outcome: true,
+  at: true,
+  message: true,
+});
+export type RestoreNotice = z.infer<typeof restoreNoticeSchema>;
+
+/**
  * `GET /api/ops/status[?fresh=true]` (any session): the answer, every check in `STATUS_CHECKS`
- * order, and "Details for your IT helper" (the version, the mode, the ports, the names and the
- * data folder; never a password or a URL holding one).
+ * order, "Details for your IT helper" (the version, the mode, the ports, the names and the data
+ * folder; never a password or a URL holding one), and how a cut-short restore ended
+ * (`restoreNotice`: null when there is nothing to say, and an answer without it reads as null).
  */
 export const statusResponseSchema = z.object({
   answer: statusAnswerSchema,
   checks: z.array(statusCheckSchema),
   details: z.array(z.string()),
+  restoreNotice: restoreNoticeSchema.nullable().default(null),
 });
 export type StatusResponse = z.infer<typeof statusResponseSchema>;
 
@@ -820,13 +847,14 @@ export type RestoreRequest = z.infer<typeof restoreRequestSchema>;
 /** The 202 once the backup is unlocked: staging goes on, then the restore task takes over. */
 export const restoreStartedResponseSchema = z.object({ state: z.literal('staging') });
 
-/** Where a restore is. */
+/** Where a restore is: on its way, one of the task's outcomes, or `failed` before the task. */
 export const RESTORE_STATES = [
   'idle',
   'staging',
   'applying',
   'restored',
   'rolled-back',
+  'not-put-back',
   'refused',
   'failed',
 ] as const;

@@ -375,3 +375,35 @@ Decision:
 - The helper, ESP and SSP texts say a helper's sheet copy is access to CUI when CUI files are on: list the helper in the personnel and media controls, or keep both copies in the shop.
 
 Consequences: the wizard's "print two copies, one for your helper" has no CUI-on variant yet.
+
+## 2026-12-05 — The public release waits; a beta for the human's own PC comes first (the human)
+Context: plan self-hosted-foundation built Setup.exe, which has never run on a real PC. Research: `pod-docs/research/name-legal-ai.md`.
+Decision:
+- No public release yet. Plan `beta-install` makes Setup.exe safe for the human's own daily PC first; plan `local-ai` follows it.
+- The name stays "Rampart" for the private beta. The name check (live software uses exist; USPTO unverified), the domain, DCO or CLA, the export check, an LLC and website terms wait for the public release, with a lawyer.
+- The beta keeps bundling the VC++ runtime. Switching to Microsoft's official redistributable is a before-public item.
+
+Consequences: `pod-docs/ideas/publish-and-signing.md` stays parked and carries the legal list.
+
+## 2026-12-05 — How AI comes to Rampart (the human, for plan local-ai)
+Context: CUI may go only to a FedRAMP Moderate-equivalent service (DFARS 252.204-7012); a shop's own text may hold CUI; local models on a CPU-only PC run at about 7–9 tokens a second for 3–4B models. Research: `pod-docs/research/name-legal-ai.md`.
+Decision:
+- AI runs locally only, through Ollama on the same PC, and is off until an admin turns it on. A cloud endpoint is a later plan.
+- Rampart detects an installed Ollama and guides the human to install it; Setup never bundles Ollama or a model.
+- The model sees only the NIST requirement text and the shop's own short answers, never uploaded files.
+- The first feature is SSP narrative drafts per requirement, made as background (overnight) jobs. Each lands in a review queue as "AI draft — not reviewed", and none becomes a record until a person accepts it.
+- The plan starts by benchmarking 3–4B models on the human's PC against sample requirements, before any screen is built.
+- The look is reused unchanged.
+
+Consequences: POA&M suggestions, evidence mapping, policy drafting and assessor Q&A come later.
+
+## 2026-12-05 — Autopilot merges one-way wave PRs in plan beta-install (the human)
+Context: pod 0.25.4's policy hands back any wave PR with a one-way slice. Wave 1 of beta-safety has three (J1 the restore journal, P1 this-PC-only setup and restore, E1 the local-subnet firewall).
+Decision: "just merge it". The orchestrator merges every wave PR of plan beta-install, one-way slices included, when every other merge criterion holds (CI green, mergeable and clean, no low confidence). Each one-way door keeps its Door line with a real undo, and its queue entry.
+
+Consequences: the final plan PR is still the human's to merge ("Wave PRs, hold final").
+
+## 2026-12-05 — Uninstall leaves the service accounts' profiles Windows still holds (agent default — override anytime)
+Context: after an uninstall deletes Rampart's three services, Windows keeps holding their profiles (`C:\Windows\ServiceProfiles\{Rampart,RampartPostgres,RampartCaddy}` and their `ProfileList` keys). Unloading the hives didn't free them on a CI runner (run 47540244049).
+Decision: uninstall tries once, then leaves them and logs each one by name and SID ("Windows still holds NT SERVICE\<name>'s profile (<SID>); it stays, and is Windows' own record of a removed service account"). The install guide and the user guide say so, and `tests/repo/helpers/machine-snapshot.ts` (`WINDOWS_KEEPS_PROFILES`) allows exactly those 6 entries.
+Consequences: an uninstalled PC keeps 3 empty profile folders and 3 registry keys that are Windows' own. To change it: ask for removal at the next reboot instead (a RunOnce step, and one more CI round on `beta-pc`).

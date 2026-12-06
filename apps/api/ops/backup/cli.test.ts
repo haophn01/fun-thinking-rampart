@@ -21,15 +21,19 @@ import {
   engineResultSchemas,
   type EngineCommand,
 } from '../../src/contract';
+import { redactSecrets } from '../../src/security/secret-values';
+import { runEngine } from './engine';
 import { exportAnswerSchema } from './export';
 import {
   confirmSheet,
   formatBackupPassword,
   newBackupLock,
+  normalizeBackupPassword,
   readLockFile,
   startSheet,
   writeLockFile,
 } from './index';
+import { sampleBytes } from './testing/make-sample';
 
 // The engine as the app's runner and Setup's update step run it: `node backup.js <command>
 // --data-dir <dir> [--parent-pid <pid>] [args]`, the secret only on stdin. Every run must end
@@ -328,5 +332,122 @@ describe('the engine CLI', () => {
     const said = runs.flatMap((run) => [run.stdout, run.stderr]).join('\n');
     expect(said).not.toContain(DB_PASSWORD);
     expect(said.toLowerCase()).not.toContain(keyHex);
+  });
+
+  it('engine.log holds no password, key or word', { timeout: 300_000 }, async () => {
+    const dataDir = dataFolder();
+    const place = tempDir('place');
+    const file = join(place, 'Rampart-backup-20261203T000000Z.rampart');
+    copyFileSync(SAMPLE, file);
+    // Setup's files: install.json and the backup role's password, which `run` signs in with.
+    writeFileSync(
+      join(dataDir, 'config', 'install.json'),
+      JSON.stringify({ schema: 1, dataDir, version: '1.0.0', ports: { postgres: 3249 } }),
+    );
+    writeFileSync(join(dataDir, 'key', 'backup-database-password'), `${DB_PASSWORD}\r\n`);
+    const lock = await newBackupLock(
+      { installId: randomUUID(), password: PC_PASSWORD },
+      { N: 2 ** 14 },
+    );
+    const started = await startSheet(lock, Buffer.from(MASTER_HEX, 'hex'), RECORD.words, {
+      cost: { N: 2 ** 14 },
+    });
+    const [a, b] = started.confirm;
+    const confirmed = confirmSheet(started.lock, Buffer.from(MASTER_HEX, 'hex'), started.sheetId, {
+      [String(a)]: RECORD.words[a - 1] ?? '',
+      [String(b)]: RECORD.words[b - 1] ?? '',
+    });
+    if (!confirmed.ok) throw new Error('could not confirm the test sheet');
+    await writeLockFile(join(dataDir, 'key', 'backup-lock.json'), confirmed.lock);
+    const runs: Run[] = [];
+
+    // A run: it reads the database password and the key, and can't reach the database.
+    const ran = engine(['run', '--data-dir', dataDir, '--reason', 'daily']);
+    runs.push(ran);
+    expect(answerOf(ran, 'run')).toMatchObject({ ok: false, code: 'database_unreachable' });
+    // A line naming the master key: here the backup role is named by the key itself, so the line
+    // saying who the run signed in as names it, in the other case from the file's. The engine
+    // remembered the key as it read it, so the line holds [Redacted] instead.
+    const keyFile = join(dataDir, 'key', 'rampart-secret.key');
+    for (const [inFile, inName] of [
+      [MASTER_HEX, MASTER_HEX.toUpperCase()],
+      [MASTER_HEX.toUpperCase(), MASTER_HEX],
+    ] as const) {
+      writeFileSync(keyFile, `${inFile}\n`);
+      const keyNamed = engine(['run', '--data-dir', dataDir, '--reason', 'daily'], {
+        env: { RAMPART_BACKUP_DATABASE_URL: `postgres://${inName}@127.0.0.1:3249/rampart` },
+      });
+      runs.push(keyNamed);
+      expect(answerOf(keyNamed, 'run')).toMatchObject({ ok: false, code: 'database_unreachable' });
+      expect(keyNamed.stderr).toContain('Details: signing in as [Redacted] on 127.0.0.1:3249');
+    }
+    writeFileSync(keyFile, `${MASTER_HEX}\n`);
+
+    // Failed unlocks: wrong words, and a wrong password typed grouped, in small letters.
+    const wrongWords = [...RECORD.words.slice(0, 5), 'abacus'];
+    const byWords = engine(['stage-restore', '--data-dir', dataDir, '--file', file], {
+      input: JSON.stringify({ method: 'sheet', words: wrongWords }),
+    });
+    runs.push(byWords);
+    expect(answerOf(byWords, 'stage-restore')).toMatchObject({ ok: false, code: 'unlock_failed' });
+    const typed = formatBackupPassword(PC_PASSWORD).toLowerCase();
+    const byPassword = engine(['stage-restore', '--data-dir', dataDir, '--file', file], {
+      input: JSON.stringify({ method: 'password', password: typed }),
+    });
+    runs.push(byPassword);
+    expect(answerOf(byPassword, 'stage-restore')).toMatchObject({
+      ok: false,
+      code: 'unlock_failed',
+    });
+    // A detail names what it was given as it was given: a path holding the typed password in
+    // another form (as the engine reads it: ungrouped, in capitals, L read as 1) is redacted.
+    const normalized = normalizeBackupPassword(typed) ?? 'not a password';
+    expect(normalized).toHaveLength(32);
+    const named = join(place, `${normalized}.rampart`);
+    const byPath = engine(['stage-restore', '--data-dir', dataDir, '--file', named], {
+      input: JSON.stringify({ method: 'password', password: typed }),
+    });
+    runs.push(byPath);
+    expect(answerOf(byPath, 'stage-restore')).toMatchObject({ ok: false, code: 'not_found' });
+
+    const log = readFileSync(join(dataDir, 'backup', 'engine.log'), 'utf8');
+    expect(log.match(/ run database_unreachable\n/g)).toHaveLength(3);
+    expect(log).toContain('Details: signing in as [Redacted] on 127.0.0.1:3249');
+    expect(log.match(/ stage-restore unlock_failed\n/g)).toHaveLength(2);
+    expect(log).toContain(`Details: ${join(place, '[Redacted]')}.rampart is not a file`);
+    const said = everything(runs, dataDir);
+    const secrets = [
+      DB_PASSWORD,
+      PC_PASSWORD,
+      normalized,
+      formatBackupPassword(normalized),
+      typed,
+      MASTER_HEX,
+      ...RECORD.words,
+      'abacus',
+      confirmed.lock.password.kek,
+      confirmed.lock.sheet?.kek ?? 'no sheet',
+    ];
+    for (const secret of secrets) {
+      expect(said.toLowerCase().includes(secret.toLowerCase()), secret).toBe(false);
+    }
+  });
+
+  it("stage-restore hides the backup's own key from every later line", async () => {
+    // The sample's key entry, as make-sample.ts made it: once staging reads it, the log guard
+    // replaces it in any line, in either case. Before, nothing in this process knew it.
+    const keyHex = sampleBytes('key')(32).toString('hex');
+    expect(redactSecrets(`key ${keyHex}`)).toBe(`key ${keyHex}`);
+    const dataDir = dataFolder();
+    const place = tempDir('place');
+    const file = join(place, 'Rampart-backup-20261203T000000Z.rampart');
+    copyFileSync(SAMPLE, file);
+    const staged = await runEngine(
+      { command: 'stage-restore', file, secret: { method: 'sheet', words: RECORD.words } },
+      { dataDir, env: {}, keyCost: { N: 2 ** 14 } },
+    );
+    expect(staged.ok, JSON.stringify(staged)).toBe(true);
+    expect(redactSecrets(`key ${keyHex}`)).toBe('key [Redacted]');
+    expect(redactSecrets(keyHex.toUpperCase())).toBe('[Redacted]');
   });
 });

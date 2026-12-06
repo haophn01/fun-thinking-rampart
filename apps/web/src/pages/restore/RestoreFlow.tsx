@@ -64,6 +64,9 @@ export function restoreProblem(error: unknown): string {
         : RESTORE_WORDS.noPlace;
     case 'restore_task_failed':
       return RESTORE_WORDS.notStarted;
+    case 'restore_unavailable':
+      // Why this place or this computer can't restore here: the api's own plain sentence.
+      return error.message === '' ? RESTORE_WORDS.failed : error.message;
     case 'too_many_attempts':
       return RESTORE_WORDS.tooMany;
     case 'network_error':
@@ -379,8 +382,9 @@ export function SetupRestore({ pollMs, onSignIn, onCancel }: SetupRestoreProps) 
     })),
     {
       value: TYPED_CHOICE,
-      label: 'A folder on another computer, or another place',
-      description: 'Type it like D:\\Rampart backups, or \\\\OFFICE-PC\\Backups.',
+      // Before the first admin, only a drive in this computer or plugged into it is read.
+      label: 'Another folder on this computer',
+      description: 'Type it like D:\\Rampart backups.',
     },
   ];
 
@@ -408,11 +412,8 @@ export function SetupRestore({ pollMs, onSignIn, onCancel }: SetupRestoreProps) 
         pick: answer.backups.find((b) => !b.damaged)?.fileName,
       });
     } catch (error) {
-      const closed = error instanceof ApiError && error.code === 'restore_unavailable';
-      if (closed) {
-        setStep({ phase: 'unavailable' });
-        return;
-      }
+      // A refused place (`restore_unavailable`) keeps this step, with the api's sentence saying
+      // why, so another place can be chosen.
       setStep({
         ...placeStep,
         checking: false,

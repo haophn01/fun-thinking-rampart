@@ -793,12 +793,21 @@ describe('server refuses an unsafe hosted config before opening the database', (
    * Runs the real entry file on a scratch folder: its database, files and key file all live there.
    * A server that wrongly starts is killed by the timeout.
    */
-  function runServer(env: Record<string, string>, prepare?: (dir: string) => void) {
+  function runServer(
+    env: Record<string, string>,
+    prepare?: (dir: string) => void,
+    preload?: string,
+  ) {
     const dir = mkdtempSync(join(tmpdir(), 'rampart-startup-'));
     dirs.push(dir);
     prepare?.(dir);
     const databasePath = join(dir, 'never.sqlite');
-    const result = spawnSync(process.execPath, ['--import', 'tsx', 'src/server.ts'], {
+    // `preload` runs before the server, as an ES module from a data: URL.
+    const preloads =
+      preload === undefined
+        ? []
+        : ['--import', `data:text/javascript,${encodeURIComponent(preload)}`];
+    const result = spawnSync(process.execPath, ['--import', 'tsx', ...preloads, 'src/server.ts'], {
       cwd: apiRoot,
       env: {
         PATH: process.env.PATH ?? '',
@@ -812,7 +821,7 @@ describe('server refuses an unsafe hosted config before opening the database', (
         ...env,
       },
       encoding: 'utf8',
-      timeout: 30_000,
+      timeout: 60_000,
     });
     return { result, dir, databasePath, output: `${result.stdout}${result.stderr}` };
   }
@@ -893,7 +902,43 @@ describe('server refuses an unsafe hosted config before opening the database', (
     expect(output).toContain('"level":60');
     expect(existsSync(databasePath)).toBe(false);
     expect(readdirSync(dir)).toEqual([]);
-  }, 40_000);
+  }, 120_000);
+
+  /** Says on stderr each time process.exit is called, then calls it. */
+  const WATCH_EXIT = `
+    const exit = process.exit.bind(process);
+    process.exit = (code) => {
+      process.stderr.write('process.exit(' + String(code) + ') called\\n');
+      return exit(code);
+    };
+  `;
+
+  // process.exit shuts Node's V8 platform down while the isolate still runs, and a background
+  // compile job waiting for a garbage collection then never ends: on Linux a refused start now
+  // and then hung after its fatal line. A server that fails to start ends on its own instead.
+  it(
+    'a refused start ends with status 1 without calling process.exit',
+    { timeout: 120_000 },
+    () => {
+      const { result, output } = runServer({ HOSTED: 'true' }, undefined, WATCH_EXIT);
+      expect(result.status, exitReport(result, output)).toBe(1);
+      expect(output).toContain('api failed to start');
+      expect(output).not.toContain('process.exit(');
+    },
+  );
+
+  it(
+    'a refused start that leaves a handle open still exits 1, by process.exit',
+    { timeout: 120_000 },
+    () => {
+      // A timer that would keep the process alive for a minute.
+      const holdOpen = `${WATCH_EXIT}\nsetInterval(() => undefined, 60_000);`;
+      const { result, output } = runServer({ HOSTED: 'true' }, undefined, holdOpen);
+      expect(result.status, exitReport(result, output)).toBe(1);
+      expect(output).toContain('api failed to start');
+      expect(output).toContain('process.exit(1) called');
+    },
+  );
 });
 
 describe('server refuses a bad key before opening the database', () => {
@@ -923,7 +968,7 @@ describe('server refuses a bad key before opening the database', () => {
         SECRET_KEY_PATH: keyPath,
       },
       encoding: 'utf8',
-      timeout: 30_000,
+      timeout: 60_000,
     });
     const output = `${result.stdout}${result.stderr}`;
     expect(result.status, exitReport(result, output)).toBe(1);
@@ -935,7 +980,7 @@ describe('server refuses a bad key before opening the database', () => {
     expect(existsSync(databasePath)).toBe(false);
     expect(readdirSync(dir)).toEqual(['rampart-secret.key']);
     expect(readFileSync(keyPath, 'utf8')).toBe(corrupt);
-  }, 40_000);
+  }, 120_000);
 });
 
 describe('server checks its bucket at startup', () => {

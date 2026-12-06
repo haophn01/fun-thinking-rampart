@@ -1,10 +1,12 @@
 import {
   closeSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   openSync,
   readdirSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,13 +15,17 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { FileStore } from '../../storage';
 import { loadConfig, type Config } from '../config';
 import type { PgHandle } from '../db';
+import { RESTORE_TASK_NAME, type RestoreTaskStart } from '../ops/runners';
 import { SecretKeyFileError } from './secret-key';
 import { lockKeyFile } from './key-acl';
 import {
   INSTALLED_START_RULE_IDS,
   InstalledStartError,
+  RESTORE_UNFINISHED,
+  checkUnfinishedRestore,
   databasePasswordPath,
   installFilePath,
+  restoreJournalPath,
   sameFolder,
   startInstalled,
   startMode,
@@ -62,6 +68,7 @@ const ADVICE = "restart the computer; if that doesn't fix it, run Setup again an
 
 const STEPS = [
   'readInstallFile',
+  'readRestoreJournal',
   'loadSecretKey',
   'checkKeyFileLocked',
   'openFileStore',
@@ -80,9 +87,48 @@ const STORE: FileStore = {
   get: () => Promise.reject(new Error('not in this test')),
 };
 
+/** What `readFileSync` throws for a file that isn't there. */
+function notFound(path: string): Error {
+  return Object.assign(new Error(`ENOENT: no such file or directory, open '${path}'`), {
+    code: 'ENOENT',
+  });
+}
+
+/** A restore journal as J1's restore task writes one, at `step`. */
+function journal(step: string, extra: Record<string, unknown> = {}): string {
+  return JSON.stringify({
+    schema: 1,
+    backupId: '6f1c1e2a-3b4c-4d5e-8f60-718293a4b5c6',
+    startedAt: '2026-12-05T10:00:00.000Z',
+    at: '2026-12-05T10:01:00.000Z',
+    step,
+    added: ['ab'.repeat(32)],
+    keys: [{ name: 'rampart-secret.key', kept: true }],
+    ...extra,
+  });
+}
+
+/** Every journal step but the last, `starting`, in the order the restore task writes them. */
+const UNFINISHED_STEPS = [
+  'stopping',
+  'renaming',
+  'creating',
+  'restoring',
+  'files',
+  'keys',
+  'rolling-back',
+] as const;
+
 /** Steps that each record their call and answer as a healthy install does. */
 function recorder(config: Config) {
   const calls: Step[] = [];
+  /** Each start of the restore task, and what it answers (started, by default). */
+  const tasks: string[] = [];
+  let taskAnswer: () => Promise<RestoreTaskStart> = () => Promise.resolve({ ok: true });
+  /** The paths the journal reader was asked for. */
+  const journalReads: string[] = [];
+  /** Every warning line, its fields and its message, as JSON. */
+  const warned: string[] = [];
   const closed: string[] = [];
   /** The URLs the pool was opened on. */
   const opened: string[] = [];
@@ -101,6 +147,15 @@ function recorder(config: Config) {
     readInstallFile: () => {
       calls.push('readInstallFile');
       return JSON.stringify({ schema: 1, dataDir: config.dataDir });
+    },
+    readRestoreJournal: (path) => {
+      calls.push('readRestoreJournal');
+      journalReads.push(path);
+      throw notFound(path);
+    },
+    startRestoreTask: () => {
+      tasks.push('start');
+      return taskAnswer();
     },
     loadSecretKey: () => {
       calls.push('loadSecretKey');
@@ -141,9 +196,45 @@ function recorder(config: Config) {
       logged.push(message);
       lines.push(JSON.stringify({ ...fields, msg: message }));
     },
+    warn: (fields: Record<string, unknown>, message: string) => {
+      warned.push(JSON.stringify({ ...fields, msg: message }));
+    },
   };
-  return { calls, closed, opened, logged, lines, handle, healthy, log };
+  /** The journal reader, answering `text` (or throwing it, when it is an error) as the file. */
+  const journalSays = (text: string | Error): Pick<InstalledStartSteps, 'readRestoreJournal'> => ({
+    readRestoreJournal: (path) => {
+      calls.push('readRestoreJournal');
+      journalReads.push(path);
+      if (text instanceof Error) throw text;
+      return text;
+    },
+  });
+  const taskAnswers = (answer: () => Promise<RestoreTaskStart>) => {
+    taskAnswer = answer;
+  };
+  return {
+    calls,
+    closed,
+    opened,
+    logged,
+    lines,
+    warned,
+    tasks,
+    journalReads,
+    handle,
+    healthy,
+    log,
+    journalSays,
+    taskAnswers,
+  };
 }
+
+/** What the restore task answers when Windows won't start it. */
+const TASK_FAILED: RestoreTaskStart = {
+  ok: false,
+  code: 'restore_task_failed',
+  message: 'Rampart couldn’t start the restore. Nothing was changed.',
+};
 
 /** A clock that only moves when the start sleeps on it, and records each sleep. */
 function fakeClock(): StartClock & { sleeps: number[] } {
@@ -211,6 +302,38 @@ describe('the installed start', () => {
     expect(ok.logged).toContain('file store opened');
     // The pool signs in with the password file's password, its newline dropped.
     expect(ok.opened).toEqual([APP_URL_WITH_PASSWORD]);
+    // With no journal the restore task is left alone, and nothing is said about it.
+    expect(ok.journalReads).toEqual([restoreJournalPath(config.dataDir ?? '')]);
+    expect(ok.tasks).toEqual([]);
+    expect(ok.warned).toEqual([]);
+
+    // The same with the real reader, on a data folder with no journal folder at all (an install
+    // not repaired since this version), with the folder but no journal in it, and with a file
+    // where the folder goes (no journal can be written there).
+    for (const label of ['no journal folder', 'an empty journal folder', 'a file for the folder']) {
+      const dataDir = tempDir();
+      const real = installedConfig(dataDir);
+      if (label === 'an empty journal folder') mkdirSync(join(dataDir, 'restore-journal'));
+      if (label === 'a file for the folder') writeFileSync(join(dataDir, 'restore-journal'), 'x');
+      const run = recorder(real);
+      const rest: Partial<InstalledStartSteps> = { ...run.healthy };
+      delete rest.readRestoreJournal;
+      await startInstalled(real, run.log, { migrationsFolder: 'migrations', steps: rest });
+      expect(run.calls, label).toEqual(STEPS.filter((step) => step !== 'readRestoreJournal'));
+      expect(run.tasks, label).toEqual([]);
+    }
+
+    // POSIX says ENOTDIR for a file where the journal folder goes: no journal there either.
+    const notDir = recorder(config);
+    await startInstalled(config, notDir.log, {
+      migrationsFolder: 'migrations',
+      steps: {
+        ...notDir.healthy,
+        ...notDir.journalSays(Object.assign(new Error('ENOTDIR: journal'), { code: 'ENOTDIR' })),
+      },
+    });
+    expect(notDir.calls).toEqual([...STEPS]);
+    expect(notDir.tasks).toEqual([]);
 
     // Each step failing in turn: the start rejects with that step's failure, and no later step
     // runs. The pool, once open, is closed again.
@@ -219,6 +342,10 @@ describe('the installed start', () => {
       readInstallFile: {
         breaks: { readInstallFile: () => JSON.stringify({ schema: 2, dataDir: config.dataDir }) },
         rule: 'installed-data-dir',
+      },
+      readRestoreJournal: {
+        breaks: { readRestoreJournal: () => journal('files') },
+        rule: 'installed-restore-unfinished',
       },
       loadSecretKey: {
         breaks: {
@@ -295,8 +422,13 @@ describe('the installed start', () => {
       expect(error, step).toBeInstanceOf(InstalledStartError);
       expect(refused(error).rule, step).toBe(rule);
       expect(error.message.startsWith(`${rule}: `), step).toBe(true);
-      // What to do comes last.
-      expect(error.message.endsWith(ADVICE), step).toBe(true);
+      // What to do comes last: the restore task's own promise, or the shop's advice.
+      expect(
+        error.message.endsWith(step === 'readRestoreJournal' ? RESTORE_UNFINISHED : ADVICE),
+        step,
+      ).toBe(true);
+      // Only a journal starts the restore task.
+      expect(run.tasks, step).toEqual(step === 'readRestoreJournal' ? ['start'] : []);
       // The pool is closed exactly when it was opened before the failure.
       expect(run.closed, step).toEqual(at > STEPS.indexOf('openPool') ? ['pool'] : []);
       // `file store opened` only once the store is open.
@@ -360,7 +492,7 @@ describe('the installed start', () => {
       expect(error.message, label).toContain(config.secretKeyPath);
       expect(error.message, label).toContain(says);
       expect(error.message.endsWith(ADVICE), label).toBe(true);
-      expect(run.calls, label).toEqual(['readInstallFile']);
+      expect(run.calls, label).toEqual(['readInstallFile', 'readRestoreJournal']);
     }
 
     // A key check that can't run (icacls needs a writable TEMP) is a key not shown locked.
@@ -666,6 +798,7 @@ describe('the installed start', () => {
   it('the rule ids are the contract’s, in order', () => {
     expect(INSTALLED_START_RULE_IDS).toEqual([
       'installed-data-dir',
+      'installed-restore-unfinished',
       'installed-key-unreadable',
       'installed-key-not-locked',
       'installed-file-store',
@@ -680,6 +813,271 @@ describe('the installed start', () => {
     expect(startMode({ hosted: false, installed: false })).toBe('local');
     expect(startMode({ hosted: true, installed: false })).toBe('hosted');
     expect(startMode({ hosted: false, installed: true })).toBe('installed');
+  });
+});
+
+describe('the restore journal', () => {
+  /** The start of `config` on `steps` (the real ones for any left out): its refusal, or null. */
+  async function startWith(
+    config: Config,
+    run: ReturnType<typeof recorder>,
+    steps: Partial<InstalledStartSteps>,
+  ): Promise<InstalledStartError | null> {
+    try {
+      await startInstalled(config, run.log, { migrationsFolder: 'migrations', steps });
+      return null;
+    } catch (error) {
+      if (error instanceof Error) return refused(error);
+      throw error;
+    }
+  }
+
+  /** Holds: refused by the rule, before any key, file store, password or pool is touched. */
+  function expectHeld(
+    error: InstalledStartError | null,
+    run: ReturnType<typeof recorder>,
+    label: string,
+  ): InstalledStartError {
+    if (error === null) return expect.unreachable(`${label}: expected the start to be held`);
+    expect(error.rule, label).toBe('installed-restore-unfinished');
+    expect(error.message.startsWith('installed-restore-unfinished: '), label).toBe(true);
+    expect(run.calls, label).toEqual(['readInstallFile', 'readRestoreJournal']);
+    expect(run.opened, label).toEqual([]);
+    expect(run.logged, label).not.toContain('file store opened');
+    // The restore task is started once, whatever the journal says.
+    expect(run.tasks, label).toEqual(['start']);
+    return error;
+  }
+
+  it('lives at <dataDir>/restore-journal/journal.json', () => {
+    const dataDir = tempDir();
+    expect(restoreJournalPath(dataDir)).toBe(join(dataDir, 'restore-journal', 'journal.json'));
+  });
+
+  it('an unfinished restore starts the restore task and holds the start', async () => {
+    const dataDir = tempDir();
+    const config = installedConfig(dataDir);
+    for (const step of UNFINISHED_STEPS) {
+      const run = recorder(config);
+      const error = expectHeld(
+        await startWith(config, run, { ...run.healthy, ...run.journalSays(journal(step)) }),
+        run,
+        step,
+      );
+      // The contract's sentence, word for word, after the rule.
+      expect(error.message, step).toBe(`installed-restore-unfinished: ${RESTORE_UNFINISHED}`);
+      expect(run.journalReads, step).toEqual([restoreJournalPath(dataDir)]);
+      expect(run.warned, step).toEqual([]);
+    }
+    expect(RESTORE_UNFINISHED).toBe(
+      'a restore was cut short and Rampart is putting your data right; it will start by itself ' +
+        "in a few minutes. If it hasn't started in 10 minutes, ask your IT helper",
+    );
+
+    // The real reader, on a journal the restore task wrote, holds the start the same way.
+    mkdirSync(join(dataDir, 'restore-journal'));
+    for (const step of UNFINISHED_STEPS) {
+      writeFileSync(restoreJournalPath(dataDir), journal(step));
+      const run = recorder(config);
+      const rest: Partial<InstalledStartSteps> = { ...run.healthy };
+      delete rest.readRestoreJournal;
+      const error = await startWith(config, run, rest);
+      if (error === null) return expect.unreachable(`${step}: expected the start to be held`);
+      expect(error.rule, step).toBe('installed-restore-unfinished');
+      expect(run.calls, step).toEqual(['readInstallFile']);
+      expect(run.tasks, step).toEqual(['start']);
+      expect(run.opened, step).toEqual([]);
+    }
+  });
+
+  it('a restore at its last step lets Rampart start', async () => {
+    const dataDir = tempDir();
+    const config = installedConfig(dataDir);
+    const run = recorder(config);
+    const started = await startInstalled(config, run.log, {
+      migrationsFolder: 'migrations',
+      steps: { ...run.healthy, ...run.journalSays(journal('starting')) },
+    });
+    // The task is started once, then every check runs and the start goes on.
+    expect(run.tasks).toEqual(['start']);
+    expect(run.calls).toEqual([...STEPS]);
+    expect(started.handle).toBe(run.handle);
+    expect(run.warned).toEqual([]);
+
+    // The same from the real reader; a byte-order mark before the JSON is not part of it.
+    mkdirSync(join(dataDir, 'restore-journal'));
+    for (const text of [journal('starting'), String.fromCharCode(0xfeff) + journal('starting')]) {
+      writeFileSync(restoreJournalPath(dataDir), text);
+      const real = recorder(config);
+      const rest: Partial<InstalledStartSteps> = { ...real.healthy };
+      delete rest.readRestoreJournal;
+      await startInstalled(config, real.log, { migrationsFolder: 'migrations', steps: rest });
+      expect(real.tasks).toEqual(['start']);
+      expect(real.calls).toEqual(STEPS.filter((step) => step !== 'readRestoreJournal'));
+    }
+  });
+
+  it("a restore task that won't start", async () => {
+    const config = installedConfig(tempDir());
+    const fails: [string, () => Promise<RestoreTaskStart>][] = [
+      ['refused by Windows', () => Promise.resolve(TASK_FAILED)],
+      ['a starter that throws', () => Promise.reject(new Error('spawn EACCES'))],
+    ];
+    for (const [label, answer] of fails) {
+      // Before the last step: still held, and the refusal names the task that wouldn't start.
+      for (const step of ['stopping', 'keys', 'rolling-back']) {
+        const run = recorder(config);
+        run.taskAnswers(answer);
+        const error = expectHeld(
+          await startWith(config, run, { ...run.healthy, ...run.journalSays(journal(step)) }),
+          run,
+          `${label} at ${step}`,
+        );
+        expect(error.message, label).toContain(RESTORE_TASK_NAME);
+        expect(error.message, label).toContain('cut short');
+        expect(error.message, label).not.toContain(RESTORE_UNFINISHED);
+        expect(error.message, label).not.toContain('EACCES');
+      }
+
+      // At the last step: one warning line naming the task, and the start goes on.
+      const run = recorder(config);
+      run.taskAnswers(answer);
+      const started = await startInstalled(config, run.log, {
+        migrationsFolder: 'migrations',
+        steps: { ...run.healthy, ...run.journalSays(journal('starting')) },
+      });
+      expect(started.handle, label).toBe(run.handle);
+      expect(run.calls, label).toEqual([...STEPS]);
+      expect(run.tasks, label).toEqual(['start']);
+      expect(run.warned, label).toHaveLength(1);
+      expect(run.warned[0], label).toContain(JSON.stringify(RESTORE_TASK_NAME).slice(1, -1));
+    }
+  });
+
+  it("a journal Rampart can't read holds the start", async () => {
+    const dataDir = tempDir();
+    const config = installedConfig(dataDir);
+    const errno = (code: string) => Object.assign(new Error(`${code}: journal`), { code });
+    const unreadable: [string, string | Error][] = [
+      ['garbled', '{ "schema": 1, "step": "star'],
+      ['empty', ''],
+      ['a newline alone', '\n'],
+      ['an array', '[]'],
+      ['null', 'null'],
+      ['a string', '"starting"'],
+      ['schema 2', journal('starting', { schema: 2 })],
+      ['schema "1"', journal('starting', { schema: '1' })],
+      ['no schema', journal('starting', { schema: undefined })],
+      ['no step', journal('starting', { step: undefined })],
+      ['an unknown step', journal('finishing')],
+      ['a step in capitals', journal('STARTING')],
+      ['a step that is not text', journal('starting', { step: 9 })],
+      ['access denied', errno('EACCES')],
+      ['not permitted', errno('EPERM')],
+      ['a folder in its place', errno('EISDIR')],
+      ['an error with no code', new Error('something else')],
+    ];
+    for (const [label, text] of unreadable) {
+      const run = recorder(config);
+      const error = expectHeld(
+        await startWith(config, run, { ...run.healthy, ...run.journalSays(text) }),
+        run,
+        label,
+      );
+      expect(error.message, label).toBe(`installed-restore-unfinished: ${RESTORE_UNFINISHED}`);
+    }
+
+    // The real reader: a folder at the journal's path, and a journal at its last step with a
+    // second name (a hard link), are not one plain file.
+    const real: [string, (path: string) => void][] = [
+      [
+        'a folder in its place',
+        (path) => {
+          mkdirSync(path, { recursive: true });
+        },
+      ],
+      [
+        'a second name',
+        (path) => {
+          mkdirSync(join(path, '..'), { recursive: true });
+          writeFileSync(path, journal('starting'));
+          linkSync(path, join(path, '..', 'other-name.json'));
+        },
+      ],
+    ];
+    // A link to a journal at its last step, where this account may make one (POSIX, or Windows
+    // with Developer Mode): a link is not the journal.
+    const linked = tempDir();
+    mkdirSync(join(linked, 'restore-journal'));
+    writeFileSync(join(linked, 'elsewhere.json'), journal('starting'));
+    let canLink = true;
+    try {
+      symlinkSync(join(linked, 'elsewhere.json'), restoreJournalPath(linked), 'file');
+    } catch {
+      canLink = false;
+    }
+    if (canLink) {
+      real.push(['a link', () => undefined]);
+    }
+    for (const [label, make] of real) {
+      const here = label === 'a link' ? linked : tempDir();
+      const at = installedConfig(here);
+      make(restoreJournalPath(here));
+      const run = recorder(at);
+      const rest: Partial<InstalledStartSteps> = { ...run.healthy };
+      delete rest.readRestoreJournal;
+      const error = await startWith(at, run, rest);
+      if (error === null) return expect.unreachable(`${label}: expected the start to be held`);
+      expect(error.rule, label).toBe('installed-restore-unfinished');
+      expect(run.calls, label).toEqual(['readInstallFile']);
+      expect(run.tasks, label).toEqual(['start']);
+      expect(run.opened, label).toEqual([]);
+    }
+  });
+
+  it('local and hosted starts never read a restore journal', async () => {
+    // A data folder holding a journal mid-restore, set on configs that aren't installed.
+    const dataDir = tempDir();
+    mkdirSync(join(dataDir, 'restore-journal'));
+    writeFileSync(restoreJournalPath(dataDir), journal('files'));
+    const configs: [string, Config][] = [
+      ['local', loadConfig({ RAMPART_DATA_DIR: dataDir, DATABASE_URL: APP_URL })],
+      [
+        'hosted',
+        loadConfig({
+          HOSTED: 'true',
+          SERVE_WEB: 'true',
+          RAMPART_DATA_DIR: dataDir,
+          DATABASE_URL: APP_URL,
+        }),
+      ],
+    ];
+    for (const [label, config] of configs) {
+      expect(config.installed, label).toBe(false);
+      expect(config.dataDir, label).not.toBeNull();
+      const run = recorder(config);
+      let reads = 0;
+      await checkUnfinishedRestore(config, run.log, {
+        readRestoreJournal: () => {
+          reads += 1;
+          return journal('files');
+        },
+        startRestoreTask: run.healthy.startRestoreTask,
+      });
+      expect(reads, label).toBe(0);
+      expect(run.tasks, label).toEqual([]);
+    }
+
+    // The same check holds an installed start on that folder.
+    const installed = installedConfig(dataDir);
+    const run = recorder(installed);
+    const error = await refusal(
+      checkUnfinishedRestore(installed, run.log, {
+        startRestoreTask: run.healthy.startRestoreTask,
+      }),
+    );
+    expect(refused(error).rule).toBe('installed-restore-unfinished');
+    expect(run.tasks).toEqual(['start']);
   });
 });
 

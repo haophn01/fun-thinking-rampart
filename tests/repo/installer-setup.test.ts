@@ -19,12 +19,12 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { createServer as createHttpServer, type Server } from 'node:http';
+import { createServer as createHttpServer, request as httpRequest, type Server } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
-import { hostname, tmpdir } from 'node:os';
+import { hostname, networkInterfaces, tmpdir } from 'node:os';
 import { join, win32 } from 'node:path';
 import { getCACertificates } from 'node:tls';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { base32Decode } from '../../apps/api/src/auth/mfa/base32.ts';
 import { totpAt } from '../../apps/api/src/auth/mfa/totp.ts';
 import { sessionResponseSchema } from '../../apps/api/src/contract/auth.ts';
@@ -37,6 +37,7 @@ import {
   probeChecks,
   runProbeParts,
 } from '../../apps/api/src/ops/probes.ts';
+import { PERMISSIONS_POLICY } from '../../apps/api/src/security/headers.ts';
 import { checkKeyFileLocked } from '../../apps/api/src/security/key-acl.ts';
 import { loopbackInterceptor, selfSignedCertificate } from '../../e2e/helpers/tls.ts';
 import { MARKER, MARKER_TEXT } from '../../installer/assemble.ts';
@@ -49,12 +50,14 @@ import {
 import {
   ADMINISTRATORS,
   aclProblems,
+  currentSid,
   folderAcls,
   parseDacl,
   readSddl,
   runTool as runAclTool,
   virtualAccountSid,
 } from '../../installer/setup/data-folder.ts';
+import { CHECK_WORDS } from '../../installer/setup/check.ts';
 import { isServerName } from '../../installer/setup/install-file.ts';
 import { TASK_NAME } from '../../installer/setup/tasks.ts';
 import type { ToolResult } from '../../installer/setup/run.ts';
@@ -1145,6 +1148,51 @@ function bracesInBraceComments(code: string): string[] {
   return found;
 }
 
+/** Pascal `code` with its `{ … }` and `//` comments taken out; strings are kept as they are. */
+function withoutPascalComments(code: string): string {
+  let out = '';
+  for (let at = 0; at < code.length; at++) {
+    const char = code.charAt(at);
+    if (char === "'") {
+      const end = code.indexOf("'", at + 1);
+      out += code.slice(at, end < 0 ? code.length : end + 1);
+      if (end < 0) break;
+      at = end;
+    } else if (char === '/' && code[at + 1] === '/') {
+      const end = code.indexOf('\n', at);
+      if (end < 0) break;
+      at = end - 1;
+    } else if (char === '{') {
+      const end = code.indexOf('}', at + 1);
+      if (end < 0) break;
+      at = end;
+    } else out += char;
+  }
+  return out;
+}
+
+/** The routines `from` runs, itself included, following every call to a routine of `code`. */
+function reachable(code: string, from: string): string[] {
+  const bare = withoutPascalComments(code);
+  const names = [...bare.matchAll(/^(?:procedure|function)\s+(\w+)/gim)].map((m) => m[1] ?? '');
+  const found = [from];
+  for (let at = 0; at < found.length; at++) {
+    const body = routine(bare, found[at] ?? '').replace(/^.*\n/, '');
+    for (const name of names) {
+      if (!found.includes(name) && new RegExp(`\\b${name}\\b`).test(body)) found.push(name);
+    }
+  }
+  return found;
+}
+
+/** The routines of `code` whose bodies call `name`. */
+function callersOf(code: string, name: string): string[] {
+  const bare = withoutPascalComments(code);
+  return [...bare.matchAll(/^(?:procedure|function)\s+(\w+)/gim)]
+    .map((m) => m[1] ?? '')
+    .filter((each) => new RegExp(`\\b${name}\\b`).test(routine(bare, each).replace(/^.*\n/, '')));
+}
+
 /** The lines that name `symbol` outside an `#ifdef <symbol>` branch, comments left out. */
 function outsideIfdef(text: string, symbol: string): string[] {
   const outside: string[] = [];
@@ -1236,6 +1284,9 @@ describe('the Setup script', () => {
         entry.get('destname') ?? null,
       ]),
     ).toEqual([
+      // The pre-install check's node.exe and steps, taken out into Setup's own temp folder.
+      ['{#AppFolder}\\node\\node.exe', '{tmp}\\node', null],
+      ['..\\setup\\*.ts', '{tmp}\\setup', null],
       ['{#AppFolder}\\*', '{app}', null],
       ['..\\setup\\*.ts', '{app}\\setup', null],
       ['..\\caddy\\Caddyfile.template', '{app}\\caddy', null],
@@ -1248,7 +1299,7 @@ describe('the Setup script', () => {
       ]),
       ['{#VcRedist}', '{tmp}', null],
     ]);
-    for (const entry of files.slice(0, -1)) expect(flags(entry)).toContain('ignoreversion');
+    for (const entry of files.slice(2, -1)) expect(flags(entry)).toContain('ignoreversion');
     expect(text).toMatch(/#define AppFolder AddBackslash\(SourcePath\) \+ "\.\.\\out\\Rampart"/);
     // fetch.ts's download of the pinned runtime (installer/.cache/vcredist/<its file name>).
     expect(text).toMatch(
@@ -1356,15 +1407,16 @@ describe('the Setup script', () => {
     expect(init).toMatch(
       /if UpdateUnfinished then\s+begin[^]*?if \(InstalledApp = ''\) or not RecoverUpdate\(InstalledApp, Plain\) then\s+begin[^]*?SuppressibleMsgBox\(Plain, mbCriticalError, MB_OK, IDOK\);\s+Result := False;\s+Exit;/,
     );
-    expect(init.indexOf('UpdateUnfinished')).toBeLessThan(init.indexOf("'DisplayVersion'"));
-    expect(init).toContain(
+    expect(init.indexOf('UpdateUnfinished')).toBeLessThan(init.indexOf('DecideVersion'));
+    const decide = routine(code, 'DecideVersion');
+    expect(decide).toContain(
       "RegQueryStringValue(HKLM64, UninstallKey, 'DisplayVersion', Installed)",
     );
-    expect(init).toMatch(/if Installed = '\{#AppVersion\}' then\s+begin\s+IsRepair := True;/);
-    expect(init).toMatch(
+    expect(decide).toMatch(/if Installed = '\{#AppVersion\}' then\s+begin\s+IsRepair := True;/);
+    expect(decide).toMatch(
       /if IsVersion\(Installed\) and \(CompareVersions\(Installed, '\{#AppVersion\}'\) < 0\) then\s+begin\s+if FileExists\(InstalledApp \+ '\\setup\\update\.ts'\) then\s+begin\s+IsUpdate := True;[^]*?Exit;\s+end;[^]*?FmtMessage\(CustomMessage\('TooOld'\)[^]*?Result := False;\s+Exit;\s+end;/,
     );
-    expect(init).toMatch(
+    expect(decide).toMatch(
       /FmtMessage\(CustomMessage\('OtherVersion'\)[^]*?Result := False;\s+end;\s*(?:\{[^}]*\}\s*)?$/,
     );
     // Versions compare number by number, up to four.
@@ -1443,13 +1495,37 @@ describe('the Setup script', () => {
       "FmtMessage(CustomMessage('UpdateWelcome'), [InstalledVersion, '{#AppVersion}'])",
     );
 
-    // Uninstall: the services go, then the task, the rule and the root, then the previous version
-    // an update kept. The data folder and DataDir stay unless "Also delete my data" is ticked
-    // (unticked at first; /DELETEDATA=yes when silent), and then exactly the recorded folder is
-    // deleted, then its record. Backups in the backup place are never deleted.
-    expect(routine(code, 'CurUninstallStepChanged')).toMatch(
-      /RemoveService\(ServiceId\(I\)\);\s+UninstallStep\('tasks\.ts', 'unregister'\);\s+UninstallStep\('firewall\.ts', 'remove' \+ DataDirArg\);\s+UninstallStep\('https\.ts', 'untrust' \+ DataDirArg\);\s+RemovePreviousVersion;[^]*?if DeleteData then\s+DeleteDataFolder;/,
+    // Uninstall: the services go, then the task and its folder, then what Windows made for the
+    // services' accounts, then the rule and the root, then the previous version an update kept.
+    // The data folder and DataDir stay unless "Also delete my data" is ticked (unticked at first;
+    // /DELETEDATA=yes when silent), and then exactly the recorded folder is deleted, then its
+    // record. Backups in the backup place are never deleted.
+    const uninstalling = routine(code, 'CurUninstallStepChanged');
+    expect(uninstalling).toMatch(
+      /for I := ServiceCount - 1 downto 0 do\s+RemoveService\(ServiceId\(I\)\);\s+UninstallStep\('tasks\.ts', 'unregister'\);\s+UninstallStep\('tasks\.ts', 'forget-accounts'\);\s+UninstallStep\('firewall\.ts', 'remove' \+ DataDirArg\);\s+UninstallStep\('https\.ts', 'untrust' \+ DataDirArg\);\s+RemovePreviousVersion;\s+if DeleteData then\s+DeleteDataFolder;\s+end;/,
     );
+    // Every removal names its target exactly: a service by its id, a step's own fixed command,
+    // and never a wildcard, a pattern or a folder of its own choosing.
+    for (const name of [
+      'CurUninstallStepChanged',
+      'RemoveService',
+      'RemovePreviousVersion',
+      'DeleteDataFolder',
+      'UninstallStep',
+    ]) {
+      expect(routine(code, name), name).not.toMatch(/[*?]|FindFirst|DelTree\((?!Previous,)/);
+    }
+    expect(routine(code, 'RemoveService')).toMatch(/RunTool\(ScExe, 'delete ' \+ Id\);/);
+    expect(
+      [...uninstalling.matchAll(/UninstallStep\('([\w-]+\.ts)', '([\w-]+)'/g)].map(
+        (m) => `${m[1] ?? ''} ${m[2] ?? ''}`,
+      ),
+    ).toEqual([
+      'tasks.ts unregister',
+      'tasks.ts forget-accounts',
+      'firewall.ts remove',
+      'https.ts untrust',
+    ]);
     expect(routine(code, 'RemovePreviousVersion')).toMatch(
       /Previous := PreviousDirOf\(AppDir\);[^]*DelTree\(Previous, True, True, True\)/,
     );
@@ -1554,6 +1630,115 @@ describe('the Setup script', () => {
     }
     for (const match of prepare.matchAll(/Result\s*:=\s*([^;]+);/g)) {
       expect(match[1], match[0]).toMatch(/^(?:CustomMessage\(|''$|Plain$)/);
+    }
+  });
+
+  it('Setup checks the computer before it changes anything', () => {
+    // Sprint beta-on-my-pc, contract "Setup runs the check first".
+    const text = readFileSync(scriptPath, 'utf8');
+    const code = section(text, 'Code').join('\n');
+
+    // node.exe and Setup's steps go in as entries that are never installed, under {tmp}: Inno
+    // can't expand {app} that early, and a {tmp} destination is no change to the computer. They
+    // are first in [Files], since taking a file out of a solid archive reads it from its start.
+    const files = entries(text, 'Files');
+    const kept = files.filter((entry) => flags(entry).includes('dontcopy'));
+    expect(kept.map((entry) => [entry.get('source'), entry.get('destdir')])).toEqual([
+      ['{#AppFolder}\\node\\node.exe', '{tmp}\\node'],
+      ['..\\setup\\*.ts', '{tmp}\\setup'],
+    ]);
+    expect(files.slice(0, kept.length)).toEqual(kept);
+    for (const entry of kept) expect(entry.has('destname'), entry.get('source')).toBe(false);
+    // The same node.exe and steps the install itself puts in {app}.
+    expect(files.map((entry) => entry.get('source'))).toEqual(
+      expect.arrayContaining(['{#AppFolder}\\*', '..\\setup\\*.ts']),
+    );
+    // check.ts and every file it imports are among setup\*.ts.
+    const checkSource = readFileSync(join(root, 'installer', 'setup', 'check.ts'), 'utf8');
+    const imported = [...checkSource.matchAll(/^import\s[^;]*?from\s+'(\.\/[^']+)'/gm)].map(
+      (match) => match[1] ?? '',
+    );
+    expect(imported).toEqual(['./run.ts']);
+    for (const name of imported) {
+      expect(existsSync(join(root, 'installer', 'setup', name)), name).toBe(true);
+    }
+
+    // Taken out by patterns that are those entries' own destinations (ExtractTemporaryFiles
+    // matches DestDir\DestName unexpanded, and writes to {tmp} below its `{tmp}\`), then run
+    // the way every step runs, from {tmp}: {tmp}\node\node.exe {tmp}\setup\check.ts run
+    // --data-dir <the recorded data folder>, each line it prints going to Setup's log.
+    const check = routine(code, 'CheckComputer');
+    // Nothing before it: the check is the first thing it does, and its only way out early is
+    // the check's own exit 0.
+    const checkCode = withoutPascalComments(check);
+    expect(checkCode).toMatch(
+      /^function CheckComputer: Boolean;\s+var\s+Lines: TArrayOfString;\s+Plain: String;\s+begin\s+Result := False;\s+Plain := '';\s+try\s+ExtractTemporaryFiles\(/,
+    );
+    expect(checkCode.match(/\bExit\b/g)).toHaveLength(1);
+    expect([...check.matchAll(/ExtractTemporaryFiles\('([^']+)'\)/g)].map((m) => m[1])).toEqual(
+      kept.map((entry) => {
+        const source = entry.get('source') ?? '';
+        return `${entry.get('destdir') ?? ''}\\${source.slice(source.lastIndexOf('\\') + 1)}`;
+      }),
+    );
+    expect(check).toContain(
+      "Result := RunNodeIn(ExpandConstant('{tmp}'), 'check.ts', 'run' + DataDirArg, Lines, Plain);",
+    );
+    expect(routine(code, 'RunNodeIn')).toMatch(
+      /for I := 0 to GetArrayLength\(Output\.StdOut\) - 1 do\s+Log\(' {2}' \+ Output\.StdOut\[I\]\);/,
+    );
+    // A check that can't be taken out or started is caught, never Inno's own error: Setup stops
+    // as it does for a check that couldn't finish.
+    expect(check).toMatch(
+      /Result := False;\s+Plain := '';\s+try\s+ExtractTemporaryFiles\([^]*?Result := RunNodeIn\([^]*?except\s+Log\([^;]*;\s+end;/,
+    );
+    // Exit 0 goes on. Otherwise one box, with the check's own words (rampart-setup check.ts run:
+    // <words>), or the check's cantCheck when it printed none, and Setup changes nothing.
+    expect(check).toMatch(
+      /end;\s+if Result then\s+Exit;\s+if \(Plain = ''\) or \(Plain = CustomMessage\('StepFailed'\)\) then\s+Plain := CustomMessage\('CheckFailed'\);\s+Log\('[^']*'\);\s+SuppressibleMsgBox\(Plain, mbCriticalError, MB_OK, IDOK\);\s+end;/,
+    );
+    expect(check.match(/SuppressibleMsgBox|MsgBox\(/g)).toHaveLength(1);
+    expect(messagesOf(text, 'CustomMessages').get('CheckFailed')).toBe(CHECK_WORDS.cantCheck);
+
+    // When: in InitializeSetup, after the unfinished-update recovery and the version decision, so
+    // before the welcome page, on a first install, a Repair and an update alike. Its answer is
+    // Setup's: False exits 1 before anything changed. A refusal before it never runs it.
+    const init = routine(code, 'InitializeSetup');
+    expect(init).toMatch(
+      /if not DecideVersion then\s+begin\s+Result := False;\s+Exit;\s+end;\s+Result := CheckComputer;\s+end;/,
+    );
+    expect(init.indexOf('UpdateUnfinished')).toBeLessThan(init.indexOf('DecideVersion'));
+    expect(init.indexOf('DecideVersion')).toBeLessThan(init.indexOf('CheckComputer'));
+    // The version decision goes on (True) for none installed, a Repair and an update, and
+    // refuses (False) only in its two plain words.
+    const decide = withoutPascalComments(routine(code, 'DecideVersion'));
+    expect(decide).toMatch(/^function DecideVersion: Boolean;[^]*?begin\s+Result := True;/);
+    expect(decide).toMatch(/if not RegKeyExists\(HKLM64, UninstallKey\) then\s+Exit;/);
+    expect(decide).toMatch(/IsRepair := True;\s+Log\([^;]*;\s+Exit;/);
+    expect(decide).toMatch(/IsUpdate := True;\s+Log\([^;]*;\s+Exit;/);
+    expect(decide.match(/Result := False;/g)).toHaveLength(2);
+    // Only InitializeSetup runs it: never an uninstall, never a later page.
+    expect(callersOf(code, 'CheckComputer')).toEqual(['InitializeSetup']);
+    expect(callersOf(code, 'InitializeSetup')).toEqual([]);
+    for (const name of ['InitializeUninstall', 'CurUninstallStepChanged']) {
+      expect(reachable(code, name), name).not.toContain('CheckComputer');
+    }
+    // Nothing Setup runs up to and with the check uses {app} or the wizard's pages.
+    const before = reachable(code, 'InitializeSetup');
+    expect(before).toEqual(
+      expect.arrayContaining([
+        'CheckComputer',
+        'DecideVersion',
+        'RecoverUpdate',
+        'RunNodeIn',
+        'DataDirArg',
+        'DataDir',
+      ]),
+    );
+    for (const name of before) {
+      expect(withoutPascalComments(routine(code, name)), name).not.toMatch(
+        /\{app\}|\bAppDir\b|\bWizardForm\b|\bRunNode\b|\bRunStep\b/,
+      );
     }
   });
 });
@@ -1747,22 +1932,201 @@ function processes(parent?: number): { pid: number; path: string }[] {
     .map((match) => ({ pid: Number(match[1]), path: match[2] ?? '' }));
 }
 
-/** Every TCP listener, IPv4 and IPv6: its local address, port and process. */
-function listeners(): { local: string; port: number; pid: number }[] {
-  const found: { local: string; port: number; pid: number }[] = [];
-  for (const protocol of ['TCP', 'TCPv6']) {
-    for (const line of tool(system32('NETSTAT.EXE'), ['-a', '-n', '-o', '-p', protocol]).out.split(
-      /\r?\n/,
-    )) {
-      const match = /^\s*TCP\s+(\S+):(\d+)\s+(?:0\.0\.0\.0:0|\[::\]:0)\s+\S+\s+(\d+)\s*$/i.exec(
-        line,
-      );
+interface Socket {
+  protocol: 'TCP' | 'UDP';
+  local: string;
+  port: number;
+  pid: number;
+}
+
+/**
+ * Every listening socket, TCP and UDP, IPv4 and IPv6: its protocol, local address, port and
+ * process. A UDP socket has no state: every bound one is listed, and every one can be reached.
+ */
+function sockets(): Socket[] {
+  const found: Socket[] = [];
+  for (const protocol of ['TCP', 'TCPv6', 'UDP', 'UDPv6']) {
+    const out = tool(system32('NETSTAT.EXE'), ['-a', '-n', '-o', '-p', protocol]);
+    expect(out.status, out.out).toBe(0);
+    for (const line of out.out.split(/\r?\n/)) {
+      const tcp = /^\s*TCP\s+(\S+):(\d+)\s+(?:0\.0\.0\.0:0|\[::\]:0)\s+\S+\s+(\d+)\s*$/i.exec(line);
+      const udp = /^\s*UDP\s+(\S+):(\d+)\s+\*:\*\s+(\d+)\s*$/i.exec(line);
+      const match = tcp ?? udp;
       if (match !== null) {
-        found.push({ local: match[1] ?? '', port: Number(match[2]), pid: Number(match[3]) });
+        found.push({
+          protocol: tcp === null ? 'UDP' : 'TCP',
+          local: match[1] ?? '',
+          port: Number(match[2]),
+          pid: Number(match[3]),
+        });
       }
     }
   }
   return found;
+}
+
+/** What `Get-NetFirewallRule` and its filters read back for one rule, as text. */
+interface FirewallReadback {
+  name: string;
+  displayName: string;
+  enabled: string;
+  direction: string;
+  action: string;
+  profile: string;
+  protocol: string;
+  localPort: string;
+  remoteAddress: string;
+  program: string;
+}
+
+/**
+ * Every firewall rule that is Rampart's: the ones named `Rampart HTTPS`, and any rule at all for
+ * `caddyExe`, each once. Read by PowerShell's NetSecurity module, not by netsh, which wrote them.
+ */
+function rampartFirewallRules(caddyExe: string): FirewallReadback[] {
+  const quoted = (text: string) => `'${text.replace(/'/g, "''")}'`;
+  const script = [
+    "$ErrorActionPreference = 'Stop'",
+    "$ProgressPreference = 'SilentlyContinue'",
+    `$named = @(Get-NetFirewallRule -DisplayName ${quoted(RULE)} -ErrorAction SilentlyContinue)`,
+    `$forCaddy = @(Get-NetFirewallApplicationFilter -All | Where-Object { $_.Program -ieq ${quoted(caddyExe)} } | Get-NetFirewallRule)`,
+    '$rules = @(@($named) + @($forCaddy) | Sort-Object -Property Name -Unique)',
+    '$out = @(foreach ($rule in $rules) {',
+    '  $port = $rule | Get-NetFirewallPortFilter',
+    '  $address = $rule | Get-NetFirewallAddressFilter',
+    '  $app = $rule | Get-NetFirewallApplicationFilter',
+    '  [pscustomobject]@{',
+    '    name = [string]$rule.Name; displayName = [string]$rule.DisplayName;',
+    '    enabled = [string]$rule.Enabled; direction = [string]$rule.Direction;',
+    '    action = [string]$rule.Action; profile = [string]$rule.Profile;',
+    "    protocol = [string]$port.Protocol; localPort = (@($port.LocalPort) -join ',');",
+    "    remoteAddress = (@($address.RemoteAddress) -join ','); program = [string]$app.Program",
+    '  }',
+    '})',
+    'ConvertTo-Json -InputObject $out -Compress',
+  ].join('\n');
+  const result = spawnSync(
+    system32('WindowsPowerShell\\v1.0\\powershell.exe'),
+    [
+      '-NoProfile',
+      '-NonInteractive',
+      '-EncodedCommand',
+      Buffer.from(script, 'utf16le').toString('base64'),
+    ],
+    { encoding: 'utf8', timeout: 120_000, windowsHide: true },
+  );
+  expect(result.status, `${result.stdout}${result.stderr}`).toBe(0);
+  return JSON.parse(result.stdout.trim()) as FirewallReadback[];
+}
+
+/** An answer through Caddy: its status, every header as sent (name lowercased), and its body. */
+interface CaddyAnswer {
+  status: number;
+  headers: [string, string][];
+  body: string;
+}
+
+/** The GET `viaCaddy` runs in a fresh node: its status, raw headers and body, as JSON. */
+const CADDY_GET = `
+import { request } from 'node:https';
+import { getCACertificates } from 'node:tls';
+const { CADDY_HOST: host = '', CADDY_PORT: port = '', CADDY_PATH: path = '/' } = process.env;
+const sent = request(
+  { host, servername: host, port: Number(port), path, method: 'GET',
+    ca: getCACertificates('system'), agent: false, timeout: 60000 },
+  (response) => {
+    const chunks = [];
+    response.on('data', (chunk) => chunks.push(chunk));
+    response.on('end', () => {
+      process.stdout.write(JSON.stringify({ status: response.statusCode,
+        raw: response.rawHeaders, body: Buffer.concat(chunks).toString('utf8') }));
+    });
+  },
+);
+sent.on('timeout', () => sent.destroy(new Error('no answer in 60 s')));
+sent.on('error', (error) => { process.stderr.write(String(error)); process.exitCode = 1; });
+sent.end();
+`;
+
+/**
+ * GET `path` at Rampart's https address by its first server name, as another computer's browser
+ * would: TLS checked against the system store alone, and every header kept as sent, so a header
+ * sent twice is seen twice. In a fresh node, as `httpsHealth` is: node reads the system store
+ * once per process, and this one read it before Setup trusted Rampart's root.
+ */
+function viaCaddy(path: string): CaddyAnswer {
+  const record = installRecord();
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', CADDY_GET], {
+    env: {
+      ...process.env,
+      CADDY_HOST: record.serverNames[0] ?? '',
+      CADDY_PORT: String(record.ports.https),
+      CADDY_PATH: path,
+    },
+    encoding: 'utf8',
+    timeout: 120_000,
+    windowsHide: true,
+  });
+  expect(result.status, `${result.stdout}${result.stderr}`).toBe(0);
+  const answer = JSON.parse(result.stdout) as { status: number; raw: string[]; body: string };
+  const headers: [string, string][] = [];
+  for (let at = 0; at + 1 < answer.raw.length; at += 2) {
+    headers.push([(answer.raw[at] ?? '').toLowerCase(), answer.raw[at + 1] ?? '']);
+  }
+  return { status: answer.status, headers, body: answer.body };
+}
+
+/**
+ * A plain-http request to Rampart on loopback, on a connection of its own: a pooled one would
+ * outlive the restarts the checks after it make. Its status and Location header.
+ */
+function plainHttp(url: string, method: 'GET' | 'HEAD') {
+  return new Promise<{ status: number; location: string | undefined }>((done, fail) => {
+    const sent = httpRequest(url, { method, agent: false, timeout: 60_000 }, (response) => {
+      response.resume();
+      response.on('end', () => {
+        done({ status: response.statusCode ?? 0, location: response.headers.location });
+      });
+    });
+    sent.on('timeout', () => sent.destroy(new Error(`no answer from ${url} in 60 s`)));
+    sent.on('error', fail);
+    sent.end();
+  });
+}
+
+/** Each value `answer` sent for the header `name`. */
+const headerValues = (answer: CaddyAnswer, name: string) =>
+  answer.headers.filter(([each]) => each === name).map(([, value]) => value);
+
+/** The headers that would name Caddy or offer a protocol it doesn't serve: never on any answer. */
+const NEVER_SENT = ['server', 'via', 'alt-svc', 'x-powered-by'];
+
+/**
+ * `checkKeyFileLocked`'s tools as NT SERVICE\Rampart runs them: whoami answers as that account,
+ * and icacls reads the file for real.
+ */
+const asRampart = {
+  run: (file: string, args: readonly string[]) => {
+    if (file.toLowerCase().endsWith('whoami.exe')) {
+      return { status: 0, stdout: `"nt service\\rampart","${virtualAccountSid('Rampart')}"\r\n` };
+    }
+    const ran = spawnSync(file, [...args], { shell: false, windowsHide: true, timeout: 30_000 });
+    return { status: ran.status, stdout: ran.stdout.toString('latin1'), error: ran.error };
+  },
+};
+
+/**
+ * What makes the master key file's DACL other than exactly the Rampart service's account and
+ * Administrators, each with full control on the file alone, protected, with nothing inherited,
+ * denied or granted to anyone else. Empty when it is.
+ */
+function keyAclProblems(file: string): string[] {
+  const dacl = parseDacl(readSddl(file, runAclTool), currentSid(runAclTool));
+  if (dacl === null) return [`${file} has no DACL icacls could read`];
+  return aclProblems(dacl, [
+    { sid: virtualAccountSid('Rampart'), rights: 'F', inherit: false },
+    { sid: ADMINISTRATORS, rights: 'F', inherit: false },
+  ]);
 }
 
 function firewallRule(): string | null {
@@ -1805,28 +2169,41 @@ function installRecord(): Installed {
   return JSON.parse(readFileSync(installFile, 'utf8')) as Installed;
 }
 
-/** A query as Postgres's superuser, through the folder's psql: its rows, unaligned. */
-function psql(sql: string): string {
+/**
+ * A query as Postgres's superuser, with its own password, through the folder's psql to `host`
+ * on Rampart's Postgres port: its exit code, its rows (unaligned) and what it printed.
+ */
+function psqlAt(host: string, sql: string) {
   const password = readFileSync(PASSWORD_FILES[1] ?? '', 'utf8').trim();
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([name]) => !/^PG|^DATABASE_URL$/i.test(name)),
   );
   const result = spawnSync(
     win32.join(programDir, 'pgsql', 'bin', 'psql.exe'),
-    [
-      '-X',
-      '-w',
-      '-A',
-      '-t',
-      '-h',
-      '127.0.0.1',
-      '-p',
-      String(installRecord().ports.postgres),
-    ].concat(['-U', 'postgres', '-d', 'rampart', '-v', 'ON_ERROR_STOP=1', '-c', sql]),
+    ['-X', '-w', '-A', '-t', '-h', host, '-p', String(installRecord().ports.postgres)].concat([
+      '-U',
+      'postgres',
+      '-d',
+      'rampart',
+      '-v',
+      'ON_ERROR_STOP=1',
+      '-c',
+      sql,
+    ]),
     { env: { ...env, PGPASSWORD: password }, encoding: 'utf8', timeout: 60_000, windowsHide: true },
   );
-  expect(result.status, `${result.stdout}${result.stderr}`).toBe(0);
-  return result.stdout.trim();
+  return {
+    status: result.status,
+    rows: result.stdout.trim(),
+    out: `${result.stdout}${result.stderr}`,
+  };
+}
+
+/** A query as Postgres's superuser on loopback: its rows, unaligned. */
+function psql(sql: string): string {
+  const result = psqlAt('127.0.0.1', sql);
+  expect(result.status, result.out).toBe(0);
+  return result.rows;
 }
 
 /**
@@ -1930,6 +2307,14 @@ describe('Setup.exe on a CI runner', () => {
     return;
   }
   const logDir = mkdtempSync(join(tmpdir(), 'rampart-setup-logs-'));
+  /** What listens on port 80 before any check installs anything: the runner's own, if any. */
+  let portEightyBefore: string[] = [];
+  beforeAll(() => {
+    portEightyBefore = sockets()
+      .filter(({ port }) => port === 80)
+      .map((socket) => `${socket.protocol} ${socket.local}:80 pid ${String(socket.pid)}`)
+      .sort();
+  });
   // Version 2 is the one these checks install; version 1, an older one, is refused over it.
   const RELEASE = 'Rampart-Setup-2';
   const OLDER = 'Rampart-Setup-1';
@@ -2094,38 +2479,7 @@ describe('Setup.exe on a CI runner', () => {
     expect(sha1Of(trusted)).toBe(record.root?.sha1);
     expect(inRootStore(record.root?.sha1 ?? '')).toBe(true);
 
-    // The rule: inbound, TCP on the HTTPS port only, private networks only, caddy.exe only.
-    const rule = firewallRule() ?? '';
-    const ruleField = (name: string) =>
-      new RegExp(`^${name}:\\s*(.*)$`, 'm').exec(rule)?.[1]?.trim();
-    expect(ruleField('Enabled')).toBe('Yes');
-    expect(ruleField('Direction')).toBe('In');
-    expect(ruleField('Profiles')).toBe('Private');
-    expect(ruleField('Protocol')).toBe('TCP');
-    expect(ruleField('LocalPort')).toBe(String(record.ports.https));
-    expect(ruleField('Action')).toBe('Allow');
-    expect(ruleField('Program')?.toLowerCase()).toBe(
-      win32.join(programDir, 'caddy', 'caddy.exe').toLowerCase(),
-    );
-
-    // Only Caddy listens beyond this computer, on the HTTPS port alone; Rampart and its
-    // database listen on loopback.
-    const paths = new Map(processes().map(({ pid, path }) => [pid, path.toLowerCase()]));
-    const ours = listeners().filter(({ pid }) =>
-      (paths.get(pid) ?? '').startsWith(programDir.toLowerCase()),
-    );
-    const caddyExe = win32.join(programDir, 'caddy', 'caddy.exe').toLowerCase();
-    const loopback = (local: string) => local === '127.0.0.1' || local === '[::1]';
-    for (const listener of ours) {
-      const program = paths.get(listener.pid) ?? '';
-      if (program === caddyExe) expect(listener.port, program).toBe(record.ports.https);
-      else expect(loopback(listener.local), `${program} on ${listener.local}`).toBe(true);
-    }
-    const listening = (program: string) =>
-      ours.filter(({ pid }) => (paths.get(pid) ?? '').endsWith(program)).map(({ port }) => port);
-    expect(new Set(listening('caddy\\caddy.exe'))).toEqual(new Set([record.ports.https]));
-    expect(listening('node\\node.exe')).toContain(record.ports.app);
-    expect(listening('pgsql\\bin\\postgres.exe')).toContain(record.ports.postgres);
+    // The firewall rule and what listens are read back by the checks after this one.
 
     // The data folder's ACLs are exactly the contract's, for the three real accounts.
     const me = /"(S-1-[\d-]+)"\s*$/.exec(
@@ -2145,20 +2499,6 @@ describe('Setup.exe on a CI runner', () => {
     }
     // The key and the database password are locked to Rampart's own account: what
     // checkKeyFileLocked says when that account asks (whoami is all it asks about the account).
-    const rampartSid = virtualAccountSid('Rampart');
-    const asRampart = {
-      run: (file: string, args: readonly string[]) => {
-        if (file.toLowerCase().endsWith('whoami.exe')) {
-          return { status: 0, stdout: `"nt service\\rampart","${rampartSid}"\r\n` };
-        }
-        const ran = spawnSync(file, [...args], {
-          shell: false,
-          windowsHide: true,
-          timeout: 30_000,
-        });
-        return { status: ran.status, stdout: ran.stdout.toString('latin1'), error: ran.error };
-      },
-    };
     for (const file of [
       win32.join(dataDir, 'key', 'rampart-secret.key'),
       PASSWORD_FILES[0] ?? '',
@@ -2182,6 +2522,227 @@ describe('Setup.exe on a CI runner', () => {
         new RegExp(`^URL=${address.replace(/[.]/g, '\\.')}/?\\r?$`, 'mi'),
       );
     }
+  });
+
+  // The network edge (sprint beta-safety): what listens, who Postgres lets in, the firewall rule
+  // as Windows reads it back, and pages over HTTPS alone, on the install the checks above made.
+  it("only Caddy's HTTPS port listens beyond this computer", { timeout: 300_000 }, async () => {
+    await expectServing();
+    const record = installRecord();
+    const https = record.ports.https;
+    const paths = new Map(processes().map(({ pid, path }) => [pid, path.toLowerCase()]));
+    const programOf = (socket: Socket) => paths.get(socket.pid) ?? `(pid ${String(socket.pid)})`;
+    const shown = (socket: Socket) =>
+      `${socket.protocol} ${socket.local}:${String(socket.port)} ${programOf(socket) || `pid ${String(socket.pid)}`}`;
+    const all = sockets();
+    // Every socket of a process run from the program folder, TCP and UDP, IPv4 and IPv6.
+    const ours = all.filter((socket) =>
+      programOf(socket).startsWith(`${programDir.toLowerCase()}\\`),
+    );
+    const caddyExe = win32.join(programDir, 'caddy', 'caddy.exe').toLowerCase();
+    const loopback = (local: string) => local === '127.0.0.1' || local === '[::1]';
+    const caddyHttps = (socket: Socket) =>
+      socket.protocol === 'TCP' && programOf(socket) === caddyExe && socket.port === https;
+
+    // Beyond loopback, only Caddy's TCP on the HTTPS port, and it does listen there.
+    const beyond = ours.filter((socket) => !loopback(socket.local));
+    expect(beyond.filter((socket) => !caddyHttps(socket)).map(shown)).toEqual([]);
+    expect(beyond.filter(caddyHttps).length, all.map(shown).join('\n')).toBeGreaterThan(0);
+    // Caddy has nothing else open, on loopback either: no admin endpoint, and no UDP (HTTP/3 off).
+    expect(
+      ours.filter((socket) => programOf(socket) === caddyExe && !caddyHttps(socket)).map(shown),
+    ).toEqual([]);
+    // No process at all has UDP on the HTTPS port, and nothing listens on port 80.
+    expect(
+      all.filter((socket) => socket.protocol === 'UDP' && socket.port === https).map(shown),
+    ).toEqual([]);
+    // Port 80: nothing of Rampart's, and nothing that wasn't there before any install. (Windows
+    // itself, pid 4, can hold it for http.sys on a runner, as it can on a shop's PC.)
+    expect(ours.filter((socket) => socket.port === 80).map(shown)).toEqual([]);
+    expect(
+      all
+        .filter(({ port }) => port === 80)
+        .map((socket) => `${socket.protocol} ${socket.local}:80 pid ${String(socket.pid)}`)
+        .sort(),
+    ).toEqual(portEightyBefore);
+    // Rampart and its database are there, on loopback.
+    const listening = (program: string) =>
+      ours
+        .filter((socket) => socket.protocol === 'TCP' && programOf(socket).endsWith(program))
+        .map(({ port }) => port);
+    expect(listening('node\\node.exe')).toContain(record.ports.app);
+    expect(listening('pgsql\\bin\\postgres.exe')).toContain(record.ports.postgres);
+  });
+
+  it('Postgres takes logins from this computer only', { timeout: 300_000 }, async () => {
+    await expectServing();
+    expect(psql('show listen_addresses')).toBe('127.0.0.1');
+    // pg_hba.conf, as Setup wrote it and as Postgres loaded it: loopback, by password, alone.
+    const hba = readFileSync(win32.join(dataDir, 'data', 'pg_hba.conf'), 'utf8')
+      .split(/\r?\n/)
+      .map((line) => line.trim().split(/\s+/).join(' '))
+      .filter((line) => line !== '' && !line.startsWith('#'));
+    expect(hba).toEqual([
+      'host all all 127.0.0.1/32 scram-sha-256',
+      'host all all ::1/128 scram-sha-256',
+    ]);
+    const loaded = psql(
+      "select type, array_to_string(database, ','), array_to_string(user_name, ','), address, " +
+        "netmask, auth_method, coalesce(error, '') from pg_hba_file_rules order by line_number",
+    );
+    expect(loaded.split(/\r?\n/)).toEqual([
+      'host|all|all|127.0.0.1|255.255.255.255|scram-sha-256|',
+      'host|all|all|::1|ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff|scram-sha-256|',
+    ]);
+
+    // The superuser, with its own password, from each of the runner's own addresses that aren't
+    // loopback: refused before any password is asked, since nothing listens there.
+    const own = Object.values(networkInterfaces())
+      .flatMap((list) => list ?? [])
+      .filter(({ internal, family, address }) => {
+        return !internal && (family === 'IPv4' || !/^fe80:/i.test(address));
+      })
+      .map(({ address }) => address);
+    expect(
+      own.filter((address) => /^\d+\.\d+\.\d+\.\d+$/.test(address)),
+      JSON.stringify(networkInterfaces()),
+    ).not.toEqual([]);
+    for (const address of own) {
+      const tried = psqlAt(address, 'select 1');
+      expect(tried.status, `${address}: ${tried.out}`).not.toBe(0);
+      expect(tried.out, address).toMatch(/refused/i);
+    }
+    // The same login on loopback works: the refusals were the address alone.
+    expect(psql('select 1')).toBe('1');
+  });
+
+  it(
+    'the firewall rule is TCP on the HTTPS port for Caddy, private, local subnet only',
+    { timeout: 300_000 },
+    () => {
+      const caddyExe = win32.join(programDir, 'caddy', 'caddy.exe');
+      const rules = rampartFirewallRules(caddyExe);
+      // One rule, by its name or for caddy.exe under any name, and it is exactly this.
+      expect(
+        rules.map((rule) => ({ ...rule, name: '', program: rule.program.toLowerCase() })),
+      ).toEqual([
+        {
+          name: '',
+          displayName: RULE,
+          enabled: 'True',
+          direction: 'Inbound',
+          action: 'Allow',
+          profile: 'Private',
+          protocol: 'TCP',
+          localPort: String(installRecord().ports.https),
+          remoteAddress: 'LocalSubnet',
+          program: caddyExe.toLowerCase(),
+        },
+      ]);
+      // So no rule of Rampart's lets in a public network.
+      expect(rules.filter(({ profile }) => /Public|Any/i.test(profile))).toEqual([]);
+    },
+  );
+
+  it(
+    'pages answer only over HTTPS, and the offline page carries the headers',
+    { timeout: 600_000 },
+    async () => {
+      await expectServing();
+      const record = installRecord();
+      const https = record.ports.https;
+      const address = `https://${record.serverNames[0] ?? ''}${https === 443 ? '' : `:${String(https)}`}`;
+      const plain = `http://127.0.0.1:${String(record.ports.app)}`;
+
+      // A page over plain http on the app port is sent to the https address, path and query kept.
+      for (const method of ['GET', 'HEAD'] as const) {
+        const answer = await plainHttp(`${plain}/status?from=plain`, method);
+        expect(answer.status, method).toBe(308);
+        expect(answer.location, method).toBe(`${address}/status?from=plain`);
+      }
+      // The api on loopback still answers over plain http, for Setup and the restore task.
+      expect((await plainHttp(`${plain}/api/health`, 'GET')).status).toBe(200);
+
+      // Through Caddy the page answers, each of the app's headers once, and nothing names Caddy.
+      const page = viaCaddy('/status');
+      expect(page.status, page.body).toBe(200);
+      const appHeaders: Record<string, string> = {
+        'content-security-policy':
+          "default-src 'self'; base-uri 'none'; connect-src 'self'; font-src 'self'; " +
+          "form-action 'self'; frame-ancestors 'none'; img-src 'self'; object-src 'none'; " +
+          "script-src 'self'; script-src-attr 'none'; style-src 'self'; upgrade-insecure-requests",
+        'strict-transport-security': 'max-age=31536000; includeSubDomains',
+        'x-content-type-options': 'nosniff',
+        'x-frame-options': 'DENY',
+        'referrer-policy': 'no-referrer',
+        'permissions-policy': PERMISSIONS_POLICY,
+      };
+      for (const [name, value] of Object.entries(appHeaders)) {
+        expect(headerValues(page, name), name).toEqual([value]);
+      }
+      for (const name of NEVER_SENT) expect(headerValues(page, name), name).toEqual([]);
+
+      // With Rampart stopped, Caddy answers with its own page, under its own headers: the CSP
+      // lets in only the page's one style block, by the hash of the page as installed.
+      const offline = readFileSync(
+        win32.join(programDir, 'caddy', 'offline', 'index.html'),
+        'utf8',
+      );
+      const styles = [...offline.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi)];
+      expect(styles.length).toBe(1);
+      const styleHash = createHash('sha256')
+        .update(styles[0]?.[1] ?? '', 'utf8')
+        .digest('base64');
+      const stopped = tool(system32('sc.exe'), ['stop', 'Rampart']);
+      try {
+        expect(stopped.status, stopped.out).toBe(0);
+        expect(
+          await waitFor(
+            () => serviceState('Rampart'),
+            (state) => state === 'stopped',
+            120_000,
+          ),
+        ).toBe('stopped');
+        const down = viaCaddy('/status');
+        expect(down.status, down.body.slice(0, 2_000)).toBe(502);
+        expect(down.body).toBe(offline);
+        const offlineHeaders: Record<string, string> = {
+          'content-security-policy': `default-src 'none'; style-src 'sha256-${styleHash}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+          'strict-transport-security': 'max-age=31536000; includeSubDomains',
+          'x-content-type-options': 'nosniff',
+          'x-frame-options': 'DENY',
+          'referrer-policy': 'no-referrer',
+          'permissions-policy': PERMISSIONS_POLICY,
+          'cache-control': 'no-store',
+        };
+        for (const [name, value] of Object.entries(offlineHeaders)) {
+          expect(headerValues(down, name), name).toEqual([value]);
+        }
+        for (const name of NEVER_SENT) expect(headerValues(down, name), name).toEqual([]);
+      } finally {
+        // Started again whatever the checks found, for the checks after this one.
+        tool(system32('sc.exe'), ['start', 'Rampart']);
+      }
+      await expectServing();
+    },
+  );
+
+  it('the key file stays locked after install and Repair', { timeout: 1_800_000 }, async () => {
+    await expectServing();
+    const key = win32.join(dataDir, 'key', 'rampart-secret.key');
+    const expectLocked = (when: string) => {
+      expect(keyAclProblems(key), when).toEqual([]);
+      expect(checkKeyFileLocked(key, asRampart), when).toEqual({ ok: true });
+    };
+    // Compared by hash: the key itself never reaches a message.
+    const keyHash = () => createHash('sha256').update(readFileSync(key)).digest('hex');
+    expectLocked('after install');
+    const before = keyHash();
+
+    expectSetupOk(runSetup(RELEASE));
+    await expectServing();
+    expectLocked('after a Repair');
+    expect(keyHash()).toBe(before);
   });
 
   // The status page's PC checks, as a shop gets them: the installed Rampart runs the probe itself,

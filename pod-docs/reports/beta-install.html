@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plan report: Beta install</title>
+<!--
+  pod plan report skeleton. /pod:code copies it at plan end to pod-docs/reports/<plan-slug>.html; the reporter fills it.
+  Keep: the <style> block, the section ids and their order, the classes below. Replace every UPPER_CASE placeholder
+  and every "fill:" note. Remove a block's example rows; never remove a section (empty → say so in one line).
+  The plan has a Look → set --accent and --display in :root to its palette and display font; change no other CSS.
+  At most 2,000 words.
+  No scripts but the Mermaid loader at the end, nothing else from the web. Images are JPEG files in the PLAN_SLUG/ folder
+  next to this page. No hand-drawn SVG: the one diagram is the Mermaid flowchart below; offline it shows as its text.
+  Scannable: every section opens with one <p class="lead"> takeaway. Anything a reader can skip goes in <details>.
+  No paragraph over three lines; prefer a table row, a list item, or a pill.
+-->
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #fff; --fg: #1b1b1f; --muted: #5d5d66; --line: #d9d9e0; --soft: #f4f4f7;
+  --accent: #3554d1; --ok: #1d7a3e; --bad: #b42318; --warn: #a15c07;
+  --display: system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #131316; --fg: #ececf1; --muted: #a2a2ad; --line: #34343c; --soft: #1d1d22;
+          --accent: #8da2ff; --ok: #5cc98a; --bad: #ff8a80; --warn: #f0b45c; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.55 system-ui, sans-serif; }
+main { max-width: 980px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+h1, h2, h3 { font-family: var(--display); line-height: 1.25; }
+h1 { font-size: 1.9rem; margin: 0 0 .25rem; }
+h2 { font-size: 1.4rem; margin: 2.5rem 0 .75rem; padding-top: .5rem; border-top: 1px solid var(--line); }
+h3 { font-size: 1.1rem; margin: 1.25rem 0 .5rem; }
+a { color: var(--accent); }
+code, pre { font: 15px/1.45 ui-monospace, Consolas, monospace; }
+pre { background: var(--soft); padding: .75rem; overflow-x: auto; border-radius: 6px; }
+.meta { color: var(--muted); margin: 0 0 1rem; }
+nav.toc { background: var(--soft); border-radius: 8px; padding: .75rem 1rem; }
+nav.toc ol { margin: 0; padding-left: 1.25rem; columns: 2 14rem; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; margin: .5rem 0; }
+th, td { border: 1px solid var(--line); padding: .4rem .6rem; text-align: left; vertical-align: top; }
+th { background: var(--soft); }
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; margin: 1rem 0 .25rem; }
+.stat { background: var(--soft); border-radius: 8px; padding: .5rem .75rem; }
+.stat b { display: block; font-size: 1.3rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stat span { color: var(--muted); font-size: .9rem; }
+.note { color: var(--muted); font-size: .9rem; margin: 0 0 1rem; }
+.pill { display: inline-block; padding: 0 .5rem; border-radius: 99px; font-size: .9rem; border: 1px solid currentColor; white-space: nowrap; }
+.ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); } .muted { color: var(--muted); }
+.lead { font-size: 1.1rem; font-weight: 600; margin: 0 0 .75rem; }
+details { border: 1px solid var(--line); border-radius: 8px; padding: .5rem .9rem; margin: .5rem 0; }
+details > summary { cursor: pointer; font-weight: 600; }
+details[open] > summary { margin-bottom: .5rem; }
+table.decisions td:first-child { font-weight: 600; min-width: 12rem; }
+.shots { display: grid; grid-template-columns: 3fr 1fr; gap: .75rem; align-items: start; }
+.shots figure { margin: 0; } .shots img { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; }
+figcaption { color: var(--muted); font-size: .9rem; }
+.small { display: block; color: var(--muted); font-size: .9rem; }
+table.risks td:first-child { font-weight: 600; }
+pre.mermaid { background: var(--soft); text-align: center; }
+@media (max-width: 520px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { body { font-size: 16px; } .shots { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Beta install: safe on my own PC</h1>
+<p class="meta">Plan <code>beta-install</code> · final PR <a href="https://github.com/haophn01/fun-thinking-rampart/pull/115">#115</a> (review verdict: pass, round 2, after one fix pass, PR #116) · written 2026-12-05 by pod:reporter · no screenshots (the human asked for none; the plan changed no screen's look)</p>
+
+<nav class="toc" aria-label="Contents"><ol>
+  <li><a href="#glance">At a glance</a></li>
+  <li><a href="#features">Key features</a></li>
+  <li><a href="#proof">Proof</a></li>
+  <li><a href="#risks">Risks and undo</a></li>
+  <li><a href="#fit">How it fits together, as built</a></li>
+  <li><a href="#decisions">Key decisions</a></li>
+  <li><a href="#left">What's left</a></li>
+</ol></nav>
+
+<section id="glance">
+<h2>At a glance</h2>
+<p><b>Goal:</b> make Setup.exe safe for its first real install, on the human's daily Windows PC beside their own Postgres and Norton, with real data.</p>
+<p><b>Shipped:</b></p>
+<ul>
+<li>A restore cut by a power loss recovers to the old data or the finished new data, and Status says which.</li>
+<li>Before the first admin exists, making the admin and restoring work only from this PC, and restoring only from its own drives.</li>
+<li>Only Caddy's HTTPS port is open to the network (TCP, local subnet, private profile); CSP and security headers on every page; HTTP goes to HTTPS.</li>
+<li>A log guard hides database passwords, the master key, Recovery Sheet words and session tokens.</li>
+<li>Setup checks the PC before changing anything, and uninstall removes everything it made.</li>
+<li>The install guide's "Check before you trust it", and the move off Docker rehearsed on a copy in CI.</li>
+</ul>
+<div class="stats">
+  <div class="stat"><b>2 · 4 · 13</b><span>sprints · waves · slices</span></div>
+  <div class="stat"><b>5</b><span>PRs</span></div>
+  <div class="stat"><b>104 · +16400 −907</b><span>files · lines changed</span></div>
+  <div class="stat"><b>~10.5 h</b><span>wall time</span></div>
+  <div class="stat"><b>~4.1M</b><span>agent context</span></div>
+  <div class="stat"><b>fix</b><span>review, 1 round</span></div>
+</div>
+<p class="note">PRs #106, #109, #111, #114 (waves) and #115 (final). Wall time is estimated from first to last commit time. Agent context is final context size, not tokens billed (2.99M + 1.09M).</p>
+<h3>Look here first</h3>
+<ol>
+<li><code>apps/api/ops/backup/run.ts</code>: the reviewer found a real race, where <code>pg_dump</code>'s output is lost when a small dump ends before it is read. A shop could see a backup fail for no reason. It also failed once on CI before the review. Fixed in PR #116 (<code>startTool</code> holds every tool's output from the start; 8 new tests), and confirmed by review round 2.</li>
+<li><code>installer/setup/restore.ts</code> and the restore journal (<code>restore-journal\journal.json</code>): new one-way state every later Rampart must read, and the code that decides old data or new after a cut.</li>
+<li><code>apps/api/src/security/this-computer.ts</code> and <code>restore-routes.ts</code>: the "this PC only" gate for the first admin and the first restore. A mistake here either locks a new-computer restore out or leaves the window open.</li>
+<li><code>installer/inno/Rampart.iss</code> and <code>installer/setup/tasks.ts</code>: Setup's check-first order and what uninstall removes (the task folder, event-source keys, service-account profiles).</li>
+<li><code>apps/api/src/logger.ts</code> and its test: the guard, and the made-up test password gitleaks flags in the review.</li>
+</ol>
+</section>
+
+<section id="features">
+<h2>Key features</h2>
+<p class="lead">The beta is safer to install, run, restore and remove. No screen changed its look, so there are no screenshots.</p>
+<div class="scroll"><table>
+  <tr><th>Feature</th><th>What changed</th><th>Shown by</th></tr>
+  <tr><td>Restore</td><td>Journal and recovery after a cut; pre-admin restore from this PC's own drives only</td><td>CI cuts a real restore at each of 8 steps; a <code>\\server</code> path answers 404</td></tr>
+  <tr><td>Installed mode and Setup.exe</td><td>Loopback-only listeners, firewall limited to the local subnet, headers on every page, HTTPS only, first admin from this PC only</td><td>CI reads back the listeners and the firewall rule; another computer gets 403</td></tr>
+  <tr><td>Setup's pre-install check</td><td>Reads ports, another Postgres and loopback TLS, then picks safe ports or stops with one sentence</td><td>CI installs beside a Postgres on 5432 and stops with every port taken</td></tr>
+  <tr><td>Uninstall</td><td>Without "Also delete" only data and backups remain; with it nothing does, except Windows' own empty profiles</td><td>CI scans the machine against a baseline</td></tr>
+  <tr><td>Log guard</td><td>Secrets are redacted before any line is written</td><td>Wave check's log scan found 0 matches</td></tr>
+  <tr><td>Install guide</td><td>"Check before you trust it" and a table of what Setup changes</td><td>A repo test keeps the table equal to <code>Rampart.iss</code></td></tr>
+  <tr><td>Move off Docker</td><td>The runbook's blocks run on a copy in CI</td><td>Counts match; the Docker-only blocks are skipped and pinned</td></tr>
+</table></div>
+</section>
+
+<section id="proof">
+<h2>Proof</h2>
+<p class="lead">All 11 criteria have a test or CI job behind them; the reviewer's round 1 found three problems, the fix pass (PR #116) fixed them, and round 2 confirmed each fix on the merged head and passed.</p>
+<div class="scroll"><table>
+  <tr><th>Criterion or feature</th><th>Result</th><th>Checked by</th><th>How</th></tr>
+  <tr><td>Backup engine reads <code>pg_dump</code> reliably</td><td><span class="pill bad">not met</span></td><td>reviewer</td><td>Review finding 3: a real race in <code>run.ts</code>; fix pending</td></tr>
+  <tr><td>1. A restore cut at each step recovers</td><td><span class="pill warn">met, test flaky</span></td><td>engineer's tests, reviewer</td><td>8 cuts on a Windows runner; the test races Windows' 10 s service restart (finding 2)</td></tr>
+  <tr><td>4. No secret in any log</td><td><span class="pill warn">met, one flag</span></td><td>engineer's tests, reviewer</td><td>Log scan 0 matches; gitleaks flags a made-up password in <code>logger.test.ts</code> (finding 1)</td></tr>
+  <tr><td>2, 11. Pre-admin restore and first admin only from this PC</td><td><span class="pill ok">met</span></td><td>engineer's tests</td><td>403/404 from another computer, 201 from this one, through real Caddy</td></tr>
+  <tr><td>3, 9, 10. Headers, one open port, firewall rule</td><td><span class="pill ok">met</span></td><td>engineer's tests</td><td>Real Caddy; CI reads back listeners and the rule</td></tr>
+  <tr><td>5, 6, 7, 8. Check, uninstall, guide, move rehearsal</td><td><span class="pill ok">met</span></td><td>engineer's tests</td><td>Clean-Windows CI jobs; docs test; rehearsal job</td></tr>
+</table></div>
+<h3>Not checked by this report</h3>
+<ul>
+<li>CI results and the review comment were read through the sprint summaries and queue, not re-run; no app was run for this report.</li>
+<li>Setup.exe has still never run on the human's own PC; every install proof is CI's. The review passed on round 2 with one note left for someday: a <code>pg_dump</code> pipe that errors (no known natural cause) would leave the backup waiting.</li>
+<li>Nobody has run Setup.exe on the human's real PC (Norton, Postgres 14); the CI-only checks cover clean runners.</li>
+</ul>
+</section>
+
+<section id="risks">
+<h2>Risks and undo</h2>
+<p class="lead">Five one-way doors, all merged under the human's standing consent, each with a Door line in its PR.</p>
+<div class="scroll"><table class="risks">
+  <tr><th>Risk</th><th>Undo</th></tr>
+  <tr><td>Restore journal, schema 1, read by every later Rampart<span class="small"><code>installer/setup/restore.ts</code>, <code>restore-journal\journal.json</code></span></td><td><code>git revert -m 1 3f10496</code> (the wave fix), then <code>git revert -m 1 a124129</code>; then, on a PC that ran it, &ldquo;Undo commands › J1&rdquo; in <code>pod-docs/sprints/archive/beta-safety.md</code>. An old Rampart ignores the folder but can't repair a cut restore.</td></tr>
+  <tr><td>First admin and restore answer only this computer<span class="small"><code>apps/api/src/security/this-computer.ts</code></span></td><td><code>git revert -m 1 3f10496</code>, then <code>git revert -m 1 07b6821</code>.</td></tr>
+  <tr><td>Firewall rule limited to the local subnet<span class="small"><code>installer/setup/firewall.ts</code></span></td><td><code>git revert -m 1 3f10496</code>, then <code>git revert -m 1 5bf747a</code>; then, on each install, <code>netsh advfirewall firewall set rule name="Rampart HTTPS" new remoteip=any</code>, or Setup's Repair. A PC on a VPN can instead add its own rule (install guide; that command is untested end to end).</td></tr>
+  <tr><td>Uninstall removes the task folder, event-source keys and, when allowed, service profiles<span class="small"><code>installer/setup/tasks.ts</code></span></td><td><code>git revert -m 1 319e855</code> and <code>git revert -m 1 80c5c2b</code> first (wave 2 edits the same files), then <code>git revert -m 1 abedba5</code>. Windows keeps 3 empty profiles by default.</td></tr>
+  <tr><td>Uninstall with "Also delete" removes a shop's data<span class="small"><code>installer/inno/Rampart.iss</code></span></td><td>Keeps its existing confirmation; restore from a backup.</td></tr>
+</table></div>
+</section>
+
+<section id="fit">
+<h2>How it fits together, as built</h2>
+<p class="lead">The built parts match the plan's overview, with a few more files in the middle.</p>
+<pre class="mermaid">
+flowchart LR
+  I["Rampart.iss"] -- "runs first" --> C["check.ts"]
+  I -- "installs, firewall" --> F["firewall.ts"]
+  I -- "uninstall" --> T["tasks.ts"]
+  RR["restore-routes.ts"] -- "gate" --> TC["this-computer.ts"]
+  RR -- "starts task" --> RS["installer/setup/restore.ts"]
+  RS -- "each step first" --> J["journal.json"]
+  IS["installed-start.ts"] -- "reads, reruns task" --> J
+  IS --> RN["restore-notice.ts"]
+  A["app.ts"] -- "headers, https" --> H["https-only.ts"]
+  A --> L["logger.ts"]
+  L --> SV["secret-values.ts"]
+</pre>
+<h3>Differences from the plan</h3>
+<ul>
+<li>The plan's "Recover from journal" is a startup rule (<code>installed-restore-unfinished</code> in <code>installed-start.ts</code>) that reruns the task, plus <code>restore-notice.ts</code> for the Status sentence.</li>
+<li>The port reader and picker moved from <code>ports.ts</code> to <code>check.ts</code>, because the check must not import a file that writes.</li>
+<li>The log guard has a helper, <code>secret-values.ts</code>, and hides a fifth key, <code>word</code>.</li>
+<li>The move rehearsal is its own CI job (<code>move-rehearsal</code>), and the uninstall checks use a machine baseline helper, <code>machine-snapshot.ts</code>.</li>
+</ul>
+</section>
+
+<section id="decisions">
+<h2>Key decisions</h2>
+<p class="lead">The human set the beta's direction and the merge policy; agents took safe defaults, all recorded in the queue.</p>
+<div class="scroll"><table class="decisions">
+  <tr><th>Decision</th><th>By</th><th>Why</th><th>Instead of</th><th>Consequence</th></tr>
+  <tr><td><a href="../decisions.md#2026-12-05--the-public-release-waits-a-beta-for-the-humans-own-pc-comes-first-the-human">Public release waits; beta on own PC first</a></td><td>human</td><td>Setup.exe never ran on a real PC</td><td>Releasing publicly</td><td>Signing, name, legal wait; local-ai follows</td></tr>
+  <tr><td><a href="../decisions.md#2026-12-05--autopilot-merges-one-way-wave-prs-in-plan-beta-install-the-human">Autopilot merges one-way wave PRs</a></td><td>human</td><td>Three one-way slices in wave 1</td><td>Handing each back</td><td>The final PR stays the human's to merge</td></tr>
+  <tr><td><a href="../decisions.md#2026-12-05--uninstall-leaves-the-service-accounts-profiles-windows-still-holds-agent-default--override-anytime">Uninstall leaves 3 held service profiles</a></td><td>agent</td><td>Windows won't release them on a runner</td><td>Removal at next reboot</td><td>3 empty profiles remain, logged by name</td></tr>
+  <tr><td>A cut restore goes back to the old data unless the journal shows the new finished</td><td>agent</td><td>The safe default</td><td>Always finishing forward</td><td>Old data kept as <code>rampart_before_restore</code></td></tr>
+  <tr><td>Firewall adds <code>remoteip=localsubnet</code></td><td>agent</td><td>Smallest exposure</td><td>Any private-profile address</td><td>VPN shops add their own rule</td></tr>
+  <tr><td>The check never touches another Postgres</td><td>agent</td><td>Don't break the human's PC</td><td>Reusing it</td><td>Rampart gets its own server and port</td></tr>
+</table></div>
+</section>
+
+<section id="left">
+<h2>What's left</h2>
+<p class="lead">The review's four findings first; then 2 queue fixes, 2 before hosting, 3 someday. Counted from the queue at writing time.</p>
+<h3>Fix next</h3><ul>
+<li>Review round 1 findings: the gitleaks test password, the restore-cut test race, the <code>run.ts</code> pg_dump race, the PR body. Fix pass F1 (PR #116, ffed9f8): all three fixed, 12 CI jobs green. Review round 2: pass.</li>
+<li><code>UndoFirstInstall</code> doesn't run <code>forget-accounts</code>, so a failed first install can leave 3 event-source keys.</li>
+</ul>
+<h3>Before hosting</h3><ul>
+<li>The VPN <code>New-NetFirewallRule</code> command and the <code>scram-sha-256</code> Postgres recipe are untested end to end.</li>
+<li>The VC++ runtime switch to Microsoft's package, signing and the other public-release items (parked).</li>
+</ul>
+<h3>Someday</h3><ul>
+<li><code>security-md.test.ts</code> pins <code>##</code> headings, and its older evidence tables can't be read by the docs check.</li>
+<li><code>forget-accounts</code> belongs in a services module, not <code>tasks.ts</code>.</li>
+<li>The next plan, <code>local-ai</code>.</li>
+</ul>
+</section>
+
+</main>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs";
+const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+mermaid.initialize({ startOnLoad: true, theme: dark ? "dark" : "neutral", securityLevel: "strict" });
+</script>
+</body>
+</html>

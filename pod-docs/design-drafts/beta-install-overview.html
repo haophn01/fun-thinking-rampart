@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plan overview — Beta install, safe on my own PC</title>
+<style>
+  body { margin: 0; background: #F2F1EC; color: #111111; font: 16px/1.5 Inter, system-ui, sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font: 700 34px/1.15 "Space Grotesk", system-ui, sans-serif; margin: 0 0 8px; }
+  h2 { font: 700 22px/1.2 "Space Grotesk", system-ui, sans-serif; margin: 40px 0 12px; border-top: 2px solid #111; padding-top: 12px; }
+  .goal { background: #fff; border: 2px solid #111; padding: 16px 20px; }
+  .goal ul { margin: 8px 0 0; padding-left: 20px; }
+  table { width: 100%; border-collapse: collapse; background: #fff; border: 2px solid #111; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid #ccc; }
+  th { background: #111; color: #fff; font-weight: 600; }
+  code { font-family: "Space Mono", ui-monospace, monospace; font-size: 15px; }
+  .tag { font-family: "Space Mono", ui-monospace, monospace; font-weight: 700; padding: 0 6px; }
+  .new { background: #1F4BFF; color: #fff; }
+  .changed { background: #111; color: #fff; }
+  .diagram { background: #fff; border: 2px solid #111; padding: 16px; overflow-x: auto; }
+  .muted { color: #6B6B66; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Beta install — safe on my own PC</h1>
+  <p class="muted">Plan <code>beta-install</code> · 2 sprints · <code>pod-docs/plans/beta-install.md</code></p>
+
+  <div class="goal">
+    <strong>Goal:</strong> make Setup.exe safe for its first real install, on your own daily Windows PC, next to your own Postgres and Norton, with your real data. When it's done:
+    <ul>
+      <li>a restore survives a power cut;</li>
+      <li>the installed app passes a security pass, and only one port, HTTPS on your local network, faces the network;</li>
+      <li>Setup checks your PC before changing anything, and uninstalls cleanly;</li>
+      <li>the install guide says how to check the download and exactly what Setup changes;</li>
+      <li>moving your Docker install onto Setup.exe has been rehearsed on a copy.</li>
+    </ul>
+    <p><strong>Not in it:</strong> the public release, the name and the legal list, and AI. AI is the next plan, <code>local-ai</code>.</p>
+  </div>
+
+  <p class="goal" style="margin-top:16px"><strong>Your rule:</strong> "don't break my computer or invite hackers". Every change to what Setup does is proven on CI's clean Windows first, and anything that would open more of the PC to the network needs your approval.</p>
+
+  <h2>Parts</h2>
+  <table>
+    <tr><th>Part</th><th></th><th>Where</th><th>Does</th></tr>
+    <tr><td>Pre-install check</td><td><span class="tag new">NEW</span></td><td><code>installer/setup/</code></td><td>Checks ports, an existing Postgres and loopback TLS before Setup changes anything; picks a safe choice or stops with one sentence</td></tr>
+    <tr><td>Setup.exe</td><td><span class="tag changed">CHANGED</span></td><td><code>installer/inno/</code>, <code>installer/setup/</code></td><td>Runs the check first; its uninstall removes everything it made, or keeps only the data when asked</td></tr>
+    <tr><td>Restore journal</td><td><span class="tag new">NEW</span></td><td><code>apps/api/ops/backup/</code></td><td>Writes each restore step to a journal in the data folder before doing it</td></tr>
+    <tr><td>Restore step</td><td><span class="tag changed">CHANGED</span></td><td><code>apps/api/ops/backup/</code>, <code>apps/api/src/ops/</code></td><td>Recovers from the journal on start; before the first admin, takes requests only from this PC, and only local folders</td></tr>
+    <tr><td>Security headers</td><td><span class="tag changed">CHANGED</span></td><td><code>apps/api/src/security/</code>, <code>installer/caddy/</code></td><td>CSP and security headers on every page; HTTPS only for app pages</td></tr>
+    <tr><td>Network exposure</td><td><span class="tag changed">CHANGED</span></td><td><code>installer/setup/</code>, <code>installer/caddy/</code>, <code>apps/api/src/</code></td><td>Loopback-only listeners, a firewall rule scoped to the local subnet, and first-admin setup from this PC only</td></tr>
+    <tr><td>Log guard</td><td><span class="tag changed">CHANGED</span></td><td><code>apps/api/src/logger.ts</code>, <code>apps/api/ops/</code></td><td>Redacts every secret before a line is written</td></tr>
+    <tr><td>Install guide</td><td><span class="tag changed">CHANGED</span></td><td><code>docs/install-guide.md</code></td><td>"Check before you trust it": SHA-256, SmartScreen, what Setup changes</td></tr>
+    <tr><td>Move rehearsal</td><td><span class="tag changed">CHANGED</span></td><td><code>docs/runbook-move-to-installer.md</code>, CI</td><td>Runs the move on a copy in CI and checks the counts</td></tr>
+    <tr><td>CI proof</td><td><span class="tag changed">CHANGED</span></td><td><code>.github/workflows/pod-ci.yml</code></td><td>Clean-Windows jobs for the check, the uninstall, the power-cut restore and the move</td></tr>
+  </table>
+
+  <h2>How they connect</h2>
+  <div class="diagram"><pre class="mermaid">
+flowchart LR
+  Setup[Setup.exe] -->|runs first| Check[Pre-install check]
+  Check -->|safe ports, or stop| Setup
+  Setup -->|installs| App[Installed Rampart]
+  App -->|restore request| Restore[Restore step]
+  Restore -->|each step first| Journal[(Restore journal)]
+  App -->|on start| Recover[Recover from journal]
+  Recover -->|reads| Journal
+  App -->|every page| Headers[Security headers]
+  App -->|every log line| Guard[Log guard]
+  Guide[Install guide] -.->|lists what| Setup
+  CI[CI proof] -->|tests| Setup
+  CI -->|tests| Restore
+  CI -->|rehearses| Move[Move off Docker runbook]
+  </pre></div>
+
+  <h2>Main flow: you install the beta on your daily PC</h2>
+  <div class="diagram"><pre class="mermaid">
+sequenceDiagram
+  actor Human
+  participant Guide as Install guide
+  participant Setup as Setup.exe
+  participant Check as Pre-install check
+  participant App as Rampart
+  Human->>Guide: Check before you trust it (SHA-256, SmartScreen)
+  Human->>Setup: run
+  Setup->>Check: ports, Postgres on 5432, loopback TLS
+  Check-->>Setup: safe port choices (or stop with one sentence, nothing changed)
+  Setup->>App: install services, own database, data folder
+  Human->>App: first admin, wizard, Recovery Sheet
+  Human->>App: restore a backup
+  App->>App: journal each step, then restore
+  Note over App: power cut → next start recovers from the journal
+  </pre></div>
+
+  <h2>Sprints</h2>
+  <table>
+    <tr><th>Sprint</th><th>Goal</th><th>Depends on</th></tr>
+    <tr><td><code>beta-safety</code></td><td>The restore journal and recovery, first admin and restore from this PC only, loopback-only listeners and the tighter firewall rule, the security headers on every page, HTTPS only, and the log guard</td><td>—</td></tr>
+    <tr><td><code>beta-on-my-pc</code></td><td>The pre-install check, the clean uninstall, "Check before you trust it", and the move rehearsal, proven on a clean Windows in CI</td><td><code>beta-safety</code></td></tr>
+  </table>
+
+  <h2>Data</h2>
+  <p>One new small file, the <strong>restore journal</strong>, in the data folder. There's no migration, and the backup format is unchanged.</p>
+</main>
+<script type="module">
+  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs';
+  mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+</script>
+</body>
+</html>

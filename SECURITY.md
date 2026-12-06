@@ -68,6 +68,49 @@ with its rollback), **CUI files** (evidence files sealed with the install's mast
 | CUI files                      | Someone poses as a signed-in person to read a CUI file: the download needs a session, and a sealed file opens only as the file its version row names, because the plain file's SHA-256 is part of what is authenticated (`apps/api/src/evidence/repository.ts`, `apps/api/storage/encrypted.ts`)                                                                                                                                                                                                           | A sealed file is changed or swapped on disk: each is `RCUI`, a format byte, a 12-byte random nonce and AES-256-GCM with a 16-byte tag, so any changed byte, wrong key or different file is refused as `file_integrity_failed` and never served (`apps/api/storage/encrypted.ts`, `apps/api/src/evidence/cui-files.test.ts`)                                                                                                                                                                                                                                                         | Nobody can say who turned CUI files on or off: each change is the audit event `ops.cui_files_changed`, with the setting before and after and the admin who did it, in the audit chain (`apps/api/src/ops/cui-files.ts`, `apps/api/src/contract/audit.ts`)                                                                                                                                          | Someone with a copy of the disk or a backup reads a CUI file: files are AES-256-GCM under a key that HKDF-SHA-256 derives from the master key with the info string `rampart cui-file v1`. The master key sits on the same PC (`key\rampart-secret.key` in the data folder, locked to the running account and Administrators) and is in every backup, so the seal protects a stolen file, not a stolen PC (`apps/api/src/security/secrets.ts`, `apps/api/src/config.ts`)                                                                                                                                                                                                                                                                                                                                                                              | CUI files are refused while off (409 `cui_file_refused`), and a sealed file that can't be opened is one 500 with no name or hash in its message, not a crash (`apps/api/src/evidence/repository.ts`, `apps/api/storage/encrypted.ts`)                                                                                                                                                                                                                                                                           | A contributor, or a copy that Setup didn't install, turns CUI files on: the write is admin only with the CSRF token, needs `understood: true`, and is 404 `cui_files_unavailable` outside an installed Rampart (`apps/api/src/ops/cui-routes.ts`, `apps/api/src/ops/cui-matrix.ts`)                                                                                                                                                    |
 | CI                             | A forked pull request poses as a maintainer's change: the workflow runs on `pull_request`, never `pull_request_target`, so fork code gets no secrets (`.github/workflows/pod-ci.yml`)                                                                                                                                                                                                                                                                                                                      | A moved action tag runs new code: every action is pinned to a commit SHA and the Semgrep image by digest, and a test enforces it (`.github/workflows/pod-ci.yml`, `tests/repo/ci-workflow.test.ts`)                                                                                                                                                                                                                                                                                                                                                                                 | Who changed the pipeline: the workflow lives in git, so every change is a reviewed commit (`.github/workflows/pod-ci.yml`)                                                                                                                                                                                                                                                                         | A committed secret: the gitleaks job scans the full history on every pull request (`.github/workflows/pod-ci.yml`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | A hung job blocks merges: the e2e job has a 20-minute timeout and its matrix doesn't fail fast (`.github/workflows/pod-ci.yml`)                                                                                                                                                                                                                                                                                                                                                                                 | A poisoned dependency or a token with write access: read-only workflow permissions, a frozen lockfile, a one-day release-age gate, an allowlist of build scripts and a high-severity audit gate (`.github/workflows/pod-ci.yml`, `pnpm-workspace.yaml`, `scripts/audit-gate.ts`)                                                                                                                                                       |
 
+### Before the first admin, a cut-short restore and the log guard
+
+Three rules of an installed Rampart (sprint beta-safety, installed mode). Each says what it stops, and where the
+tests are.
+
+- **The window before the first admin is closed to other computers.** While no user exists, an
+  installed Rampart makes the first admin (`POST /api/setup`) and restores a backup
+  (`POST /api/setup/restore`) only for a request from the PC it is installed on: loopback, or one
+  of that PC's own network addresses (`apps/api/src/security/this-computer.ts`). Windows never
+  accepts a connection from another computer that claims one of those, so they are as safe as
+  loopback. Another computer is refused (403 `forbidden`, or `restore_unavailable` for a restore)
+  before the body is read, any drive is listed or any place is read, so it learns nothing and
+  nothing is written. A restore in that window reads only the PC's own drives; a network path is
+  refused. The firewall rule lets in only the local subnet (`remoteip=localsubnet`), so a computer
+  on another network doesn't reach Rampart at all. Tests:
+  - `apps/api/src/auth/setup.test.ts` › before the first admin, only this computer can make one
+  - `apps/api/src/ops/restore.test.ts` › before the first admin, only this computer can restore
+  - `apps/api/src/ops/restore.test.ts` › before the first admin, a restore reads only this computer's own drives
+- **The restore journal is trusted only as far as the restore task can check it.** The restore
+  task keeps `restore-journal\journal.json` (schema 1) while it works. Only SYSTEM and
+  Administrators can write that folder; Rampart's own account can only read it, so a hijacked app
+  can't forge or erase the record of a restore that was cut short. The task reads the journal as
+  data, never as instructions: a journal that is a link or a junction, not one plain file, too big,
+  not JSON, or at an unknown step is not trusted. It is moved aside, nothing changes, and
+  `result.json` says Rampart couldn't tell how far the restore got. Rampart's own start refuses to
+  go on while a journal is there, except at its last step (startup rule
+  `installed-restore-unfinished`), and only the task, running as SYSTEM, repairs it. If the
+  put-back itself fails, the Status page says so in red for 7 days, and tells the shop to ask
+  its IT helper before using Rampart. Tests:
+  - `tests/repo/setup-data.test.ts` › the restore journal folder grants Rampart's account read only
+  - `tests/repo/setup-restore.test.ts` › a journal it can't read changes nothing and is moved aside
+  - `apps/api/src/security/installed-start.test.ts` › an unfinished restore starts the restore task and holds the start
+- **The log guard hides secrets in every line.** A database password, the master key, a backup's
+  own key and the backup password are remembered as they are read, and every log line, once
+  written as text, has each of them replaced by `[Redacted]`, wherever it sits and in its escaped
+  and percent-encoded forms (`apps/api/src/security/secret-values.ts`). Recovery Sheet words, the
+  yearly check's word, unlock secrets, a typed backup password and session tokens are hidden by
+  their key name instead, because they are short and many. This covers the api's logs and the
+  backup engine's `Details:` lines and `engine.log`. A restore's error codes are logged as
+  `taskCode` and `engineCode`, never as a field the guard hides. Tests:
+  - `apps/api/src/security/secret-values.test.ts` › a known secret never reaches a log line
+  - `apps/api/ops/backup/cli.test.ts` › engine.log holds no password, key or word
+
 ## NIST SP 800-171 self-mapping
 
 Each requirement Rampart touches, the control that covers it, the code and the tests. Met means the
@@ -167,10 +210,12 @@ These are known and accepted for now. Each is either parked as a later plan or a
   `rampart_backup` has CREATEDB beside its read-only rights on Rampart's own data. Anyone who gets
   its password (a file only the Rampart account and Administrators can read) can make databases
   on this PC's Postgres, though not change what Rampart holds.
-- **A restore is open before the first admin exists.** Until someone sets up the first account,
-  `POST /api/setup/restore` needs no sign-in and no CSRF token, so that a new PC can come back from
-  a backup. Anyone who can reach the page in that window and holds a Recovery Sheet or backup
-  password can restore. The route is rate limited; make the first admin as soon as Setup ends.
+- **A restore is open before the first admin exists, to this PC.** Until someone sets up the first
+  account, `POST /api/setup/restore` needs no sign-in and no CSRF token, so that a new PC can come
+  back from a backup. An installed Rampart answers it only to a request from the PC it is on (see
+  "Before the first admin, a cut-short restore and the log guard"), but anyone at that PC in that
+  window who holds a Recovery Sheet or backup password can restore. The route is rate limited; make
+  the first admin as soon as Setup ends.
 - **A network folder must open without a password.** The Rampart account has no password to give
   a share, so a network folder works only when this PC can write there with none. Backups are
   encrypted, but anyone who can write to that share can delete them. A USB drive is the safer

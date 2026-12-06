@@ -160,6 +160,8 @@ function contractAcls(rampart: string, postgres: string, caddy: string): Record<
     caddy: [...base, all(caddy, 'M')],
     backup: [...base, all(rampart, 'M')],
     restore: [...base, all(rampart, 'M')],
+    // The restore task's journal and log (sprint beta-safety): Rampart's account reads them only.
+    'restore-journal': [...base, all(rampart, 'RX')],
     update: base,
     logs: base,
     temp: base,
@@ -192,7 +194,7 @@ afterEach(() => {
 function tempDir(label: string): string {
   const dir = mkdtempSync(join(tmpdir(), `rampart-q1-${label}-`));
   cleanups.push(() => {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
   });
   return dir;
 }
@@ -319,6 +321,48 @@ describe.runIf(onWindows)('data-folder.ts acl', () => {
       expect(sddlOf(path === '.' ? dataDir : join(dataDir, path)), path).toBe(sddls[path]);
     }
     for (const path of sentinels) expect(sha256(join(dataDir, path)), path).toBe(before[path]);
+  });
+
+  it("the restore journal folder grants Rampart's account read only", SPAWNED, () => {
+    const dataDir = tempDir('acl-journal');
+    writeInstall(dataDir, { schema: 1, dataDir });
+    const made = step('data-folder.ts', ['acl', '--data-dir', dataDir, ...standIns, ...adminArgs]);
+    expect(made.status, made.stderr).toBe(0);
+    const folder = join(dataDir, 'restore-journal');
+    expect(existsSync(folder), 'acl makes the restore journal folder').toBe(true);
+    // A journal and a log, as the restore task (SYSTEM) writes them: they inherit the folder's.
+    writeFileSync(join(folder, 'journal.json'), '{}');
+    writeFileSync(join(folder, 'restore.log'), 'a line\n');
+    const sddls = [folder, join(folder, 'journal.json'), join(folder, 'restore.log')].map((path) =>
+      sddlOf(path),
+    );
+
+    // What can write, rename or delete: any of these bits, or the generic write and all bits.
+    const WRITES = 0x2 | 0x4 | 0x10 | 0x40 | 0x100 | 0x10000 | 0x40000 | 0x80000;
+    const GENERIC = 0x10000000 | 0x40000000;
+    for (const path of [folder, join(folder, 'journal.json'), join(folder, 'restore.log')]) {
+      const found = dacl(path);
+      const rampartEntries = found.entries.filter((entry) => entry.sid === rampart);
+      // Read and traverse (list, read, run through): FILE_TRAVERSE is 0x20, in RX.
+      expect(
+        rampartEntries.map(({ type, mask }) => `${type} 0x${mask.toString(16)}`),
+        path,
+      ).toEqual([`A 0x${MASK.RX.toString(16)}`]);
+      expect((rampartEntries[0]?.mask ?? 0) & 0x20, `${path} traverses`).toBe(0x20);
+      expect((rampartEntries[0]?.mask ?? 0) & (WRITES | GENERIC), path).toBe(0);
+      // Nobody but Administrators, SYSTEM and Rampart's account is named.
+      expect([...new Set(found.entries.map(({ sid }) => sid))].sort(), path).toEqual(
+        [...new Set([admins, SYSTEM, rampart])].sort(),
+      );
+    }
+    expect(dacl(folder).protected).toBe(true);
+
+    // A rerun gives the same SDDL.
+    const again = step('data-folder.ts', ['acl', '--data-dir', dataDir, ...standIns, ...adminArgs]);
+    expect(again.status, again.stderr).toBe(0);
+    expect([folder, join(folder, 'journal.json'), join(folder, 'restore.log')].map(sddlOf)).toEqual(
+      sddls,
+    );
   });
 
   it('acl changes nothing for a folder Setup did not record, or a link out of it', SPAWNED, () => {
@@ -490,7 +534,7 @@ describe.runIf(onWindows)('data-folder.ts acl, on any Windows', () => {
     const argv = ['acl', '--data-dir', dataDir, '--rampart', account, '--postgres', account];
     argv.push('--caddy', account);
     const code = runDataFolder(argv, io);
-    expect(lines.join('\n')).toMatch(/^rampart-setup data-folder\.ts acl: protected 19 folders/);
+    expect(lines.join('\n')).toMatch(/^rampart-setup data-folder\.ts acl: protected 20 folders/);
     expect(code).toBe(0);
 
     // Each folder holds exactly the table's entries for these accounts, protected, with the real

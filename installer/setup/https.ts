@@ -3,7 +3,8 @@
 //   https.ts caddyfile --app-dir <app> --data-dir <dir>
 //     Renders <app>\caddy\Caddyfile.template to <dataDir>\config\Caddyfile for install.json's
 //     server names and ports. Every name and path is validated before it reaches the file, so a
-//     quote, brace or newline can't get in.
+//     quote, brace or newline can't get in. The offline page's CSP is pinned to the hash of the
+//     installed page's one style block, so a page with none, or more than one, stops it.
 //   https.ts trust --data-dir <dir>
 //     Waits up to 60 s for Caddy's root (<dataDir>\caddy\pki\authorities\local\root.crt), refuses
 //     anything but a self-signed CA certificate, copies it to config\trust\root.crt, adds it to the
@@ -58,6 +59,8 @@ export interface CaddyfileInput {
   dataDir: string;
   /** Rampart's program folder ({app}): its caddy\offline\ holds the page shown when it's down. */
   appDir: string;
+  /** The text of that page, as installed: its CSP is pinned to its one style block. */
+  offlinePage: string;
 }
 
 /**
@@ -80,6 +83,23 @@ function port(value: number, what: string): string {
   return String(value);
 }
 
+/**
+ * The CSP source for the page's one `<style>` block: `sha256-<base64>` of its text, as a browser
+ * hashes it (the bytes between the tags, line endings included). A page with no style block, or
+ * more than one, can't be pinned by one hash and is refused.
+ */
+export function offlineStyleHash(page: string): string {
+  const opened = (page.match(/<style\b/gi) ?? []).length;
+  const blocks = [...page.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi)];
+  const style = blocks[0]?.[1];
+  if (opened !== 1 || blocks.length !== 1 || style === undefined) {
+    throw new StepError(PLAIN_SETUP, [
+      `the offline page has ${String(opened)} style blocks; its CSP needs exactly one`,
+    ]);
+  }
+  return `sha256-${createHash('sha256').update(style, 'utf8').digest('base64')}`;
+}
+
 /** Fills the template's @@NAME@@ markers with validated values; an unknown marker is an error. */
 export function renderCaddyfile(template: string, input: CaddyfileInput): string {
   if (input.names.length === 0) {
@@ -98,6 +118,7 @@ export function renderCaddyfile(template: string, input: CaddyfileInput): string
     SITE_ADDRESSES: input.names.map((name) => `https://${name}:${https}`).join(', '),
     APP_PORT: port(input.appPort, 'the app port'),
     OFFLINE_DIR: caddyPath(join(input.appDir, 'caddy', 'offline')),
+    OFFLINE_STYLE_HASH: offlineStyleHash(input.offlinePage),
   };
   return template.replace(/@@([A-Z_]+)@@/g, (marker, name: string) => {
     const value = values[name];
@@ -150,6 +171,7 @@ async function caddyfile(appDir: string, dataDir: string): Promise<string[]> {
     appPort: ports.app,
     dataDir,
     appDir,
+    offlinePage: readFileSync(offline, 'utf8'),
   });
   await mkdir(join(dataDir, 'config'), { recursive: true });
   // Caddy's log folder: Caddy makes the file, not always the folder.

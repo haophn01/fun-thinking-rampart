@@ -135,6 +135,45 @@ describe('redaction paths', () => {
     }
   });
 
+  it('sheet words and unlock secrets are redacted by key', () => {
+    const { log, lines } = captured();
+    // Short or many, so never remembered by value: the key decides.
+    const words = ['abacus', 'cabin', 'dwelling', 'echo', 'fable', 'gadget'];
+    const unlock = { method: 'password', password: 'G1UN-L0CK-PASS-W0RD' }; // gitleaks:allow (made up for the test)
+    const backupPassword = 'G1BK-PASS-W0RD-0123'; // gitleaks:allow (made up for the test)
+    const sheet = { words: ['hamper', 'idle'], confirm: [2, 5] };
+    // The yearly check sends one word.
+    const word = 'jackknife';
+    log.info({ words, unlock, backupPassword, sheet, word }, 'top level');
+    log.info({ body: { words, unlock, word }, request: { backupPassword, sheet } }, 'one down');
+    // Two down is past the paths, as for every other secret key.
+    log.info({ outer: { body: { backupPassword: 'two-down-kept' } } }, 'two down');
+
+    expect(lines[0]).toMatchObject({
+      words: '[Redacted]',
+      unlock: '[Redacted]',
+      backupPassword: '[Redacted]',
+      sheet: '[Redacted]',
+      word: '[Redacted]',
+    });
+    expect(lines[1]).toMatchObject({
+      body: { words: '[Redacted]', unlock: '[Redacted]', word: '[Redacted]' },
+      request: { backupPassword: '[Redacted]', sheet: '[Redacted]' },
+    });
+    expect(lines[2]).toMatchObject({ outer: { body: { backupPassword: 'two-down-kept' } } });
+    const text = JSON.stringify(lines.slice(0, 2));
+    for (const value of [...words, ...sheet.words, unlock.password, backupPassword, word]) {
+      expect(text).not.toContain(value);
+    }
+    for (const key of ['words', 'unlock', 'backupPassword', 'sheet', 'word']) {
+      expect(REDACT_PATHS).toContain(key);
+      expect(REDACT_PATHS).toContain(`*.${key}`);
+    }
+    // The cookie paths stay as they were.
+    expect(REDACT_PATHS).toContain('req.headers.cookie');
+    expect(REDACT_PATHS).toContain('res.headers["set-cookie"]');
+  });
+
   it('leaves other keys alone and never touches the logged object', () => {
     const { log, lines } = captured();
     const body = { email: 'someone@example.com', password: 'a-password-value' };

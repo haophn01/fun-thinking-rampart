@@ -6,6 +6,7 @@ import type { Config } from '../config';
 import {
   STATUS_CHECKS,
   engineStateSchema,
+  restoreResultFileSchema,
   updateResultFileSchema,
   type EngineState,
   type OpsSettingValue,
@@ -18,6 +19,7 @@ import {
 import type { AppDb } from '../db';
 import { startMode } from '../security/installed-start';
 import { readInstallInfo } from './install-file';
+import { RESTORE_NOTICE_FILE, restoreNoticeFor } from './restore-notice';
 import { readOpsSetting } from './settings';
 import {
   couldntCheck,
@@ -659,6 +661,13 @@ export function createStatusChecks({ config, machine, now, db }: StatusOptions):
     return backupChecks(await readBackupFacts(db, config.dataDir, now(), log));
   }
 
+  /** How a cut-short restore ended, for 7 days after: read on an installed Rampart only. */
+  function restoreNotice(log: StatusLog): StatusResponse['restoreNotice'] {
+    if (!config.installed || config.dataDir === null) return null;
+    const result = readDataFile(config.dataDir, RESTORE_NOTICE_FILE, restoreResultFileSchema, log);
+    return restoreNoticeFor(result, now());
+  }
+
   return {
     async read({ fresh, log }) {
       const dataDir = config.installed && machine.platform === 'win32' ? config.dataDir : null;
@@ -700,6 +709,7 @@ export function createStatusChecks({ config, machine, now, db }: StatusOptions):
         answer: answerFor(checks, todos),
         checks,
         details: statusDetails(config, checkedAt, log),
+        restoreNotice: restoreNotice(log),
       };
     },
   };

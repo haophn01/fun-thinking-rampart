@@ -205,12 +205,16 @@ describe('pod-ci workflow', () => {
       'package',
       'backup-update',
       'clean-windows',
+      'beta-pc',
+      'move-rehearsal',
     ]);
     expect(workflow.permissions).toEqual({ contents: 'read', 'pull-requests': 'read' });
     // No job widens the top-level permissions; the Windows install jobs narrow them to reading
     // the code.
     for (const [name, each] of Object.entries(workflow.jobs ?? {})) {
-      if (['package', 'backup-update', 'clean-windows'].includes(name)) {
+      if (
+        ['package', 'backup-update', 'clean-windows', 'beta-pc', 'move-rehearsal'].includes(name)
+      ) {
         expect(each.permissions, name).toEqual({ contents: 'read' });
       } else {
         expect(each.permissions, name).toBeUndefined();
@@ -641,7 +645,7 @@ describe('pod-ci workflow', () => {
     expect(backups['runs-on']).toBe('windows-latest');
     expect(backups.strategy).toBeUndefined();
     expect(backups.needs).toBeUndefined();
-    expect(backups['timeout-minutes']).toBe(60);
+    // Its time limit: 'the backup-update job has time for the restore cuts'.
     expect(backups.permissions).toEqual({ contents: 'read' });
     expect(backups.env).toBeUndefined();
     expect(backups.services).toBeUndefined();
@@ -680,6 +684,30 @@ describe('pod-ci workflow', () => {
     expect(logs?.with?.name).toBe('backup-update-logs');
     expect(String(logs?.with?.path).trim()).toBe('test-results/backup-update/');
     expect(logs?.with?.['retention-days']).toBe(7);
+  });
+
+  it('the backup-update job has time for the restore cuts', () => {
+    const backups = job('backup-update');
+    // Updates and backups, then a restore cut short at each of the restore journal's eight steps:
+    // each a restore, the three services restarted as a PC boots, and the restore task's
+    // recovery. With the cuts the job took about 18 minutes (each cut about 30 s; their timings
+    // land in the job's logs as restore-cut-seconds.json), so 60 minutes leaves over three times
+    // that, as the package job has.
+    expect(backups['timeout-minutes']).toBe(60);
+    // The cuts run inside the backup tests' own step, on its Setup.exe files: restore-cut.ts is a
+    // helper those tests start, not a test file vitest picks up.
+    const order = actions(backups.steps);
+    const backupTests = 'pnpm exec vitest run --project repo tests/repo/installer-backup.test.ts';
+    expect(order.filter((action) => action.includes('vitest'))).toEqual([
+      'pnpm exec vitest run --project repo tests/repo/installer-update.test.ts',
+      backupTests,
+    ]);
+    const step = backups.steps?.[order.indexOf(backupTests)];
+    expect(Object.keys(step?.env ?? {})).toEqual(['RAMPART_SETUP_DIR']);
+    expect(String(step?.env?.RAMPART_SETUP_DIR)).toMatch(/installer\\out\\setup$/);
+    const helpers = readdirSync(join(import.meta.dirname, 'helpers'));
+    expect(helpers).toContain('restore-cut.ts');
+    expect(helpers.filter((name) => name.endsWith('.test.ts'))).toEqual([]);
   });
 
   it('clean-windows job proves the runtime step', () => {
@@ -721,6 +749,142 @@ describe('pod-ci workflow', () => {
     for (const [index, step] of steps.entries()) {
       if (index !== 10) expect(step.env, order[index]).toBeUndefined();
     }
+  });
+
+  it('the beta-pc job runs the beta install checks after a baseline', () => {
+    const beta = job('beta-pc');
+    // Its own throwaway windows runner: the checks install and uninstall Rampart for real.
+    expect(beta.name).toBe('beta-pc (windows)');
+    expect(beta['runs-on']).toBe('windows-latest');
+    expect(beta.strategy).toBeUndefined();
+    expect(beta.needs).toBeUndefined();
+    expect(beta['timeout-minutes']).toBe(60);
+    expect(beta.permissions).toEqual({ contents: 'read' });
+    expect(beta.env).toBeUndefined();
+    expect(beta.services).toBeUndefined();
+    expect(beta.container).toBeUndefined();
+    const steps = beta.steps ?? [];
+    const order = actions(steps);
+    // The app folder and the compiler exactly as the package job makes them, then version 2.
+    const pkg = job('package').steps ?? [];
+    expect(steps.slice(0, 8)).toEqual(pkg.slice(0, 8));
+    expect(steps[8]).toEqual(pkg[9]);
+    expect(steps[9]).toEqual(
+      pkg.find((step) => step.run === 'node installer/build-setup.ts --version 2'),
+    );
+    expect(order.slice(8)).toEqual([
+      'node installer/build-setup.ts --install-inno',
+      'node installer/build-setup.ts --version 2',
+      'node tests/repo/helpers/machine-snapshot.ts --out "$env:RUNNER_TEMP\\rampart-baseline.json"',
+      'pnpm exec vitest run --project repo --no-file-parallelism tests/repo/installer-beta-',
+      'actions/upload-artifact',
+    ]);
+
+    // The baseline: the scan, before anything installs, into the runner's temp folder (the
+    // default shell on windows is PowerShell, so $env:RUNNER_TEMP is runner.temp).
+    expect(steps[10]?.shell).toBeUndefined();
+    expect(words(steps[10]?.run)).toEqual([
+      'node',
+      'tests/repo/helpers/machine-snapshot.ts',
+      '--out',
+      '"$env:RUNNER_TEMP\\rampart-baseline.json"',
+    ]);
+    // The checks: every installer-beta-* file and only those (vitest matches the prefix as a
+    // substring), one file at a time, each given the Setup.exe files, the app folder and the
+    // baseline the step before wrote.
+    const checks = steps[11];
+    const run = words(checks?.run);
+    expect(run).toContain('--no-file-parallelism');
+    const filters = run.filter((word) => word.startsWith('tests/'));
+    expect(filters).toEqual(['tests/repo/installer-beta-']);
+    const repoTests = readdirSync(join(import.meta.dirname)).map((name) => `tests/repo/${name}`);
+    const selected = repoTests.filter((path) => filters.some((filter) => path.includes(filter)));
+    expect(selected).toContain('tests/repo/installer-beta-uninstall.test.ts');
+    for (const path of selected)
+      expect(path).toMatch(/^tests\/repo\/installer-beta-[\w-]+\.test\.ts$/);
+    expect(Object.keys(checks?.env ?? {})).toEqual([
+      'RAMPART_SETUP_DIR',
+      'RAMPART_PACKAGE_DIR',
+      'RAMPART_BASELINE',
+    ]);
+    expect(checks?.env?.RAMPART_SETUP_DIR).toBe('${{ github.workspace }}\\installer\\out\\setup');
+    expect(checks?.env?.RAMPART_PACKAGE_DIR).toBe(
+      '${{ github.workspace }}\\installer\\out\\Rampart',
+    );
+    expect(checks?.env?.RAMPART_BASELINE).toBe('${{ runner.temp }}\\rampart-baseline.json');
+    for (const [index, step] of steps.entries()) {
+      if (index !== 11) expect(step.env, order[index]).toBeUndefined();
+    }
+    // Every step runs in order; the logs are kept after a failure too, for 7 days.
+    expect(steps.map((step) => step.if)).toEqual(
+      steps.map((_, index) => (index === steps.length - 1 ? 'always()' : undefined)),
+    );
+    const logs = steps.at(-1);
+    expect(logs?.uses).toBe(
+      job('package').steps?.find((step) => step.uses?.startsWith('actions/upload-artifact@'))?.uses,
+    );
+    expect(logs?.with?.name).toBe('beta-pc-logs');
+    expect(String(logs?.with?.path).trim()).toBe('test-results/beta-pc/');
+    expect(logs?.with?.['retention-days']).toBe(7);
+    // The scan it runs first is a helper, not a test file vitest picks up.
+    expect(readdirSync(join(import.meta.dirname, 'helpers'))).toContain('machine-snapshot.ts');
+  });
+
+  it('the move-rehearsal job runs the runbook on a copy', () => {
+    const move = job('move-rehearsal');
+    // Its own throwaway windows runner: the rehearsal installs Rampart with Setup.exe for real.
+    expect(move.name).toBe('move-rehearsal (windows)');
+    expect(move['runs-on']).toBe('windows-latest');
+    expect(move.strategy).toBeUndefined();
+    expect(move.needs).toBeUndefined();
+    expect(move['timeout-minutes']).toBe(45);
+    expect(move.permissions).toEqual({ contents: 'read' });
+    expect(move.env).toBeUndefined();
+    expect(move.services).toBeUndefined();
+    expect(move.container).toBeUndefined();
+    const steps = move.steps ?? [];
+    const order = actions(steps);
+    // The app folder, the compiler and version 2, exactly as the beta-pc job builds them.
+    const beta = job('beta-pc').steps ?? [];
+    expect(steps.slice(0, 10)).toEqual(beta.slice(0, 10));
+    expect(order.slice(8)).toEqual([
+      'node installer/build-setup.ts --install-inno',
+      'node installer/build-setup.ts --version 2',
+      'pnpm exec vitest run --project repo tests/repo/installer-move.test.ts',
+      'actions/upload-artifact',
+    ]);
+    // The rehearsal: the one file, given the Setup.exe files and the app folder whose Postgres
+    // the stand-in Docker install runs on.
+    const rehearsal = steps[10];
+    expect(words(rehearsal?.run)).toEqual([
+      'pnpm',
+      'exec',
+      'vitest',
+      'run',
+      '--project',
+      'repo',
+      'tests/repo/installer-move.test.ts',
+    ]);
+    expect(rehearsal?.env).toEqual({
+      RAMPART_SETUP_DIR: '${{ github.workspace }}\\installer\\out\\setup',
+      RAMPART_PACKAGE_DIR: '${{ github.workspace }}\\installer\\out\\Rampart',
+    });
+    for (const [index, step] of steps.entries()) {
+      if (index !== 10) expect(step.env, order[index]).toBeUndefined();
+    }
+    // Every step runs in order; the logs are kept after a failure too, for 7 days.
+    expect(steps.map((step) => step.if)).toEqual(
+      steps.map((_, index) => (index === steps.length - 1 ? 'always()' : undefined)),
+    );
+    const logs = steps.at(-1);
+    expect(logs?.uses).toBe(
+      job('package').steps?.find((step) => step.uses?.startsWith('actions/upload-artifact@'))?.uses,
+    );
+    expect(logs?.with?.name).toBe('move-rehearsal-logs');
+    expect(String(logs?.with?.path).trim()).toBe('test-results/move-rehearsal/');
+    expect(logs?.with?.['retention-days']).toBe(7);
+    // The blocks' parser and the window it pastes them into are a helper, not a test file.
+    expect(readdirSync(join(import.meta.dirname, 'helpers'))).toContain('runbook-blocks.ts');
   });
 
   it('secrets job runs gitleaks with fetch-depth 0', () => {

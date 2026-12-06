@@ -18,10 +18,14 @@
 ; An older installed version is updated: the installed version's update.ts prepare backs up and
 ; keeps those copies before any file is replaced, and the new version's update.ts finish is the
 ; last step. An update that stopped part way is put back before anything else. A newer installed
-; version, or one too old to have update.ts, stops Setup before anything changes. Uninstall
-; removes the services, the task, the rule, the root and Rampart-previous, and keeps the data
-; folder and HKLM\SOFTWARE\Rampart\DataDir unless "Also delete my data" is ticked
-; (/DELETEDATA=yes when silent). It never deletes the backups in the backup place.
+; version, or one too old to have update.ts, stops Setup before anything changes. Then, before
+; the welcome page, setup\check.ts run looks at the computer from Setup's own temp folder (sprint
+; beta-on-my-pc, contract "Setup runs the check first"): when Rampart has no room on it, or it
+; can't be read, Setup says so in the check's words and exits 1, having changed nothing. Uninstall
+; removes the services, the task and its folder, what Windows made for the services' accounts
+; (each by its exact name, or the SID derived from it), the rule, the root and Rampart-previous,
+; and keeps the data folder and HKLM\SOFTWARE\Rampart\DataDir unless "Also delete my data" is
+; ticked (/DELETEDATA=yes when silent). It never deletes the backups in the backup place.
 ;
 ; The pages are plain: welcome, working, then finish with Rampart's address. No word from
 ; PLAIN_WORDS_BANNED (apps/api/src/contract/ops.ts) is on them; tests/repo/installer-setup.test.ts
@@ -105,6 +109,7 @@ RemoveButton=Remove
 CancelButton=Cancel
 CloseFailed=Setup couldn't close Rampart to repair it. Restart the computer, then run Setup again.
 StepFailed=Setup couldn't finish. Restart the computer, then run Setup again. If it happens again, ask your IT helper.
+CheckFailed=Setup changed nothing, because it couldn't check this computer: restart the computer and run Setup again, and if this appears again, ask your IT helper.
 ToolFailed=Setup couldn't finish (code %1). Restart the computer, then run Setup again. If it happens again, ask your IT helper.
 StatusPreparing=Getting this computer ready for Rampart...
 StatusData=Setting up where Rampart keeps its data...
@@ -122,6 +127,13 @@ Name: "{code:DataDir}"; Flags: uninsneveruninstall
 Name: "{code:DataDir}\config"; Flags: uninsneveruninstall
 
 [Files]
+; The pre-install check (setup\check.ts) runs before the welcome page, from Setup's own temp
+; folder, since the program folder isn't there yet: InitializeSetup takes these two out into
+; {tmp}\node and {tmp}\setup (ExtractTemporaryFiles keeps the folder under {tmp}). They are never
+; installed, and {tmp} is gone when Setup ends. First in the list: with solid compression, taking
+; a file out reads the archive from its start.
+Source: "{#AppFolder}\node\node.exe"; DestDir: "{tmp}\node"; Flags: dontcopy
+Source: "..\setup\*.ts"; DestDir: "{tmp}\setup"; Flags: dontcopy
 Source: "{#AppFolder}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\setup\*.ts"; DestDir: "{app}\setup"; Flags: ignoreversion
 Source: "..\caddy\Caddyfile.template"; DestDir: "{app}\caddy"; Flags: ignoreversion
@@ -856,31 +868,15 @@ begin
 end;
 
 {
-  Before anything changes: an update that stopped part way is put back first, and Setup stops in
-  its words if it can't be. Then the installed version decides: none is a first install, the same
-  one is a Repair, an older one is an update (it needs its own setup\update.ts, or it is too old
-  to update this way), and a newer one stops Setup. Each refusal changes nothing.
+  The installed version decides: none is a first install, the same one is a Repair, an older one
+  is an update (it needs its own setup\update.ts, or it is too old to update this way), and a
+  newer one stops Setup. Each refusal changes nothing, and is False.
 }
-function InitializeSetup: Boolean;
+function DecideVersion: Boolean;
 var
-  Installed, Plain: String;
+  Installed: String;
 begin
   Result := True;
-  if RegQueryStringValue(HKLM64, UninstallKey, 'Inno Setup: App Path', InstalledApp) then
-    InstalledApp := RemoveBackslashUnlessRoot(Trim(InstalledApp))
-  else
-    InstalledApp := '';
-  if UpdateUnfinished then
-  begin
-    Log('An earlier update of Rampart did not finish: putting it back before anything else');
-    Plain := CustomMessage('StepFailed');
-    if (InstalledApp = '') or not RecoverUpdate(InstalledApp, Plain) then
-    begin
-      SuppressibleMsgBox(Plain, mbCriticalError, MB_OK, IDOK);
-      Result := False;
-      Exit;
-    end;
-  end;
   if not RegKeyExists(HKLM64, UninstallKey) then
     Exit;
   if not RegQueryStringValue(HKLM64, UninstallKey, 'DisplayVersion', Installed) then
@@ -910,6 +906,70 @@ begin
   SuppressibleMsgBox(FmtMessage(CustomMessage('OtherVersion'), [Installed, '{#AppVersion}']),
     mbCriticalError, MB_OK, IDOK);
   Result := False;
+end;
+
+{
+  The pre-install check, setup\check.ts run (sprint beta-on-my-pc, contract "Setup runs the
+  check first"): node.exe and Setup's steps are taken out into Setup's own temp folder, since the
+  program folder isn't there yet, and the check runs from there. Every line it prints goes to
+  Setup's log. True when it found room for Rampart. Otherwise the shop is told once, in the
+  check's own words, or in CheckFailed's when it couldn't be taken out, started or finished, and
+  nothing has changed.
+}
+function CheckComputer: Boolean;
+var
+  Lines: TArrayOfString;
+  Plain: String;
+begin
+  Result := False;
+  Plain := '';
+  try
+    ExtractTemporaryFiles('{tmp}\node\node.exe');
+    ExtractTemporaryFiles('{tmp}\setup\*.ts');
+    Result := RunNodeIn(ExpandConstant('{tmp}'), 'check.ts', 'run' + DataDirArg, Lines, Plain);
+  except
+    Log('The check could not be run: ' + GetExceptionMessage);
+  end;
+  if Result then
+    Exit;
+  if (Plain = '') or (Plain = CustomMessage('StepFailed')) then
+    Plain := CustomMessage('CheckFailed');
+  Log('The check stopped Setup: changing nothing');
+  SuppressibleMsgBox(Plain, mbCriticalError, MB_OK, IDOK);
+end;
+
+{
+  Before anything changes: an update that stopped part way is put back first, and Setup stops in
+  its words if it can't be. Then the installed version decides, and then the check looks at this
+  computer, on a first install, a Repair and an update alike. A refusal at any of them exits 1
+  and changes nothing.
+}
+function InitializeSetup: Boolean;
+var
+  Plain: String;
+begin
+  Result := True;
+  if RegQueryStringValue(HKLM64, UninstallKey, 'Inno Setup: App Path', InstalledApp) then
+    InstalledApp := RemoveBackslashUnlessRoot(Trim(InstalledApp))
+  else
+    InstalledApp := '';
+  if UpdateUnfinished then
+  begin
+    Log('An earlier update of Rampart did not finish: putting it back before anything else');
+    Plain := CustomMessage('StepFailed');
+    if (InstalledApp = '') or not RecoverUpdate(InstalledApp, Plain) then
+    begin
+      SuppressibleMsgBox(Plain, mbCriticalError, MB_OK, IDOK);
+      Result := False;
+      Exit;
+    end;
+  end;
+  if not DecideVersion then
+  begin
+    Result := False;
+    Exit;
+  end;
+  Result := CheckComputer;
 end;
 
 {
@@ -1125,8 +1185,10 @@ begin
 end;
 
 {
-  Before the files go: the services are stopped and removed, then the task, the rule, the root
-  and the previous version an update kept, then, when asked, the data folder.
+  Before the files go: the services are stopped and removed, then the task and its folder, then
+  what Windows made for the services' accounts (tasks.ts forget-accounts: each profile and event
+  source, by the SID or the name of a service that is gone), the rule, the root and the previous
+  version an update kept, then, when asked, the data folder.
 }
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
@@ -1137,6 +1199,7 @@ begin
   for I := ServiceCount - 1 downto 0 do
     RemoveService(ServiceId(I));
   UninstallStep('tasks.ts', 'unregister');
+  UninstallStep('tasks.ts', 'forget-accounts');
   UninstallStep('firewall.ts', 'remove' + DataDirArg);
   UninstallStep('https.ts', 'untrust' + DataDirArg);
   RemovePreviousVersion;

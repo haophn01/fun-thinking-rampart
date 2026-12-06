@@ -18,8 +18,10 @@ import { user } from '../db/tables';
 import { AppError } from '../errors';
 import { respond } from '../respond';
 import type { ApiDeps } from '../routes';
+import { fromAnotherComputer } from '../security/this-computer';
 import {
   NO_DRIVES,
+  checkedLocalPlace,
   checkedPlace,
   createRestoreRunner,
   listPlace,
@@ -38,6 +40,8 @@ const NOT_INSTALLED = 'Restoring works only on Rampart installed by Setup.';
 const SET_UP_ALREADY =
   'Rampart is already set up here. Sign in, and an admin can restore from Backups.';
 const NO_PLACE = 'Choose the folder or drive your backups are in.';
+const RESTORE_HERE_ONLY =
+  'Restoring before the first admin works only on the computer Rampart is installed on.';
 
 /** Who is writing, now, from the signed-in admin's request. */
 function writeContext(deps: ApiDeps, request: FastifyRequest): WriteContext {
@@ -121,8 +125,19 @@ export function registerRestoreRoutes(
 
   // ---------- a new computer's restore, before the first admin ----------
 
+  /**
+   * Before the first admin, an installed Rampart restores only for someone at the PC it is on:
+   * another computer is refused before any drive is listed or any place is read.
+   */
+  function assertHere(request: FastifyRequest): void {
+    if (fromAnotherComputer(deps.config, request.ip)) {
+      throw new AppError('restore_unavailable', RESTORE_HERE_ONLY);
+    }
+  }
+
   app.get('/api/setup/restore', { config: { public: true } }, async (request) => {
     if (!(await noUserYet(deps.db))) throw new AppError('restore_unavailable', SET_UP_ALREADY);
+    assertHere(request);
     const { place } = restoreListQuerySchema.parse(request.query);
     if (dataDir === null) {
       return respond(setupRestoreResponseSchema, { available: false, drives: [], backups: [] });
@@ -131,16 +146,17 @@ export function registerRestoreRoutes(
     const backups =
       place === undefined
         ? []
-        : await listPlace(dataDir, checkedPlace(place, platform), request.log);
+        : await listPlace(dataDir, checkedLocalPlace(place, drives), request.log);
     return respond(setupRestoreResponseSchema, { available: true, drives, backups });
   });
 
   app.post('/api/setup/restore', { config: { public: true } }, async (request, reply) => {
     if (!(await noUserYet(deps.db))) throw new AppError('restore_unavailable', SET_UP_ALREADY);
     if (dataDir === null) throw new AppError('restore_unavailable', NOT_INSTALLED);
+    assertHere(request);
     const body = restoreRequestSchema.parse(request.body);
     if (body.place === undefined) throw new AppError('backup_not_found', NO_PLACE);
-    const place = checkedPlace(body.place, platform);
+    const place = checkedLocalPlace(body.place, await listDrives());
     // No one is signed in to name, so no event: but if the first admin was made meanwhile, the
     // window has closed and the restore stops.
     const answer = await restore(body, place, async () => {

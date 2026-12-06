@@ -236,7 +236,7 @@ afterAll(() => {
   for (const folder of programFolders.splice(0)) rmSync(folder, { recursive: true, force: true });
   if (base === '') return;
   pgStop();
-  rmSync(base, { recursive: true, force: true });
+  rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
 }, 120_000);
 
 // ---------- one update's world: a program folder, the stand-ins, and what they saw ----------

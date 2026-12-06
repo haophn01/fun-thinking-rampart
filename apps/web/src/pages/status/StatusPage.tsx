@@ -2,6 +2,7 @@ import {
   statusResponseSchema,
   updateCheckResponseSchema,
   updateDismissResponseSchema,
+  type RestoreNotice,
   type StatusResponse,
   type UpdateCheckResponse,
 } from '@rampart/api/contract';
@@ -30,6 +31,14 @@ const UPDATE_WORDS: Record<UpdateCheckResponse['state'], string> = {
 };
 
 type Load = { phase: 'loading' } | { phase: 'failed' } | { phase: 'ready'; status: StatusResponse };
+
+/**
+ * How a cut-short restore's sentence is said: as an error when the restore task couldn't tell
+ * what happened (`refused`) or couldn't put everything back (`not-put-back`); calmly otherwise.
+ */
+function restoreNoticeTone(outcome: RestoreNotice['outcome']): 'error' | 'info' {
+  return outcome === 'refused' || outcome === 'not-put-back' ? 'error' : 'info';
+}
 
 /** "Make this network private" becomes "How to make this network private". */
 function howTo(title: string): string {
@@ -217,6 +226,13 @@ export function StatusPage() {
           <Button onClick={() => void dismissUpdateProblem()}>{DISMISS_LABEL}</Button>
           {dismissFailed ? <Alert tone="error">{DISMISS_FAILED}</Alert> : null}
         </div>
+      ) : null}
+      {status.restoreNotice !== null ? (
+        // How a restore that was cut short ended, in the restore task's words: calm, unless it
+        // couldn't tell what happened or couldn't put everything back.
+        <Alert tone={restoreNoticeTone(status.restoreNotice.outcome)}>
+          <p>{status.restoreNotice.message}</p>
+        </Alert>
       ) : null}
       <GaugeGrid label="Checks">
         {status.checks.map((check) => (

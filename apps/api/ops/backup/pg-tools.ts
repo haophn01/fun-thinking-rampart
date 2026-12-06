@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { isAbsolute, join, resolve, win32 } from 'node:path';
+import { PassThrough, type Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { openPgDb, type PgHandle } from '../../db/pg/client';
 
@@ -112,9 +113,16 @@ export function loginArgs(login: PgLogin, database: string): string[] {
   return ['-h', login.host, '-p', String(login.port), '-U', login.user, '-d', database, '-w'];
 }
 
-/** A tool's run: the child, and how it ended. */
+/** A tool's run: the child, its output, and how it ended. */
 export interface ToolRun {
   child: ChildProcess;
+  /**
+   * What it writes to stdout, held from the start: read this, never `child.stdout`. Node throws
+   * away a child's unread output when it exits, so a small dump that finished before its reader
+   * started was lost. A caller that won't read it all destroys it (or `resume()`s it to drop it),
+   * so the run can close.
+   */
+  stdout: Readable;
   /** Its exit code (null when killed), and its last error lines, made safe to log. */
   exited: Promise<{ code: number | null; said: string[] }>;
 }
@@ -153,6 +161,12 @@ export function startTool(
     env: options.env,
     stdio: [options.stdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
   });
+  // Read at once, into a stream that keeps what it is given until its reader comes.
+  const stdout = new PassThrough();
+  if (child.stdout === null) stdout.end();
+  else child.stdout.pipe(stdout);
+  // A reader that gives up lets the pipe go too, so the child's own close still comes.
+  stdout.once('close', () => child.stdout?.destroy());
   let stderr = '';
   child.stderr?.setEncoding('utf8');
   child.stderr?.on('data', (chunk: string) => {
@@ -180,5 +194,5 @@ export function startTool(
       finish(code);
     });
   });
-  return { child, exited };
+  return { child, stdout, exited };
 }

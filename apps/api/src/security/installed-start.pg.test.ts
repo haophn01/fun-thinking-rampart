@@ -486,6 +486,51 @@ describePg('the installed start', () => {
     },
   );
 
+  /**
+   * Whether this computer has a restore task the real starter could start: Setup's, on a PC it
+   * installed. Read only (`schtasks /query`); off Windows there is no task to start.
+   */
+  function restoreTaskExists(): boolean {
+    if (!onWindows) return false;
+    const schtasks = win32.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'schtasks');
+    const query = spawnSync(`${schtasks}.exe`, ['/query', '/tn', '\\Rampart\\Rampart restore'], {
+      windowsHide: true,
+      timeout: 30_000,
+    });
+    return query.status === 0;
+  }
+
+  it('installed-restore-unfinished holds the start', { timeout: 120_000 }, (context) => {
+    // The real starter runs `schtasks /run` on the restore task: only where there is no such
+    // task (every CI runner of this suite, a developer's PC), so nothing is ever started. Where
+    // Setup made one, this test skips and the unit suite covers the rule.
+    if (restoreTaskExists()) {
+      context.skip('this computer has a Rampart restore task, which this test must not start');
+    }
+    // A restore cut short at `keys`, as the restore task's journal records it: the start is
+    // held, naming the task it couldn't start.
+    const dataDir = dataFolder();
+    mkdirSync(join(dataDir, 'restore-journal'));
+    writeFileSync(
+      join(dataDir, 'restore-journal', 'journal.json'),
+      JSON.stringify({
+        schema: 1,
+        backupId: '6f1c1e2a-3b4c-4d5e-8f60-718293a4b5c6',
+        startedAt: '2026-12-05T10:00:00.000Z',
+        at: '2026-12-05T10:01:00.000Z',
+        step: 'keys',
+        added: [],
+        keys: [{ name: 'rampart-secret.key', kept: false }],
+      }),
+    );
+    const result = runToExit(installedEnv(dataDir, 3229));
+    const { fatal } = expectRefusal(result, 'installed-restore-unfinished', dataDir);
+    expect(fatal).toContain('cut short');
+    expect(fatal).toContain('Rampart restore');
+    // The key was neither read nor made: the journal is read before it.
+    expect(readdirSync(join(dataDir, 'key'))).toEqual(['database-password']);
+  });
+
   it('installed-key-not-locked', { timeout: 120_000 }, () => {
     const dataDir = dataFolder();
     const keyPath = join(dataDir, 'key', 'rampart-secret.key');

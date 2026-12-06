@@ -82,14 +82,16 @@ A copy of everything is saved every night to a place you choose, such as a USB d
 Your IT helper, or you, does this once, on the computer where Rampart will live. The full steps, with the Windows warning you will see, are in **docs/install-guide.md**. In short:
 
 1. Get the Setup file, `Rampart-Setup-<version>.exe`, and its matching `.sha256` file from the person who gave you Rampart.
-2. Check that the file is the right one (the install guide shows how).
+2. **Check before you trust it:** check that the file is the right one (the install guide shows how, and lists everything Setup changes on your computer).
 3. Open the Setup file. Windows asks if you trust it, because Setup isn't signed yet. The install guide says what to press.
 4. Setup says "Set up Rampart". Press through it. It takes a few minutes, and your computer may ask for permission once.
 5. When it says **Rampart is ready**, it shows an address. Write it down. Press **Open Rampart**. A shortcut called Rampart is also on the desktop and in the Start menu.
 
 Rampart is installed in `C:\Program Files\Rampart`. Everything you put into it is kept in `C:\ProgramData\Rampart`. You never need to open either folder.
 
-**Everyone else in the shop** opens the address in a web browser on their own computer. The first time, each computer needs to be told it can trust Rampart. The setup wizard in Part 4 shows how.
+**Taking Rampart off.** Open **Settings > Apps** in Windows, find **Rampart** and remove it. Windows asks first. Your data stays on the computer, so a later Setup finds it again. Tick **Also delete my data** only if you mean to delete everything Rampart keeps on this computer: only a backup brings it back. Your backups are never deleted. Windows keeps a small record of the three programs' accounts, and Setup leaves it there on purpose. The install guide lists what is removed and what stays.
+
+**Everyone else in the shop** opens the address in a web browser on their own computer, once they are on the shop's own network. A computer that joins from somewhere else, such as through a VPN, needs your IT helper to let it in first. The first time, each computer needs to be told it can trust Rampart. The setup wizard in Part 4 shows how.
 
 ---
 
@@ -98,7 +100,7 @@ Rampart is installed in `C:\Program Files\Rampart`. Everything you put into it i
 ### Sign in for the first time
 
 1. Open Rampart with the address Setup showed you.
-2. The **first person** to open Rampart creates the **admin** account with an email, a name and a password of at least 12 characters. Very common passwords are refused for your safety.
+2. The **first person** to open Rampart creates the **admin** account with an email, a name and a password of at least 12 characters. Very common passwords are refused for your safety. **Do this on the computer Rampart is installed on.** At any other computer, Rampart says "Make the first admin on the computer Rampart is installed on." and shows no form. Once the first admin exists, everyone signs in from their own computer.
 3. **Set up two-step sign-in:**
    - Install an authenticator app on your phone, such as **Microsoft Authenticator** or **Google Authenticator**.
    - Scan the QR code Rampart shows, then type the 6-digit code from the app.
@@ -221,6 +223,8 @@ Open **Status** in the menu. It gives one answer in big letters:
 
 Under the answer, one tile per check says **GO** (fine), **NO GO** (needs you) or **—** (Rampart couldn't tell). They are: Rampart is running, the backup, the backup test, the Recovery Sheet, other computers can reach Rampart, the disk is encrypted, and updates.
 
+After a restore that was cut short, the page also shows one sentence about how it ended, for 7 days (see Restoring from a backup, below).
+
 A strip at the top of every page also warns everyone when the last backup is too old. Tell your admin or your IT helper.
 
 "Details for your IT helper" at the bottom of the page is closed. It holds the technical facts, for the person who looks after the computer.
@@ -239,9 +243,16 @@ Admins find all of this under **Backups** in the menu: where backups go (with **
 ### Restoring from a backup
 
 - **Same computer, an earlier copy:** on the **Backups** page, press **Restore** next to the backup. Rampart asks you to confirm, then restarts and says "Restoring… Rampart will be back in a few minutes". Then sign in.
-- **A new computer:** install Rampart with Setup (Part 3). On the first page, choose **Restore from a backup**. Pick the drive or folder, the backup, and type the six words from your Recovery Sheet. Your people, your answers and your evidence all come back.
+- **A new computer:** install Rampart with Setup (Part 3). On the first page, at the new computer itself, choose **Restore from a backup**. Pick the USB drive, or choose **Another folder on this computer** and type where the backups are. Then pick the backup and type the six words from your Recovery Sheet. Your people, your answers and your evidence all come back. Before the first admin exists, a restore reads only this computer's own drives, and only at this computer. A folder on another computer isn't offered, so copy the backups onto a USB drive first.
 
 After a restore, Rampart keeps what it replaced, so a bad restore can be undone by your IT helper.
+
+**If a restore is cut short** (a power cut, or the computer crashed while it worked), you don't need to do anything. The next time Rampart starts, it puts things right by itself: either back to how they were before the restore, or on the finished restore. This can take a few minutes, and Rampart starts by itself after. If it hasn't started in 10 minutes, ask your IT helper.
+
+For **7 days** after that, the Status page says in one sentence how it ended. Most of them are calm. Two are in red, and mean it needs a person:
+
+- **"Ask your IT helper before using Rampart."** The restore couldn't put everything back as it was, or Rampart couldn't tell how far it got. Don't use Rampart until your IT helper has looked.
+- **A restore that was refused** says why, and nothing was changed.
 
 ### Updates
 
@@ -346,15 +357,17 @@ This part is for the person who looks after the computer Rampart is on. It uses 
 **Where things are**
 
 - **The program:** `C:\Program Files\Rampart`. Setup puts the app folder there (`node\`, `app\`, `pgsql\`, `caddy\`, `winsw\`, `licenses\`).
-- **The data:** `C:\ProgramData\Rampart` by default. It holds `config\` (`install.json`), `key\` (the secret key and the password files, locked to the Rampart account and Administrators), `files\` (the stored files), `data\` (the Postgres cluster), `backup\` (the backup engine's state and `engine.log`), `restore\`, `update\`, `logs\` and `temp\`.
-- **Three Windows services,** each under its own virtual account: `RampartPostgres`, `Rampart` and `RampartCaddy`. Caddy serves the pages over HTTPS on the PC's own names, from a root made on this PC (the wizard's last question puts that root on each computer). The firewall rule is named `Rampart HTTPS` and allows the private network profile only.
+- **The data:** `C:\ProgramData\Rampart` by default. It holds `config\` (`install.json`), `key\` (the secret key and the password files, locked to the Rampart account and Administrators), `files\` (the stored files), `data\` (the Postgres cluster), `backup\` (the backup engine's state and `engine.log`), `restore\` (and `restore\result.json`), `restore-journal\`, `update\`, `logs\` and `temp\`.
+- **Three Windows services,** each under its own virtual account: `RampartPostgres`, `Rampart` and `RampartCaddy`. Caddy serves the pages over HTTPS on the PC's own names, from a root made on this PC (the wizard's last question puts that root on each computer). The firewall rule is named `Rampart HTTPS`: TCP on Caddy's https port, from the local subnet only (`remoteip=localsubnet`), on the Private profile. A PC on a VPN or another subnet needs a rule of its own; `docs/install-guide.md` has the command.
 - **The address** is on Setup's last page and in `config\install.json`. It uses the computer's name.
+
+**A cut-short restore.** While the restore task works, it keeps `restore-journal\journal.json` (schema 1) in the data folder, and its log, `restore.log`, beside it. Only SYSTEM and Administrators can write that folder. Rampart's account only reads it, so Rampart can't alter the record. The task repairs a cut-short restore at its next start, to the old data or the finished new data. Rampart's start (startup rule `installed-restore-unfinished`) asks the task to do it, and waits. A journal the task can't trust is moved aside as `journal.unreadable-<time>.json`, nothing more changes, and `restore\result.json` says so. The outcome in `result.json` is `restored`, `rolled-back`, `refused` or `not-put-back`; the last, and `refused`, show in red on the Status page for 7 days. For `not-put-back`, read `restore-journal\restore.log` before anyone uses Rampart.
 
 **Run Setup again (Repair).** Run the same Setup file again. It stops the three services, replaces the program, checks everything and starts it again, and **keeps all data**. If Rampart won't start, or a Windows error says a file is missing, a Repair is the first thing to try. If another program has taken Rampart's database port, Setup stops and says to restart the computer and run it again; it never moves the port.
 
 **Update.** A Setup of a newer version updates the installed one: it makes a backup first, keeps the old program as `Rampart-previous` beside `C:\Program Files\Rampart` and a copy of the database, then replaces and starts the new one. If any step fails, `update.ts recover` from the old copy puts the old version back, and Setup exits with code 5. A Setup of an older version is refused, and so is one for a Rampart too old to update this way (Setup says so, and changes nothing). `Rampart-previous` and the database copy stay until the next update, so keep free disk space for them. The Setup file is **unsigned**: check its SHA-256 as `docs/install-guide.md` says.
 
-**Uninstall.** Open **Settings › Apps** in Windows, find **Rampart** and remove it. Setup removes the three services, the restore task, the firewall rule, the trusted root and `Rampart-previous`. It **keeps the data folder**, so a reinstall finds the data. Tick **Also delete my data** only if you mean to delete everything Rampart keeps on this computer; only a backup brings it back. **Backups in the backup place are never deleted.**
+**Uninstall.** Open **Settings › Apps** in Windows, find **Rampart** and remove it. Setup removes the three services, the restore task and its `\Rampart` task folder (only when empty), the firewall rule, the trusted root, the shortcuts, the event sources `Rampart`, `RampartPostgres` and `RampartCaddy`, and `Rampart-previous`. It **keeps the data folder** and `HKLM\SOFTWARE\Rampart` (`DataDir`), so a reinstall finds the data. Tick **Also delete my data** only if you mean to delete everything Rampart keeps on this computer; only a backup brings it back. **Backups in the backup place are never deleted**, and Setup's own logs and the Visual C++ runtime stay. **What stays, by default:** Windows keeps the three service accounts' profiles, the folders `C:\Windows\ServiceProfiles\RampartPostgres`, `\Rampart` and `\RampartCaddy` and their `ProfileList` keys, by SID, because it still holds a removed service's profile loaded (`tasks.ts forget-accounts` logs "Windows still holds NT SERVICE\<name>'s profile (<SID>); it stays, and is Windows' own record of a removed service account"). It is recorded as a default, holds no Rampart data and is no failure. The table of every change is in `docs/install-guide.md`, under "What Setup changes, exactly".
 
 **Backups by hand.** The engine is `app\api\dist\backup.js`, run with the bundled `node\node.exe`. `list` reads only the headers of the backups in a folder and is safe to run any time:
 
@@ -362,7 +375,7 @@ This part is for the person who looks after the computer Rampart is on. It uses 
 & "C:\Program Files\Rampart\node\node.exe" "C:\Program Files\Rampart\app\api\dist\backup.js" list --place D:\Rampart\backups
 ```
 
-The engine's log is `backup\engine.log` in the data folder. It never holds a Recovery Sheet word, a password or a key. If the Recovery Sheet is lost, backups also open with the backup password in `key\backup-password` on the original computer; if neither exists, nothing can open them, by design.
+The engine's log is `backup\engine.log` in the data folder. The log guard hides database passwords, the master key, a backup's own key, Recovery Sheet words, unlock secrets, the backup password and session tokens in every log line, this one included, so it never holds one. A restore's error codes appear as `taskCode` or `engineCode`. If the Recovery Sheet is lost, backups also open with the backup password in `key\backup-password` on the original computer; if neither exists, nothing can open them, by design.
 
 **Moving from a Docker install.** A Rampart that runs from `docker-compose.install.yml` moves to a Setup install with `docs/runbook-move-to-installer.md`. It uses the engine's `export` command, `backup.js export --out <folder>`, which writes one backup of the old install plus an unlock file with its six words and password, then restores it on the Setup page. It never changes the old install.
 

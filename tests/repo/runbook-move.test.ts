@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { PLACEHOLDERS, RUNBOOK, powershellBlocks, type Block } from './helpers/runbook-blocks.ts';
 
 // docs/runbook-move-to-installer.md is what the human types to move their Docker install onto
 // Rampart installed by Setup, on the same computer: a cold copy, Setup.exe, `backup.js export`,
@@ -13,7 +14,6 @@ import { parse } from 'yaml';
 // delete a volume or the cold copy, or name the human's own paths and ports.
 
 const root = join(import.meta.dirname, '..', '..');
-const RUNBOOK = 'docs/runbook-move-to-installer.md';
 
 function read(file: string): string {
   expect(existsSync(join(root, file)), file).toBe(true);
@@ -34,33 +34,9 @@ const SECTIONS = [
   'Never',
 ] as const;
 
-/** The placeholders set once at the top of a window. */
-const PLACEHOLDERS = ['$Repo', '$Install', '$Move', '$App'] as const;
-
 /** How every compose command starts: the install file, and the env file's prefix as project. */
 const COMPOSE =
   'docker compose -f "$Repo\\docker-compose.install.yml" -p $env:RAMPART_INSTALL_VOLUME_PREFIX ';
-
-interface Block {
-  at: string;
-  code: string;
-}
-
-function powershellBlocks(text: string, firstLine = 1): Block[] {
-  const blocks: Block[] = [];
-  const lines = text.split('\n');
-  for (let i = 0; i < lines.length; i += 1) {
-    if (lines[i]?.trim() !== '```powershell') continue;
-    const end = lines.findIndex((line, j) => j > i && line.trim() === '```');
-    expect(end, `${RUNBOOK}:${String(firstLine + i)}: an unclosed block`).toBeGreaterThan(i);
-    blocks.push({
-      at: `${RUNBOOK}:${String(firstLine + i)}`,
-      code: lines.slice(i + 1, end).join('\n'),
-    });
-    i = end;
-  }
-  return blocks;
-}
 
 /** A line without its comment: from a `#` outside quotes to the end. */
 function withoutComment(line: string): string {
@@ -269,6 +245,8 @@ describe('the move runbook', () => {
         /name: rampart-setup\n\s+path: \|\n\s+installer\/out\/setup\/\*\.exe\n\s+installer\/out\/setup\/\*\.sha256/,
       );
       const setup = section(runbook, '3. Setup.exe');
+      // The human merges the plan's final PR before the real move, so Setup.exe is main's.
+      expect(setup).toMatch(/^\$Branch = 'main'$/m);
       expect(setup).toContain('--name rampart-setup');
       expect(setup).toContain("'Rampart-Setup-*.exe'");
       expect(setup).toContain('Get-FileHash');
@@ -278,10 +256,7 @@ describe('the move runbook', () => {
       const restore = section(runbook, '6. Restore');
       const setupPage = read('apps/web/src/auth/SetupPage.tsx');
       const flow = read('apps/web/src/pages/restore/RestoreFlow.tsx');
-      for (const label of [
-        'Restore from a backup',
-        'A folder on another computer, or another place',
-      ]) {
+      for (const label of ['Restore from a backup', 'Another folder on this computer']) {
         expect(restore).toContain(`**${label}**`);
         expect(setupPage + flow).toContain(label);
       }
@@ -297,7 +272,7 @@ describe('the move runbook', () => {
       expect(never).toContain('Never delete or change the cold copy');
 
       // Setup's port groups are the ones its ports step uses.
-      const ports = read('installer/setup/ports.ts');
+      const ports = read('installer/setup/check.ts');
       const before = section(runbook, '1. Before');
       for (const [runbookGroup, setupGroup] of [
         ['@(443, 8443, 9443, 10443)', 'ports: [443, 8443, 9443, 10443]'],
