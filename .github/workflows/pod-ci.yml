@@ -462,11 +462,20 @@ jobs:
           key: ollama-models-${{ hashFiles('apps/api/ai-bench/ollama-pin.json') }}-qwen3-0.6b
       - run: node apps/api/ai-bench/fetch-ollama.ts --dest "$env:RUNNER_TEMP\ollama"
       # Ollama up: the zip into bin, served in the background with the cached models folder, and
-      # answering /api/version within 60 s (its log is printed when it doesn't).
+      # answering /api/version within 60 s (its log is printed when it doesn't). The free space of
+      # the drives holding the temp folder (the zip and bin) and the workspace (the models) is
+      # printed before and after the expansion, with the expanded size: the job's disk budget.
       - run: |
           $ollama = Join-Path $env:RUNNER_TEMP 'ollama'
           $bin = Join-Path $ollama 'bin'
+          $drives = @((Split-Path -Qualifier $env:RUNNER_TEMP), (Split-Path -Qualifier $env:GITHUB_WORKSPACE)) | ForEach-Object { $_.TrimEnd(':') } | Select-Object -Unique
+          $freeSpace = { Get-PSDrive -Name $drives | Select-Object Name, @{n='FreeGB';e={[math]::Round($_.Free/1GB,1)}} | Format-Table -AutoSize | Out-String }
+          Write-Output 'free space before the expansion:'
+          Write-Output (& $freeSpace)
           Expand-Archive -LiteralPath (Join-Path $ollama 'ollama-windows-amd64.zip') -DestinationPath $bin -Force
+          $expandedGB = [math]::Round((Get-ChildItem -LiteralPath $bin -Recurse -File | Measure-Object -Property Length -Sum).Sum / 1GB, 1)
+          Write-Output "expanded to $bin ($expandedGB GB); free space after:"
+          Write-Output (& $freeSpace)
           $env:OLLAMA_MODELS = Join-Path $env:GITHUB_WORKSPACE '.ollama-models'
           New-Item -ItemType Directory -Force -Path $env:OLLAMA_MODELS | Out-Null
           $log = Join-Path $ollama 'serve.log'

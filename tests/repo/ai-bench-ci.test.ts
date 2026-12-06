@@ -1,7 +1,8 @@
 /**
  * The ai-bench CI job's own pieces (sprint ai-bench, C1): the Ollama pin, and fetch-ollama.ts
  * against a small file served from 127.0.0.1. No real Ollama, no network: the script's redirect
- * rule (github.com and objects.githubusercontent.com only) is checked on the rule itself.
+ * rule (github.com and its two asset hosts, objects.githubusercontent.com and
+ * release-assets.githubusercontent.com, only) is checked on the rule itself.
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -293,7 +294,7 @@ describe('ai-bench CI', () => {
       expect(off.stderr).toContain('github.com');
       expect(off.stderr + off.stdout).not.toContain(TOKEN);
       expect(readdirSync(join(dir, 'off'))).toEqual([]);
-      // Back to the local server too: only the two GitHub hosts are ever followed.
+      // Back to the local server too: only the GitHub hosts are ever followed.
       const local = await runFetch([
         '--dest',
         join(dir, 'local'),
@@ -393,13 +394,22 @@ describe('ai-bench CI', () => {
     });
   });
 
-  it('the redirect rule follows only https on the two GitHub hosts', () => {
-    expect(REDIRECT_HOSTS).toEqual(['github.com', 'objects.githubusercontent.com']);
+  it('the redirect rule follows only https on the GitHub hosts', () => {
+    expect(REDIRECT_HOSTS).toEqual([
+      'github.com',
+      'objects.githubusercontent.com',
+      'release-assets.githubusercontent.com',
+    ]);
     const from =
       'https://github.com/ollama/ollama/releases/download/v0.40.21/ollama-windows-amd64.zip';
-    // Followed: the release asset's signed redirect, and a path on github.com itself.
+    // Followed: the release asset's signed redirect on either asset host (release-assets is
+    // where github.com sends a release download today, in one 302; objects is the older
+    // store), and a path on github.com itself.
     expect(
       refuseRedirect(`https://objects.githubusercontent.com/a/b?X-Amz-Signature=${TOKEN}`, from),
+    ).toBeNull();
+    expect(
+      refuseRedirect(`https://release-assets.githubusercontent.com/a/b.zip?sig=${TOKEN}`, from),
     ).toBeNull();
     expect(
       refuseRedirect('https://github.com/ollama/ollama/releases/download/x.zip', from),
@@ -410,6 +420,7 @@ describe('ai-bench CI', () => {
       'https://downloads.example.invalid/x.zip',
       'https://github.com.example.invalid/x.zip',
       'https://objects.githubusercontent.com.example.invalid/x.zip',
+      'https://release-assets.githubusercontent.com.example.invalid/x.zip',
       'http://github.com/x.zip',
       'http://127.0.0.1/x.zip',
       'ftp://github.com/x.zip',
