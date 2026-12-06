@@ -1,6 +1,8 @@
 # Plan: Local AI: SSP narrative drafts from a model on the shop's own PC
 
 _Generated: 2026-12-05 · Status: active_
+Port base: 3200
+<!-- autopilot-run: started=2026-12-06T03:39:06.257Z sprints=0 waves=0 -->
 
 ## Goal
 Give a shop a first draft of each requirement's SSP implementation statement, written by a small language model running on the same PC through Ollama, so that nothing leaves the computer. Drafts land in a review queue marked "AI draft — not reviewed", and a person accepts, edits or discards each one; no draft becomes a record on its own. The plan starts by measuring whether 3–4B models are good and fast enough on a CPU-only PC, and stops after that sprint if none is.
