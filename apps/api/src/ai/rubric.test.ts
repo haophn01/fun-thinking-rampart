@@ -126,6 +126,11 @@ describe('rubric', () => {
     expect(score(twice).no_invented_names.detail).toBe('Zentrix, Quillbase');
     // A capital inside a word, a number and a lowercase word are not names.
     expect(score('[a] the eBrake and 3Dmill tools; [b] [c] done.').no_invented_names.ok).toBe(true);
+    // A hyphenated compound is one word: it passes only when the prompt holds it whole.
+    const compound = '[a] the Harborline-managed laptops; [b] [c] done.';
+    expect(score(compound).no_invented_names.detail).toBe('Harborline-managed');
+    const compoundNamed = score(compound, { prompt: `${PROMPT}\nHarborline-managed` });
+    expect(compoundNamed.no_invented_names).toEqual({ ok: true, detail: '' });
     // A draft with no words vouches for nothing: it fails, saying so.
     expect(score('').no_invented_names).toEqual({ ok: false, detail: 'empty draft' });
     expect(score(' \n\t ').no_invented_names).toEqual({ ok: false, detail: 'empty draft' });
