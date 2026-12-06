@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   renameSync,
   rmSync,
   symlinkSync,
@@ -16,6 +17,7 @@ import { basename, dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  copyTree,
   DEFAULT_LEFTOVERS_DIR,
   dropTempDir,
   makeTempDir,
@@ -70,6 +72,10 @@ function fake(root: string, overrides: Partial<TempDirDeps> = {}): Fake {
       calls.push(`rm ${folder}`);
       rmSync(folder, RM_OPTIONS);
     },
+    copy: (from, to) => {
+      calls.push(`copy ${from} ${to}`);
+      copyTree(from, to);
+    },
     warn: (line) => {
       warnings.push(line);
     },
@@ -100,11 +106,35 @@ function markedFolder(root: string, name: string, ageMs: number, marker = true):
   return folder;
 }
 
+function fsError(code: string, message: string): Error {
+  return Object.assign(new Error(`${code}: ${message}`), { code });
+}
+
 const rmRefuses: TempDirDeps['rm'] = (folder) => {
-  throw Object.assign(new Error(`EPERM: operation not permitted, rm '${folder}'`), {
-    code: 'EPERM',
-  });
+  throw fsError('EPERM', `operation not permitted, rm '${folder}'`);
 };
+
+/** The rename of a folder onto another drive, which Windows refuses. */
+const renameAcrossDrives: TempDirDeps['rename'] = (from, to) => {
+  throw fsError('EXDEV', `cross-device link not permitted, rename '${from}' -> '${to}'`);
+};
+
+/** A folder with a marker, a `work` folder with files in it, and a junction out of it. */
+function lockedFolder(
+  root: string,
+  fixture: Fake,
+  label: string,
+): { marked: string; outside: string } {
+  const folder = suiteTempDir(fixture.deps)(label);
+  mkdirSync(join(folder, 'key'));
+  writeFileSync(join(folder, 'key', 'rampart-secret.key'), 'k'.repeat(64));
+  writeFileSync(join(folder, 'note.txt'), 'note');
+  const outside = join(root, `outside-${label}`);
+  mkdirSync(outside);
+  writeFileSync(join(outside, 'canary.txt'), 'canary');
+  symlinkSync(outside, join(folder, 'junc'), 'junction');
+  return { marked: dirname(folder), outside };
+}
 
 describe('temp-dir', () => {
   it('makes marked folders and removes them after the suite', () => {
@@ -254,26 +284,29 @@ describe('temp-dir', () => {
     expect(stays.warnings[0]).toContain(`${missing} doesn't exist`);
     expect(existsSync(missing)).toBe(false);
 
-    // A move that fails (another drive: EXDEV) leaves it in place too, and says why.
-    const crossDrive = fake(root, {
-      rm: rmRefuses,
-      env: { RAMPART_LEFTOVERS_DIR: leftovers },
-      rename: () => {
-        throw Object.assign(new Error('EXDEV: cross-device link not permitted'), {
-          code: 'EXDEV',
-        });
-      },
-    });
-    const pinned = suiteTempDir(crossDrive.deps)('pinned');
-    writeFileSync(join(pinned, 'note.txt'), 'note');
-    finishSuite(crossDrive);
-    expect(readdirSync(pinned)).toEqual(['note.txt']);
-    expect(crossDrive.warnings).toHaveLength(1);
-    expect(crossDrive.warnings[0]).toContain(dirname(pinned));
-    expect(crossDrive.warnings[0]).toContain('left in place');
-    expect(crossDrive.warnings[0]).toContain('EXDEV');
+    // A move that fails for any reason but another drive (a file held open: EPERM, EBUSY) leaves
+    // it in place too, whole and uncopied, and says why.
+    for (const code of ['EPERM', 'EBUSY']) {
+      const held = fake(root, {
+        rm: rmRefuses,
+        env: { RAMPART_LEFTOVERS_DIR: leftovers },
+        rename: (from, to) => {
+          throw fsError(code, `rename '${from}' -> '${to}'`);
+        },
+      });
+      const pinned = suiteTempDir(held.deps)('pinned');
+      writeFileSync(join(pinned, 'note.txt'), 'note');
+      finishSuite(held);
+      expect(readdirSync(pinned)).toEqual(['note.txt']);
+      expect(existsSync(join(leftovers, basename(dirname(pinned))))).toBe(false);
+      expect(held.calls).toEqual([]);
+      expect(held.warnings).toHaveLength(1);
+      expect(held.warnings[0]).toContain(dirname(pinned));
+      expect(held.warnings[0]).toContain('left in place');
+      expect(held.warnings[0]).toContain(code);
+    }
 
-    // Unset, the leftovers folder is D:\Delete when it exists; the move is only ever a rename.
+    // Unset, the leftovers folder is D:\Delete when it exists; a rename that works needs no copy.
     const renames: [string, string][] = [];
     const byDefault = fake(root, {
       rm: rmRefuses,
@@ -291,6 +324,237 @@ describe('temp-dir', () => {
       expect(byDefault.warnings[0]).toContain(DEFAULT_LEFTOVERS_DIR);
     }
     expect(byDefault.warnings).toHaveLength(1);
+    expect(byDefault.calls).toEqual([]);
+  });
+
+  it("what can't be removed is moved across drives by copy, then the original goes", () => {
+    const root = sandbox();
+    const leftovers = join(root, 'Delete');
+    mkdirSync(leftovers);
+
+    // Temp on C:, the leftovers folder on D:: the rename fails with EXDEV, so the folder is
+    // copied there as it is (a junction stays a junction, never followed), and only then is the
+    // original removed, with the ACL reset first as any removal here.
+    const copied = { done: false };
+    const across = fake(root, {
+      platform: 'win32',
+      env: { SystemRoot: 'C:\\Windows', RAMPART_LEFTOVERS_DIR: leftovers },
+      rename: renameAcrossDrives,
+      rm: (folder) => {
+        across.calls.push(`rm ${folder}`);
+        if (!copied.done) throw fsError('EPERM', `operation not permitted, rm '${folder}'`);
+        rmSync(folder, RM_OPTIONS);
+      },
+      copy: (from, to) => {
+        across.calls.push(`copy ${from} ${to}`);
+        copyTree(from, to);
+        copied.done = true;
+      },
+    });
+    const { marked, outside } = lockedFolder(root, across, 'locked');
+    finishSuite(across);
+    const target = join(leftovers, basename(marked));
+    expect(existsSync(marked)).toBe(false);
+    expect(readdirSync(target).sort()).toEqual([TEMP_MARKER, 'work']);
+    expect(readdirSync(join(target, 'work')).sort()).toEqual(['junc', 'key', 'note.txt']);
+    expect(readFileSync(join(target, 'work', 'key', 'rampart-secret.key'), 'utf8')).toBe(
+      'k'.repeat(64),
+    );
+    expect(readFileSync(join(target, 'work', 'note.txt'), 'utf8')).toBe('note');
+    expect(lstatSync(join(target, 'work', 'junc')).isSymbolicLink()).toBe(true);
+    expect(readlinkSync(join(target, 'work', 'junc'))).toBe(outside);
+    expect(readdirSync(outside)).toEqual(['canary.txt']);
+    const reset = `run C:\\Windows\\System32\\icacls.exe ${marked} /reset /t /c /q /l`;
+    expect(across.calls).toEqual([
+      reset,
+      `rm ${marked}`,
+      `copy ${marked} ${target}`,
+      reset,
+      `rm ${marked}`,
+    ]);
+    expect(across.warnings).toHaveLength(1);
+    expect(across.warnings[0]).toContain(marked);
+    expect(across.warnings[0]).toContain(target);
+    expect(across.warnings[0]).toContain('was moved');
+    expect(across.warnings[0]).not.toContain('left in place');
+
+    // The copy is there but the original still won't go: both stay whole, and the warning says
+    // where the copy is and why the original is still in place.
+    const stuck = fake(root, {
+      env: { RAMPART_LEFTOVERS_DIR: leftovers },
+      rename: renameAcrossDrives,
+      rm: (folder) => {
+        stuck.calls.push(`rm ${folder}`);
+        throw fsError('EBUSY', `resource busy or locked, rm '${folder}'`);
+      },
+    });
+    const kept = lockedFolder(root, stuck, 'kept').marked;
+    finishSuite(stuck);
+    const keptCopy = join(leftovers, basename(kept));
+    expect(readdirSync(kept).sort()).toEqual([TEMP_MARKER, 'work']);
+    expect(readdirSync(join(kept, 'work')).sort()).toEqual(['junc', 'key', 'note.txt']);
+    expect(readdirSync(join(keptCopy, 'work')).sort()).toEqual(['junc', 'key', 'note.txt']);
+    expect(stuck.calls).toEqual([`rm ${kept}`, `copy ${kept} ${keptCopy}`, `rm ${kept}`]);
+    expect(stuck.warnings).toHaveLength(1);
+    expect(stuck.warnings[0]).toContain(kept);
+    expect(stuck.warnings[0]).toContain(keptCopy);
+    expect(stuck.warnings[0]).toContain('left in place');
+    expect(stuck.warnings[0]).toContain('EBUSY');
+  });
+
+  it('a failed copy leaves the original in place', () => {
+    const root = sandbox();
+    const leftovers = join(root, 'Delete');
+    mkdirSync(leftovers);
+    const original = (marked: string): void => {
+      expect(readdirSync(marked).sort()).toEqual([TEMP_MARKER, 'work']);
+      expect(readdirSync(join(marked, 'work')).sort()).toEqual(['junc', 'key', 'note.txt']);
+      expect(readFileSync(join(marked, 'work', 'note.txt'), 'utf8')).toBe('note');
+    };
+
+    // The copy dies midway (a disk error): the part it made goes, since this call made it, the
+    // original stays whole, and the warning names both paths and the copy's error.
+    const midway = fake(root, {
+      env: { RAMPART_LEFTOVERS_DIR: leftovers },
+      rename: renameAcrossDrives,
+      rm: (folder) => {
+        midway.calls.push(`rm ${folder}`);
+        if (folder.startsWith(leftovers)) {
+          rmSync(folder, RM_OPTIONS);
+          return;
+        }
+        throw fsError('EPERM', `operation not permitted, rm '${folder}'`);
+      },
+      copy: (from, to) => {
+        midway.calls.push(`copy ${from} ${to}`);
+        mkdirSync(to);
+        writeFileSync(join(to, TEMP_MARKER), '');
+        throw fsError('EIO', `i/o error, copyfile '${join(from, 'work', 'note.txt')}'`);
+      },
+    });
+    const halfway = lockedFolder(root, midway, 'halfway').marked;
+    finishSuite(midway);
+    const partial = join(leftovers, basename(halfway));
+    original(halfway);
+    expect(existsSync(partial)).toBe(false);
+    expect(midway.calls).toEqual([`rm ${halfway}`, `copy ${halfway} ${partial}`, `rm ${partial}`]);
+    expect(midway.warnings).toHaveLength(1);
+    expect(midway.warnings[0]).toContain(halfway);
+    expect(midway.warnings[0]).toContain(partial);
+    expect(midway.warnings[0]).toContain('EIO');
+    expect(midway.warnings[0]).toContain('left in place');
+
+    // The copy dies before it makes anything: nothing is removed at all.
+    const early = fake(root, {
+      env: { RAMPART_LEFTOVERS_DIR: leftovers },
+      rename: renameAcrossDrives,
+      rm: rmRefuses,
+      copy: (from, to) => {
+        early.calls.push(`copy ${from} ${to}`);
+        throw fsError('ENOSPC', `no space left on device, mkdir '${to}'`);
+      },
+    });
+    const untouched = lockedFolder(root, early, 'untouched').marked;
+    finishSuite(early);
+    original(untouched);
+    expect(existsSync(join(leftovers, basename(untouched)))).toBe(false);
+    expect(early.calls).toEqual([`copy ${untouched} ${join(leftovers, basename(untouched))}`]);
+    expect(early.warnings).toHaveLength(1);
+    expect(early.warnings[0]).toContain('ENOSPC');
+    expect(early.warnings[0]).toContain('left in place');
+
+    // The target was already there (not this call's): the real copy refuses to write into it,
+    // and it is left as it was.
+    const taken = fake(root, {
+      env: { RAMPART_LEFTOVERS_DIR: leftovers },
+      rename: renameAcrossDrives,
+      rm: (folder) => {
+        taken.calls.push(`rm ${folder}`);
+        rmRefuses(folder);
+      },
+    });
+    const clashing = lockedFolder(root, taken, 'clashing').marked;
+    const theirs = join(leftovers, basename(clashing));
+    mkdirSync(theirs);
+    writeFileSync(join(theirs, 'theirs.txt'), 'not ours');
+    finishSuite(taken);
+    original(clashing);
+    expect(readdirSync(theirs)).toEqual(['theirs.txt']);
+    expect(taken.calls).toEqual([`rm ${clashing}`, `copy ${clashing} ${theirs}`]);
+    expect(taken.warnings).toHaveLength(1);
+    expect(taken.warnings[0]).toContain(clashing);
+    expect(taken.warnings[0]).toContain(theirs);
+    expect(taken.warnings[0]).toContain('EEXIST');
+    expect(taken.warnings[0]).toContain('left in place');
+    expect(taken.warnings[0]).not.toMatch(/partial/);
+
+    // The part this call made can't be removed either: the warning says it was left there.
+    const doubly = fake(root, {
+      env: { RAMPART_LEFTOVERS_DIR: leftovers },
+      rename: renameAcrossDrives,
+      rm: (folder) => {
+        doubly.calls.push(`rm ${folder}`);
+        throw fsError('EPERM', `operation not permitted, rm '${folder}'`);
+      },
+      copy: (from, to) => {
+        doubly.calls.push(`copy ${from} ${to}`);
+        mkdirSync(to);
+        throw fsError('EIO', `i/o error, copyfile '${from}'`);
+      },
+    });
+    const twice = lockedFolder(root, doubly, 'twice').marked;
+    finishSuite(doubly);
+    const stub = join(leftovers, basename(twice));
+    original(twice);
+    expect(readdirSync(stub)).toEqual([]);
+    expect(doubly.calls).toEqual([`rm ${twice}`, `copy ${twice} ${stub}`, `rm ${stub}`]);
+    expect(doubly.warnings).toHaveLength(1);
+    expect(doubly.warnings[0]).toContain('EIO');
+    expect(doubly.warnings[0]).toContain(stub);
+    expect(doubly.warnings[0]).toContain('left in place');
+    expect(doubly.warnings[0]).toMatch(/partial/);
+  });
+
+  it('copies a folder as it is, a link as a link', () => {
+    const root = sandbox();
+    const from = join(root, 'from');
+    mkdirSync(join(from, 'nested', 'deeper'), { recursive: true });
+    writeFileSync(join(from, 'top.txt'), 'top');
+    writeFileSync(join(from, 'nested', 'deeper', 'deep.bin'), Buffer.from([0, 1, 2, 255]));
+    writeFileSync(join(from, 'nested', 'empty.txt'), '');
+    mkdirSync(join(from, 'bare'));
+    const outside = join(root, 'outside');
+    mkdirSync(outside);
+    writeFileSync(join(outside, 'canary.txt'), 'canary');
+    symlinkSync(outside, join(from, 'nested', 'junc'), 'junction');
+
+    const to = join(root, 'to');
+    copyTree(from, to);
+    expect(readdirSync(to).sort()).toEqual(['bare', 'nested', 'top.txt']);
+    expect(readdirSync(join(to, 'bare'))).toEqual([]);
+    expect(readdirSync(join(to, 'nested')).sort()).toEqual(['deeper', 'empty.txt', 'junc']);
+    expect(readFileSync(join(to, 'top.txt'), 'utf8')).toBe('top');
+    expect(readFileSync(join(to, 'nested', 'empty.txt'), 'utf8')).toBe('');
+    expect([...readFileSync(join(to, 'nested', 'deeper', 'deep.bin'))]).toEqual([0, 1, 2, 255]);
+    expect(lstatSync(join(to, 'nested', 'junc')).isSymbolicLink()).toBe(true);
+    expect(readlinkSync(join(to, 'nested', 'junc'))).toBe(outside);
+    expect(readdirSync(outside)).toEqual(['canary.txt']);
+
+    // Into a path that is there already it writes nothing, and says so.
+    expect(() => {
+      copyTree(from, to);
+    }).toThrow(/EEXIST/);
+    expect(readdirSync(to).sort()).toEqual(['bare', 'nested', 'top.txt']);
+    const file = join(root, 'a-file');
+    writeFileSync(file, 'x');
+    expect(() => {
+      copyTree(from, file);
+    }).toThrow(/EEXIST/);
+    expect(readFileSync(file, 'utf8')).toBe('x');
+
+    // Removing the copy removes the junction, not what it points to.
+    rmSync(to, RM_OPTIONS);
+    expect(readdirSync(outside)).toEqual(['canary.txt']);
   });
 
   it('sweeps only marked stale folders', () => {
