@@ -19,7 +19,6 @@ import {
   existsSync,
   linkSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
   renameSync,
@@ -41,6 +40,9 @@ import {
   runRestore,
   type RestoreDeps,
 } from '../../installer/setup/restore.ts';
+import { suiteTempDir } from './helpers/temp-dir.ts';
+
+const newTempDir = suiteTempDir();
 
 const root = join(import.meta.dirname, '..', '..');
 const onWindows = process.platform === 'win32';
@@ -97,7 +99,7 @@ afterEach(() => {
 }, 120_000);
 
 function tempDir(label: string): string {
-  const dir = mkdtempSync(join(tmpdir(), `rampart-r1-${label}-`));
+  const dir = newTempDir(`r1-${label}`);
   cleanups.push(() => {
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
   });

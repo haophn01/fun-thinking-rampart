@@ -1,5 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { DrizzleQueryError } from 'drizzle-orm/errors';
@@ -8,6 +7,9 @@ import { expectNoSecrets } from '../../src/testing/redaction';
 import { describeError, isLockTimeout, Scrubber } from './errors';
 import { inspectSource } from './source';
 import { buildSqliteFixture } from './testing/fixture';
+import { suiteTempDir } from '../../src/testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -15,7 +17,7 @@ afterEach(() => {
 });
 
 function scratch(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'rampart-errors-test-'));
+  const dir = tempDir('errors-test');
   dirs.push(dir);
   return dir;
 }

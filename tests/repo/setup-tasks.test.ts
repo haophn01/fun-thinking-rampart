@@ -3,8 +3,7 @@
 // the XML file it was given before tasks.ts deletes it), and the SID of NT SERVICE\Rampart comes
 // from an injected lookup. Registering the real task as SYSTEM is proven only on CI's windows
 // runner (sprint backup-update, N4), never on a developer's machine.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, win32 } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { bannedWordsIn } from '../../apps/api/src/contract/ops.ts';
@@ -25,6 +24,9 @@ import {
   taskXml,
   type TasksDeps,
 } from '../../installer/setup/tasks.ts';
+import { suiteTempDir } from './helpers/temp-dir.ts';
+
+const newTempDir = suiteTempDir();
 
 const RAMPART_SID = 'S-1-5-80-1434577199-3492376752-224043170-21764410-2736751054';
 const STAND_IN_SID = 'S-1-5-80-1-2-3-4-5';
@@ -45,7 +47,7 @@ afterEach(() => {
 });
 
 function tempDir(label: string): string {
-  const dir = mkdtempSync(join(tmpdir(), `rampart-r1-${label}-`));
+  const dir = newTempDir(`r1-${label}`);
   cleanups.push(() => {
     rmSync(dir, { recursive: true, force: true });
   });

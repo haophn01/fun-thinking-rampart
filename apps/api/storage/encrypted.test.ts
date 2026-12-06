@@ -1,7 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { afterEach, describe, expect, it } from 'vitest';
 import { deriveKeys } from '../src/security/secrets';
 import {
@@ -14,6 +12,9 @@ import {
   StorageError,
   type FileStore,
 } from '.';
+import { suiteTempDir } from '../src/testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 const MASTER = Buffer.from('0123456789abcdef'.repeat(4), 'hex');
 const OTHER_MASTER = Buffer.from('fedcba9876543210'.repeat(4), 'hex');
@@ -62,10 +63,10 @@ const stores: { name: string; make: () => Promise<FileStore> }[] = [
   { name: 'the memory store', make: () => Promise.resolve(createMemoryStore()) },
   {
     name: 'the folder store',
-    make: async () => {
-      const dir = await mkdtemp(join(tmpdir(), 'rampart-sealed-'));
+    make: () => {
+      const dir = tempDir('sealed');
       scratch.push(dir);
-      return createLocalStore(dir);
+      return Promise.resolve(createLocalStore(dir));
     },
   },
 ];

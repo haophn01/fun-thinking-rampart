@@ -1,6 +1,5 @@
 import { createHash, X509Certificate } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -12,6 +11,9 @@ import {
   type TrustResponse,
 } from '../contract';
 import { ADMIN, createHarness, type Client, type Harness } from '../testing/harness';
+import { suiteTempDir } from '../testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 const TRUST = '/api/ops/trust';
 
@@ -56,7 +58,7 @@ let root = '';
 let folders = 0;
 
 beforeAll(() => {
-  root = mkdtempSync(join(tmpdir(), 'rampart-trust-'));
+  root = tempDir('trust');
 });
 
 afterAll(() => {

@@ -5,7 +5,6 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   openSync,
   readFileSync,
   readdirSync,
@@ -13,7 +12,6 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import tsupConfig from '../../apps/api/tsup.config.ts';
@@ -24,6 +22,9 @@ import {
   type AssembleOptions,
 } from '../../installer/assemble.ts';
 import { parseComponents } from '../../installer/fetch.ts';
+import { suiteTempDir } from './helpers/temp-dir.ts';
+
+const newTempDir = suiteTempDir();
 
 const root = join(import.meta.dirname, '..', '..');
 const apiRoot = join(root, 'apps', 'api');
@@ -41,7 +42,7 @@ afterEach(() => {
 });
 
 function tempDir(label: string): string {
-  const dir = mkdtempSync(join(tmpdir(), `rampart-assemble-${label}-`));
+  const dir = newTempDir(`assemble-${label}`);
   temps.push(dir);
   return dir;
 }

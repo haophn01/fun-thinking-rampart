@@ -1,10 +1,13 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, normalize, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { parseArgs } from '../../apps/api/db/sqlite-to-postgres/args.ts';
+import { suiteTempDir } from './helpers/temp-dir.ts';
+
+const tempDir = suiteTempDir();
 
 // docs/runbook-sqlite-to-postgres.md and USER-GUIDE.md's IT appendix are what a person (or the
 // orchestrator) types to switch a real install and to run it afterwards, so their commands are
@@ -392,7 +395,7 @@ describe('the runbook and the IT appendix', () => {
   const shell = powershell();
 
   it.runIf(shell !== null)('every block parses in PowerShell', { timeout: 120_000 }, () => {
-    const dir = mkdtempSync(join(tmpdir(), 'rampart-runbook-parse-'));
+    const dir = tempDir('runbook-parse');
     try {
       const file = join(dir, 'blocks.json');
       writeFileSync(file, JSON.stringify(allBlocks()), 'utf8');
@@ -419,7 +422,7 @@ describe('the runbook and the IT appendix', () => {
     'the env file block writes fresh secrets without showing them, once; one line loads it',
     { timeout: 120_000 },
     () => {
-      const dir = mkdtempSync(join(tmpdir(), 'rampart-runbook-env-'));
+      const dir = tempDir('runbook-env');
       try {
         const blocks = allBlocks();
         const writer = envTemplate(blocks).block.code;

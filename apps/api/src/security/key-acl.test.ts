@@ -1,6 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, win32 } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
@@ -13,6 +12,9 @@ import {
   type RunTool,
   type ToolResult,
 } from './key-acl';
+import { suiteTempDir } from '../testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 const onWindows = process.platform === 'win32';
 const SYSTEM32 = win32.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32');
@@ -29,7 +31,7 @@ afterEach(() => {
 });
 
 function scratch(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'rampart-acl-'));
+  const dir = tempDir('acl');
   dirs.push(dir);
   return dir;
 }

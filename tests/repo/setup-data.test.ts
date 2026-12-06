@@ -15,7 +15,6 @@ import { createHash, randomBytes } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
   rmSync,
@@ -35,6 +34,9 @@ import {
   type RunTool,
 } from '../../installer/setup/data-folder.ts';
 import { ensurePasswordFile, runDatabase } from '../../installer/setup/database.ts';
+import { suiteTempDir } from './helpers/temp-dir.ts';
+
+const newTempDir = suiteTempDir();
 
 const root = join(import.meta.dirname, '..', '..');
 const onWindows = process.platform === 'win32';
@@ -94,7 +96,7 @@ interface Entry {
 }
 
 function sddlOf(path: string): string {
-  const folder = mkdtempSync(join(tmpdir(), 'rampart-q1-sddl-'));
+  const folder = newTempDir('q1-sddl');
   try {
     const out = join(folder, 'acl');
     const result = spawnSync(sys('icacls.exe'), [path, '/save', out], { windowsHide: true });
@@ -192,7 +194,7 @@ afterEach(() => {
 }, 120_000);
 
 function tempDir(label: string): string {
-  const dir = mkdtempSync(join(tmpdir(), `rampart-q1-${label}-`));
+  const dir = newTempDir(`q1-${label}`);
   cleanups.push(() => {
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
   });

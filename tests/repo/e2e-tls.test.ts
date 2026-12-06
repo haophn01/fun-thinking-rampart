@@ -1,10 +1,9 @@
 import { spawn } from 'node:child_process';
 import { createHash, createPrivateKey, randomBytes, X509Certificate } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { createServer as createHttpServer, type IncomingHttpHeaders, type Server } from 'node:http';
 import { Agent, request as httpsRequest } from 'node:https';
 import { createServer as createNetServer, type AddressInfo, type Socket } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { connect as tlsConnect } from 'node:tls';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -13,6 +12,9 @@ import {
   selfSignedCertificate,
   startTlsEndpoint,
 } from '../../e2e/helpers/tls.ts';
+import { suiteTempDir } from './helpers/temp-dir.ts';
+
+const tempDir = suiteTempDir();
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -334,7 +336,7 @@ describe('the e2e TLS helpers', () => {
       key,
       target: { host: '127.0.0.1', port: target.port },
     });
-    const dir = mkdtempSync(join(tmpdir(), 'rampart-e2e-tls-'));
+    const dir = tempDir('e2e-tls');
     dirs.push(dir);
     try {
       const caFile = join(dir, 's3-ca.pem');

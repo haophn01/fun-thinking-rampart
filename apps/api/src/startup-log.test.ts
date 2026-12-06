@@ -1,15 +1,17 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createServer as createNetServer, type AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import postgres from 'postgres';
 import { afterAll, afterEach, describe, expect, inject, it } from 'vitest';
 import { databaseUsesTls } from './config';
 import { redactPassword } from './security/database-url';
 import { requireTestDatabaseUrl } from './testing/pg/env';
+import { suiteTempDir } from './testing/temp-dir';
+
+const newTempDir = suiteTempDir();
 
 // What the api says at start about where a customer's data lives: one line naming the file store
 // (the bucket and its endpoint's origin, or the folder), then one naming the database (host, port
@@ -35,7 +37,7 @@ afterEach(async () => {
 });
 
 function tempDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'rampart-startlog-'));
+  const dir = newTempDir('startlog');
   cleanups.push(() => {
     rmSync(dir, { recursive: true, force: true });
   });

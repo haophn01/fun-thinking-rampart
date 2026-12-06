@@ -1,6 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { inspect } from 'node:util';
 import { describe, expect, it } from 'vitest';
@@ -9,6 +8,9 @@ import { createLocalStore, sha256Hex, StorageError } from '.';
 import { createS3Store, ObjectStoreError, S3_OBJECT_PREFIX } from './s3';
 import { s3TestGate } from './testing/s3-env';
 import { anonymousStatus, getRawObject, putRawObject } from './testing/s3-objects';
+import { suiteTempDir } from '../src/testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 // The S3 store against a real bucket: RustFS, at TEST_S3_* (ubuntu CI, or the compose RustFS
 // locally). Without the variables the suite is skipped; with TEST_S3_REQUIRED=true and one
@@ -126,7 +128,7 @@ describe.skipIf(gate.state === 'skip')('S3 store on RustFS', () => {
 
   it("keys match the local store's", async () => {
     const config = bucket();
-    const root = await mkdtemp(join(tmpdir(), 'rampart-s3-live-'));
+    const root = tempDir('s3-live');
     try {
       const local = createLocalStore(join(root, 'files'));
       const s3 = createS3Store(config);

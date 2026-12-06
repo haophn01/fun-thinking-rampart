@@ -1,8 +1,7 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -19,6 +18,9 @@ import { s3TestGate } from '../../storage/testing/s3-env';
 import { getRawObject } from '../../storage/testing/s3-objects';
 import { TABLE_NAMES } from './tables';
 import { buildSqliteFixture, FIXTURE_IDS, type SqliteFixture } from './testing/fixture';
+import { suiteTempDir } from '../../src/testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 // The command as an operator runs it, spawned, into a real Postgres and the RustFS bucket at
 // TEST_S3_* (ubuntu CI, or the compose RustFS locally). Without both it skips; with
@@ -118,7 +120,7 @@ describe.skipIf(adminUrl === null || gate.state === 'skip')(
     const flags = () => ['--sqlite', install.sqlitePath, '--files', install.filesPath];
 
     beforeAll(async () => {
-      dir = mkdtempSync(join(tmpdir(), 'rampart-cli-pg-test-'));
+      dir = tempDir('cli-pg-test');
       install = await buildSqliteFixture(join(dir, 'install'));
       const admin = postgres(adminUrl ?? '', { max: 1, onnotice: () => undefined });
       try {

@@ -5,7 +5,6 @@ import {
   closeSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   openSync,
   readdirSync,
   readFileSync,
@@ -34,6 +33,9 @@ import { testDatabasePrefix, withDatabase } from '../testing/pg/scratch';
 import { samplePdf } from '../uploads/testing/samples';
 import { checkKeyFileLocked, lockKeyFile } from './key-acl';
 import { loadSecretKey } from './secret-key';
+import { suiteTempDir } from '../testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 // The installed start, end to end: a database provisioned with D1's functions on
 // TEST_DATABASE_URL and migrated by `db:migrate --app-role` as its owner, as the installer does;
@@ -149,7 +151,7 @@ describePg('the installed start', () => {
     expect(migrated.status, exitReport(migrated, `${migrated.stdout}${migrated.stderr}`)).toBe(0);
 
     // SERVE_WEB serves a built web app, so the servers get one with just an index.html.
-    webDist = mkdtempSync(join(tmpdir(), 'rampart-installed-start-web-'));
+    webDist = tempDir('installed-start-web');
     writeFileSync(join(webDist, 'index.html'), '<!doctype html><title>Rampart</title>');
   }, 120_000);
 
@@ -197,7 +199,7 @@ describePg('the installed start', () => {
    * holding `password` (the app role's by default). Neither when `write` is false.
    */
   function dataFolder(write = true, password = install.options.appPassword): string {
-    const dataDir = mkdtempSync(join(tmpdir(), 'rampart-installed-data-'));
+    const dataDir = tempDir('installed-data');
     dirs.push(dataDir);
     if (write) {
       mkdirSync(join(dataDir, 'config'));

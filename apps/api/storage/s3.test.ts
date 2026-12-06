@@ -1,5 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { inspect } from 'node:util';
@@ -15,6 +14,9 @@ import {
   type S3StoreOptions,
 } from './s3';
 import { EMPTY_PAYLOAD_SHA256, signS3Request } from './sigv4';
+import { suiteTempDir } from '../src/testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 // The S3 store's logic against a fake S3 behind an injected fetch, so it runs on every OS. The
 // same store against RustFS is in s3-live.test.ts and store.test.ts.
@@ -42,8 +44,8 @@ afterEach(async () => {
   for (const dir of scratch.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 
-async function scratchDir(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), 'rampart-s3-test-'));
+function scratchDir(): string {
+  const dir = tempDir('s3-test');
   scratch.push(dir);
   return dir;
 }
@@ -259,7 +261,7 @@ it('put is one signed path-style PUT', async () => {
   expect(Array.from(call?.body ?? [])).toEqual(Array.from(ABC));
 
   // The same answer the local store gives for the same bytes.
-  const local = createLocalStore(join(await scratchDir(), 'files'));
+  const local = createLocalStore(join(scratchDir(), 'files'));
   expect(stored).toEqual(await local.put(ABC));
 
   // Repeated and concurrent puts of the same bytes: one PUT each, the same answer.
