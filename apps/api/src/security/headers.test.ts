@@ -1,11 +1,13 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { InjectOptions, LightMyRequestResponse } from 'fastify';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { BODY_LIMIT_BYTES } from '../app';
 import { createHarness, type Harness, type HarnessOptions } from '../testing/harness';
 import { ROUTE_MATRIX } from './route-matrix';
+import { suiteTempDir } from '../testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
@@ -152,7 +154,7 @@ describe('every route and error answer carries the security headers', () => {
   let dataDir = '';
 
   beforeAll(() => {
-    work = mkdtempSync(join(tmpdir(), 'rampart-headers-'));
+    work = tempDir('headers');
     webDist = join(work, 'web');
     mkdirSync(join(webDist, 'assets'), { recursive: true });
     writeFileSync(join(webDist, 'index.html'), '<!doctype html><title>Rampart</title>');

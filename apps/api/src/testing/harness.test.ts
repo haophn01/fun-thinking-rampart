@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
@@ -24,6 +23,9 @@ import {
   type Harness,
   type HarnessOptions,
 } from './harness';
+import { suiteTempDir } from './temp-dir';
+
+const tempDir = suiteTempDir();
 
 const harnesses: Harness[] = [];
 
@@ -185,7 +187,7 @@ describe('harness', () => {
 
     it('merges env over its defaults', async () => {
       // SERVE_WEB needs a built web app, so it gets a temp one with just an index.html.
-      const dist = mkdtempSync(join(tmpdir(), 'rampart-harness-web-'));
+      const dist = tempDir('harness-web');
       try {
         writeFileSync(join(dist, 'index.html'), '<!doctype html>');
         const h = await harness({

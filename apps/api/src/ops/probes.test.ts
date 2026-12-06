@@ -1,5 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { checkStateSchema, type StatusCheck } from '../contract';
@@ -20,6 +19,9 @@ import {
   type ProbePart,
 } from './probes';
 import { PROBE_TIMEOUT_MS } from './status';
+import { suiteTempDir } from '../testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 /** What the probe script prints, as `ConvertTo-Json -Compress` would. */
 function output(reading: {
@@ -336,7 +338,7 @@ describe('the PC probe', () => {
     "the probe never loads a module from the caller's module path",
     { timeout: 120_000 },
     async () => {
-      const planted = mkdtempSync(join(tmpdir(), 'rampart-probe-plant-'));
+      const planted = tempDir('probe-plant');
       try {
         const mark = join(planted, 'ran.txt');
         mkdirSync(join(planted, 'NetConnection'));

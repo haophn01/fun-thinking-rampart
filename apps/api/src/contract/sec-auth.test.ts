@@ -1,5 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { networkInterfaces, tmpdir } from 'node:os';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { z } from 'zod';
@@ -20,6 +20,9 @@ import {
   unlockRequestSchema,
   updateSignInNoticeRequestSchema,
 } from './index';
+import { suiteTempDir } from '../testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 const accepts = (schema: z.ZodType, value: unknown) => schema.safeParse(value).success;
 
@@ -204,7 +207,7 @@ describe('sec-auth contract', () => {
         return h;
       };
       const installed = () => {
-        const dir = mkdtempSync(join(tmpdir(), 'rampart-session-'));
+        const dir = tempDir('session');
         dirs.push(dir);
         mkdirSync(join(dir, 'config'));
         writeFileSync(

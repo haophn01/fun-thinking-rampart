@@ -2,7 +2,6 @@ import { spawn } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -30,6 +29,9 @@ import {
   SecretKeyFileError,
   type SecretKeyConfig,
 } from './secret-key';
+import { suiteTempDir } from '../testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 const apiRoot = resolve(import.meta.dirname, '..', '..');
 const ENV_KEY = 'fedcba9876543210'.repeat(4);
@@ -41,7 +43,7 @@ afterEach(() => {
 });
 
 function scratch(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'rampart-key-'));
+  const dir = tempDir('key');
   dirs.push(dir);
   return dir;
 }

@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import type { LightMyRequestResponse } from 'fastify';
@@ -32,6 +31,9 @@ import { RESTORE_RESULT_FILE } from './restore';
 import { RESTORE_NOTICE_FILE } from './restore-notice';
 import { writeOpsSetting } from './settings';
 import { answerFor, createStatusChecks, type OpsMachine } from './status';
+import { suiteTempDir } from '../testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 const STATUS = '/api/ops/status';
 const FRESH = '/api/ops/status?fresh=true';
@@ -48,7 +50,7 @@ const harnesses: Harness[] = [];
 let root = '';
 
 beforeAll(() => {
-  root = mkdtempSync(join(tmpdir(), 'rampart-status-'));
+  root = tempDir('status');
 });
 
 afterAll(() => {

@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { asc } from 'drizzle-orm';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
@@ -23,6 +22,9 @@ import {
   type HarnessOptions,
 } from '../testing/harness';
 import { readOpsSetting, writeOpsSetting } from './settings';
+import { suiteTempDir } from '../testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 const SHEET = '/api/ops/recovery-sheet';
 const CONFIRM = '/api/ops/recovery-sheet/confirm';
@@ -58,7 +60,7 @@ afterAll(() => {
 
 /** A new data folder with the backup password file Setup makes. */
 function dataFolder(withPassword = true): string {
-  const dataDir = mkdtempSync(join(tmpdir(), 'rampart-a3-sheet-'));
+  const dataDir = tempDir('a3-sheet');
   made.push(dataDir);
   mkdirSync(join(dataDir, 'key'));
   if (withPassword) {
@@ -435,7 +437,7 @@ describe('the lock file’s sheet is the active one, whatever the setting says',
     });
 
     // Back up now needs the place and the lock's sheet, not the setting's.
-    const place = mkdtempSync(join(tmpdir(), 'rampart-a3-place-'));
+    const place = tempDir('a3-place');
     made.push(place);
     await writeTx(h.db, (tx) =>
       writeOpsSetting(
