@@ -953,7 +953,9 @@ describe('pod-ci workflow', () => {
     const pinHash = "${{ hashFiles('apps/api/ai-bench/ollama-pin.json') }}";
 
     // The repo built exactly as the package job builds it (dist/ai-bench.js is what the pull and
-    // run steps call), then the two caches, the fetch, Ollama up, the pull, the run, the report.
+    // run call), then the two caches, the fetch, then ONE pwsh step for the server's whole life
+    // (Ollama up, the pull, the run, the server stopped: the runner ends a step's background
+    // processes with the step, so a server started in one step is gone in the next), the report.
     const pkg = job('package').steps ?? [];
     expect(steps.slice(0, 5)).toEqual(pkg.slice(0, 5));
     expect(order).toEqual([
@@ -966,18 +968,12 @@ describe('pod-ci workflow', () => {
       'actions/cache',
       'node apps/api/ai-bench/fetch-ollama.ts --dest "$env:RUNNER_TEMP\\ollama"',
       expect.stringContaining('ollama.exe'),
-      expect.stringContaining(
-        'node apps/api/dist/ai-bench.js models --models $env:AI_BENCH_MODELS',
-      ),
-      'node apps/api/dist/ai-bench.js run --out test-results/ai-bench --models $env:AI_BENCH_MODELS --label "GitHub windows-latest runner (CPU only)"',
       'actions/upload-artifact',
     ]);
-    // The default shell on windows is PowerShell; the two scripts say so.
+    // The default shell on windows is PowerShell; the one script says so.
     expect(steps.map((step) => step.shell)).toEqual([
       ...Array<undefined>(8).fill(undefined),
       'pwsh',
-      'pwsh',
-      undefined,
       undefined,
     ]);
     // Every step runs in order, but the models cache (the pipeline model only: the full bench's
@@ -985,7 +981,7 @@ describe('pod-ci workflow', () => {
     expect(steps.map((step) => step.if)).toEqual([
       ...Array<undefined>(6).fill(undefined),
       "env.AI_BENCH_MODELS == 'qwen3:0.6b'",
-      ...Array<undefined>(4).fill(undefined),
+      ...Array<undefined>(2).fill(undefined),
       'always()',
     ]);
     // The job env is the whole story: no step carries env of its own.
@@ -1020,14 +1016,44 @@ describe('pod-ci workflow', () => {
     );
     expect(serve).toContain('AddSeconds(60)');
     expect(serve).not.toContain('OllamaSetup');
-    // The pull: each tag the command names (one per line on stdout), pulled through the same
-    // ollama.exe, and a failed pull fails the step.
-    const pull = steps[9]?.run ?? '';
-    expect(pull).toContain('ollama.exe');
-    expect(pull).toContain(' pull ');
-    expect(pull).toContain('$LASTEXITCODE');
-    // The run writes under test-results, labelled with where it ran; its exit code is the step's.
-    expect(words(steps[10]?.run)).toEqual([
+    // The server's process is kept, so the same step can stop it after the run; a heartbeat right
+    // before the pull proves it is still up (the Windows CLI, with no server to talk to, tries to
+    // launch the desktop app the zip doesn't have: "could not locate ollama app").
+    expect(serve).toContain('-PassThru');
+    expect(serve).toContain('still up before the pull');
+    expect(serve).toContain('Stop-Process -Id $server.Id');
+    // The pull, in the same step: each tag the command names (one per line on stdout), pulled
+    // through the same ollama.exe, and a failed pull fails the step.
+    expect(serve).toContain('node apps/api/dist/ai-bench.js models --models $env:AI_BENCH_MODELS');
+    expect(serve).toContain(' pull ');
+    expect(serve).toContain('$LASTEXITCODE');
+    // The run, in the same step, verbatim as one line of it: it writes under test-results,
+    // labelled with where it ran; its exit code (0 ok, 3 a draft failed) is the step's, after the
+    // server is stopped.
+    const lines = serve.split('\n').map((line) => line.trim());
+    const runLine = lines.find((line) => line.startsWith('node apps/api/dist/ai-bench.js run'));
+    expect(runLine).toBeDefined();
+    expect(lines.at(-1) === '' ? lines.at(-2) : lines.at(-1)).toBe('exit $code');
+    // The three phases in that order: expand, serve, heartbeat, pull, run, stop.
+    const at = (text: string): number => {
+      const index = serve.indexOf(text);
+      expect(index, text).toBeGreaterThanOrEqual(0);
+      return index;
+    };
+    expect(at('Expand-Archive')).toBeLessThan(at('Start-Process'));
+    expect(at('Start-Process')).toBeLessThan(at('still up before the pull'));
+    expect(at('still up before the pull')).toBeLessThan(at(' pull '));
+    expect(at(' pull ')).toBeLessThan(at('node apps/api/dist/ai-bench.js run'));
+    expect(at('node apps/api/dist/ai-bench.js run')).toBeLessThan(at('$code = $LASTEXITCODE'));
+    // After the run: the server stopped (the stop is a script block, defined with the server and
+    // shared with the pull's failure path), the logs only on a failure, then the bench's code.
+    const afterRun = serve.slice(at('$code = $LASTEXITCODE'));
+    expect(afterRun).toContain('& $stopServer');
+    expect(afterRun).toContain('if ($code -ne 0) { & $showLogs }');
+    expect(afterRun.indexOf('& $stopServer')).toBeLessThan(afterRun.indexOf('exit $code'));
+    expect(serve).toContain('Get-Content -Path $log -Tail 40');
+    expect(serve).toContain('Get-Content -Path $errors -Tail 40');
+    expect(words(runLine)).toEqual([
       'node',
       'apps/api/dist/ai-bench.js',
       'run',
