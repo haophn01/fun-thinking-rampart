@@ -1,7 +1,7 @@
 <!-- autopilot-run: started=2026-12-05T09:15:25Z sprints=2 waves=5 -->
 # Plan: Beta install — safe on my own PC
 
-_Generated: 2026-12-05 · Status: active_
+_Generated: 2026-12-05 · Status: archived_
 
 Port base: 3200
 

@@ -402,3 +402,8 @@ Context: pod 0.25.4's policy hands back any wave PR with a one-way slice. Wave 1
 Decision: "just merge it". The orchestrator merges every wave PR of plan beta-install, one-way slices included, when every other merge criterion holds (CI green, mergeable and clean, no low confidence). Each one-way door keeps its Door line with a real undo, and its queue entry.
 
 Consequences: the final plan PR is still the human's to merge ("Wave PRs, hold final").
+
+## 2026-12-05 — Uninstall leaves the service accounts' profiles Windows still holds (agent default — override anytime)
+Context: after an uninstall deletes Rampart's three services, Windows keeps holding their profiles (`C:\Windows\ServiceProfiles\{Rampart,RampartPostgres,RampartCaddy}` and their `ProfileList` keys). Unloading the hives didn't free them on a CI runner (run 47540244049).
+Decision: uninstall tries once, then leaves them and logs each one by name and SID ("Windows still holds NT SERVICE\<name>'s profile (<SID>); it stays, and is Windows' own record of a removed service account"). The install guide and the user guide say so, and `tests/repo/helpers/machine-snapshot.ts` (`WINDOWS_KEEPS_PROFILES`) allows exactly those 6 entries.
+Consequences: an uninstalled PC keeps 3 empty profile folders and 3 registry keys that are Windows' own. To change it: ask for removal at the next reboot instead (a RunOnce step, and one more CI round on `beta-pc`).
