@@ -2,6 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { DEFAULT_OLLAMA_URL } from '../../apps/api/src/ai/ollama.ts';
 
 interface Step {
   name?: string;
@@ -1014,7 +1015,9 @@ describe('pod-ci workflow', () => {
     expect(serve).toContain(
       "$env:OLLAMA_MODELS = Join-Path $env:GITHUB_WORKSPACE '.ollama-models'",
     );
-    expect(serve).toContain("Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/version'");
+    expect(serve).toContain(
+      `Invoke-RestMethod -Uri '${new URL('/api/version', DEFAULT_OLLAMA_URL).href}'`,
+    );
     expect(serve).toContain('AddSeconds(60)');
     expect(serve).not.toContain('OllamaSetup');
     // The pull: each tag the command names (one per line on stdout), pulled through the same
