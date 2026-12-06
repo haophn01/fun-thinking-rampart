@@ -371,6 +371,37 @@ function serviceState(id: string): string {
   return state === '4' ? 'running' : state === '1' ? 'stopped' : `state ${String(state)}`;
 }
 
+/** The service's process, as Windows runs it now; null when it has none. */
+function servicePid(id: string): number | null {
+  const result = tool(system32('sc.exe'), ['queryex', id]);
+  const pid = Number(/PID\s*:\s*(\d+)/.exec(result.out)?.[1]);
+  return Number.isInteger(pid) && pid > 0 ? pid : null;
+}
+
+/**
+ * The service running under one process for `ms`, before `limit` runs out: true when it did.
+ * A start Rampart refuses (its journal is there) makes Windows start the service again 10 s
+ * later (`installer/services/Rampart.xml`'s onfailure). A cut whose stop landed inside that
+ * window saw the restart undo it, and waited for a stop that never came (CI run 47552364966).
+ * Waiting out the window first keeps each cut's stop its own.
+ */
+async function settledService(id: string, ms: number, limit: number): Promise<boolean> {
+  const until = Date.now() + limit;
+  let pid = servicePid(id);
+  let since = Date.now();
+  while (Date.now() < until) {
+    await new Promise((done) => setTimeout(done, 2_000));
+    const now = servicePid(id);
+    if (now === null || now !== pid || serviceState(id) !== 'running') {
+      pid = now;
+      since = Date.now();
+    } else if (Date.now() - since >= ms) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** The restore task's details as schtasks lists them, or null when it isn't there. */
 function restoreTask(): string | null {
   const result = tool(system32('schtasks.exe'), ['/query', '/tn', TASK_NAME, '/v', '/fo', 'LIST']);
@@ -1298,6 +1329,13 @@ describe('backups on a CI runner', () => {
         const keysBefore = keyHashes();
         const filesBefore = storedFiles();
 
+        // The last recovery may have left a restart of Rampart pending (settledService): let it
+        // land, or not, before the cut stops Rampart itself.
+        expect(
+          await settledService('Rampart', 15_000, 180_000),
+          `${step}: Rampart kept restarting\n${serviceLogs()}`,
+        ).toBe(true);
+
         // The power cut: the journal names the step, and nothing after it ran.
         const cutFrom = Date.now();
         const cut = cutAt(step);
@@ -1326,7 +1364,12 @@ describe('backups on a CI runner', () => {
           message: end.message(made),
           cutShort: true,
         });
-        expect(logged, step).toContain(`apply: ${end.message(made)}`);
+        // One recovery, by the start after the power cut: a second would mean another start of
+        // Rampart found the journal first (the pending restart above), and the two raced.
+        expect(
+          logged.split(`apply: ${end.message(made)}`).length - 1,
+          `${step}: recoveries in restore.log\n${logged}`,
+        ).toBe(1);
         expect(existsSync(journalFile), `${step}: a journal after the recovery`).toBe(false);
         expect(existsSync(stagedDir), `${step}: staged\\ after the recovery`).toBe(false);
 
