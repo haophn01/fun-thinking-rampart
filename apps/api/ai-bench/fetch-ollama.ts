@@ -7,8 +7,9 @@
  * `<dest>/<the url's file name>` with the pinned SHA-256 is "already there" (exit 0, no network).
  * Else the file is downloaded to a `.part` name in `<dest>`, its byte count and SHA-256 checked,
  * and renamed into place; on any failure the part file is removed and the run exits 1 with plain
- * words naming the mismatch. Redirects are followed only to https on github.com or
- * objects.githubusercontent.com (a release asset's signed redirect), never anywhere else, and a
+ * words naming the mismatch. Redirects are followed only to https on github.com or its asset
+ * stores, release-assets.githubusercontent.com (where a release download's one signed 302 goes
+ * today) and objects.githubusercontent.com (the older store), never anywhere else, and a
  * URL is never printed with its query string. Plain http is allowed for 127.0.0.1 alone (the
  * tests' local server). Node 24 runs this file directly (type stripping): `node:` imports only,
  * and no syntax it can't erase. Nothing here installs: the zip, never OllamaSetup.exe.
@@ -30,8 +31,12 @@ import process from 'node:process';
 
 export const USAGE = 'usage: node apps/api/ai-bench/fetch-ollama.ts --dest <folder> [--pin <file>]';
 
-/** The hosts a redirect may go to, over https: the release page and its asset store. */
-export const REDIRECT_HOSTS = ['github.com', 'objects.githubusercontent.com'];
+/** The hosts a redirect may go to, over https: the release page and its two asset stores. */
+export const REDIRECT_HOSTS = [
+  'github.com',
+  'objects.githubusercontent.com',
+  'release-assets.githubusercontent.com',
+];
 
 const MAX_REDIRECTS = 10;
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -112,7 +117,8 @@ export function parsePin(text: string): Pin {
  * resolves against the page that sent it) on one of REDIRECT_HOSTS, exactly.
  */
 export function refuseRedirect(location: string, from: string): string | null {
-  const allowed = REDIRECT_HOSTS.join(' and ');
+  // "a, b and c": the list as the refusal names it.
+  const allowed = `${REDIRECT_HOSTS.slice(0, -1).join(', ')} and ${REDIRECT_HOSTS.at(-1) ?? ''}`;
   const target = parseUrl(location, from);
   if (target === null) {
     return `redirect to an address that isn't a URL refused: only https on ${allowed} is followed`;
