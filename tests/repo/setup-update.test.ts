@@ -17,7 +17,6 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
   rmSync,
@@ -40,6 +39,9 @@ import {
   type ServiceState,
   type UpdateDeps,
 } from '../../installer/setup/update.ts';
+import { suiteTempDir } from './helpers/temp-dir.ts';
+
+const tempDir = suiteTempDir();
 
 const root = join(import.meta.dirname, '..', '..');
 const onWindows = process.platform === 'win32';
@@ -197,7 +199,7 @@ function writeInstall(version: string): void {
 
 beforeAll(() => {
   if (!withPackage) return;
-  base = mkdtempSync(join(tmpdir(), 'rampart-n3-'));
+  base = tempDir('n3');
   dataDir = join(base, 'data');
   cluster = join(dataDir, 'data');
   pgLog = join(base, 'pg.log');
@@ -297,7 +299,7 @@ function world(): World {
   mkdirSync(join(dataDir, 'config', 'trust'), { recursive: true });
   writeFileSync(join(dataDir, 'config', 'trust', 'root.crt'), 'version 1 root\n');
 
-  const programs = mkdtempSync(join(tmpdir(), 'rampart-n3-programs-'));
+  const programs = tempDir('n3-programs');
   programFolders.push(programs);
   const appDir = join(programs, 'Rampart');
   cpSync(join(packageDir, 'pgsql', 'bin'), join(appDir, 'pgsql', 'bin'), { recursive: true });
@@ -939,7 +941,7 @@ describe.runIf(onWindows)("update.ts keeps Setup's rules", () => {
   it('the command line refuses a wrong start in plain words, and has nothing to recover', () => {
     const node = process.execPath;
     const script = join(root, 'installer', 'setup', 'update.ts');
-    const folder = mkdtempSync(join(tmpdir(), 'rampart-n3-cli-'));
+    const folder = tempDir('n3-cli');
     try {
       const data = join(folder, 'data');
       mkdirSync(join(data, 'config'), { recursive: true });

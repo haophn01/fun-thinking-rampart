@@ -14,16 +14,7 @@
 // differences, go to test-results/beta-pc/ for the job's artifact.
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, win32 } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { SERVICES, virtualAccountSid } from '../../installer/setup/data-folder.ts';
@@ -47,6 +38,9 @@ import {
   type Marks,
   type Snapshot,
 } from './helpers/machine-snapshot.ts';
+import { suiteTempDir } from './helpers/temp-dir.ts';
+
+const tempDir = suiteTempDir();
 
 const root = join(import.meta.dirname, '..', '..');
 const helperPath = join(import.meta.dirname, 'helpers', 'machine-snapshot.ts');
@@ -413,7 +407,7 @@ describe('the leftover scan', () => {
 
     if (process.platform !== 'win32') return;
     // On this Windows, run as CI's job runs it: every place is read, and only `--out` is written.
-    const folder = mkdtempSync(join(tmpdir(), 'rampart-scan-'));
+    const folder = tempDir('scan');
     try {
       const out = join(folder, 'scan.json');
       const child = spawnSync(process.execPath, [helperPath, '--out', out], {
@@ -488,7 +482,7 @@ describe('the beta install checks guard', () => {
 
     // And as vitest runs this file: with RAMPART_SETUP_DIR set and no CI, the file fails before
     // any check runs. The folder holds no Setup.exe, so one that ran would fail another way.
-    const fake = mkdtempSync(join(tmpdir(), 'rampart-beta-guard-'));
+    const fake = tempDir('beta-guard');
     try {
       const env = Object.fromEntries(
         Object.entries(process.env).filter(

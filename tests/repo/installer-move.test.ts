@@ -22,7 +22,6 @@ import {
   createWriteStream,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
   rmSync,
@@ -60,6 +59,9 @@ import {
   type PowerShellWindow,
   type Printed,
 } from './helpers/runbook-blocks.ts';
+import { suiteTempDir } from './helpers/temp-dir.ts';
+
+const tempDir = suiteTempDir();
 
 const REFUSAL = 'refusing to run the move rehearsal outside CI';
 const root = join(import.meta.dirname, '..', '..');
@@ -312,7 +314,7 @@ describe('the rehearsal guard', () => {
 
     // And as vitest runs this file: with both set and no CI, the file fails before anything runs.
     // The folders hold no Setup.exe and no app, so a rehearsal that ran would fail another way.
-    const fake = mkdtempSync(join(tmpdir(), 'rampart-move-guard-'));
+    const fake = tempDir('move-guard');
     try {
       const env = Object.fromEntries(
         Object.entries(process.env).filter(

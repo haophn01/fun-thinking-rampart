@@ -15,7 +15,6 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
   realpathSync,
@@ -39,6 +38,9 @@ import {
   type Entry,
   type Snapshot,
 } from './helpers/machine-snapshot.ts';
+import { suiteTempDir } from './helpers/temp-dir.ts';
+
+const tempDir = suiteTempDir();
 
 const root = join(import.meta.dirname, '..', '..');
 const REFUSAL = "refusing to run the check's install tests outside CI";
@@ -81,7 +83,7 @@ describe("the check's install tests guard", () => {
 
     // And as vitest runs this file: with RAMPART_SETUP_DIR set and no CI, the file fails before
     // any check runs. The folder holds no Setup.exe, so one that ran would fail another way.
-    const fake = mkdtempSync(join(tmpdir(), 'rampart-check-guard-'));
+    const fake = tempDir('check-guard');
     try {
       const env = Object.fromEntries(
         Object.entries(process.env).filter(
@@ -521,7 +523,7 @@ describe('Setup.exe beside other programs on a CI runner', () => {
     // check.ts from a temp copy of setup\*.ts, on the app folder's own node.exe, as Setup runs
     // it, on a data folder that isn't there.
     const before = takeSnapshot();
-    const copy = mkdtempSync(join(tmpdir(), 'rampart-check-alone-'));
+    const copy = tempDir('check-alone');
     try {
       const setup = join(copy, 'setup');
       mkdirSync(setup);

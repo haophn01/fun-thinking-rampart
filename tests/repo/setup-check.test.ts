@@ -9,7 +9,6 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
   rmdirSync,
@@ -17,7 +16,6 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createServer, type AddressInfo, type Server, type Socket } from 'node:net';
-import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { connect as connectTls, createServer as createTlsServer } from 'node:tls';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -38,6 +36,9 @@ import {
 } from '../../installer/setup/check.ts';
 import { runPorts } from '../../installer/setup/ports.ts';
 import { runTool, type Io, type RunTool, type ToolResult } from '../../installer/setup/run.ts';
+import { suiteTempDir } from './helpers/temp-dir.ts';
+
+const tempDir = suiteTempDir();
 
 const root = join(import.meta.dirname, '..', '..');
 const WINDOWS_ENV = { SystemRoot: 'C:\\Windows' };
@@ -57,7 +58,7 @@ const made: { files: string[]; dirs: string[] } = { files: [], dirs: [] };
 const cleanups: (() => Promise<void> | void)[] = [];
 
 function tempFolder(label: string): string {
-  const dir = mkdtempSync(join(tmpdir(), `rampart-check-${label}-`));
+  const dir = tempDir(`check-${label}`);
   made.dirs.push(dir);
   return dir;
 }

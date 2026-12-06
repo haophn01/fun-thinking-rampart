@@ -11,14 +11,12 @@ import {
   closeSync,
   copyFileSync,
   mkdirSync,
-  mkdtempSync,
   openSync,
   readFileSync,
   readdirSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { base32Decode } from '../../apps/api/src/auth/mfa/base32.ts';
@@ -26,6 +24,9 @@ import { totpAt } from '../../apps/api/src/auth/mfa/totp.ts';
 import { CSRF_HEADER } from '../../apps/api/src/contract/common.ts';
 import { checkKeyFileLocked, lockKeyFile } from '../../apps/api/src/security/key-acl.ts';
 import { parseComponents } from '../../installer/fetch.ts';
+import { suiteTempDir } from './helpers/temp-dir.ts';
+
+const newTempDir = suiteTempDir();
 
 const root = join(import.meta.dirname, '..', '..');
 const packageDir = process.env.RAMPART_PACKAGE_DIR ?? '';
@@ -97,7 +98,7 @@ afterEach(async () => {
 }, 120_000);
 
 function tempDir(label: string): string {
-  const dir = mkdtempSync(join(tmpdir(), `rampart-folder-${label}-`));
+  const dir = newTempDir(`folder-${label}`);
   cleanups.push(() => {
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
   });

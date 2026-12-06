@@ -13,7 +13,6 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -21,7 +20,7 @@ import {
 } from 'node:fs';
 import { createServer as createHttpServer, request as httpRequest, type Server } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
-import { hostname, networkInterfaces, tmpdir } from 'node:os';
+import { hostname, networkInterfaces } from 'node:os';
 import { join, win32 } from 'node:path';
 import { getCACertificates } from 'node:tls';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -62,6 +61,9 @@ import { isServerName } from '../../installer/setup/install-file.ts';
 import { TASK_NAME } from '../../installer/setup/tasks.ts';
 import type { ToolResult } from '../../installer/setup/run.ts';
 import { runServices, SERVICE_IDS, type ServicesDeps } from '../../installer/setup/services.ts';
+import { suiteTempDir } from './helpers/temp-dir.ts';
+
+const newTempDir = suiteTempDir();
 
 const root = join(import.meta.dirname, '..', '..');
 const servicesDir = join(root, 'installer', 'services');
@@ -77,7 +79,7 @@ afterEach(async () => {
 });
 
 function tempDir(label: string): string {
-  const dir = mkdtempSync(join(tmpdir(), `rampart-setup-${label}-`));
+  const dir = newTempDir(`setup-${label}`);
   cleanups.push(() => {
     rmSync(dir, { recursive: true, force: true });
   });
@@ -1782,7 +1784,7 @@ describe('the install guard', () => {
     // And as vitest runs this file: with RAMPART_SETUP_DIR set and no CI, the install checks
     // fail before any of them runs. The folder holds no Setup.exe, so one that ran would fail
     // another way.
-    const fake = mkdtempSync(join(tmpdir(), 'rampart-setup-guard-'));
+    const fake = newTempDir('setup-guard');
     try {
       const env = Object.fromEntries(
         Object.entries(process.env).filter(
@@ -2306,7 +2308,7 @@ describe('Setup.exe on a CI runner', () => {
     it.skip('needs RAMPART_SETUP_DIR on a CI windows runner', () => undefined);
     return;
   }
-  const logDir = mkdtempSync(join(tmpdir(), 'rampart-setup-logs-'));
+  const logDir = newTempDir('setup-logs');
   /** What listens on port 80 before any check installs anything: the runner's own, if any. */
   let portEightyBefore: string[] = [];
   beforeAll(() => {
