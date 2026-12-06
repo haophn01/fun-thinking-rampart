@@ -120,6 +120,18 @@ describe('ai-bench', () => {
       expect(c.out, argv.join(' ')).toEqual([]);
     }
     expect(existsSync(join(base, 'x'))).toBe(false);
+    // Each refusal says what was wrong in plain words before the usage line.
+    const noOut = cli();
+    expect(await runCli(['run'], noOut.io)).toBe(1);
+    expect(noOut.err[0]).toBe('--out is required');
+    const noFrom = cli();
+    expect(await runCli(['report', '--out', join(base, 'x')], noFrom.io)).toBe(1);
+    expect(noFrom.err[0]).toContain('--from');
+    const badTimeout = cli();
+    expect(
+      await runCli(['run', '--out', join(base, 'x'), '--timeout-seconds', '0'], badTimeout.io),
+    ).toBe(1);
+    expect(badTimeout.err[0]).toContain('--timeout-seconds');
 
     // --out under apps/api/data: refused by name, whether it is this api's data folder or any
     // path with those segments, with the case Windows ignores; nothing is made.
@@ -165,6 +177,10 @@ describe('ai-bench', () => {
     const one = cli();
     expect(await runCli(['models'], one.io)).toBe(0);
     expect(one.out).toEqual([PIPELINE_MODEL.tag]);
+    // `pnpm --filter @rampart/api ai-bench -- models` hands the script the `--` too: accepted.
+    const dashed = cli();
+    expect(await runCli(['--', 'models', '--models', 'all'], dashed.io)).toBe(0);
+    expect(dashed.out).toEqual(CANDIDATES.map((c) => c.tag));
 
     // run against the fake: progress on stderr, one JSON line on stdout, exit 0, --out made.
     const fake = await startFakeOllama({ models: [{ name: 'qwen3:0.6b', text: GOOD }] });
@@ -261,7 +277,7 @@ describe('ai-bench', () => {
     // The real entry from source, with no DATABASE_URL (nor anything else) in its environment:
     // `models` lists the five, and `run` against the fake drafts the eleven. Nothing in the bench
     // reads a database.
-    const listed = await spawnCli(['models', '--models', 'all']);
+    const listed = await spawnCli(['--', 'models', '--models', 'all']);
     expect(listed.status, listed.stderr).toBe(0);
     expect(listed.lines).toEqual(CANDIDATES.map((c) => c.tag));
     const spawnedOut = join(base, 'spawned');

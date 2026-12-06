@@ -170,7 +170,8 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
     platform: io.platform ?? process.platform,
     apiDataDir: io.apiDataDir ?? API_DATA_DIR,
   };
-  const [command, ...rest] = argv;
+  // `pnpm --filter @rampart/api ai-bench -- run …` hands the script the `--` as well.
+  const [command, ...rest] = argv[0] === '--' ? argv.slice(1) : argv;
   if (command !== 'run' && command !== 'report' && command !== 'models') return usage(io);
   let values: Values;
   try {
