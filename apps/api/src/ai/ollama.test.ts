@@ -1,6 +1,6 @@
 import { createServer as createNetServer, type AddressInfo } from 'node:net';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { createOllamaClient, DEFAULT_OLLAMA_URL, OllamaError } from './ollama';
+import { createOllamaClient, DEFAULT_OLLAMA_URL, OllamaError, SHORT_TIMEOUT_MS } from './ollama';
 import { startFakeOllama, type CannedAnswer, type FakeOllama } from './testing/fake-ollama';
 
 // The client against a fake Ollama on 127.0.0.1 (no real Ollama anywhere in these tests), with
@@ -24,6 +24,7 @@ beforeAll(async () => {
         totalDurationNs: 3_000_000_000,
       },
       { name: 'bare:1b', size: 12 },
+      { name: 'plain:latest', size: 34, text: 'The latest.' },
     ],
   });
 });
@@ -57,6 +58,7 @@ describe('the Ollama client', () => {
         quantization: 'Q8_0',
       },
       { name: 'bare:1b', sizeBytes: 12, parameterSize: null, quantization: null },
+      { name: 'plain:latest', sizeBytes: 34, parameterSize: null, quantization: null },
     ]);
     expect(fake.requests.at(-1)?.path).toBe('/api/tags');
 
@@ -154,9 +156,23 @@ describe('the Ollama client', () => {
     await client.generate({ model: 'qwen3:0.6b', prompt: long, timeoutMs: 5_000 });
     expect((fake.requests.at(-1)?.json as { prompt: string }).prompt).toBe(long);
 
-    // With `checkFirst`, the tags are read before the generate, and a present tag goes through.
+    // An empty prompt goes over as an empty prompt.
+    await client.generate({ model: 'qwen3:0.6b', prompt: '', timeoutMs: 5_000 });
+    expect((fake.requests.at(-1)?.json as { prompt: unknown }).prompt).toBe('');
+
+    // With `checkFirst`, the tags are read before the generate, and a present tag goes through;
+    // a tag without a `:` is `:latest` in the listing, as Ollama reads it.
     fake.requests.length = 0;
     await client.generate({ model: 'qwen3:0.6b', prompt: 'p', timeoutMs: 5_000, checkFirst: true });
+    expect(fake.requests.map((seen) => seen.path)).toEqual(['/api/tags', '/api/generate']);
+    fake.requests.length = 0;
+    const latest = await client.generate({
+      model: 'plain',
+      prompt: 'p',
+      timeoutMs: 5_000,
+      checkFirst: true,
+    });
+    expect(latest.text).toBe('The latest.');
     expect(fake.requests.map((seen) => seen.path)).toEqual(['/api/tags', '/api/generate']);
 
     // A time limit that isn't a positive number is a programming error, before any request.
@@ -166,6 +182,9 @@ describe('the Ollama client', () => {
     ).rejects.toThrow(RangeError);
     await expect(
       client.generate({ model: 'qwen3:0.6b', prompt: 'p', timeoutMs: Number.NaN }),
+    ).rejects.toThrow(RangeError);
+    await expect(
+      client.generate({ model: 'qwen3:0.6b', prompt: 'p', timeoutMs: -1 }),
     ).rejects.toThrow(RangeError);
     expect(fake.requests).toEqual([]);
   });
@@ -233,7 +252,19 @@ describe('the Ollama client', () => {
     expect(hung.message).toBe('The model took longer than 0.3 s and was stopped');
     expect(elapsed).toBeGreaterThanOrEqual(250);
     expect(elapsed).toBeLessThan(1_300);
-    // version() and models() have their own 5 s limit; the signal firing reads the same way.
+    // version() and models() have their own limit, 5 s by default; a hang there is stopped too.
+    expect(SHORT_TIMEOUT_MS).toBe(5_000);
+    const quick = createOllamaClient({ baseUrl: fake.baseUrl, shortTimeoutMs: 200 });
+    fake.hang = true;
+    const hungStarted = performance.now();
+    const hungVersion = await failing(quick.version());
+    const hungModels = await failing(quick.models());
+    const hungElapsed = performance.now() - hungStarted;
+    fake.hang = false;
+    expect([hungVersion.kind, hungModels.kind]).toEqual(['timed_out', 'timed_out']);
+    expect(hungVersion.message).toBe('The model took longer than 0.2 s and was stopped');
+    expect(hungElapsed).toBeLessThan(2_400);
+    // With the default limit, the signal firing reads the same way, naming 5 s.
     const slow = createOllamaClient({
       baseUrl: fake.baseUrl,
       fetch: () => Promise.reject(new DOMException('The operation was aborted', 'TimeoutError')),
@@ -241,6 +272,13 @@ describe('the Ollama client', () => {
     const slowVersion = await failing(slow.version());
     expect(slowVersion.kind).toBe('timed_out');
     expect(slowVersion.message).toBe('The model took longer than 5 s and was stopped');
+
+    // A slow answer under the limit is an answer; one over it is stopped.
+    fake.delayMs = 100;
+    await expect(ask('qwen3:0.6b', 2_000)).resolves.toMatchObject({ totalSeconds: 3 });
+    const late = await failing(ask('qwen3:0.6b', 50));
+    expect(late.kind).toBe('timed_out');
+    fake.delayMs = 0;
 
     // Anything that isn't the shape expected, each named in the message's parenthesis.
     const unexpected: [canned: string | CannedAnswer, what: string][] = [

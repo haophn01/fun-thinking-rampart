@@ -160,11 +160,13 @@ export async function startFakeOllama(options: FakeOllamaOptions = {}): Promise<
   let closed = false;
   // `fake` is made once the server listens, below; requests reach the routes only after that.
 
-  // Routes a request once its body is in: a scripted answer first, then the three paths.
+  // Routes a request once its body is in: a scripted answer first, then the three paths. The
+  // scripted answer is taken as the request arrives, before any delay, so the queue is used in
+  // arrival order even when a client stops waiting for a slow answer.
   async function answer(seen: SeenRequest): Promise<CannedAnswer | null> {
+    const canned = nextAnswers.shift();
     if (fake.hang) return null;
     if (fake.delayMs > 0) await wait(fake.delayMs);
-    const canned = nextAnswers.shift();
     if (canned !== undefined) return canned;
 
     if (seen.method === 'GET' && seen.path === '/api/version') {
@@ -178,7 +180,9 @@ export async function startFakeOllama(options: FakeOllamaOptions = {}): Promise<
       if (asked === null) return json(400, { error: 'invalid request' });
       if (asked.stream !== false)
         return json(400, { error: 'the fake answers only stream: false' });
-      const model = fake.models.find((entry) => entry.name === asked.model);
+      // As Ollama does, a tag without a `:` means `:latest`.
+      const wanted = asked.model.includes(':') ? asked.model : `${asked.model}:latest`;
+      const model = fake.models.find((entry) => entry.name === wanted);
       if (model === undefined) return json(404, { error: `model '${asked.model}' not found` });
       if (model.hang === true) return null;
       if (model.delayMs !== undefined && model.delayMs > 0) await wait(model.delayMs);

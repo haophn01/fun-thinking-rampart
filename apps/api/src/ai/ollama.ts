@@ -69,6 +69,8 @@ export interface OllamaClientOptions {
   baseUrl?: string;
   /** Node's `fetch` by default; tests inject one. */
   fetch?: FetchLike;
+  /** A test seam: the limit on `version()` and `models()`. Default `SHORT_TIMEOUT_MS`. */
+  shortTimeoutMs?: number;
 }
 
 export interface OllamaClient {
@@ -242,10 +244,11 @@ function parseGenerate(body: Record<string, unknown>): GenerateResult {
 export function createOllamaClient(options: OllamaClientOptions = {}): OllamaClient {
   const baseUrl = localBaseUrl(options.baseUrl ?? DEFAULT_OLLAMA_URL);
   const fetchImpl: FetchLike = options.fetch ?? ((url, init) => fetch(url, init));
+  const shortTimeoutMs = options.shortTimeoutMs ?? SHORT_TIMEOUT_MS;
 
   async function version(): Promise<string> {
     const body = parseAnswer(
-      await request(fetchImpl, `${baseUrl}/api/version`, { method: 'GET' }, SHORT_TIMEOUT_MS),
+      await request(fetchImpl, `${baseUrl}/api/version`, { method: 'GET' }, shortTimeoutMs),
     );
     if (typeof body.version !== 'string') throw unexpected('version was missing');
     return body.version;
@@ -253,7 +256,7 @@ export function createOllamaClient(options: OllamaClientOptions = {}): OllamaCli
 
   async function models(): Promise<OllamaModel[]> {
     const body = parseAnswer(
-      await request(fetchImpl, `${baseUrl}/api/tags`, { method: 'GET' }, SHORT_TIMEOUT_MS),
+      await request(fetchImpl, `${baseUrl}/api/tags`, { method: 'GET' }, shortTimeoutMs),
     );
     if (!Array.isArray(body.models)) throw unexpected('models was missing');
     return body.models.map(parseModel);
