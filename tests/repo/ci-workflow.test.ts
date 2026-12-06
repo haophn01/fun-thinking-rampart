@@ -19,13 +19,24 @@ interface Job {
   permissions?: unknown;
   container?: string | { image?: string };
   services?: Record<string, { image?: string }>;
-  'timeout-minutes'?: number;
+  /** A number, or an expression such as the ai-bench job's `${{ inputs.bench_models && 330 || 45 }}`. */
+  'timeout-minutes'?: number | string;
   needs?: string | string[];
   strategy?: { 'fail-fast'?: boolean; matrix?: { os?: string[] } };
   steps?: Step[];
 }
+interface DispatchInput {
+  description?: string;
+  type?: string;
+  default?: unknown;
+  required?: boolean;
+}
 interface Workflow {
-  on?: { pull_request?: unknown; push?: { branches?: string[] } };
+  on?: {
+    pull_request?: unknown;
+    push?: { branches?: string[] };
+    workflow_dispatch?: { inputs?: Record<string, DispatchInput> };
+  };
   permissions?: Record<string, string>;
   jobs?: Record<string, Job>;
 }
@@ -207,13 +218,21 @@ describe('pod-ci workflow', () => {
       'clean-windows',
       'beta-pc',
       'move-rehearsal',
+      'ai-bench',
     ]);
     expect(workflow.permissions).toEqual({ contents: 'read', 'pull-requests': 'read' });
-    // No job widens the top-level permissions; the Windows install jobs narrow them to reading
-    // the code.
+    // No job widens the top-level permissions; the Windows install jobs and the bench narrow them
+    // to reading the code.
     for (const [name, each] of Object.entries(workflow.jobs ?? {})) {
       if (
-        ['package', 'backup-update', 'clean-windows', 'beta-pc', 'move-rehearsal'].includes(name)
+        [
+          'package',
+          'backup-update',
+          'clean-windows',
+          'beta-pc',
+          'move-rehearsal',
+          'ai-bench',
+        ].includes(name)
       ) {
         expect(each.permissions, name).toEqual({ contents: 'read' });
       } else {
@@ -276,6 +295,18 @@ describe('pod-ci workflow', () => {
     expect(workflow.on).toHaveProperty('pull_request');
     expect(workflow.on?.push?.branches).toEqual(['main']);
     expect(workflow.permissions).toEqual({ contents: 'read', 'pull-requests': 'read' });
+    // And by hand from the Actions tab, with one input: the models the ai-bench job runs, empty
+    // on every other event (the job falls back to its pipeline model). Nothing else is an input.
+    expect(Object.keys(workflow.on ?? {}).sort()).toEqual([
+      'pull_request',
+      'push',
+      'workflow_dispatch',
+    ]);
+    const inputs = workflow.on?.workflow_dispatch?.inputs ?? {};
+    expect(Object.keys(inputs)).toEqual(['bench_models']);
+    expect(inputs.bench_models?.type).toBe('string');
+    expect(inputs.bench_models?.default).toBe('');
+    expect(inputs.bench_models?.required).not.toBe(true);
   });
 
   it('verify job runs frozen install and pnpm verify on both OSes', () => {
@@ -885,6 +916,148 @@ describe('pod-ci workflow', () => {
     expect(logs?.with?.['retention-days']).toBe(7);
     // The blocks' parser and the window it pastes them into are a helper, not a test file.
     expect(readdirSync(join(import.meta.dirname, 'helpers'))).toContain('runbook-blocks.ts');
+  });
+
+  it('the ai-bench job proves the pipeline on a real Ollama', () => {
+    const bench = job('ai-bench');
+    // Its own throwaway windows runner, the last job: a real Ollama (the pinned zip, never the
+    // installer) serves the pipeline model, and the bench drafts against it. It only reads code.
+    expect(bench.name).toBe('ai-bench (windows)');
+    expect(bench['runs-on']).toBe('windows-latest');
+    expect(bench.strategy).toBeUndefined();
+    expect(bench.needs).toBeUndefined();
+    expect(bench.permissions).toEqual({ contents: 'read' });
+    expect(bench.services).toBeUndefined();
+    expect(bench.container).toBeUndefined();
+    // 45 minutes for the pull request and push runs (qwen3:0.6b alone); the hand-started full
+    // bench, with `bench_models` set, gets 330. `inputs` is empty on every other event.
+    expect(bench['timeout-minutes']).toBe('${{ inputs.bench_models && 330 || 45 }}');
+    // The models come from the dispatch input, else the one pipeline model: every step reads
+    // this one variable, so a run never mixes the two.
+    expect(bench.env).toEqual({ AI_BENCH_MODELS: "${{ inputs.bench_models || 'qwen3:0.6b' }}" });
+  });
+
+  it("the ai-bench job's steps", () => {
+    const bench = job('ai-bench');
+    const steps = bench.steps ?? [];
+    const order = actions(steps);
+    const pin = JSON.parse(
+      readFileSync(
+        join(import.meta.dirname, '..', '..', 'apps', 'api', 'ai-bench', 'ollama-pin.json'),
+        'utf8',
+      ),
+    ) as { url: string };
+    const zip = new URL(pin.url).pathname.split('/').at(-1) ?? '';
+    expect(zip).toBe('ollama-windows-amd64.zip');
+    const pinHash = "${{ hashFiles('apps/api/ai-bench/ollama-pin.json') }}";
+
+    // The repo built exactly as the package job builds it (dist/ai-bench.js is what the pull and
+    // run steps call), then the two caches, the fetch, Ollama up, the pull, the run, the report.
+    const pkg = job('package').steps ?? [];
+    expect(steps.slice(0, 5)).toEqual(pkg.slice(0, 5));
+    expect(order).toEqual([
+      'actions/checkout',
+      'actions/setup-node',
+      'corepack enable',
+      'pnpm install --frozen-lockfile',
+      'pnpm build',
+      'actions/cache',
+      'actions/cache',
+      'node apps/api/ai-bench/fetch-ollama.ts --dest "$env:RUNNER_TEMP\\ollama"',
+      expect.stringContaining('ollama.exe'),
+      expect.stringContaining(
+        'node apps/api/dist/ai-bench.js models --models $env:AI_BENCH_MODELS',
+      ),
+      'node apps/api/dist/ai-bench.js run --out test-results/ai-bench --models $env:AI_BENCH_MODELS --label "GitHub windows-latest runner (CPU only)"',
+      'actions/upload-artifact',
+    ]);
+    // The default shell on windows is PowerShell; the two scripts say so.
+    expect(steps.map((step) => step.shell)).toEqual([
+      ...Array<undefined>(8).fill(undefined),
+      'pwsh',
+      'pwsh',
+      undefined,
+      undefined,
+    ]);
+    // Every step runs in order, but the models cache (the pipeline model only: the full bench's
+    // 12.5 GB won't fit) and the report upload, which runs after a failure too.
+    expect(steps.map((step) => step.if)).toEqual([
+      ...Array<undefined>(6).fill(undefined),
+      "env.AI_BENCH_MODELS == 'qwen3:0.6b'",
+      ...Array<undefined>(4).fill(undefined),
+      'always()',
+    ]);
+    // The job env is the whole story: no step carries env of its own.
+    for (const [index, step] of steps.entries()) expect(step.env, order[index]).toBeUndefined();
+
+    // The zip, keyed on the pin alone: a bumped pin is a new cache, and the fetch step still
+    // checks its SHA-256 every run. Its path is the file the fetch step writes.
+    const zipCache = steps[5];
+    expect(zipCache?.with?.path).toBe(`\${{ runner.temp }}\\ollama\\${zip}`);
+    expect(zipCache?.with?.key).toBe(`ollama-${pinHash}`);
+    expect(zipCache?.with?.['restore-keys']).toBeUndefined();
+    // The pulled model, under the workspace, keyed on the pin and the one model it holds.
+    const modelsCache = steps[6];
+    expect(modelsCache?.with?.path).toBe('${{ github.workspace }}\\.ollama-models');
+    expect(modelsCache?.with?.key).toBe(`ollama-models-${pinHash}-qwen3-0.6b`);
+    expect(modelsCache?.with?.['restore-keys']).toBeUndefined();
+
+    // Ollama up: the zip expanded into bin under the same temp folder, served in the background
+    // with its models under the cached workspace folder, and answering /api/version within 60 s.
+    const serve = steps[8]?.run ?? '';
+    expect(serve).toContain(`$env:RUNNER_TEMP`);
+    expect(serve).toContain(zip);
+    expect(serve).toContain('Expand-Archive');
+    expect(serve).toContain("$bin = Join-Path $ollama 'bin'");
+    expect(serve).toContain('Start-Process');
+    expect(serve).toContain('ollama.exe');
+    expect(serve).toContain(
+      "$env:OLLAMA_MODELS = Join-Path $env:GITHUB_WORKSPACE '.ollama-models'",
+    );
+    expect(serve).toContain("Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/version'");
+    expect(serve).toContain('AddSeconds(60)');
+    expect(serve).not.toContain('OllamaSetup');
+    // The pull: each tag the command names (one per line on stdout), pulled through the same
+    // ollama.exe, and a failed pull fails the step.
+    const pull = steps[9]?.run ?? '';
+    expect(pull).toContain('ollama.exe');
+    expect(pull).toContain(' pull ');
+    expect(pull).toContain('$LASTEXITCODE');
+    // The run writes under test-results, labelled with where it ran; its exit code is the step's.
+    expect(words(steps[10]?.run)).toEqual([
+      'node',
+      'apps/api/dist/ai-bench.js',
+      'run',
+      '--out',
+      'test-results/ai-bench',
+      '--models',
+      '$env:AI_BENCH_MODELS',
+      '--label',
+      '"GitHub',
+      'windows-latest',
+      'runner',
+      '(CPU',
+      'only)"',
+    ]);
+    // The report, after a failure too (exit 3 writes it with the failure in it), kept 14 days.
+    const report = steps.at(-1);
+    expect(report?.if).toBe('always()');
+    expect(report?.with?.name).toBe('ai-bench-report');
+    expect(String(report?.with?.path).trim()).toBe('test-results/ai-bench/');
+    expect(report?.with?.['retention-days']).toBe(14);
+
+    // The same pinned commits the package job uses, cache included.
+    const pinOf = (name: string, jobName: string) =>
+      job(jobName).steps?.find((step) => step.uses?.startsWith(`${name}@`))?.uses;
+    for (const action of [
+      'actions/checkout',
+      'actions/setup-node',
+      'actions/cache',
+      'actions/upload-artifact',
+    ]) {
+      expect(pinOf(action, 'ai-bench'), action).toBe(pinOf(action, 'package'));
+    }
+    expect(steps[5]?.uses).toBe(steps[6]?.uses);
   });
 
   it('secrets job runs gitleaks with fetch-depth 0', () => {
