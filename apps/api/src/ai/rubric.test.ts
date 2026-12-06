@@ -94,6 +94,9 @@ describe('rubric', () => {
     // A sentence-initial word never counts: after `.`, `!`, `?`, a newline or the start.
     const initial = 'Laptops are enrolled. Phones too! Tablets? Yes.\nDesktops as well.';
     expect(score(initial).no_invented_names).toEqual({ ok: true, detail: '' });
+    // A newline alone, with no stop before it, starts a sentence too.
+    expect(score('Laptops are enrolled\nPhones are too').no_invented_names.ok).toBe(true);
+    expect(score('Laptops are enrolled Phones are too').no_invented_names.detail).toBe('Phones');
     // Closing quotes or brackets after the stop still end the sentence.
     expect(score('They said "done." Then (we checked.) Later it held.').no_invented_names.ok).toBe(
       true,
