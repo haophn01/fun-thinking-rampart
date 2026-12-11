@@ -5,11 +5,15 @@ import { getTableName, is } from 'drizzle-orm';
 import { PgTable, getTableConfig as pgTableConfig } from 'drizzle-orm/pg-core';
 import { SQLiteTable, getTableConfig as sqliteTableConfig } from 'drizzle-orm/sqlite-core';
 import { describe, expect, it } from 'vitest';
+import { AI_DRAFT_STATES } from '../../src/contract/ai';
 import * as sqliteSchema from '../schema';
 import * as pgSchema from './schema';
 
 const apiRoot = resolve(import.meta.dirname, '..', '..');
 const migrations = join(apiRoot, 'db', 'pg', 'migrations');
+
+/** The tables only Postgres has, by export name: they came after SQLite was retired. */
+const POSTGRES_ONLY_EXPORTS = ['opsSettings', 'sspAiDraft'];
 
 function tableExports(schema: Record<string, unknown>, kind: 'pg' | 'sqlite'): string[] {
   return Object.entries(schema)
@@ -35,10 +39,15 @@ function snapshotFolder(dir: string): Record<string, string> {
 describe('pg schema', () => {
   it('exports the same tables as the SQLite schema', () => {
     const sqliteTables = tableExports(sqliteSchema, 'sqlite');
-    // Every SQLite table, and the one table only Postgres has (`opsSettings`, installer sprint).
-    const pgTables = tableExports(pgSchema, 'pg').filter((name) => name !== 'opsSettings');
+    // Every SQLite table, and the tables only Postgres has: `opsSettings` (installer sprint) and
+    // `sspAiDraft` (ai-drafts sprint).
+    const pgTables = tableExports(pgSchema, 'pg').filter(
+      (name) => !POSTGRES_ONLY_EXPORTS.includes(name),
+    );
     expect(sqliteTables).toHaveLength(25);
-    expect(tableExports(pgSchema, 'pg')).toContain('opsSettings');
+    expect(
+      tableExports(pgSchema, 'pg').filter((name) => POSTGRES_ONLY_EXPORTS.includes(name)),
+    ).toEqual(POSTGRES_ONLY_EXPORTS);
     expect(pgTables).toEqual(sqliteTables);
     // Same SQL names too, and the same export names overall (the enum lists are re-exported).
     for (const name of pgTables) {
@@ -54,10 +63,39 @@ describe('pg schema', () => {
     }
     expect(
       Object.keys(pgSchema)
-        .filter((name) => name !== 'opsSettings')
+        .filter((name) => !POSTGRES_ONLY_EXPORTS.includes(name))
         .sort(),
     ).toEqual(Object.keys(sqliteSchema).sort());
     expect(pgSchema.ROLES).toBe(sqliteSchema.ROLES);
+  });
+
+  it("0004's state lists are the contract's", () => {
+    const migration = readFileSync(join(migrations, '0004_ssp_ai_draft.sql'), 'utf8');
+    const quoted = (states: readonly string[]) => states.map((state) => `'${state}'`).join(', ');
+    // Every state the contract has, and no other, in its order.
+    expect(migration).toContain(
+      `CONSTRAINT "ssp_ai_draft_state_check" CHECK ("ssp_ai_draft"."state" in (${quoted(AI_DRAFT_STATES)}))`,
+    );
+    // The open states, which the contract lists first: one open draft per requirement.
+    expect(AI_DRAFT_STATES.slice(0, 3)).toEqual(['queued', 'running', 'drafted']);
+    expect(migration).toContain(
+      `CREATE UNIQUE INDEX "ssp_ai_draft_open_unique" ON "ssp_ai_draft" USING btree ("assessment_id","requirement_id") WHERE state in (${quoted(AI_DRAFT_STATES.slice(0, 3))});`,
+    );
+    // A new table and its keys only: nothing already there is changed or dropped.
+    const statements = migration.split('--> statement-breakpoint').map((part) => part.trim());
+    expect(statements.map((statement) => /^[A-Z]+ [A-Z]+( [A-Z]+)?/.exec(statement)?.[0])).toEqual([
+      'CREATE TABLE',
+      'ALTER TABLE',
+      'ALTER TABLE',
+      'ALTER TABLE',
+      'CREATE UNIQUE INDEX',
+    ]);
+    expect(
+      statements
+        .slice(1, 4)
+        .every((statement) => statement.startsWith('ALTER TABLE "ssp_ai_draft" ADD CONSTRAINT')),
+    ).toBe(true);
+    expect(migration).not.toMatch(/\bDROP\b|\bDELETE FROM\b|\bUPDATE "|\bTRUNCATE\b/);
   });
 
   it('migrations match the schema', { timeout: 120_000 }, () => {
@@ -73,10 +111,12 @@ describe('pg schema', () => {
       '0001_audit_triggers.sql',
       '0002_ops_settings.sql',
       '0003_cui_files.sql',
+      '0004_ssp_ai_draft.sql',
       'meta/0000_snapshot.json',
       'meta/0001_snapshot.json',
       'meta/0002_snapshot.json',
       'meta/0003_snapshot.json',
+      'meta/0004_snapshot.json',
       'meta/_journal.json',
     ]);
     expect(before['0000_baseline.sql']?.startsWith('CREATE EXTENSION IF NOT EXISTS citext;')).toBe(

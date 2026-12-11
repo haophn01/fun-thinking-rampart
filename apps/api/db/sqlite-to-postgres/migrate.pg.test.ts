@@ -20,7 +20,7 @@ import { createMemoryStore, type MemoryFileStore } from '../../storage';
 import { runPgMigrations } from '../pg/migrate';
 import { migrateSqliteToPostgres, type HookPoint, type MigrationStore } from './migrate';
 import { addRow, emptyDigest, sameRows } from './rows';
-import { TABLE_NAMES, TABLES, tableSpec, type TableSpec } from './tables';
+import { POSTGRES_ONLY_TABLES, TABLE_NAMES, TABLES, tableSpec, type TableSpec } from './tables';
 import { targetDigest } from './target';
 import {
   buildSqliteFixture,
@@ -207,6 +207,21 @@ async function targetCounts(db: ScratchDatabase): Promise<Record<string, number>
 }
 
 const allEmpty = () => Object.fromEntries(TABLE_NAMES.map((name) => [name, 0]));
+
+/** Rows in `table` of the target, or null when it has no such table. */
+function rowsOf(db: ScratchDatabase, table: string): Promise<number | null> {
+  return onTarget(db, async (sql) => {
+    const [row] = await sql<{ present: boolean }[]>`
+      select to_regclass(${`public.${table}`}) is not null as present`;
+    if (row?.present !== true) return null;
+    const [count] = await sql.unsafe<{ n: number }[]>(`select count(*)::int as n from "${table}"`);
+    return count?.n ?? 0;
+  });
+}
+
+const NOTHING_WRITTEN = 'Nothing was written to Postgres; the source is unchanged.';
+const notEmpty = (db: ScratchDatabase) =>
+  `RESULT: FAILED: the target database ${describeUrl(db.url)} isn't empty: give the tool a new, empty database (one an app start has migrated is fine)`;
 
 /** A byte copy of the fixture's database, opened, so the test reads it without touching it. */
 function lookAt(install: SqliteFixture): Database.Database {
@@ -587,21 +602,12 @@ describePg('the SQLite-to-Postgres copy', () => {
 
   it('the tool leaves ops_settings to the app', async () => {
     const install = await fixture();
-    const nothingWritten = 'Nothing was written to Postgres; the source is unchanged.';
-    const opsSettingsRows = (db: ScratchDatabase) =>
-      onTarget(db, async (sql) => {
-        const [row] = await sql<{ present: boolean }[]>`
-          select to_regclass('public.ops_settings') is not null as present`;
-        if (row?.present !== true) return null;
-        const [count] = await sql<{ n: number }[]>`select count(*)::int as n from ops_settings`;
-        return count?.n ?? 0;
-      });
 
     // A full install copies, and the Postgres-only table is there, empty, and in no line.
     const db = await target('m1ops');
     const copied = await run(install, db);
     expect(copied.lines.at(-1)).toBe('RESULT: OK');
-    expect(await opsSettingsRows(db)).toBe(0);
+    expect(await rowsOf(db, 'ops_settings')).toBe(0);
     expect(copied.lines.filter((line) => line.includes('ops_settings'))).toEqual([]);
     expect(TABLE_NAMES).toHaveLength(25);
     expect(TABLE_NAMES).not.toContain('ops_settings');
@@ -618,11 +624,48 @@ describePg('the SQLite-to-Postgres copy', () => {
     expect(refused.ok).toBe(false);
     expect(refused.lines.slice(-3)).toEqual([
       '  table ops_settings holds 1 row',
-      `RESULT: FAILED: the target database ${describeUrl(saved.url)} isn't empty: give the tool a new, empty database (one an app start has migrated is fine)`,
-      nothingWritten,
+      notEmpty(saved),
+      NOTHING_WRITTEN,
     ]);
-    expect(await opsSettingsRows(saved)).toBe(1);
+    expect(await rowsOf(saved, 'ops_settings')).toBe(1);
     expect(await targetCounts(saved)).toEqual(allEmpty());
+    noWorkFolder(refused);
+  });
+
+  it('the tool leaves the AI draft store to the app', async () => {
+    const install = await fixture();
+    expect(POSTGRES_ONLY_TABLES).toEqual(['ops_settings', 'ssp_ai_draft']);
+    expect(TABLE_NAMES).not.toContain('ssp_ai_draft');
+
+    // A full install copies, and the draft store is there, empty, and in no line.
+    const db = await target('m1draft');
+    const copied = await run(install, db);
+    expect(copied.lines.at(-1)).toBe('RESULT: OK');
+    expect(await rowsOf(db, 'ssp_ai_draft')).toBe(0);
+    expect(copied.lines.filter((line) => line.includes('ssp_ai_draft'))).toEqual([]);
+
+    // A target holding a draft isn't empty: refused, naming it beside the rows it needs.
+    const drafted = await target('m1draftrow');
+    await runPgMigrations(drafted.url);
+    await onTarget(drafted, (sql) =>
+      sql.unsafe(`
+        insert into "user" (id, email, display_name, role, password_hash)
+          values ('u1', 'a@example.com', 'A', 'admin', 'x');
+        insert into assessment (id, catalog_version) values ('a1', 'cat@1');
+        insert into ssp_ai_draft (id, assessment_id, requirement_id, state, queued_by, queued_at)
+          values ('00000000-0000-4000-8000-000000000001', 'a1', '3.1.1', 'queued', 'u1',
+            '2026-12-11T00:00:00.000Z');`),
+    );
+    const refused = await run(install, drafted);
+    expect(refused.ok).toBe(false);
+    expect(refused.lines.slice(-5)).toEqual([
+      '  table assessment holds 1 row',
+      '  table ssp_ai_draft holds 1 row',
+      '  table user holds 1 row',
+      notEmpty(drafted),
+      NOTHING_WRITTEN,
+    ]);
+    expect(await rowsOf(drafted, 'ssp_ai_draft')).toBe(1);
     noWorkFolder(refused);
   });
 
