@@ -19,10 +19,16 @@ function rubric(overrides: Partial<RubricResult> = {}): RubricResult {
     under_300_words: ok,
     no_markup: ok,
     matches_statuses: ok,
-    score: 5,
+    score: 6,
     pass: true,
   };
   return { ...base, ...overrides };
+}
+/** A rubric from a `results.json` written before the sixth check: five checks, scored 0–5. */
+function olderRubric(overrides: Record<string, unknown> = {}): RubricResult {
+  const five: Partial<RubricResult> = rubric({ score: 5 });
+  delete five.matches_statuses;
+  return { ...five, ...overrides } as unknown as RubricResult;
 }
 function drafted(id: string, seconds: number, extra: Partial<DraftResult> = {}): DraftResult {
   return {
@@ -63,7 +69,7 @@ describe('the report from two machines', () => {
         drafted('AU.L2-3.3.1', 6, {
           rubric: rubric({
             present_tense: { ok: false, detail: 'will, TBD' },
-            score: 4,
+            score: 5,
             pass: false,
           }),
         }),
@@ -96,10 +102,10 @@ describe('the report from two machines', () => {
     expect(md).toContain('| alpha:4b | 2.5 GB | 2 | 2 of 2 | 0 | 90.0 | 120.0 | no | 12.5 |');
     // One row per model x requirement, each check's detail.
     expect(md).toContain(
-      '| alpha:4b | AU.L2-3.3.1 | 6.0 | 20.0 | 4 | fail: will, TBD | pass | pass | pass | pass |',
+      '| alpha:4b | AU.L2-3.3.1 | 6.0 | 20.0 | 5 | fail: will, TBD | pass | pass | pass | pass | pass |',
     );
     expect(md).toContain(
-      '| alpha:4b | AC.L2-3.1.1 | 120.0 | 5.0 | 5 | pass | pass | pass | pass | pass |',
+      '| alpha:4b | AC.L2-3.1.1 | 120.0 | 5.0 | 6 | pass | pass | pass | pass | pass | pass |',
     );
     const html = files.get(`${OUT}/ai-bench.html`) ?? '';
     expect(html).toContain('Example CPU 1000');
@@ -228,11 +234,11 @@ describe('the ratings sheet', () => {
       '| Model | Requirement | Rubric score | Seconds | Your rating (usable / needs edits / wrong) |',
     );
     expect(rows).toEqual([
-      '| a:1b | R2 | 3 of 5 | 3.0 |  |',
+      '| a:1b | R2 | 3 of 6 | 3.0 |  |',
       '| a:1b | R3 | skipped | — | skipped: nothing to say yet |',
       '| a:1b | R4 | failed | 0.0 | failed: No Ollama |',
-      '| a:1b | R1 | 5 of 5 | 2.4 |  |',
-      '| b:2b | R1 | 5 of 5 | 7.0 |  |',
+      '| a:1b | R1 | 6 of 6 | 2.4 |  |',
+      '| b:2b | R1 | 6 of 6 | 7.0 |  |',
     ]);
   });
 
@@ -250,6 +256,93 @@ describe('the ratings sheet', () => {
   });
 });
 
+describe('six checks, and older runs with five', () => {
+  // A run on this rubric, and one read back from a results.json written before the sixth check
+  // (its rubrics have five checks, scored out of five). Different machines, so both sections show.
+  const current = run('New box', [
+    {
+      tag: 'new:1b',
+      sizeBytes: null,
+      drafts: [
+        drafted('R1', 2, {
+          rubric: rubric({
+            matches_statuses: { ok: false, detail: '[b] "not in place"' },
+            score: 5,
+            pass: false,
+          }),
+        }),
+        drafted('R2', 3),
+      ],
+    },
+  ]);
+  const older = JSON.parse(
+    JSON.stringify(
+      run(
+        'Old box',
+        [
+          {
+            tag: 'old:1b',
+            sizeBytes: null,
+            drafts: [
+              drafted('R1', 4, { rubric: olderRubric() }),
+              drafted('R2', 5, {
+                rubric: olderRubric({
+                  no_markup: { ok: false, detail: '**' },
+                  score: 4,
+                  pass: false,
+                }),
+              }),
+              drafted('R3', 6, { rubric: olderRubric() }),
+            ],
+          },
+        ],
+        'Old CPU',
+      ),
+    ),
+  ) as BenchRun;
+
+  it('shows the sixth check as a column, and a dash where an older run lacks it', async () => {
+    const { files, write } = capture();
+    await writeReport({ runs: [current, older], out: OUT, write });
+    const md = files.get(`${OUT}/ai-bench.md`) ?? '';
+    expect(md).toContain(
+      '| Model | Requirement | Seconds | Tokens/s | Score | Present tense | Objectives addressed | No invented names | Under 300 words | No markup | Matches statuses |',
+    );
+    expect(md).toContain(
+      '| new:1b | R1 | 2.0 | 20.0 | 5 | pass | pass | pass | pass | pass | fail: [b] "not in place" |',
+    );
+    expect(md).toContain(
+      '| new:1b | R2 | 3.0 | 20.0 | 6 | pass | pass | pass | pass | pass | pass |',
+    );
+    expect(md).toContain('| old:1b | R1 | 4.0 | 20.0 | 5 | pass | pass | pass | pass | pass | — |');
+    expect(md).toContain(
+      '| old:1b | R2 | 5.0 | 20.0 | 4 | pass | pass | pass | pass | fail: ** | — |',
+    );
+
+    // Passes: the new run's from all six; the older run's from its stored pass, five checks.
+    expect(md).toContain('| new:1b | — | 2 | 1 of 2 |');
+    expect(md).toContain('| old:1b | — | 3 | 2 of 3 |');
+    expect(summarizeModel(older.models[0] as ModelRun).passes).toBe(2);
+
+    const html = files.get(`${OUT}/ai-bench.html`) ?? '';
+    expect(html).toContain('<th>Matches statuses</th>');
+    expect(html).toContain('<td>fail: [b] &quot;not in place&quot;</td>');
+    expect(html).toContain('<td>fail: **</td><td>—</td></tr>');
+
+    // The ratings sheet scores each draft out of the checks it had.
+    const sheet = files.get(`${OUT}/ratings.md`) ?? '';
+    expect(sheet).toContain('| new:1b (New box) | R1 | 5 of 6 | 2.0 |  |');
+    expect(sheet).toContain('| old:1b (Old box) | R1 | 5 of 5 | 4.0 |  |');
+    expect(sheet).toContain('| old:1b (Old box) | R2 | 4 of 5 | 5.0 |  |');
+
+    // The limits name what the new check reads, what it can't, and the older runs' dash.
+    const limits = md.slice(md.indexOf('## Limits'));
+    expect(limits).toContain('a Not Assessed one written as "not in place"');
+    expect(limits).toContain('"not currently identified", is not caught');
+    expect(limits).toContain('A run made before the status check shows —');
+  });
+});
+
 describe('plain text in, escaped text out', () => {
   const nasty = '<script>alert(1)</script>\n& "quotes" and \'single\' and `tick` ```fence';
   const model: ModelRun = {
@@ -258,7 +351,7 @@ describe('plain text in, escaped text out', () => {
     drafts: [
       drafted('AC.L2-3.1.1', 2, {
         text: nasty,
-        rubric: rubric({ no_markup: { ok: false, detail: '<b, </' }, score: 4, pass: false }),
+        rubric: rubric({ no_markup: { ok: false, detail: '<b, </' }, score: 5, pass: false }),
       }),
     ],
   };
@@ -357,7 +450,7 @@ describe('the numbers', () => {
     const { files, write } = capture();
     await writeReport({ runs: [run(null, [model])], out: OUT, write });
     const md = files.get(`${OUT}/ai-bench.md`) ?? '';
-    expect(md).toContain('| n:1b | R1 | 1.0 | — | 5 |');
+    expect(md).toContain('| n:1b | R1 | 1.0 | — | 6 |');
     expect(md).toContain('| n:1b | — | 3 | 3 of 3 | 0 | 1.0 | 1.0 | yes | 20.0 |');
     const allNull: ModelRun = {
       tag: 'z:1b',

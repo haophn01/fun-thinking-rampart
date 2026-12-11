@@ -321,7 +321,8 @@ describe('runBench', () => {
     // The fixture reaches every case: Met, Not Assessed, Not Met and no [b] at all.
     expect([...seen].sort()).toEqual(['met', 'none', 'not_assessed', 'not_met']);
 
-    // Progress counts out of six.
+    // The report shows the check, and progress counts out of six.
+    expect(read(out, 'ai-bench.md')).toContain('| fail: [b] "not in place" |');
     expect(progress.filter((line) => line.includes('of 6'))).toHaveLength(11);
   });
 
