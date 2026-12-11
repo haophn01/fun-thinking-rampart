@@ -928,7 +928,8 @@ describe('the ops contract', () => {
       on: false,
       model: 'phi4-mini:3.8b',
     });
-    const { changedBy: _changedBy, ...withoutChangedBy } = setting;
+    const withoutChangedBy: Partial<typeof setting> = { ...setting };
+    delete withoutChangedBy.changedBy;
     for (const bad of [
       withoutChangedBy,
       { ...setting, changedBy: '' },
