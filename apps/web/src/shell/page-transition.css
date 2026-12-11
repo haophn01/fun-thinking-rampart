@@ -1,0 +1,46 @@
+/*
+ * The page change (plan ux-motion). Shell.tsx wraps the outlet in React's <ViewTransition
+ * default="rp-page">, so a navigation snapshots the page under the class `rp-page`: the old page
+ * fades out, the new one fades in with a 4 px rise. The masthead and the nav have names of their
+ * own and the rest of the document is `root`; none of them animates, so the header never moves.
+ * Every time is a token, so under prefers-reduced-motion the swap is instant. A browser without
+ * view transitions simply swaps the page.
+ */
+
+::view-transition-group(.rp-page) {
+  animation-duration: var(--rp-dur-page);
+  animation-timing-function: var(--rp-ease-out);
+}
+
+::view-transition-old(.rp-page) {
+  animation: rp-page-out var(--rp-dur-page) var(--rp-ease-in) both;
+}
+
+::view-transition-new(.rp-page) {
+  animation: rp-page-in var(--rp-dur-page) var(--rp-ease-out) both;
+}
+
+@keyframes rp-page-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes rp-page-in {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+
+::view-transition-group(rp-masthead),
+::view-transition-old(rp-masthead),
+::view-transition-new(rp-masthead),
+::view-transition-group(rp-nav),
+::view-transition-old(rp-nav),
+::view-transition-new(rp-nav),
+::view-transition-group(root),
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+}

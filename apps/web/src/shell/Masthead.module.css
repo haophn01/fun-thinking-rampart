@@ -1,5 +1,7 @@
 .masthead {
   position: relative;
+  /* Its own snapshot, held still while the page fades (page-transition.css). */
+  view-transition-name: rp-masthead;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
