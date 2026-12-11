@@ -270,7 +270,7 @@ describe('AuditLog', () => {
       'auth.mfa_verified': 'Two-step sign-in verified',
       'user.mfa_reset': 'Two-step sign-in reset',
     };
-    // The installer's ops api appends three actions after those, and one entity last.
+    // The installer's ops api appends three actions after those, and one entity after settings.
     const installer = {
       'ops.helper_updated': 'Helper changed',
       'ops.wizard_step_done': 'Setup step done',
@@ -289,7 +289,7 @@ describe('AuditLog', () => {
     expect(AUDIT_ACTIONS.indexOf('settings.updated') + 1).toBe(
       AUDIT_ACTIONS.indexOf('auth.mfa_enrolled'),
     );
-    expect(AUDIT_ENTITY_TYPES.slice(-Object.keys(installerEntities).length)).toEqual(
+    expect(ordered(AUDIT_ENTITY_TYPES, Object.keys(installerEntities))).toEqual(
       Object.keys(installerEntities),
     );
     expect(AUDIT_ENTITY_TYPES.indexOf('settings') + 1).toBe(
@@ -388,6 +388,55 @@ describe('AuditLog', () => {
     await renderSettings();
     const [row] = await screen.findAllByRole('listitem', EVENT_ROW);
     expect(within(row as HTMLElement).getByText('CUI files setting changed')).toBeInTheDocument();
+  });
+
+  it('every AI drafts action has a label', async () => {
+    const ai = {
+      'ops.ai_changed': 'AI drafts setting changed',
+      'ssp.ai_draft_accepted': 'AI draft accepted',
+      'ssp.ai_draft_discarded': 'AI draft discarded',
+    };
+    const actions: Record<string, string | undefined> = ACTION_LABELS;
+    const entities: Record<string, string | undefined> = ENTITY_LABELS;
+    expect(AUDIT_ACTIONS.slice(-Object.keys(ai).length)).toEqual(Object.keys(ai));
+    for (const [action, label] of Object.entries(ai)) expect(actions[action], action).toBe(label);
+    expect(AUDIT_ENTITY_TYPES).toContain('ssp_ai_draft');
+    expect(entities.ssp_ai_draft).toBe('AI draft');
+
+    // The log shows each one by its label, on what it changed.
+    const events = [
+      event(1, {
+        action: 'ops.ai_changed',
+        entityType: 'ops_settings',
+        entityId: 'ai',
+        before: null,
+        after: { on: true },
+      }),
+      event(2, {
+        action: 'ssp.ai_draft_accepted',
+        entityType: 'requirement_state',
+        entityId: '3.1.1',
+        before: { implementationStatement: null },
+        after: { implementationStatement: 'Access is limited.' },
+      }),
+      event(3, {
+        action: 'ssp.ai_draft_discarded',
+        entityType: 'ssp_ai_draft',
+        entityId: '7d2f1c3e-4b5a-4c6d-8e7f-9a0b1c2d3e4f',
+        before: null,
+        after: null,
+      }),
+    ];
+    fakeApi({ ...BASE, 'GET /api/audit': () => json(200, { events, nextBefore: null }) });
+    await renderSettings();
+    const rows = await screen.findAllByRole('listitem', EVENT_ROW);
+    expect(rows).toHaveLength(events.length);
+    Object.values(ai).forEach((label, index) => {
+      expect(within(rows[index] as HTMLElement).getByText(label)).toBeInTheDocument();
+    });
+    // The entity filter offers the draft by its label.
+    const options = within(screen.getByLabelText('Entity type')).getAllByRole('option');
+    expect(options.map((option) => option.textContent)).toContain('AI draft');
   });
 
   it('section order', async () => {

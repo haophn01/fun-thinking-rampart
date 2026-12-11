@@ -17,6 +17,7 @@ import {
   UPLOAD_MAX_BYTES,
   addReferenceRequestSchema,
   assessmentTypeSchema,
+  auditEventSchema,
   auditQuerySchema,
   calendarDateSchema,
   closeoutRequestSchema,
@@ -116,6 +117,13 @@ describe('contract schemas', () => {
       restore_unavailable: 404,
       restore_task_failed: 500,
       cui_files_unavailable: 404,
+      ai_unavailable: 404,
+      ai_ollama_not_running: 409,
+      ai_model_missing: 409,
+      ai_off: 409,
+      ai_nothing_to_say: 409,
+      ai_draft_waiting: 409,
+      ai_draft_not_waiting: 409,
     };
     expect(ERROR_CODES).toEqual(Object.keys(table));
     // Each sprint's codes, in order, found by the first of them.
@@ -140,7 +148,7 @@ describe('contract schemas', () => {
       'file_refused',
     ]);
     // The installer's ops api appends two, then backup-update appends ten, then cui-and-open one,
-    // last.
+    // then ai-drafts seven, last.
     expect(after('wizard_incomplete', 2)).toEqual(['wizard_incomplete', 'trust_unavailable']);
     expect(after('backup_place_unusable', 10)).toEqual([
       'backup_place_unusable',
@@ -154,7 +162,8 @@ describe('contract schemas', () => {
       'restore_unavailable',
       'restore_task_failed',
     ]);
-    expect(ERROR_CODES.at(-1)).toBe('cui_files_unavailable');
+    expect(after('cui_files_unavailable', 2)).toEqual(['cui_files_unavailable', 'ai_unavailable']);
+    expect(ERROR_CODES.at(-1)).toBe('ai_draft_not_waiting');
     expect(ERROR_STATUS.file_refused).toBe(415);
     expect([ERROR_STATUS.mfa_required, ERROR_STATUS.invalid_mfa_code]).toEqual([403, 401]);
     expect(ERROR_STATUS.mfa_wrong_step).toBe(409);
@@ -267,6 +276,9 @@ describe('contract schemas', () => {
       'ops.update_checked',
       'ops.update_failure_dismissed',
       'ops.cui_files_changed',
+      'ops.ai_changed',
+      'ssp.ai_draft_accepted',
+      'ssp.ai_draft_discarded',
     ]);
     expect(AUDIT_ENTITY_TYPES).toEqual([
       'user',
@@ -287,7 +299,41 @@ describe('contract schemas', () => {
       'ssp_approval',
       'settings',
       'ops_settings',
+      'ssp_ai_draft',
     ]);
+  });
+
+  it('the AI audit actions', () => {
+    // ai-drafts appends three actions and one entity, last, in this order.
+    const actions = ['ops.ai_changed', 'ssp.ai_draft_accepted', 'ssp.ai_draft_discarded'];
+    expect(AUDIT_ACTIONS.slice(-actions.length)).toEqual(actions);
+    expect(AUDIT_ACTIONS.indexOf('ops.cui_files_changed') + 1).toBe(
+      AUDIT_ACTIONS.indexOf('ops.ai_changed'),
+    );
+    expect(AUDIT_ENTITY_TYPES.at(-1)).toBe('ssp_ai_draft');
+    expect(AUDIT_ENTITY_TYPES.indexOf('ops_settings') + 1).toBe(
+      AUDIT_ENTITY_TYPES.indexOf('ssp_ai_draft'),
+    );
+    // An accepted draft is recorded on the requirement's statement; the setting on its key.
+    expect(AUDIT_ENTITY_TYPES).toEqual(
+      expect.arrayContaining(['requirement_state', 'ops_settings']),
+    );
+    // Each is a value the audit log's schema takes.
+    const event = {
+      id: 1,
+      at: '2026-12-11T19:00:00.000Z',
+      actor: { id: 'u-1', displayName: 'Ada Admin' },
+      action: 'ssp.ai_draft_discarded',
+      entityType: 'ssp_ai_draft',
+      entityId: '7d2f1c3e-4b5a-4c6d-8e7f-9a0b1c2d3e4f',
+      before: null,
+      after: null,
+      requestId: null,
+    };
+    for (const action of actions) {
+      expect(auditEventSchema.parse({ ...event, action }).action).toBe(action);
+    }
+    expect(auditQuerySchema.parse({ entityType: 'ssp_ai_draft' }).entityType).toBe('ssp_ai_draft');
   });
 
   it('calendar dates', () => {

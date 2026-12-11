@@ -3,7 +3,7 @@
  * plus every draft as plain text under `drafts/`. Pure apart from the injected `write`, so a test
  * sees every path and text without touching a disk.
  */
-import type { RubricResult } from '../src/ai/rubric';
+import type { RubricCheck, RubricResult } from '../src/ai/rubric';
 import type { BenchRun, DraftedDraft, DraftResult, ModelRun } from './types';
 
 /** A draft is quick enough when it took this many seconds or fewer. */
@@ -19,14 +19,27 @@ const CHECKS: { key: keyof Pick<RubricResult, CheckKey>; label: string }[] = [
   { key: 'no_invented_names', label: 'No invented names' },
   { key: 'under_300_words', label: 'Under 300 words' },
   { key: 'no_markup', label: 'No markup' },
+  { key: 'matches_statuses', label: 'Matches statuses' },
 ];
-type CheckKey =
-  'present_tense' | 'objectives_addressed' | 'no_invented_names' | 'under_300_words' | 'no_markup';
+type CheckKey = Exclude<keyof RubricResult, 'score' | 'pass'>;
+
+/**
+ * A draft's check as stored. A `results.json` written before a check existed has no entry for
+ * it, whatever the type says: that reads as undefined.
+ */
+function storedCheck(rubric: RubricResult, key: CheckKey): RubricCheck | undefined {
+  return (rubric as Partial<Record<CheckKey, RubricCheck>>)[key];
+}
+
+/** How many checks a draft was scored on: an older run's rubric has fewer than `CHECKS`. */
+function checksScored(rubric: RubricResult): number {
+  return CHECKS.filter((c) => storedCheck(rubric, c.key) !== undefined).length;
+}
 
 export interface ModelSummary {
   /** Drafts the model wrote (skipped and failed samples are not drafts). */
   drafts: number;
-  /** Drafts whose rubric passed all five checks. */
+  /** Drafts whose rubric passed every check it was scored on: its stored `pass`. */
   passes: number;
   skipped: number;
   failed: number;
@@ -139,7 +152,8 @@ function mdCell(text: string): string {
   return text.replace(/\r?\n|\r/g, ' ').replace(/\|/g, '\\|');
 }
 
-function checkCell(check: { ok: boolean; detail: string }): string {
+function checkCell(check: RubricCheck | undefined): string {
+  if (check === undefined) return DASH;
   if (check.ok) return 'pass';
   return check.detail ? `fail: ${check.detail}` : 'fail';
 }
@@ -242,12 +256,14 @@ function detailRow(model: ModelRun, d: DraftResult): string[] {
     num(d.seconds),
     num(d.tokensPerSecond),
     String(d.rubric.score),
-    ...CHECKS.map((c) => checkCell(d.rubric[c.key])),
+    ...CHECKS.map((c) => checkCell(storedCheck(d.rubric, c.key))),
   ];
 }
 
 const LIMITS = [
-  'The rubric is mechanical: it checks tense, that every objective letter is present, invented names, length and markup. It does not judge whether a draft is true or useful; that is the ratings sheet.',
+  "The rubric is mechanical: it checks tense, that every objective letter is present, invented names, length, markup, and that no paragraph says something its objective's status contradicts. It does not judge whether a draft is true or useful; that is the ratings sheet.",
+  'The status check reads phrases only: a Met objective written as "not in place", "not implemented", "not met" or "not assessed" (and their "not been" and "not yet" forms), or a Not Assessed one written as "not in place". A contradiction in other words, such as "not currently identified", is not caught.',
+  'A run made before the status check shows — in its column, and its passes and scores count the five checks it had.',
   "A name that appears in the shop's own text (its statement, roles, providers) passes the invented-names check, so a model that repeats a name from the shop's own statement is not caught.",
   'Seconds are wall clock around one request. Medians, maximums and the 90 s bar count drafts only; a skipped sample is not a draft, and a failed one counts against the bar.',
 ];
@@ -368,7 +384,8 @@ function ratingsSheet(runs: BenchRun[]): string {
       const model = modelLabel(run, m.tag, several);
       for (const d of m.drafts) {
         if (d.kind === 'drafted') {
-          rows.push([model, d.requirementId, `${String(d.rubric.score)} of 5`, num(d.seconds), '']);
+          const of = `${String(d.rubric.score)} of ${String(checksScored(d.rubric))}`;
+          rows.push([model, d.requirementId, of, num(d.seconds), '']);
         } else if (d.kind === 'skipped') {
           rows.push([model, d.requirementId, 'skipped', DASH, `skipped: ${NOTHING_TO_SAY}`]);
         } else {
