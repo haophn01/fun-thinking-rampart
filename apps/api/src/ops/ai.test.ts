@@ -648,7 +648,7 @@ describe('the AI setting api', () => {
     );
     expect(refused).toBeInstanceOf(AppError);
     expect((refused as AppError).statusCode).toBe(409);
-    expect((refused as AppError).code).toBe('ai_ollama_not_running');
+    expect((refused as AppError).code).toBe('ai_setting_changed');
     expect(await settingRows(h)).toEqual(between);
     expect(await changes(h)).toHaveLength(1);
     expect(await read(admin)).toMatchObject({ on: false, model: 'granite4:3b' });

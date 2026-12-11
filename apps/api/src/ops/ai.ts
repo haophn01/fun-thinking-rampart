@@ -9,11 +9,15 @@ import {
   type AiSettingResponse,
   type QuietHours,
 } from '../contract';
-import { eq } from 'drizzle-orm';
 import { writeTx, type AppDb } from '../db';
-import { opsSettings } from '../db/tables';
 import { AppError } from '../errors';
-import { readOpsSetting, writeOpsSetting, type SettingsLog, type WriteContext } from './settings';
+import {
+  lockOpsSetting,
+  readOpsSetting,
+  writeOpsSetting,
+  type SettingsLog,
+  type WriteContext,
+} from './settings';
 
 // The AI drafts setting (`ops_settings` key `ai`): whether drafts run, in which hours, with which
 // model. Only an admin of a Rampart installed by Setup can change it, and it is on only there:
@@ -233,13 +237,9 @@ export async function storeAiChange(
   const changedAt = context.at.toISOString();
   await writeTx(deps.db, async (tx) => {
     // Held until the commit, so no other write of the setting lands between this read and ours.
-    await tx
-      .select({ key: opsSettings.key })
-      .from(opsSettings)
-      .where(eq(opsSettings.key, 'ai'))
-      .for('update');
+    await lockOpsSetting(tx, 'ai');
     if (settingMoved(current, await readAiSetting(tx, context.log))) {
-      throw new AppError('ai_ollama_not_running', SETTING_MOVED);
+      throw new AppError('ai_setting_changed', SETTING_MOVED);
     }
     await writeOpsSetting(
       tx,

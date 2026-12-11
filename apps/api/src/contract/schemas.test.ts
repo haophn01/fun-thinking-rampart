@@ -124,6 +124,7 @@ describe('contract schemas', () => {
       ai_nothing_to_say: 409,
       ai_draft_waiting: 409,
       ai_draft_not_waiting: 409,
+      ai_setting_changed: 409,
     };
     expect(ERROR_CODES).toEqual(Object.keys(table));
     // Each sprint's codes, in order, found by the first of them.
@@ -163,7 +164,7 @@ describe('contract schemas', () => {
       'restore_task_failed',
     ]);
     expect(after('cui_files_unavailable', 2)).toEqual(['cui_files_unavailable', 'ai_unavailable']);
-    expect(ERROR_CODES.at(-1)).toBe('ai_draft_not_waiting');
+    expect(ERROR_CODES.at(-1)).toBe('ai_setting_changed');
     expect(ERROR_STATUS.file_refused).toBe(415);
     expect([ERROR_STATUS.mfa_required, ERROR_STATUS.invalid_mfa_code]).toEqual([403, 401]);
     expect(ERROR_STATUS.mfa_wrong_step).toBe(409);

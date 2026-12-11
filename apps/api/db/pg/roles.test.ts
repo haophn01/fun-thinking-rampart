@@ -250,11 +250,13 @@ describe('the app role privilege matrix', () => {
   it('ops_settings is granted select, insert and update only', () => {
     expect(granted('ops_settings')).toEqual(['SELECT', 'INSERT', 'UPDATE']);
     // Its one writer upserts (INSERT, then UPDATE on conflict) and never deletes: clearing the
-    // helper stores null.
+    // helper stores null. It also locks a row (SELECT … FOR UPDATE, which needs UPDATE) so the AI
+    // setting isn't changed between its read and its write.
     const writes = scanApp().writes.filter((write) => write.table === 'ops_settings');
-    expect(writes.map((write) => `${write.file} ${write.privilege}`)).toEqual([
-      'src/ops/settings.ts INSERT',
-      'src/ops/settings.ts UPDATE',
+    expect([...new Set(writes.map((write) => write.file))]).toEqual(['src/ops/settings.ts']);
+    expect([...new Set(writes.map((write) => write.privilege))].sort()).toEqual([
+      'INSERT',
+      'UPDATE',
     ]);
   });
 

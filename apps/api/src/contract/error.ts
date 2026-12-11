@@ -54,6 +54,7 @@ export const ERROR_CODES = [
   'ai_nothing_to_say',
   'ai_draft_waiting',
   'ai_draft_not_waiting',
+  'ai_setting_changed',
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];
@@ -164,6 +165,8 @@ export const ERROR_STATUS = {
   ai_draft_waiting: 409,
   /** Accepting or discarding a draft that isn't waiting for that (already decided, or running). */
   ai_draft_not_waiting: 409,
+  /** Saving the AI setting when another admin changed it while Rampart was checking Ollama. */
+  ai_setting_changed: 409,
 } as const satisfies Record<ErrorCode, number>;
 
 /** The fixed message the api sends, and the web may show as is, for these codes. */
