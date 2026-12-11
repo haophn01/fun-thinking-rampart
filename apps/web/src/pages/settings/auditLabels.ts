@@ -63,6 +63,9 @@ export const ACTION_LABELS: Record<AuditAction, string> = {
   'ops.update_checked': 'Checked for updates',
   'ops.update_failure_dismissed': 'Update problem dismissed',
   'ops.cui_files_changed': 'CUI files setting changed',
+  'ops.ai_changed': 'AI drafts setting changed',
+  'ssp.ai_draft_accepted': 'AI draft accepted',
+  'ssp.ai_draft_discarded': 'AI draft discarded',
 };
 
 export const ENTITY_LABELS: Record<AuditEntityType, string> = {
@@ -84,4 +87,5 @@ export const ENTITY_LABELS: Record<AuditEntityType, string> = {
   ssp_approval: 'SSP approval',
   settings: 'Settings',
   ops_settings: 'Setup settings',
+  ssp_ai_draft: 'AI draft',
 };

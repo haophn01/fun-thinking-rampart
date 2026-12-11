@@ -113,6 +113,13 @@ describe('api contract', () => {
       'restore_unavailable',
       'restore_task_failed',
       'cui_files_unavailable',
+      'ai_unavailable',
+      'ai_ollama_not_running',
+      'ai_model_missing',
+      'ai_off',
+      'ai_nothing_to_say',
+      'ai_draft_waiting',
+      'ai_draft_not_waiting',
     ]);
     expect(ERROR_STATUS.file_refused).toBe(415);
 
@@ -121,5 +128,20 @@ describe('api contract', () => {
     expect(
       errorEnvelopeSchema.safeParse({ error: { code: 'not_found', message: 'x' } }).success,
     ).toBe(false);
+  });
+  it('the AI error codes', () => {
+    const ai = {
+      ai_unavailable: 404,
+      ai_ollama_not_running: 409,
+      ai_model_missing: 409,
+      ai_off: 409,
+      ai_nothing_to_say: 409,
+      ai_draft_waiting: 409,
+      ai_draft_not_waiting: 409,
+    };
+    // ai-drafts appends its seven codes last, in this order.
+    expect(ERROR_CODES.slice(-Object.keys(ai).length)).toEqual(Object.keys(ai));
+    const status: Record<string, number | undefined> = ERROR_STATUS;
+    for (const [code, expected] of Object.entries(ai)) expect(status[code], code).toBe(expected);
   });
 });

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AI_DEFAULT_MODEL,
+  AI_DEFAULT_QUIET_HOURS,
   AUDIT_ACTIONS,
   AUDIT_ENTITY_TYPES,
   BACKUP_PLACE_REFUSALS,
@@ -127,7 +129,9 @@ describe('the ops contract', () => {
       'ops.wizard_step_done',
       'ops.wizard_finished',
     ]);
-    expect(AUDIT_ENTITY_TYPES.at(-1)).toBe('ops_settings');
+    expect(AUDIT_ENTITY_TYPES.indexOf('settings') + 1).toBe(
+      AUDIT_ENTITY_TYPES.indexOf('ops_settings'),
+    );
 
     // Get help, signed out: the helper or null, and the project's links.
     for (const answer of [
@@ -906,6 +910,49 @@ describe('the ops contract', () => {
     for (const text of [CUI_ASSET_NOTE, ...CUI_CHECKLIST]) {
       expect(bannedWordsIn(text), text).toEqual([]);
     }
+  });
+
+  it('the AI setting is an ops setting', () => {
+    // One JSON value under the key `ai`: on, the hours, the model, when and by whom.
+    expect(Object.keys(opsSettingSchemas)).toContain('ai');
+    const setting = {
+      on: true,
+      quietHours: { startHour: 19, endHour: 6 },
+      model: AI_DEFAULT_MODEL,
+      changedAt: AT,
+      changedBy: USER_ID,
+    };
+    expect(opsSettingSchemas.ai.parse(setting)).toEqual(setting);
+    expect(opsSettingSchemas.ai.parse({ ...setting, on: false, model: 'phi4-mini:3.8b' })).toEqual({
+      ...setting,
+      on: false,
+      model: 'phi4-mini:3.8b',
+    });
+    const withoutChangedBy: Partial<typeof setting> = { ...setting };
+    delete withoutChangedBy.changedBy;
+    for (const bad of [
+      withoutChangedBy,
+      { ...setting, changedBy: '' },
+      { ...setting, changedBy: 'x'.repeat(65) },
+      { ...setting, changedAt: null },
+      { ...setting, changedAt: 'yesterday' },
+      { ...setting, on: 'true' },
+      { ...setting, quietHours: { startHour: 6, endHour: 6 } },
+      { ...setting, quietHours: { startHour: 24, endHour: 6 } },
+      { ...setting, model: 'two words' },
+      { on: true },
+      null,
+    ]) {
+      expect(opsSettingSchemas.ai.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+    }
+    expect(opsSettingSchemas.ai.parse({ ...setting, changedBy: 'x'.repeat(64) }).changedBy).toBe(
+      'x'.repeat(64),
+    );
+    // The default hours are a stored value too.
+    expect(opsSettingSchemas.ai.parse({ ...setting, quietHours: AI_DEFAULT_QUIET_HOURS })).toEqual({
+      ...setting,
+      quietHours: AI_DEFAULT_QUIET_HOURS,
+    });
   });
 
   it('banned words are found as whole words, in any case', () => {

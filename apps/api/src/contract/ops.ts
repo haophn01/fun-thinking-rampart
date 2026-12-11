@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { aiStoredSettingSchema } from './ai';
 import { sha256Schema } from './files';
 
 // The ops api (`/api/ops/*`): Get help, the shop's helper, the first-run wizard's progress, the
@@ -549,6 +550,11 @@ export const opsSettingSchemas = {
   updateDismissed: updateDismissedSchema,
   /** Whether CUI evidence items may hold files (sealed with the master key). No row is off. */
   cuiFiles: cuiFilesSettingSchema,
+  /**
+   * AI drafts: on, the quiet hours, the model, when and by whom. No row, or an unreadable one, reads
+   * as `AI_SETTING_DEFAULT` (off); effective on also needs an installed Rampart.
+   */
+  ai: aiStoredSettingSchema,
 } as const;
 export type OpsSettingKey = keyof typeof opsSettingSchemas;
 export type OpsSettingValue<K extends OpsSettingKey> = z.infer<(typeof opsSettingSchemas)[K]>;
