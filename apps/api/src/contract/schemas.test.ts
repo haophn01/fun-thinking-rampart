@@ -116,6 +116,13 @@ describe('contract schemas', () => {
       restore_unavailable: 404,
       restore_task_failed: 500,
       cui_files_unavailable: 404,
+      ai_unavailable: 404,
+      ai_ollama_not_running: 409,
+      ai_model_missing: 409,
+      ai_off: 409,
+      ai_nothing_to_say: 409,
+      ai_draft_waiting: 409,
+      ai_draft_not_waiting: 409,
     };
     expect(ERROR_CODES).toEqual(Object.keys(table));
     // Each sprint's codes, in order, found by the first of them.
@@ -140,7 +147,7 @@ describe('contract schemas', () => {
       'file_refused',
     ]);
     // The installer's ops api appends two, then backup-update appends ten, then cui-and-open one,
-    // last.
+    // then ai-drafts seven, last.
     expect(after('wizard_incomplete', 2)).toEqual(['wizard_incomplete', 'trust_unavailable']);
     expect(after('backup_place_unusable', 10)).toEqual([
       'backup_place_unusable',
@@ -154,7 +161,8 @@ describe('contract schemas', () => {
       'restore_unavailable',
       'restore_task_failed',
     ]);
-    expect(ERROR_CODES.at(-1)).toBe('cui_files_unavailable');
+    expect(after('cui_files_unavailable', 2)).toEqual(['cui_files_unavailable', 'ai_unavailable']);
+    expect(ERROR_CODES.at(-1)).toBe('ai_draft_not_waiting');
     expect(ERROR_STATUS.file_refused).toBe(415);
     expect([ERROR_STATUS.mfa_required, ERROR_STATUS.invalid_mfa_code]).toEqual([403, 401]);
     expect(ERROR_STATUS.mfa_wrong_step).toBe(409);
