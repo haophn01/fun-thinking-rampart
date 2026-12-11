@@ -9,7 +9,9 @@ import {
   type AiSettingResponse,
   type QuietHours,
 } from '../contract';
+import { eq } from 'drizzle-orm';
 import { writeTx, type AppDb } from '../db';
+import { opsSettings } from '../db/tables';
 import { AppError } from '../errors';
 import { readOpsSetting, writeOpsSetting, type SettingsLog, type WriteContext } from './settings';
 
@@ -26,6 +28,12 @@ type Reader = Pick<AppDb, 'select'>;
 const NOT_INSTALLED = 'AI drafts can be turned on only in Rampart installed by Setup.';
 const NOT_RUNNING =
   "Ollama isn't running on this computer. Start Ollama, then turn AI drafts on again.";
+/**
+ * Another admin changed the setting while Ollama was being checked. The contract has no conflict
+ * code for the AI setting, so this uses the closest 409; asking again checks what is stored now.
+ */
+const SETTING_MOVED =
+  'The AI drafts setting changed while Rampart was checking Ollama. Look at it again, then retry.';
 const MODEL_MISSING =
   "Ollama on this computer doesn't have the model AI drafts use yet. Ask your IT helper to add it.";
 
@@ -175,24 +183,64 @@ export async function readAiView(deps: AiDeps, log: SettingsLog): Promise<AiSett
 }
 
 /**
- * `PUT /api/ops/ai`, after the guard and the body: 404 `ai_unavailable` unless installed, then
- * Ollama's checks when the plan asks for them (no transaction is held while Ollama answers), then
- * one `writeTx` with its `ops.ai_changed` event. A request that changes nothing writes nothing.
- * Answers like GET.
+ * Whether the stored setting differs from the one a change was planned from: another write
+ * landed in between (its `changedAt` moves even when its values are the same).
  */
-export async function changeAiSetting(
+export function settingMoved(planned: AiSettingRead, stored: AiSettingRead): boolean {
+  return !isDeepStrictEqual(
+    { on: planned.on, quietHours: planned.quietHours, model: planned.model, at: planned.changedAt },
+    { on: stored.on, quietHours: stored.quietHours, model: stored.model, at: stored.changedAt },
+  );
+}
+
+/** A change planned and checked, ready to store: what it was planned from, and Ollama's answer. */
+export interface PreparedAiChange {
+  current: AiSettingRead;
+  plan: AiChangePlan;
+  checked: AiOllamaState | null;
+}
+
+/**
+ * The first half of `PUT /api/ops/ai`: 404 `ai_unavailable` unless installed, then the plan from
+ * the stored setting, then Ollama's checks when the plan asks for them. No transaction is held
+ * while Ollama answers.
+ */
+export async function prepareAiChange(
   deps: AiDeps,
   request: AiSettingRequest,
   context: WriteContext,
-): Promise<AiSettingResponse> {
+): Promise<PreparedAiChange> {
   if (!deps.installed) throw new AppError('ai_unavailable', NOT_INSTALLED);
   const current = await readAiSetting(deps.db, context.log);
   const plan = planAiChange(current, request);
   const checked = plan.checkOllama ? await checkOllamaReady(deps.ollama, plan.next.model) : null;
-  if (!plan.changed) return viewOf(deps, current);
+  return { current, plan, checked };
+}
 
+/**
+ * The second half: one `writeTx` that locks the `ai` row, refuses (409, nothing stored) when the
+ * setting moved since the plan was made, since the check may not cover what would be stored,
+ * then writes with its `ops.ai_changed` event. A plan that changes nothing writes nothing.
+ * Answers like GET.
+ */
+export async function storeAiChange(
+  deps: AiDeps,
+  prepared: PreparedAiChange,
+  context: WriteContext,
+): Promise<AiSettingResponse> {
+  const { current, plan, checked } = prepared;
+  if (!plan.changed) return viewOf(deps, current);
   const changedAt = context.at.toISOString();
   await writeTx(deps.db, async (tx) => {
+    // Held until the commit, so no other write of the setting lands between this read and ours.
+    await tx
+      .select({ key: opsSettings.key })
+      .from(opsSettings)
+      .where(eq(opsSettings.key, 'ai'))
+      .for('update');
+    if (settingMoved(current, await readAiSetting(tx, context.log))) {
+      throw new AppError('ai_ollama_not_running', SETTING_MOVED);
+    }
     await writeOpsSetting(
       tx,
       'ai',
@@ -203,4 +251,13 @@ export async function changeAiSetting(
   });
   const after: AiSettingRead = { ...plan.next, changedAt };
   return checked === null ? viewOf(deps, after) : aiView(after, deps.installed, checked);
+}
+
+/** `PUT /api/ops/ai`, after the guard and the body: `prepareAiChange`, then `storeAiChange`. */
+export async function changeAiSetting(
+  deps: AiDeps,
+  request: AiSettingRequest,
+  context: WriteContext,
+): Promise<AiSettingResponse> {
+  return storeAiChange(deps, await prepareAiChange(deps, request, context), context);
 }

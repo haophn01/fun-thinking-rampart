@@ -21,7 +21,15 @@ import { AppError } from '../errors';
 import { ROUTE_MATRIX } from '../security/route-matrix';
 import { createHarness, type Client, type Harness } from '../testing/harness';
 import { suiteTempDir } from '../testing/temp-dir';
-import { checkOllamaReady, planAiChange, probeOllama, viewOf } from './ai';
+import {
+  checkOllamaReady,
+  planAiChange,
+  prepareAiChange,
+  probeOllama,
+  settingMoved,
+  storeAiChange,
+  viewOf,
+} from './ai';
 
 const tempDir = suiteTempDir();
 
@@ -287,6 +295,26 @@ describe('the view of the setting', () => {
       ollama: { state: 'running', model: { present: true } },
     });
     expect(target.requests).toHaveLength(2);
+  });
+});
+
+describe('a setting that moved under a change', () => {
+  const read: AiSettingRead = {
+    on: true,
+    quietHours: { startHour: 19, endHour: 6 },
+    model: MODEL,
+    changedAt: '2026-12-01T00:00:00.000Z',
+  };
+
+  it('is any difference from the setting the plan was made from', () => {
+    expect(settingMoved(read, { ...read, quietHours: { startHour: 19, endHour: 6 } })).toBe(false);
+    expect(settingMoved({ ...AI_SETTING_DEFAULT }, { ...AI_SETTING_DEFAULT })).toBe(false);
+    expect(settingMoved(read, { ...read, on: false })).toBe(true);
+    expect(settingMoved(read, { ...read, model: OTHER_MODEL })).toBe(true);
+    expect(settingMoved(read, { ...read, quietHours: { startHour: 19, endHour: 5 } })).toBe(true);
+    // The same values saved again later still moved: someone else wrote in between.
+    expect(settingMoved(read, { ...read, changedAt: '2026-12-02T00:00:00.000Z' })).toBe(true);
+    expect(settingMoved({ ...AI_SETTING_DEFAULT }, read)).toBe(true);
   });
 });
 
@@ -584,6 +612,52 @@ describe('the AI setting api', () => {
     expect(await put(other.admin, { on: false })).toMatchObject({ on: false });
     expect(target.requests).toEqual([]);
     expect(other.h.ollamaCalls).toEqual([]);
+  });
+
+  it('a change made while Ollama was checked is refused, and stores nothing', async () => {
+    const target = await fake({
+      models: [
+        { name: MODEL, size: 2_500_000_000 },
+        { name: OTHER_MODEL, size: 2_000_000_000 },
+      ],
+    });
+    const { h, admin } = await world(true, clientFor(target));
+    const adminId = admin.user?.id ?? '';
+    const context = () => ({
+      actorUserId: adminId,
+      at: h.clock.now(),
+      requestId: 'race-test',
+      log: { warn: () => undefined },
+    });
+    const deps = { db: h.db, ollama: clientFor(target), installed: true };
+
+    // One admin turns AI on: the plan is made and Ollama checked...
+    const prepared = await prepareAiChange(deps, { on: true }, context());
+    expect(prepared.plan.checkOllama).toBe(true);
+    // ...while another admin changes the model (AI still off, so no check for it).
+    h.clock.advance(1_000);
+    expect(await put(admin, { model: 'granite4:3b' })).toMatchObject({ model: 'granite4:3b' });
+    const between = await settingRows(h);
+    const eventsBetween = await changes(h);
+    expect(eventsBetween).toHaveLength(1);
+
+    // The first write is refused: AI would go on with a model nobody checked.
+    const refused: unknown = await storeAiChange(deps, prepared, context()).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(refused).toBeInstanceOf(AppError);
+    expect((refused as AppError).statusCode).toBe(409);
+    expect((refused as AppError).code).toBe('ai_ollama_not_running');
+    expect(await settingRows(h)).toEqual(between);
+    expect(await changes(h)).toHaveLength(1);
+    expect(await read(admin)).toMatchObject({ on: false, model: 'granite4:3b' });
+
+    // Asked again, the plan is made from what is stored now, and is checked for that model.
+    const again = await admin.put(AI_SETTING_URL, { on: true });
+    expect(codeOf(again)).toBe('ai_model_missing');
+    expect(await put(admin, { on: true, model: MODEL })).toMatchObject({ on: true, model: MODEL });
+    expect(await changes(h)).toHaveLength(2);
   });
 
   it('the harness client records each address and answers not running', async () => {
