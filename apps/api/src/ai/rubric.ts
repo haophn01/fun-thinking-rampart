@@ -133,9 +133,26 @@ export function bracketLetter(objectiveId: string): string {
   return letter;
 }
 
-/** Every objective's bracketed letter is somewhere in the draft, whatever the objective's status. */
+/** A bracketed single lowercase letter opening a line (after any indent): a paragraph's marker. */
+const OPENING_LETTER = /^[ \t]*(\[[a-z]\])/gm;
+
+/**
+ * Every objective's bracketed letter is somewhere in the draft, whatever the objective's status,
+ * and no line opens with a bracketed letter the requirement doesn't have. Missing letters alone
+ * read `[a], [c]`; extra ones `extra [e], [f]`; both `missing [b]; extra [e]`.
+ */
 function objectivesAddressed(draft: string, objectiveIds: readonly string[]): RubricCheck {
-  return checkOf(objectiveIds.map(bracketLetter).filter((letter) => !draft.includes(letter)));
+  const letters = objectiveIds.map(bracketLetter);
+  const missing = letters.filter((letter) => !draft.includes(letter));
+  const extra: string[] = [];
+  for (const match of draft.matchAll(OPENING_LETTER)) {
+    const letter = match[1] ?? '';
+    if (!letters.includes(letter) && !extra.includes(letter)) extra.push(letter);
+  }
+  if (extra.length === 0) return checkOf(missing);
+  const extraDetail = `extra ${extra.join(', ')}`;
+  if (missing.length === 0) return { ok: false, detail: extraDetail };
+  return { ok: false, detail: `missing ${missing.join(', ')}; ${extraDetail}` };
 }
 
 /** `ok` when `found` is empty; otherwise the found items, comma-joined. */
