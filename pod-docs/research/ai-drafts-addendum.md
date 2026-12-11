@@ -1,0 +1,18 @@
+# Research addendum for sprint ai-drafts (2026-12-11)
+
+Three questions the bench raised that the plan's research (`name-legal-ai.md`) didn't cover. Read alongside `pod-docs/plans/local-ai.md`.
+
+## 1. How other compliance tools show AI output for review
+- **Vanta** keeps an AI-assisted policy as a Draft version until a person completes and approves it, and the person can edit it at any time ([Vanta: creating policies with the Vanta agent](https://help.vanta.com/en/articles/11345488-creating-policies-with-the-vanta-agent)). AI-suggested control mappings sit on their own tab, where a reviewer accepts or rejects each one ([Vanta help](https://help.vanta.com/en/articles/11345492)).
+- **Drata** lets the user accept all, some or none of the AI's control suggestions ([Drata: agentic control suggestions](https://drata.com/blog/introducing-agentic-control-suggestions)), and its AI change summaries are reviewed before anyone else sees them ([Drata: compare policy versions with AI](https://help.drata.com/en/articles/15436872-compare-policy-versions-with-ai)). Its responsible-AI statement commits to review, approve, reject, correct or override ([Drata: responsible AI](https://drata.com/responsible-ai)).
+- **What this means here:** the plan's design already matches the market: a separate review tab, each draft accepted (edited), discarded or regenerated one at a time, nothing applied without a person. Neither vendor shows a per-draft quality flag; Rampart can, because the rubric runs locally on every draft.
+
+## 2. Running the model in the background on a shop's PC
+- Ollama's `keep_alive` on each `/api/generate` request overrides the server default; `0` unloads the model right after the request ([Ollama FAQ](https://docs.ollama.com/faq)). The default of one request at a time per model (`OLLAMA_NUM_PARALLEL`) matches the plan's one-job-at-a-time queue.
+- Ollama's settings on Windows are user environment variables read by the tray app ([Ollama FAQ](https://docs.ollama.com/faq)); Rampart must not change them on a shop's PC.
+- **What this means here:** send `keep_alive` from Rampart itself: a few minutes while a batch is running (so the model isn't reloaded for every requirement), and `0` on the batch's last job, so a 3–5 GB model doesn't sit in the shop's memory all day. No Ollama setting is touched.
+
+## 3. Prompt injection through the shop's own records
+- OWASP's 2026 list keeps prompt injection first and names documents and forms as indirect channels; application safeguards contain it but don't prevent it ([OWASP LLM01:2026](https://genai.owasp.org/llm2026/llm012026-prompt-injection/), [OWASP cheat sheet](https://cheatsheetseries.owasp.org/cheatsheets/LLM%5FPrompt%5FInjection%5FPrevention%5FCheat%5FSheet.html)).
+- A write-up of Microsoft Research's "spotlighting" paper reports that delimiters alone still let more than half of attacks through on the models tested (secondary source, not verified against the paper) ([Picus](https://www.picussecurity.com/resource/blog/what-is-prompt-injection-owasp-llm01-techniques-examples-and-defenses)); output checks and privilege separation are the stronger controls ([Wiz](https://www.wiz.io/academy/ai-security/owasp-llm-top-10)).
+- **What this means here:** the data markers in the prompt are a speed bump, not a wall, which the first bench confirmed. Rampart's real controls are the ones the plan already has, plus one: the model has no tools and no privileges, its output is stored and shown only as plain text, a person accepts every draft, **and the rubric runs on every stored draft, with any failed check shown on the draft in the review tab** (the human's 2026-12-11 "default" choice).
