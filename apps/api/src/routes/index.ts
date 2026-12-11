@@ -2,6 +2,7 @@ import cookie from '@fastify/cookie';
 import type { FastifyInstance } from 'fastify';
 import type { AppDb } from '../db';
 import type { FileStore } from '../../storage';
+import type { OllamaClient } from '../ai/ollama';
 import type { Config } from '../config';
 import { registerAssessmentRoutes } from '../assessment/routes';
 import { registerAuditRoutes } from '../audit/list';
@@ -41,6 +42,11 @@ export interface ApiDeps {
    * feed, and whether the app runs the backup schedule. Tests pass fakes that record calls.
    */
   ops: OpsRunners;
+  /**
+   * Ollama on this PC. It opens no connection until it is called, and only the AI parts call it,
+   * and only while AI drafts are on (or being turned on). Tests pass a fake.
+   */
+  ollama: OllamaClient;
 }
 
 /**

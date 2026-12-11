@@ -73,6 +73,11 @@ export interface FakeOllama {
 export interface FakeOllamaOptions {
   version?: string;
   models?: FakeModel[];
+  /**
+   * The port on 127.0.0.1. Default 0: one the OS picks, which every test uses. A fixed one is for
+   * a manual check of an installed run (Ollama's own port, with nothing else listening there).
+   */
+  port?: number;
 }
 
 const DEFAULT_VERSION = '0.40.21';
@@ -152,7 +157,10 @@ function generateRequest(body: unknown): { model: string; stream: unknown } | nu
   return { model, stream };
 }
 
-/** Starts the fake on `127.0.0.1` and a free port. Close it in `afterAll` or `afterEach`. */
+/**
+ * Starts the fake on `127.0.0.1` and a free port (or `options.port`). Close it in `afterAll` or
+ * `afterEach`.
+ */
 export async function startFakeOllama(options: FakeOllamaOptions = {}): Promise<FakeOllama> {
   const requests: SeenRequest[] = [];
   const nextAnswers: CannedAnswer[] = [];
@@ -213,7 +221,13 @@ export async function startFakeOllama(options: FakeOllamaOptions = {}): Promise<
     socket.once('close', () => sockets.delete(socket));
   });
 
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  await new Promise<void>((done, fail) => {
+    server.once('error', fail);
+    server.listen(options.port ?? 0, '127.0.0.1', () => {
+      server.off('error', fail);
+      done();
+    });
+  });
   const { port } = server.address() as AddressInfo;
 
   const fake: FakeOllama = {
