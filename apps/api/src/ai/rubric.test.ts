@@ -73,6 +73,46 @@ describe('rubric', () => {
     expect(score('[A] [B] [C]').objectives_addressed.detail).toBe('[a], [b], [c]');
   });
 
+  it('no paragraph for a letter the requirement does not have', () => {
+    const TWO = { objectiveIds: ['3.13.11[a]', '3.13.11[b]'] };
+    const extra = score(
+      '[a] Users are listed.\n\n[b] Processes are listed.\n\n[c] Devices too.',
+      TWO,
+    );
+    expect(extra.objectives_addressed).toEqual({ ok: false, detail: 'extra [c]' });
+    expect(extra.score).toBe(4);
+
+    // Every extra letter, once each, in order of first appearance; indented lines count too.
+    const many = score(
+      '[a] Yes.\n[b] Yes.\n  [e] Made up.\n[f] Made up.\n[e] Again.\n\t[c] Made up.',
+      TWO,
+    );
+    expect(many.objectives_addressed).toEqual({ ok: false, detail: 'extra [e], [f], [c]' });
+
+    // Missing and extra together: both named.
+    const both = score('[a] Yes.\n[e] Made up.', TWO);
+    expect(both.objectives_addressed).toEqual({ ok: false, detail: 'missing [b]; extra [e]' });
+
+    // A one-objective requirement with [b]-[e] invented, as the bench saw.
+    const one = score('[a] Not in place.\n[b] Made up.\n[c] x.\n[d] x.\n[e] x.', {
+      objectiveIds: ['3.13.11[a]'],
+    });
+    expect(one.objectives_addressed.detail).toBe('extra [b], [c], [d], [e]');
+
+    // Only a letter opening a line counts: a letter quoted mid-sentence is not a paragraph,
+    // whether it is a real letter or not, nor an uppercase or two-letter bracket at the start.
+    const quoted = score('[a] As [a] says, see also [c] and [z].\n[b] Yes.', TWO);
+    expect(quoted.objectives_addressed).toEqual({ ok: true, detail: '' });
+    const odd = score('[a] Yes.\n[b] Yes.\n[C] Upper.\n[ab] Two.\n[1] Digit.\n(c) Paren.', TWO);
+    expect(odd.objectives_addressed).toEqual({ ok: true, detail: '' });
+
+    // No objectives at all: any opening letter is extra.
+    expect(score('[a] Something.', { objectiveIds: [] }).objectives_addressed).toEqual({
+      ok: false,
+      detail: 'extra [a]',
+    });
+  });
+
   it('no invented names', () => {
     const invented = '[a] Laptops are enrolled in Microsoft Intune. [b] Done. [c] Done.';
     expect(score(invented).no_invented_names).toEqual({
