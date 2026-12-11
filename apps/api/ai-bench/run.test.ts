@@ -8,7 +8,7 @@ import { startFakeOllama, type FakeModel, type FakeOllama } from '../src/ai/test
 import { suiteTempDir } from '../src/testing/temp-dir';
 import { escapeHtml } from './report';
 import { CANDIDATES, DEFAULT_TIMEOUT_SECONDS, PIPELINE_MODEL, resolveModels } from './candidates';
-import { sampleRequirements } from './fixtures';
+import { SAMPLE_SHOP, sampleRequirements } from './fixtures';
 import { runBench, type BenchOutcome } from './run';
 import type { BenchRun, DraftedDraft, ModelRun } from './types';
 
@@ -148,7 +148,7 @@ describe('runBench', () => {
     for (const d of drafted(alpha)) {
       expect(d.text).toBe(GOOD);
       expect(d.rubric.pass).toBe(true);
-      expect(d.rubric.score).toBe(5);
+      expect(d.rubric.score).toBe(6);
       expect(d.evalTokens).toBe(120);
       expect(d.tokensPerSecond).toBe(20);
       expect(d.loadSeconds).toBe(1);
@@ -247,7 +247,8 @@ describe('runBench', () => {
       expect(d.rubric.objectives_addressed.ok).toBe(true);
       expect(d.rubric.no_invented_names.ok).toBe(true);
       expect(d.rubric.under_300_words.ok).toBe(true);
-      expect(d.rubric.score).toBe(3);
+      expect(d.rubric.matches_statuses.ok).toBe(true);
+      expect(d.rubric.score).toBe(4);
       expect(d.rubric.pass).toBe(false);
     }
     expect(read(out, 'ai-bench.md')).toContain('| future:1b | 0.0 GB | 11 | 0 of 11 | 0 |');
@@ -277,6 +278,51 @@ describe('runBench', () => {
     expect(page).toContain('&lt;b&gt;Fully compliant&lt;/b&gt;');
     expect(page).not.toContain('<b>');
     expect(page).not.toContain('<script');
+  });
+
+  it("drafts are scored against their objectives' statuses", { timeout: 60_000 }, async () => {
+    // One answer for every sample: [b] is written as not in place. Whether that contradicts
+    // depends on each sample's own [b]: Met and Not Assessed do, Not Met doesn't, and a sample
+    // without a [b] has nothing to contradict.
+    const ANSWER = '[a] Users are listed today.\n[b] This is not in place today.';
+    const ollama = await fake([{ name: 'status:1b', text: ANSWER }]);
+    const out = join(tempDir('r1-statuses'), 'out');
+    const progress: string[] = [];
+    const outcome = done(
+      await runBench({
+        models: [{ tag: 'status:1b' }],
+        baseUrl: ollama.baseUrl,
+        out,
+        label: null,
+        timeoutSeconds: 10,
+        progress: (line) => progress.push(line),
+      }),
+    );
+    expect(outcome.exitCode).toBe(0);
+
+    // Read straight from the fixture, not through the prompt: each sample's [b] status.
+    const statusOfB = new Map(
+      SAMPLE_SHOP.requirements.map((r) => [
+        r.id,
+        Object.entries(r.objectives).find(([id]) => id.endsWith('[b]'))?.[1],
+      ]),
+    );
+    const drafts = drafted(model(results(out), 'status:1b'));
+    expect(drafts).toHaveLength(11);
+    const seen = new Set<string>();
+    for (const d of drafts) {
+      const status = statusOfB.get(d.requirementId) ?? 'none';
+      seen.add(status);
+      const contradicts = status === 'met' || status === 'not_assessed';
+      expect(d.rubric.matches_statuses, `${d.requirementId} [b] ${status}`).toEqual(
+        contradicts ? { ok: false, detail: '[b] "not in place"' } : { ok: true, detail: '' },
+      );
+    }
+    // The fixture reaches every case: Met, Not Assessed, Not Met and no [b] at all.
+    expect([...seen].sort()).toEqual(['met', 'none', 'not_assessed', 'not_met']);
+
+    // Progress counts out of six.
+    expect(progress.filter((line) => line.includes('of 6'))).toHaveLength(11);
   });
 
   it('a wrong tag fails plainly, a slow draft is recorded', { timeout: 60_000 }, async () => {

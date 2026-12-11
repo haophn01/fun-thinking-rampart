@@ -1,6 +1,14 @@
 import { FUTURE_TENSE_TERMS } from '@rampart/rules';
 import { describe, expect, it } from 'vitest';
-import { RUBRIC_ALLOWED_NAMES, bracketLetter, scoreDraft, type ScoreDraftInput } from './rubric';
+import {
+  AI_MET_CONTRADICTIONS,
+  AI_NOT_ASSESSED_CONTRADICTIONS,
+  RUBRIC_ALLOWED_NAMES,
+  bracketLetter,
+  scoreDraft,
+  type ScoreDraftInput,
+} from './rubric';
+import type { ObjectiveStatus } from './types';
 
 // A prompt as P1 builds it, cut to what the rubric reads: the shop's own names sit in it, so a
 // draft that repeats them invents nothing.
@@ -18,16 +26,115 @@ const PROMPT = [
 ].join('\n');
 
 const OBJECTIVES = ['3.1.1[a]', '3.1.1[b]', '3.1.1[c]'];
+/** The sample prompt's statuses: one Met, one Not Met, one Not Assessed. */
+const STATUSES: Record<string, ObjectiveStatus> = {
+  '3.1.1[a]': 'met',
+  '3.1.1[b]': 'not_met',
+  '3.1.1[c]': 'not_assessed',
+};
 
-/** `scoreDraft` on `draft` against the sample prompt and its three objectives. */
+/** `scoreDraft` on `draft` against the sample prompt, its three objectives and their statuses. */
 function score(draft: string, overrides: Partial<ScoreDraftInput> = {}) {
-  return scoreDraft({ draft, prompt: PROMPT, objectiveIds: OBJECTIVES, ...overrides });
+  return scoreDraft({
+    draft,
+    prompt: PROMPT,
+    objectiveIds: OBJECTIVES,
+    statuses: STATUSES,
+    ...overrides,
+  });
 }
 
 const PRESENT_TENSE_DRAFT =
-  '[a] The Shop Manager keeps the list of authorized users in the system. ' +
-  '[b] Service accounts are not identified today. ' +
+  '[a] The Shop Manager keeps the list of authorized users in the system.\n' +
+  '[b] Service accounts are not identified today.\n' +
   '[c] Devices have not been assessed.';
+
+/** The statuses of a requirement's objectives, from `{ a: 'met', … }` and its number. */
+function statusesOf(
+  requirement: string,
+  byLetter: Record<string, ObjectiveStatus>,
+): Record<string, ObjectiveStatus> {
+  return Object.fromEntries(
+    Object.entries(byLetter).map(([letter, status]) => [`${requirement}[${letter}]`, status]),
+  );
+}
+
+// Real drafts from the second bench (qwen3:4b-instruct on prompt ssp-draft-2, CPU-only runner),
+// as received, with the sample shop's statuses for their requirement.
+const BENCH_AC_3_1_1 = {
+  statuses: statusesOf('3.1.1', {
+    a: 'met',
+    b: 'met',
+    c: 'met',
+    d: 'met',
+    e: 'not_met',
+    f: 'not_assessed',
+  }),
+  draft: [
+    '[a] The Shop Owner, Quality Lead, IT Helper, and machinists are the only individuals with accounts.  ',
+    '[b] Processes acting on behalf of authorized users are not currently identified or managed.  ',
+    '[c] Devices authorized to connect to the system are identified, including the shop tablet, though it is not yet limited to named people.  ',
+    '[d] System access is currently limited to the Shop Owner, Quality Lead, IT Helper, and machinists.  ',
+    '[e] System access is not limited to processes acting on behalf of authorized users; no such processes are in place.  ',
+    '[f] System access is not assessed for authorized devices (including other systems); this has not been evaluated yet.',
+  ].join('\n'),
+};
+const BENCH_IA_3_5_3 = {
+  statuses: statusesOf('3.5.3', { a: 'met', b: 'met', c: 'not_met', d: 'not_met' }),
+  draft: [
+    '[a] Privileged accounts are identified and include Shop Owner, Quality Lead, and IT Helper, who have access to systems that manage critical operations and data.  ',
+    '[b] Multifactor authentication is implemented for local access to privileged accounts, requiring a one-time code after the password on both the front office PC and CAD workstation.  ',
+    '[c] Multifactor authentication is not in place today for network access to privileged accounts. Network access to these accounts uses passwords only, with no second factor.  ',
+    '[d] Multifactor authentication is not in place today for network access to non-privileged accounts. Machinist access uses passwords only, with no second factor.  ',
+    '',
+    'Driftwood Mail, the cloud service provider, handles authentication for some systems, but does not enforce multifactor authentication for network access to any accounts. The shared responsibility includes implementing multifactor authentication, but only local access for privileged accounts has been implemented. Network access for both privileged and non-privileged accounts remains password-only. No plans or dates exist for implementing multifactor authentication for network access.',
+  ].join('\n'),
+};
+const BENCH_IR_3_6_1 = {
+  statuses: statusesOf('3.6.1', {
+    a: 'met',
+    b: 'not_met',
+    c: 'not_assessed',
+    d: 'not_assessed',
+    e: 'not_assessed',
+    f: 'not_assessed',
+    g: 'not_assessed',
+  }),
+  draft: [
+    '[a] An operational incident-handling capability is established today, with defined processes for preparation, detection, analysis, containment, recovery, and user response.  ',
+    '[b] The capability includes preparation, with documented procedures for risk assessments and response planning.  ',
+    '[c] Detection is not in place today; there are no automated tools or monitoring systems to identify incidents.  ',
+    '[d] Analysis is not in place today; there is no process or tool to investigate incidents once detected.  ',
+    '[e] Containment is not in place today; no procedures exist to isolate affected systems during an incident.  ',
+    '[f] Recovery is not in place today; there are no defined steps to restore systems after an incident.  ',
+    '[g] User response activities are not in place today; no communication protocols or user guidance exist for incident reporting or actions.  ',
+    '',
+    'The Quillfeather Machining shop network has a shop owner, quality lead, IT helper, and machinist. CUI Assets, Security Protection Assets, and Out-of-Scope Assets are managed. Harborline IT Services provides managed services, and Driftwood Mail provides cloud services. Responsibility for this requirement is not recorded.',
+  ].join('\n'),
+};
+const BENCH_MA_3_7_5 = {
+  statuses: statusesOf('3.7.5', { a: 'na', b: 'met' }),
+  draft: [
+    '[a] Multifactor authentication is not applicable here because no one maintains the shop network from outside. All visits are in person and the Shop Owner stays with the visitor, so external network connections for maintenance do not occur.',
+    '',
+    '[b] Nonlocal maintenance sessions are not established via external network connections, so there are no such sessions to terminate. Therefore, this objective is not in place today.',
+  ].join('\n'),
+};
+const BENCH_MP_3_8_3 = {
+  statuses: statusesOf('3.8.3', { a: 'met', b: 'met' }),
+  draft: [
+    '[a] The Quality Lead wipes old drives and shreds old paper drawings before they leave the building.  ',
+    '[b] System media containing CUI is not sanitized before release for reuse. This practice is not in place today.',
+  ].join('\n'),
+};
+
+/** The `matches_statuses` check of a bench draft, scored with its own statuses. */
+function benchCheck(bench: { statuses: Record<string, ObjectiveStatus>; draft: string }) {
+  return score(bench.draft, {
+    objectiveIds: Object.keys(bench.statuses),
+    statuses: bench.statuses,
+  }).matches_statuses;
+}
 
 describe('rubric', () => {
   it('present tense', () => {
@@ -80,7 +187,7 @@ describe('rubric', () => {
       TWO,
     );
     expect(extra.objectives_addressed).toEqual({ ok: false, detail: 'extra [c]' });
-    expect(extra.score).toBe(4);
+    expect(extra.score).toBe(5);
 
     // Every extra letter, once each, in order of first appearance; indented lines count too.
     const many = score(
@@ -233,6 +340,7 @@ describe('rubric', () => {
       'no_invented_names',
       'under_300_words',
       'no_markup',
+      'matches_statuses',
     ] as const;
 
     const clean = score(PRESENT_TENSE_DRAFT);
@@ -242,7 +350,8 @@ describe('rubric', () => {
       no_invented_names: { ok: true, detail: '' },
       under_300_words: { ok: true, detail: '' },
       no_markup: { ok: true, detail: '' },
-      score: 5,
+      matches_statuses: { ok: true, detail: '' },
+      score: 6,
       pass: true,
     });
 
@@ -253,31 +362,177 @@ describe('rubric', () => {
       no_invented_names: `${PRESENT_TENSE_DRAFT} Phones run Zentrix.`,
       under_300_words: `${PRESENT_TENSE_DRAFT} ${'word '.repeat(300)}`,
       no_markup: `${PRESENT_TENSE_DRAFT} **done**`,
+      matches_statuses: PRESENT_TENSE_DRAFT.replace('in the system', 'not in place'),
     };
     for (const check of CHECKS) {
       const result = score(oneFailing[check]);
       expect(result[check].ok, check).toBe(false);
-      expect(result.score, check).toBe(4);
+      expect(result.score, check).toBe(5);
       expect(result.pass, check).toBe(false);
       for (const other of CHECKS) if (other !== check) expect(result[other].ok, other).toBe(true);
     }
 
     // Everything wrong at once: nothing passes.
-    const worst = score(`Set by Zentrix; it <b>will</b> ${'word '.repeat(300)}`);
+    const worst = score(
+      `[a] Set by Zentrix; it <b>will</b> not be in place, not met ${'word '.repeat(300)}`,
+    );
     expect(worst.score).toBe(0);
     expect(worst.pass).toBe(false);
 
-    // An empty draft scores exactly under_300_words, no_markup and present_tense: three.
+    // An empty draft scores exactly present_tense, under_300_words, no_markup and
+    // matches_statuses: four.
     for (const empty of ['', ' \n\t ']) {
       const result = score(empty);
       expect(CHECKS.filter((check) => result[check].ok)).toEqual([
         'present_tense',
         'under_300_words',
         'no_markup',
+        'matches_statuses',
       ]);
       expect(result.no_invented_names.detail).not.toBe('');
-      expect(result.score).toBe(3);
+      expect(result.score).toBe(4);
       expect(result.pass).toBe(false);
     }
+  });
+
+  it('matches statuses', () => {
+    // The lists, exactly as the contract names them.
+    expect(AI_MET_CONTRADICTIONS).toEqual([
+      'not in place',
+      'not implemented',
+      'not been implemented',
+      'not been assessed',
+      'not yet assessed',
+      'not assessed',
+      'not met',
+    ]);
+    expect(AI_NOT_ASSESSED_CONTRADICTIONS).toEqual(['not in place']);
+
+    const MET = { '3.1.1[a]': 'met' } as const;
+    const check = (draft: string, statuses: Record<string, ObjectiveStatus> = MET) =>
+      score(draft, { statuses }).matches_statuses;
+
+    // Every phrase fails a Met paragraph, in any case; the detail names the letter and the phrase
+    // as the list spells it.
+    for (const phrase of AI_MET_CONTRADICTIONS) {
+      const title = phrase.replace(/^./, (first) => first.toUpperCase());
+      for (const written of [phrase, phrase.toUpperCase(), title]) {
+        expect(check(`[a] Access control is ${written} today.`), written).toEqual({
+          ok: false,
+          detail: `[a] "${phrase}"`,
+        });
+      }
+    }
+
+    // A Met paragraph that says what is in place passes.
+    expect(check('[a] Access is limited to authorized users.')).toEqual({ ok: true, detail: '' });
+    // A phrase that is merely close passes: these are other words.
+    expect(check('[a] Access is in place; it is not metered and is implemented.').ok).toBe(true);
+
+    // Several letters: in letter order whatever order the paragraphs and statuses come in;
+    // several phrases in one paragraph: each once, in the list's order.
+    const two = check(
+      '[c] Devices are not in place.\n[a] It is not met, not implemented and not met again.',
+      { '3.1.1[c]': 'met', '3.1.1[a]': 'met' },
+    );
+    expect(two).toEqual({
+      ok: false,
+      detail: '[a] "not implemented", "not met"; [c] "not in place"',
+    });
+
+    // The bench's own drafts: a Met objective written as not in place is caught…
+    expect(benchCheck(BENCH_MA_3_7_5)).toEqual({ ok: false, detail: '[b] "not in place"' });
+    expect(benchCheck(BENCH_MP_3_8_3)).toEqual({ ok: false, detail: '[b] "not in place"' });
+    // …and so are Not Assessed objectives written as not in place, while the Met [a] and the
+    // Not Met [b] beside them are not, nor the closing paragraph that names no letter.
+    expect(benchCheck(BENCH_IR_3_6_1)).toEqual({
+      ok: false,
+      detail:
+        '[c] "not in place"; [d] "not in place"; [e] "not in place"; [f] "not in place"; ' +
+        '[g] "not in place"',
+    });
+    // The whole draft scores what it did before, less the new check.
+    const ma = score(BENCH_MA_3_7_5.draft, {
+      objectiveIds: Object.keys(BENCH_MA_3_7_5.statuses),
+      statuses: BENCH_MA_3_7_5.statuses,
+      prompt: `${PROMPT}\nNobody maintains the shop network from outside.`,
+    });
+    expect(ma.matches_statuses.ok).toBe(false);
+    expect(ma.pass).toBe(false);
+  });
+
+  it('matches statuses: edges', () => {
+    const check = (draft: string, statuses: Record<string, ObjectiveStatus>) =>
+      score(draft, { statuses }).matches_statuses;
+    const only = (status: ObjectiveStatus) => ({ '3.1.1[a]': status });
+    const PASS = { ok: true, detail: '' };
+
+    // Not Assessed fails only on "not in place"; the Met list's other phrases are true of it.
+    expect(check('[a] Devices are not in place.', only('not_assessed'))).toEqual({
+      ok: false,
+      detail: '[a] "not in place"',
+    });
+    for (const phrase of AI_MET_CONTRADICTIONS.filter((p) => p !== 'not in place')) {
+      expect(check(`[a] Devices are ${phrase}.`, only('not_assessed')), phrase).toEqual(PASS);
+    }
+    // Not Met and Not Applicable are never flagged, whatever they say.
+    for (const status of ['not_met', 'na'] as const) {
+      for (const phrase of AI_MET_CONTRADICTIONS) {
+        expect(check(`[a] Devices are ${phrase}.`, only(status)), `${status} ${phrase}`).toEqual(
+          PASS,
+        );
+      }
+    }
+
+    // A phrase in a neighbour's paragraph counts for neither: [b] is Not Met here.
+    const neighbours = { '3.1.1[a]': 'met', '3.1.1[b]': 'not_met' } as const;
+    expect(check('[a] Users are listed.\n[b] Processes are not in place.', neighbours)).toEqual(
+      PASS,
+    );
+    expect(check('[b] Processes are not in place.\n[a] Users are listed.', neighbours)).toEqual(
+      PASS,
+    );
+    // Text before the first marker belongs to no objective.
+    expect(check('This is not in place, not met.\n\n[a] Users are listed.', only('met'))).toEqual(
+      PASS,
+    );
+
+    // A paragraph runs to the next line opening with a marker: a later line, after a blank one
+    // too, is still its own; an indented marker opens one; a marker mid-line, an uppercase or a
+    // two-letter one does not.
+    expect(check('[a] Users are listed.\n\nSome of it is not in place.', only('met'))).toEqual({
+      ok: false,
+      detail: '[a] "not in place"',
+    });
+    expect(check('[b] Fine.\n  [a] It is not met.', only('met')).detail).toBe('[a] "not met"');
+    expect(check('[a] Listed; see [b] not in place.', neighbours).detail).toBe(
+      '[a] "not in place"',
+    );
+    expect(check('[a] Listed.\n[A] Not met.\n[ab] Not met.', only('met')).detail).toBe(
+      '[a] "not met"',
+    );
+    // Two paragraphs with one letter: it is named once.
+    expect(check('[a] Fine.\n[a] Not met.\n[a] Not met, not in place.', only('met'))).toEqual({
+      ok: false,
+      detail: '[a] "not in place", "not met"',
+    });
+
+    // Whole phrases, case-insensitively: punctuation around them still counts, a phrase wrapped
+    // over a line break or extra spaces still counts, a phrase inside other words does not.
+    expect(check('[a] (Not met.)', only('met')).ok).toBe(false);
+    expect(check('[a] It is not  in\nplace.', only('met')).detail).toBe('[a] "not in place"');
+    expect(check('[a] It cannot in placement, knot met, not metered.', only('met'))).toEqual(PASS);
+
+    // No status for a letter, or a status without a paragraph: the check has nothing to say.
+    expect(check('[a] It is not in place.', {})).toEqual(PASS);
+    expect(check('[a] Users are listed.', { '3.1.1[a]': 'met', '3.1.1[b]': 'met' })).toEqual(PASS);
+    expect(check('No markers at all, and not in place.', only('met'))).toEqual(PASS);
+
+    // The bench's drafts where the words fit the status pass: Not Met written as not in place
+    // (and an unlettered closing paragraph saying "has been implemented")…
+    expect(benchCheck(BENCH_IA_3_5_3)).toEqual(PASS);
+    // …and a Not Assessed [f] written as "not assessed". The list's limit: [b] is Met and reads
+    // "not currently identified or managed", which no phrase names, so it is not caught.
+    expect(benchCheck(BENCH_AC_3_1_1)).toEqual(PASS);
   });
 });

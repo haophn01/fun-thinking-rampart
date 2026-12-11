@@ -1,9 +1,10 @@
 /**
  * The bench run loop (sprint ai-bench, H1): one `BenchRun` from the fixtures and the client.
  * Version, then the tag check (every asked tag listed, or nothing is drafted), then for each
- * model each sample: `buildPrompt` → skip, or `generate` → `scoreDraft`. It writes `results.json`
- * under `out` and hands the run to the report writer, which writes the report, the ratings
- * sheet and every draft. Nothing here reads a database; the only I/O is the client and `out`.
+ * model each sample: `buildPrompt` → skip, or `generate` → `scoreDraft` against the sample's
+ * objectives and their statuses. It writes `results.json` under `out` and hands the run to the
+ * report writer, which writes the report, the ratings sheet and every draft. Nothing here reads
+ * a database; the only I/O is the client and `out`.
  */
 import { mkdir, writeFile } from 'node:fs/promises';
 import { cpus, release, totalmem, type as osType, version as osVersion } from 'node:os';
@@ -167,7 +168,7 @@ function describe(draft: DraftResult): string {
     return `failed after ${draft.seconds.toFixed(1)} s: ${draft.message}`;
   const rate =
     draft.tokensPerSecond === null ? '' : `, ${draft.tokensPerSecond.toFixed(1)} tokens/s`;
-  return `drafted in ${draft.seconds.toFixed(1)} s, score ${String(draft.rubric.score)} of 5${rate}`;
+  return `drafted in ${draft.seconds.toFixed(1)} s, score ${String(draft.rubric.score)} of 6${rate}`;
 }
 
 export async function runBench(input: RunBenchInput): Promise<BenchOutcome> {
@@ -249,6 +250,9 @@ export async function runBench(input: RunBenchInput): Promise<BenchOutcome> {
               draft: answer.text,
               prompt: prompt.text,
               objectiveIds: promptInput.requirement.objectives.map((o) => o.id),
+              statuses: Object.fromEntries(
+                promptInput.requirement.objectives.map((o) => [o.id, o.status]),
+              ),
             }),
           };
         } catch (error) {

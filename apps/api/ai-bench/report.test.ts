@@ -18,6 +18,7 @@ function rubric(overrides: Partial<RubricResult> = {}): RubricResult {
     no_invented_names: ok,
     under_300_words: ok,
     no_markup: ok,
+    matches_statuses: ok,
     score: 5,
     pass: true,
   };

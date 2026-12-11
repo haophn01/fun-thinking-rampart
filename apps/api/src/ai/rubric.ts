@@ -1,8 +1,9 @@
 /**
- * The rubric: five mechanical checks on a drafted implementation statement, scored 0–5. Pure, no
+ * The rubric: six mechanical checks on a drafted implementation statement, scored 0–6. Pure, no
  * I/O; the bench (`apps/api/ai-bench/`) scores every draft with it, and `ai-drafts` reuses it.
  */
 import { findFutureTenseTerms } from '@rampart/rules';
+import type { ObjectiveStatus } from './types';
 
 /** One check: `detail` names what failed (terms, letters, names, a count); empty when `ok`. */
 export interface RubricCheck {
@@ -16,9 +17,10 @@ export interface RubricResult {
   no_invented_names: RubricCheck;
   under_300_words: RubricCheck;
   no_markup: RubricCheck;
-  /** The count of passing checks, 0–5. */
+  matches_statuses: RubricCheck;
+  /** The count of passing checks, 0–6. */
   score: number;
-  /** All five checks pass. */
+  /** All six checks pass. */
   pass: boolean;
 }
 
@@ -29,6 +31,8 @@ export interface ScoreDraftInput {
   prompt: string;
   /** The requirement's objective ids (`3.1.1[a]`), whatever their status. */
   objectiveIds: readonly string[];
+  /** Each objective's status, by objective id (`3.1.1[a]`). */
+  statuses: Readonly<Record<string, ObjectiveStatus>>;
 }
 
 /**
@@ -115,7 +119,7 @@ function candidateNames(draft: string): string[] {
 /**
  * Every name in the draft is somewhere in the prompt, case-sensitively: nothing invented. A draft
  * with no words has nothing to vouch for and fails (the contract: an empty draft scores exactly
- * `present_tense`, `under_300_words` and `no_markup`).
+ * `present_tense`, `under_300_words`, `no_markup` and `matches_statuses`).
  */
 function noInventedNames(draft: string, prompt: string): RubricCheck {
   if (wordCount(draft) === 0) return { ok: false, detail: 'empty draft' };
@@ -204,15 +208,88 @@ function noMarkup(draft: string): RubricCheck {
   return checkOf(found);
 }
 
+/**
+ * Phrases a paragraph for a Met objective must not hold: each says the objective isn't done.
+ * Data: a change here is a test change too.
+ */
+export const AI_MET_CONTRADICTIONS: readonly string[] = Object.freeze([
+  'not in place',
+  'not implemented',
+  'not been implemented',
+  'not been assessed',
+  'not yet assessed',
+  'not assessed',
+  'not met',
+]);
+
+/** Phrases a paragraph for a Not Assessed objective must not hold: it reads as Not Met. */
+export const AI_NOT_ASSESSED_CONTRADICTIONS: readonly string[] = Object.freeze(['not in place']);
+
+/** The phrases each status must not be written with; Not Met and Not Applicable have none. */
+const CONTRADICTIONS: Readonly<Record<ObjectiveStatus, readonly string[]>> = {
+  met: AI_MET_CONTRADICTIONS,
+  not_assessed: AI_NOT_ASSESSED_CONTRADICTIONS,
+  not_met: [],
+  na: [],
+};
+
+/** `phrase` as a whole phrase, any case: word edges at both ends, any whitespace between words. */
+function phrasePattern(phrase: string): RegExp {
+  return new RegExp(`\\b${phrase.split(' ').join('\\s+')}\\b`, 'i');
+}
+
+/** The marker of a line that opens a paragraph (`OPENING_LETTER`'s rule), or null. */
+const LINE_MARKER = /^[ \t]*(\[[a-z]\])/;
+
+/**
+ * The draft's paragraphs by marker: each runs from a line opening with `[x]` to the next line
+ * opening with any marker. A letter opening several paragraphs has them joined. Text before the
+ * first marker belongs to no objective.
+ */
+function paragraphsByLetter(draft: string): Map<string, string> {
+  const paragraphs = new Map<string, string>();
+  let letter: string | null = null;
+  for (const line of draft.split('\n')) {
+    letter = LINE_MARKER.exec(line)?.[1] ?? letter;
+    if (letter !== null) paragraphs.set(letter, `${paragraphs.get(letter) ?? ''}${line}\n`);
+  }
+  return paragraphs;
+}
+
+/**
+ * No objective's paragraph contradicts its status: a Met one holds no `AI_MET_CONTRADICTIONS`
+ * phrase, a Not Assessed one no `AI_NOT_ASSESSED_CONTRADICTIONS` phrase. An objective without a
+ * status or without a paragraph passes. The detail reads `[a] "not in place"; [c] "not met"`,
+ * in letter order, each paragraph's phrases in the list's order.
+ */
+function matchesStatuses(
+  draft: string,
+  statuses: Readonly<Record<string, ObjectiveStatus>>,
+): RubricCheck {
+  const paragraphs = paragraphsByLetter(draft);
+  const found: string[] = [];
+  const byLetter = Object.entries(statuses)
+    .map(([id, status]) => ({ letter: bracketLetter(id), status }))
+    .sort((a, b) => a.letter.localeCompare(b.letter));
+  for (const { letter, status } of byLetter) {
+    const paragraph = paragraphs.get(letter);
+    if (paragraph === undefined) continue;
+    const phrases = CONTRADICTIONS[status].filter((p) => phrasePattern(p).test(paragraph));
+    if (phrases.length > 0) found.push(`${letter} ${phrases.map((p) => `"${p}"`).join(', ')}`);
+  }
+  return found.length === 0 ? ok : { ok: false, detail: found.join('; ') };
+}
+
 export function scoreDraft(input: ScoreDraftInput): RubricResult {
-  const { draft, prompt, objectiveIds } = input;
+  const { draft, prompt, objectiveIds, statuses } = input;
   const checks = {
     present_tense: presentTense(draft),
     objectives_addressed: objectivesAddressed(draft, objectiveIds),
     no_invented_names: noInventedNames(draft, prompt),
     under_300_words: underWordLimit(draft),
     no_markup: noMarkup(draft),
+    matches_statuses: matchesStatuses(draft, statuses),
   };
   const score = Object.values(checks).filter((check) => check.ok).length;
-  return { ...checks, score, pass: score === 5 };
+  return { ...checks, score, pass: score === Object.keys(checks).length };
 }
