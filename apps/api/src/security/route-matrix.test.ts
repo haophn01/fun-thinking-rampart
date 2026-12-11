@@ -116,6 +116,14 @@ describe('the matrix covers every api route', () => {
         sample: { url: '/api/audit/verify' },
         idor: { notApplicable: 'the whole audit log, not an assessment row' },
       },
+      // ai-drafts: the AI setting for anyone signed in, changed by an admin (a sample that never
+      // turns AI on, so no sample reaches Ollama), and the preview for anyone signed in.
+      'GET /api/ops/ai': { access: 'session', sample: { url: '/api/ops/ai' } },
+      'PUT /api/ops/ai': { access: 'admin', sample: { url: '/api/ops/ai', body: { on: false } } },
+      'GET /api/ops/ai/preview/:requirementId': {
+        access: 'session',
+        sample: { url: '/api/ops/ai/preview/AC.L2-3.1.1' },
+      },
     });
     expect(matrixMismatches(routes, ROUTE_MATRIX)).toEqual({ missing: [], extra: [] });
   });

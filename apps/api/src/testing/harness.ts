@@ -1,6 +1,7 @@
 import { eq, sql } from 'drizzle-orm';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import type { MemoryFileStore } from '../../storage';
+import { createOllamaClient, type OllamaClient } from '../ai/ollama';
 import { buildApp } from '../app';
 import { sessionCookieName } from '../auth/cookie';
 import { base32Decode } from '../auth/mfa/base32';
@@ -98,6 +99,12 @@ export interface Harness {
   keys: DerivedKeys;
   /** The app's backup engine, restore task and update feed: fakes that record their calls. */
   ops: FakeOps;
+  /**
+   * Each address the harness's own Ollama client was asked for, in order. That client answers
+   * nothing (every request rejects, so Ollama reads as not running). Stays empty when the suite
+   * passed its own client: the fake behind it records its requests.
+   */
+  ollamaCalls: string[];
   /** A client with no session. */
   client(): Client;
   /**
@@ -187,6 +194,12 @@ export interface HarnessOptions {
    * fresh `createFakeOps()`: nothing outside the app ever runs, and the schedule is off.
    */
   ops?: FakeOps;
+  /**
+   * Ollama for the app (kept by `reopen`): a client over a fake Ollama, say. Omitted, a client
+   * whose every request rejects (Ollama not running) and is recorded in `ollamaCalls`, so no
+   * suite reaches a real Ollama by accident.
+   */
+  ollama?: OllamaClient;
 }
 
 /** How the fake engine answers one command. */
@@ -307,6 +320,8 @@ interface Shared {
   base: HarnessDb;
   machine: OpsMachine;
   ops: FakeOps;
+  ollama: OllamaClient;
+  ollamaCalls: string[];
   /** Harnesses on this database not yet closed. */
   open: number;
 }
@@ -323,6 +338,16 @@ const NO_PROBE: OpsMachine = {
   platform: 'linux',
   runProbe: () => Promise.reject(new Error('the harness PC has no probe')),
 };
+
+/** The harness's default Ollama: each request is recorded in `calls`, then rejects. */
+function unreachableOllama(calls: string[]): OllamaClient {
+  return createOllamaClient({
+    fetch: (url) => {
+      calls.push(url);
+      return Promise.reject(new Error('the harness has no Ollama'));
+    },
+  });
+}
 
 /** The harness's env defaults, `overrides` over them, then the leased database. */
 function harnessEnv(options: HarnessOptions): Record<string, string> {
@@ -347,12 +372,15 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
     ...(options.store === undefined ? {} : { store: options.store }),
     secretKeyHex,
   });
+  const ollamaCalls: string[] = [];
   return harnessOn(
     {
       base,
       open: 0,
       machine: options.machine ?? NO_PROBE,
       ops: options.ops ?? createFakeOps(),
+      ollama: options.ollama ?? unreachableOllama(ollamaCalls),
+      ollamaCalls,
     },
     base.handle,
     env,
@@ -373,6 +401,7 @@ function harnessOn(shared: Shared, handle: PgHandle, env: Record<string, string>
     db: handle.db,
     machine: shared.machine,
     ops: shared.ops.runners,
+    ollama: shared.ollama,
     now: () => clock.now(),
     secretKey: base.secretKey,
     store,
@@ -535,6 +564,7 @@ function harnessOn(shared: Shared, handle: PgHandle, env: Record<string, string>
     logs,
     keys,
     ops: shared.ops,
+    ollamaCalls: shared.ollamaCalls,
     client,
     setupAdmin,
     signIn,
