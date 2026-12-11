@@ -70,6 +70,8 @@ export const APP_ROLE_PRIVILEGES = {
     settings: READ_WRITE,
     // The ops api upserts its settings, and clearing one stores null: never DELETE.
     ops_settings: READ_WRITE,
+    // Read only until the draft store writes it.
+    ssp_ai_draft: ['SELECT'],
   },
   drizzle: {
     __drizzle_migrations: ['SELECT'],

@@ -193,7 +193,7 @@ describe('the app role privilege matrix', () => {
     const publicTables = Object.keys(APP_ROLE_PRIVILEGES.public).sort();
     // Every table in the schema has an entry, and the matrix names no other table.
     expect(publicTables).toEqual([...TABLES.values()].sort());
-    expect(publicTables).toHaveLength(26);
+    expect(publicTables).toHaveLength(27);
     expect(Object.keys(APP_ROLE_PRIVILEGES).sort()).toEqual(['drizzle', 'public']);
     expect(APP_ROLE_PRIVILEGES.drizzle).toEqual({ __drizzle_migrations: ['SELECT'] });
     // The app reads every table, and audit_event is append-only.

@@ -22,11 +22,13 @@ import {
   REVISION_KINDS,
   ROLES,
 } from '../schema';
+import type { AiDraftState } from '../../src/contract/ai';
 
 // The Postgres twin of `db/schema.ts`: the same 25 tables, column names, order, nullability,
 // CHECK names, keys and indexes (pod-docs/sprints/pg-foundation.md, "Postgres schema"), plus
-// `ops_settings`, the one table only Postgres has (it came after SQLite was retired). The
-// comments on each column live in `db/schema.ts`; this file notes only where Postgres differs.
+// `ops_settings` and `ssp_ai_draft`, the tables only Postgres has (they came after SQLite was
+// retired). The comments on each column live in `db/schema.ts`; this file notes only where
+// Postgres differs.
 // The enum lists are the SQLite schema's own, re-exported so both modules export the same names.
 export {
   ASSESSMENT_TYPES,
@@ -638,3 +640,72 @@ export const opsSettings = pgTable('ops_settings', {
   updatedBy: text('updated_by').references(() => user.id),
   updatedAt: text('updated_at').notNull(),
 });
+
+/**
+ * Postgres only (ai-drafts sprint, migration 0004): the AI draft queue. Each row is one drafted
+ * implementation statement for one requirement, from `queued` through `running` to `drafted`,
+ * then `accepted` or `discarded` by a person; a job that couldn't draft is `failed`. `queued`,
+ * `running` and `drafted` are open, and a requirement has at most one open row. The checks hold
+ * `aiDraftSchema`'s rules: a drafted or accepted row has its text, model, prompt version and
+ * rubric (`RubricResult` as JSON), a decided row its time (an accepted one its person too), and a
+ * failed one its message. Written only by `src/ai/store.ts`, inside the caller's `writeTx`; the
+ * SQLite schema has no twin, so the migration tool skips it.
+ */
+export const sspAiDraft = pgTable(
+  'ssp_ai_draft',
+  {
+    // A UUID, as text.
+    id: text('id').primaryKey(),
+    assessmentId: text('assessment_id')
+      .notNull()
+      .references(() => assessment.id),
+    requirementId: text('requirement_id').notNull(),
+    // One of `AI_DRAFT_STATES`.
+    state: text('state').$type<AiDraftState>().notNull(),
+    runNow: boolean('run_now').notNull().default(false),
+    draftText: text('draft_text'),
+    model: text('model'),
+    promptVersion: text('prompt_version'),
+    rubric: text('rubric'),
+    failure: text('failure'),
+    queuedBy: text('queued_by')
+      .notNull()
+      .references(() => user.id),
+    queuedAt: text('queued_at').notNull(),
+    startedAt: text('started_at'),
+    finishedAt: text('finished_at'),
+    decidedAt: text('decided_at'),
+    decidedBy: text('decided_by').references(() => user.id),
+  },
+  (table) => [
+    check(
+      'ssp_ai_draft_state_check',
+      sql`${table.state} in ('queued', 'running', 'drafted', 'accepted', 'discarded', 'failed')`,
+    ),
+    check(
+      'ssp_ai_draft_drafted_check',
+      sql`${table.state} not in ('drafted', 'accepted')
+        or (${table.draftText} is not null and ${table.model} is not null
+        and ${table.promptVersion} is not null and ${table.rubric} is not null)`,
+    ),
+    check(
+      'ssp_ai_draft_decided_check',
+      sql`(${table.state} not in ('accepted', 'discarded') or ${table.decidedAt} is not null)
+        and (${table.state} <> 'accepted' or ${table.decidedBy} is not null)`,
+    ),
+    check(
+      'ssp_ai_draft_failed_check',
+      sql`${table.state} <> 'failed' or ${table.failure} is not null`,
+    ),
+    // The contract reads each of these as at least one character when it is there.
+    check(
+      'ssp_ai_draft_nonempty_check',
+      sql`(${table.model} is null or ${table.model} <> '')
+        and (${table.promptVersion} is null or ${table.promptVersion} <> '')
+        and (${table.failure} is null or ${table.failure} <> '')`,
+    ),
+    uniqueIndex('ssp_ai_draft_open_unique')
+      .on(table.assessmentId, table.requirementId)
+      .where(sql`state in ('queued', 'running', 'drafted')`),
+  ],
+);

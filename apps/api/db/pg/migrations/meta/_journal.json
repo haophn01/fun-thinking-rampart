@@ -29,6 +29,13 @@
       "when": 1796446209399,
       "tag": "0003_cui_files",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796984603127,
+      "tag": "0004_ssp_ai_draft",
+      "breakpoints": true
     }
   ]
 }
