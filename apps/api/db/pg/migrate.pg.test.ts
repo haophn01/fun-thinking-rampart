@@ -140,7 +140,8 @@ interface VersionRow {
   note?: string;
 }
 
-const lit = (text: string) => `'${text}'`;
+/** A SQL string literal: quotes doubled, so `isn't` stays one string. */
+const lit = (text: string) => `'${text.replaceAll("'", "''")}'`;
 /** A plain file, as every version of an item not flagged CUI has always been. */
 const PLAIN_FILE: VersionRow = {
   evidence: 'e-plain',
@@ -489,7 +490,10 @@ describePg('runPgMigrations', () => {
 
   it("the undo commands put 0002's check back", { timeout: 60_000 }, async () => {
     const { url } = await scratchDb('cuiundo');
-    await runPgMigrations(url);
+    // The commands undo the newest migration, so they run on a database 0003 was the last to
+    // reach (a later one, 0004, is undone first by its own commands).
+    await runPgMigrations(url, { migrationsFolder: folderUpTo('0003_cui_files') });
+    expect(await recorded(url)).toHaveLength(MIGRATION_COUNT - 1);
     await query(url, SEED_ROWS);
     await query(url, `${insertVersion(PLAIN_FILE)}; ${insertVersion(CUI_REFERENCE)}`);
     // The undo runs only while no CUI file is stored.
@@ -505,13 +509,14 @@ describePg('runPgMigrations', () => {
       ALTER TABLE evidence_version ADD CONSTRAINT evidence_version_kind_check CHECK (${baselineKindCheck()});
       DELETE FROM drizzle.__drizzle_migrations WHERE id = (SELECT max(id) FROM drizzle.__drizzle_migrations);`,
     );
-    expect(await recorded(url)).toHaveLength(MIGRATION_COUNT - 1);
+    expect(await recorded(url)).toHaveLength(MIGRATION_COUNT - 2);
     expect(await outcome(url, insertVersion(CUI_FILE))).toBe(`check:${KIND_CHECK}`);
     expect(await outcome(url, insertVersion({ ...PLAIN_FILE, version: 2 }))).toBe('ok');
 
-    // A later start migrates again, and CUI files are allowed once more.
+    // A later start migrates again (0003, then 0004), and CUI files are allowed once more.
     await runPgMigrations(url);
     expect(await recorded(url)).toHaveLength(MIGRATION_COUNT);
+    expect(await publicTables(url)).toEqual(MIGRATED_TABLES);
     expect(await outcome(url, insertVersion(CUI_FILE))).toBe('ok');
   });
 });
@@ -669,7 +674,8 @@ describePg('0004', () => {
     const constraints = await query<{ name: string; kind: string }>(
       url,
       `select conname as name, contype as kind from pg_constraint
-        where conrelid = 'public.ssp_ai_draft'::regclass order by 1`,
+        where conrelid = 'public.ssp_ai_draft'::regclass and contype in ('p', 'f', 'c')
+        order by 1`,
     );
     expect(constraints).toEqual([
       { name: 'ssp_ai_draft_assessment_id_assessment_id_fk', kind: 'f' },
