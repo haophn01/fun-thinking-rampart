@@ -129,7 +129,9 @@ describe('the ops contract', () => {
       'ops.wizard_step_done',
       'ops.wizard_finished',
     ]);
-    expect(AUDIT_ENTITY_TYPES.at(-1)).toBe('ops_settings');
+    expect(AUDIT_ENTITY_TYPES.indexOf('settings') + 1).toBe(
+      AUDIT_ENTITY_TYPES.indexOf('ops_settings'),
+    );
 
     // Get help, signed out: the helper or null, and the project's links.
     for (const answer of [
