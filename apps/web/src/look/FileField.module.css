@@ -56,6 +56,11 @@
   font-weight: 600;
   line-height: 1.25;
   white-space: nowrap;
+  transition:
+    background-color var(--rp-dur-fast) var(--rp-ease-out),
+    border-color var(--rp-dur-fast) var(--rp-ease-out),
+    color var(--rp-dur-fast) var(--rp-ease-out),
+    translate var(--rp-dur-fast) var(--rp-ease-out);
 }
 
 .picker:hover .face {
@@ -64,7 +69,7 @@
 }
 
 .picker:active .face {
-  transform: translateY(1px);
+  translate: 0 1px;
 }
 
 .input:focus-visible + .face {
@@ -100,7 +105,7 @@
   border-color: var(--rp-graphite);
   background: transparent;
   color: var(--rp-graphite);
-  transform: none;
+  translate: none;
 }
 
 .field[data-disabled] .chosen {

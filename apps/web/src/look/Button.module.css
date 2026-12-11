@@ -16,6 +16,12 @@
   line-height: 1.25;
   text-align: center;
   cursor: pointer;
+  /* Hover colours and the press ease; the focus ring (base.css) appears at once. */
+  transition:
+    background-color var(--rp-dur-fast) var(--rp-ease-out),
+    border-color var(--rp-dur-fast) var(--rp-ease-out),
+    color var(--rp-dur-fast) var(--rp-ease-out),
+    translate var(--rp-dur-fast) var(--rp-ease-out);
 }
 
 .primary {
@@ -34,8 +40,9 @@
   background: var(--rp-ink);
 }
 
+/* A press sinks 1 px: translate, not scale, so the text stays crisp. */
 .button:active:not(:disabled) {
-  transform: translateY(1px);
+  translate: 0 1px;
 }
 
 .button:disabled {

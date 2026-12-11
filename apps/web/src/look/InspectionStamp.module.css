@@ -10,6 +10,9 @@
   color: var(--rp-red);
   background: var(--rp-sheet);
   text-align: center;
+  transition:
+    color var(--rp-dur-base) var(--rp-ease-out),
+    border-color var(--rp-dur-base) var(--rp-ease-out);
 }
 
 .word {

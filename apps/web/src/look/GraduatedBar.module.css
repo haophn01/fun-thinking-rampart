@@ -25,4 +25,18 @@
   bottom: 0;
   height: 5px;
   background: var(--rp-ink);
+  /* It fills once from zero when shown, then eases to a new value. */
+  transform-origin: left;
+  animation: rp-travel-fill var(--rp-dur-fill) var(--rp-ease-out);
+  transition: width var(--rp-dur-base) var(--rp-ease-out);
+}
+
+@keyframes rp-travel-fill {
+  from {
+    scale: 0 1;
+  }
+
+  to {
+    scale: 1 1;
+  }
 }
