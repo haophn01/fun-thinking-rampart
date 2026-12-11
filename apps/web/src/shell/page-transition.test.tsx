@@ -4,9 +4,11 @@ import { fileURLToPath } from 'node:url';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
-import { MemoryRouter } from 'react-router';
+import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthedApp } from '../App';
+import { SessionProvider } from '../auth/session';
+import { Shell } from './Shell';
 
 /*
  * The page change (plan ux-motion): the shell's outlet sits in one persistent React
@@ -100,6 +102,60 @@ describe('the page change', () => {
     expect(after).toHaveLength(1);
     expect(after[0]).toBe(before);
     expect(after[0]).toContainElement(screen.getByRole('heading', { level: 1 }));
+  });
+});
+
+/** A page with a link that changes only the search and one that changes the path. */
+function TestPage({ name }: { name: string }) {
+  const { search } = useLocation();
+  return (
+    <section>
+      <h1>
+        {name}
+        {search}
+      </h1>
+      <Link to={`/${name}?tab=two`}>Same page, other tab</Link>
+      <Link to={name === 'one' ? '/two' : '/one'}>Other page</Link>
+    </section>
+  );
+}
+
+describe('which navigations fade', () => {
+  async function renderShellAt(path: string) {
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <SessionProvider>
+          <Routes>
+            <Route element={<Shell />}>
+              <Route path="/one" element={<TestPage name="one" />} />
+              <Route path="/two" element={<TestPage name="two" />} />
+            </Route>
+          </Routes>
+        </SessionProvider>
+      </MemoryRouter>,
+    );
+    await screen.findByRole('heading', { level: 1, name: 'one' });
+  }
+
+  it('fades a path change, and swaps a search-only change at once', async () => {
+    const user = userEvent.setup();
+    await renderShellAt('/one');
+
+    await user.click(screen.getByRole('link', { name: 'Other page' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'two' })).toBeInTheDocument();
+    expect(seen.props.at(-1)).toMatchObject({ default: 'rp-page' });
+
+    await user.click(screen.getByRole('link', { name: 'Same page, other tab' }));
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'two?tab=two' }),
+    ).toBeInTheDocument();
+    expect(seen.props.at(-1)).toMatchObject({ default: 'none' });
+
+    // And a path change after it fades again.
+    await user.click(screen.getByRole('link', { name: 'Other page' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'one' })).toBeInTheDocument();
+    expect(seen.props.at(-1)).toMatchObject({ default: 'rp-page' });
+    expect(screen.getAllByTestId('view-transition')).toHaveLength(1);
   });
 });
 
