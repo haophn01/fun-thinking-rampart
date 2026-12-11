@@ -92,9 +92,10 @@ export async function queueDrafts(tx: AppTx, input: QueueDraftsInput): Promise<Q
 }
 
 /**
- * Marks the assessment's queued rows (one requirement's, when given) to run outside the quiet
- * hours too. Running, drafted and closed rows are left alone. Answers how many queued rows it
- * reached, already marked ones included.
+ * Marks rows to run outside the quiet hours too, and answers how many it reached (already marked
+ * ones included). For the whole assessment ("Run now"): its queued rows. For one requirement
+ * ("Draft this one"): its queued or running row, so the open row comes back marked. Drafted and
+ * closed rows are never marked.
  */
 export async function setRunNow(
   tx: AppTx,
@@ -107,8 +108,12 @@ export async function setRunNow(
     .where(
       and(
         eq(sspAiDraft.assessmentId, assessmentId),
-        eq(sspAiDraft.state, 'queued'),
-        requirementId === undefined ? undefined : eq(sspAiDraft.requirementId, requirementId),
+        requirementId === undefined
+          ? eq(sspAiDraft.state, 'queued')
+          : and(
+              eq(sspAiDraft.requirementId, requirementId),
+              inArray(sspAiDraft.state, ['queued', 'running']),
+            ),
       ),
     )
     .returning({ id: sspAiDraft.id });

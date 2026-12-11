@@ -324,7 +324,7 @@ describePg('the AI draft store', () => {
     expect(await writeTx(h.db, (tx) => claim(tx, running.id, at(MINUTE)))).toBe(true);
   });
 
-  it('run now marks queued rows only', async () => {
+  it('run now marks queued rows, and a named running one', async () => {
     const h = await seeded();
     const [r1, r2, r3] = (await queue(h, ['3.1.1', '3.1.2', '3.1.3'], T0)).queued as [
       AiDraftRow,
@@ -335,20 +335,25 @@ describePg('the AI draft store', () => {
     await writeTx(h.db, (tx) => claim(tx, r3.id, T0));
     const waiting = await draftedRow(h, '3.1.4', T0);
 
-    // One requirement: its queued row only.
-    expect(await writeTx(h.db, (tx) => setRunNow(tx, 'a1', '3.1.1'))).toBe(1);
-    expect((await rowOf(h, r1.id))?.runNow).toBe(true);
-    expect((await rowOf(h, r2.id))?.runNow).toBe(false);
-    // A running or drafted row, or a requirement with none, counts 0.
-    expect(await writeTx(h.db, (tx) => setRunNow(tx, 'a1', '3.1.3'))).toBe(0);
-    expect(await writeTx(h.db, (tx) => setRunNow(tx, 'a1', '3.1.4'))).toBe(0);
-    expect(await writeTx(h.db, (tx) => setRunNow(tx, 'a1', '3.9.9'))).toBe(0);
-    // Every queued row of the assessment, the one already marked included; not a2's.
+    // The whole assessment: its queued rows only, not a running, drafted or other assessment's.
     expect(await writeTx(h.db, (tx) => setRunNow(tx, 'a1'))).toBe(2);
+    expect((await rowOf(h, r1.id))?.runNow).toBe(true);
     expect((await rowOf(h, r2.id))?.runNow).toBe(true);
     expect((await rowOf(h, r3.id))?.runNow).toBe(false);
     expect((await rowOf(h, waiting.id))?.runNow).toBe(false);
     expect((await rowOf(h, other.id))?.runNow).toBe(false);
+    // One requirement ("Draft this one"): its queued or running row, already marked or not.
+    expect(await writeTx(h.db, (tx) => setRunNow(tx, 'a1', '3.1.3'))).toBe(1);
+    expect(await rowOf(h, r3.id)).toMatchObject({ state: 'running', runNow: true });
+    expect(await writeTx(h.db, (tx) => setRunNow(tx, 'a1', '3.1.1'))).toBe(1);
+    // A drafted row, or a requirement with no open row, counts 0 and changes nothing.
+    expect(await writeTx(h.db, (tx) => setRunNow(tx, 'a1', '3.1.4'))).toBe(0);
+    expect((await rowOf(h, waiting.id))?.runNow).toBe(false);
+    expect(await writeTx(h.db, (tx) => setRunNow(tx, 'a1', '3.9.9'))).toBe(0);
+    expect((await rowOf(h, other.id))?.runNow).toBe(false);
+    // A marked running row that a stop puts back stays marked: it may still run outside the hours.
+    await writeTx(h.db, (tx) => resetRunning(tx));
+    expect(await rowOf(h, r3.id)).toMatchObject({ state: 'queued', runNow: true });
   });
 
   it('the next job and the list', async () => {
