@@ -36,9 +36,9 @@ const LINKS = ['SELECT', 'INSERT', 'DELETE'] as const;
 /**
  * What the app role may do to each table, by schema, filled from what the code under `src/`
  * writes (`roles.test.ts` checks both ways). Collection rows are removed softly, so DELETE is only
- * for the rows the app really deletes: sessions, link rows, old password hashes and used
- * recovery codes. `audit_event` is append-only. Each schema named here gets USAGE, and nothing
- * gets CREATE.
+ * for the rows the app really deletes: sessions, link rows, old password hashes, used recovery
+ * codes and discarded AI drafts. `audit_event` is append-only. Each schema named here gets USAGE,
+ * and nothing gets CREATE.
  */
 export const APP_ROLE_PRIVILEGES = {
   public: {
@@ -70,8 +70,9 @@ export const APP_ROLE_PRIVILEGES = {
     settings: READ_WRITE,
     // The ops api upserts its settings, and clearing one stores null: never DELETE.
     ops_settings: READ_WRITE,
-    // Read only until the draft store writes it.
-    ssp_ai_draft: ['SELECT'],
+    // The draft store (`src/ai/store.ts`) queues, moves each draft on, and deletes discarded
+    // drafts 30 days after a person discards them.
+    ssp_ai_draft: ['SELECT', 'INSERT', 'UPDATE', 'DELETE'],
   },
   drizzle: {
     __drizzle_migrations: ['SELECT'],

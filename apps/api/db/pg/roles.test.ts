@@ -258,6 +258,20 @@ describe('the app role privilege matrix', () => {
     ]);
   });
 
+  it('ssp_ai_draft is granted what the queue needs', () => {
+    expect(granted('ssp_ai_draft')).toEqual(['SELECT', 'INSERT', 'UPDATE', 'DELETE']);
+    // The draft store is its one writer: it queues (INSERT), moves each row on (UPDATE) and
+    // purges discarded drafts (DELETE, once, and nowhere else).
+    const writes = scanApp().writes.filter((write) => write.table === 'ssp_ai_draft');
+    expect([...new Set(writes.map((write) => write.file))]).toEqual(['src/ai/store.ts']);
+    expect([...new Set(writes.map((write) => write.privilege))].sort()).toEqual([
+      'DELETE',
+      'INSERT',
+      'UPDATE',
+    ]);
+    expect(writes.filter((write) => write.privilege === 'DELETE')).toHaveLength(1);
+  });
+
   it('the scanner sees aliases, namespaces, upserts, locking reads and raw SQL', () => {
     const source = [
       "import { user as people, auditEvent } from '../db/tables';",
