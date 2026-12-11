@@ -13,8 +13,8 @@ Built on the decisions of 2026-12-11 and 2026-12-12 in `pod-docs/decisions.md`, 
 |------|-------|-------|--------|----|--------|------------|------------|
 | 1 | C1 | Contract: the AI setting, drafts, words, errors, audit | ai-drafts-C1 | merged #123 | done | — | — |
 | 1 | R1 | Rubric: the sixth check, `matches_statuses` | ai-drafts-R1 | merged #123 | done | — | — |
-| 2 | D1 | Draft store: migration 0004 and the queue functions | ai-drafts-D1 | — | pending | — | C1 |
-| 2 | S1 | AI setting api, the preview, the Ollama seam | ai-drafts-S1 | — | pending | — | C1 |
+| 2 | D1 | Draft store: migration 0004 and the queue functions | ai-drafts-D1 | #124 (one-way: human merges) | pushed | — | C1 |
+| 2 | S1 | AI setting api, the preview, the Ollama seam | ai-drafts-S1 | #124 (one-way: human merges) | pushed | — | C1 |
 | 3 | J1 | Draft jobs: quiet hours, one at a time, keep_alive | ai-drafts-J1 | — | pending | — | R1, D1, S1 |
 | 3 | V1 | Review api: queue, list, accept, discard | ai-drafts-V1 | — | pending | — | D1, S1 |
 | 3 | W1 | Settings › AI drafts | ai-drafts-W1 | — | pending | — | S1 |
