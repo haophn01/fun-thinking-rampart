@@ -123,7 +123,7 @@ erDiagram
 | Sprint | Goal | Status | Depends on |
 |--------|------|--------|------------|
 | ai-bench | The Ollama client and the prompt builder, the bench harness, the report from your PC and from a CI runner, the rubric scores and your ratings, and the model pick recorded as a decision (or the stop, if no model clears the bar) | done | — |
-| ai-drafts | The AI setting and its page, the draft store, the jobs with quiet hours, the review tab and the detail line, accept with its audit event, and the docs | active | ai-bench |
+| ai-drafts | The AI setting and its page, the draft store, the jobs with quiet hours, the review tab and the detail line, accept with its audit event, and the docs | done | ai-bench |
 
 Status: `planned` / `active` / `done`. `Depends on` is the only dependency between sprints.
 

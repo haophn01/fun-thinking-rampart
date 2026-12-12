@@ -18,9 +18,10 @@ Built on the decisions of 2026-12-11 and 2026-12-12 in `pod-docs/decisions.md`, 
 | 3 | J1 | Draft jobs: quiet hours, one at a time, keep_alive | ai-drafts-J1 | merged #125 | done | — | R1, D1, S1 |
 | 3 | V1 | Review api: queue, list, accept, discard | ai-drafts-V1 | merged #125 | done | — | D1, S1 |
 | 3 | W1 | Settings › AI drafts | ai-drafts-W1 | merged #125 | done | — | S1 |
-| 4 | W2 | SSP tab "AI drafts" and the requirement detail line | ai-drafts-W2 | — | pending | — | V1, W1 |
-| 4 | X1 | Docs: user guide, install guide, SECURITY.md, feature details | ai-drafts-X1 | — | pending | — | J1, V1, W1 |
-| 4 | P1 | Purge audit: one event per cleanup that removes drafts (human, 2026-12-12) | ai-drafts-P1 | — | pending | — | J1 |
+| 4 | W2 | SSP tab "AI drafts" and the requirement detail line | ai-drafts-W2 | merged #126 | done | — | V1, W1 |
+| 4 | X1 | Docs: user guide, install guide, SECURITY.md, feature details | ai-drafts-X1 | merged #126 | done | — | J1, V1, W1 |
+| 4 | P1 | Purge audit: one event per cleanup that removes drafts (human, 2026-12-12) | ai-drafts-P1 | merged #126 | done | — | J1 |
+| 4 | W1b | Settings › AI drafts: the model choice under the IT details (orchestrator, 2026-12-12) | ai-drafts-W1b | merged #126 | done | — | W1 |
 
 ## Shared contract
 
@@ -321,3 +322,25 @@ Built on the decisions of 2026-12-11 and 2026-12-12 in `pod-docs/decisions.md`, 
 - **Depends on:** J1, V1, W1
 - **One-way door:** none
 - **Model:** top
+
+## Sprint summary
+
+- **Synced with merge-target:** not synced this sprint; `main` moved (PR #122, ux-motion) and is merged into `local-ai` before the final PR
+- **Slices shipped:** C1, R1 (wave 1, PR #123, two-way); D1, S1 (wave 2, PR #124, one-way: the `ssp_ai_draft` table, merged by the human); J1, V1, W1 (wave 3, PR #125, one-way: the 30-day purge, merged by the human); W2, X1, P1, W1b (wave 4, PR #126, two-way). P1 (the purge's audit event) was added by the human's decision after wave 3; W1b (the model choice in Settings) by the orchestrator after X1 found Settings had none.
+- **Queue entries:** resolved 2 BLOCKED (waves 2 and 3, the human's merges) and every slice PENDING answered by the orchestrator (in `pod-docs/handoff-queue.md`, plan local-ai, 2026-12-12), each open to the human's overrule; still waiting on the human from ai-bench: the 9-of-11 bar and his ratings in `pod-docs/research/ai-bench-2-ratings.md` (the provisional model pick stands until then), R1's `[a]` marker, T1's helper name
+- **Slice log:**
+  - C1: top · medium · test-first yes · runtime the contract through tsx · 2 PENDINGs (counts; stricter draft shape) · time lost none
+  - R1: top · high · test-first yes · runtime the bench CLI replaying the second bench's drafts · 3 PENDINGs · time lost ~10 min (shell escaping)
+  - D1: top · medium · test-first yes (pg tests CI-only) · runtime none (no Postgres) · 4 PENDINGs · time lost ~10 min (local test runs); CI round 1: three test-side bugs (a Postgres-only table counted, an undo test that assumed the newest migration, an unescaped quote)
+  - S1: top · medium · test-first yes (pg tests CI-only) · runtime the client against the fake Ollama · 4 PENDINGs + the two-admin race closed on the orchestrator's call · time lost none
+  - J1: top · medium · test-first yes (via a scratch mirror; pg CI-only) · runtime the client against the fake Ollama · 7 PENDINGs · time lost none; CI round 1: the pause test called the api after moving its clock past the 30-minute idle limit
+  - V1: top · medium · test-first yes (pg CI-only) · runtime none · 3 PENDINGs → a shared statement write, catalog order in a batch, an accept-race test · time lost none
+  - W1: sonnet · medium · test-first yes · runtime browser against a fake api · 1 PENDING · time lost none
+  - W2: sonnet · medium · test-first yes · runtime browser against a fake api · 3 PENDINGs · time lost ~5 min
+  - X1: top · medium · test-first yes · runtime none (docs) · 2 PENDINGs (no model choice → W1b) · time lost none
+  - P1: top · medium · test-first yes (pg CI-only) · runtime none · 2 PENDINGs · time lost none
+  - W1b: sonnet · high · test-first yes · runtime browser against a fake api · 0 · time lost none
+  - Integration commits by the orchestrator: wave 2 (`ai_setting_changed`, `lockOpsSetting`, the 27-table count), wave 3 (one `findModel`; the matrix seeder through the store), wave 4 (docs to the merged code; the docs test out of the public snapshot; Ollama's port only in the client; the e2e look over the tabs shown with AI off)
+  - Stalls: none. CI rounds: wave 2 two, wave 3 two, wave 4 two (each first run found test-side bugs only; no product code was wrong).
+- **Agent context at hand-back:** 2,404,925 across the eleven slice agents and the planner (planner 229,467 · C1 193,800 · R1 181,440 · D1 290,262 · S1 241,396 · J1 240,461 · V1 273,135 · W1 117,514 · W2 182,387 · X1 282,589 · P1 122,821 · W1b 10,653 added on the W1 agent) — *each agent's final context size, not tokens billed*
+- **Not run anywhere yet:** Rampart against a real Ollama (none on the developer's PC by rule); every test used the fake. The first real run is the human's, on a PC with Ollama and `qwen3:4b-instruct` pulled.
