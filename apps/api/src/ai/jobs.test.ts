@@ -11,7 +11,7 @@ import {
   bannedWordsIn,
 } from '../contract';
 import { writeTx } from '../db';
-import { objectiveResult, sspAiDraft } from '../db/tables';
+import { auditEvent, objectiveResult, sspAiDraft } from '../db/tables';
 import { createHarness, type Client, type Harness } from '../testing/harness';
 import { suiteTempDir } from '../testing/temp-dir';
 import {
@@ -36,6 +36,7 @@ import {
   claim,
   decide,
   finishDrafted,
+  purgeDiscarded,
   queueDrafts,
   type AiDraftRow,
 } from './store';
@@ -721,6 +722,44 @@ describe('the draft jobs', () => {
     expect((await allRows(w)).map((row) => row.id).sort()).toEqual(
       [accepted.id, waiting.id].sort(),
     );
+  });
+
+  it('a purge and its audit event commit or roll back together', async () => {
+    const w = await world();
+    await setOn(w.admin, false);
+    const old = await queue(w, R1, minutes(-1));
+    await writeTx(w.h.db, (tx) =>
+      decide(tx, old.id, 'discarded', w.adminId, new Date(T0.getTime() - DISCARDED_KEEP_MS)),
+    );
+    const purgedEvents = () =>
+      w.h.db.select().from(auditEvent).where(eq(auditEvent.action, 'ssp.ai_drafts_purged'));
+
+    // Every audit insert fails (P0001 is plpgsql's raise_exception): the delete rolls back with
+    // it, called directly or by a round, which logs the failure and deletes nothing.
+    const undo = await w.h.failAuditInsert('audit refused (test)');
+    await expect(writeTx(w.h.db, (tx) => purgeDiscarded(tx, T0))).rejects.toMatchObject({
+      cause: { code: 'P0001' },
+    });
+    expect((await allRows(w)).map((row) => row.id)).toEqual([old.id]);
+    await w.jobs().round();
+    expect((await allRows(w)).map((row) => row.id)).toEqual([old.id]);
+    expect(w.logs).toContainEqual(
+      expect.objectContaining({ level: 'warn', message: 'AI draft round failed' }),
+    );
+    expect(w.logs.filter((line) => line.fields.purged !== undefined)).toEqual([]);
+    expect(await purgedEvents()).toEqual([]);
+
+    // The audit log works again: the next round deletes it and records it, once.
+    await undo();
+    await w.jobs().round();
+    expect(await allRows(w)).toEqual([]);
+    const events = await purgedEvents();
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ actorUserId: null, entityId: 'purge' });
+    expect(JSON.parse(events[0]?.after ?? 'null')).toEqual({
+      count: 1,
+      cutoff: new Date(T0.getTime() - DISCARDED_KEEP_MS).toISOString(),
+    });
   });
 
   it('a round that fails is logged, and the next round runs', async () => {

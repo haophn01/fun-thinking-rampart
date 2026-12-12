@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, count, eq, inArray, lte, ne, type SQL } from 'drizzle-orm';
 import { insideQuietHours, type QuietHours } from '../contract';
+import { recordAudit } from '../audit/record';
 import type { AppTx, Queryable } from '../db';
 import { sspAiDraft } from '../db/tables';
 import type { RubricResult } from './rubric';
@@ -289,12 +290,30 @@ export async function listDrafts(
 /**
  * Deletes the discarded rows decided at least `DISCARDED_KEEP_MS` before `now`; a row a
  * millisecond younger stays, and no other state is ever deleted. Answers how many went.
+ *
+ * A purge that deletes any records one `ssp.ai_drafts_purged` event in the same transaction, by
+ * the system (no user, no request, no assessment: one purge spans them all), holding only the
+ * count and the cutoff, never a draft's text. A failing audit write rolls the delete back; a
+ * purge that deletes nothing records nothing.
  */
 export async function purgeDiscarded(tx: AppTx, now: Date): Promise<number> {
-  const before = new Date(now.getTime() - DISCARDED_KEEP_MS).toISOString();
+  const cutoff = new Date(now.getTime() - DISCARDED_KEEP_MS).toISOString();
   const rows = await tx
     .delete(sspAiDraft)
-    .where(and(eq(sspAiDraft.state, 'discarded'), lte(sspAiDraft.decidedAt, before)))
+    .where(and(eq(sspAiDraft.state, 'discarded'), lte(sspAiDraft.decidedAt, cutoff)))
     .returning({ id: sspAiDraft.id });
+  if (rows.length > 0) {
+    await recordAudit(tx, {
+      at: now,
+      actorUserId: null,
+      assessmentId: null,
+      action: 'ssp.ai_drafts_purged',
+      entityType: 'ssp_ai_draft',
+      entityId: 'purge',
+      before: null,
+      after: { count: rows.length, cutoff },
+      requestId: null,
+    });
+  }
   return rows.length;
 }
