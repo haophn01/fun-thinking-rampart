@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { ApiDeps } from '../routes';
+import { registerAiDraftRoutes } from './ai-drafts/routes';
 import { registerAssetRoutes } from './assets/routes';
 import { registerDiagramLinkRoutes } from './diagrams/routes';
 import { registerDocumentControlRoutes } from './document-control/routes';
@@ -23,4 +24,5 @@ export const registerSspDataRoutes: SspDataRoutes = (api, deps) => {
   registerServiceProviderRoutes(api, deps);
   registerResponsibilityRoutes(api, deps);
   registerDocumentControlRoutes(api, deps);
+  registerAiDraftRoutes(api, deps);
 };
