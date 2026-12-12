@@ -15,6 +15,8 @@ interface Step {
 }
 interface Job {
   name?: string;
+  /** A job's condition, such as setup-release's by-hand-only rule. */
+  if?: string;
   'runs-on'?: string;
   env?: Record<string, unknown>;
   permissions?: unknown;
@@ -215,6 +217,7 @@ describe('pod-ci workflow', () => {
       'audit',
       'semgrep',
       'package',
+      'setup-release',
       'backup-update',
       'clean-windows',
       'beta-pc',
@@ -228,6 +231,7 @@ describe('pod-ci workflow', () => {
       if (
         [
           'package',
+          'setup-release',
           'backup-update',
           'clean-windows',
           'beta-pc',
@@ -296,18 +300,37 @@ describe('pod-ci workflow', () => {
     expect(workflow.on).toHaveProperty('pull_request');
     expect(workflow.on?.push?.branches).toEqual(['main']);
     expect(workflow.permissions).toEqual({ contents: 'read', 'pull-requests': 'read' });
-    // And by hand from the Actions tab, with one input: the models the ai-bench job runs, empty
-    // on every other event (the job falls back to its pipeline model). Nothing else is an input.
+    // And by hand from the Actions tab, with two inputs: the models the ai-bench job runs, empty
+    // on every other event (the job falls back to its pipeline model), and the version of a Setup
+    // to build as a download (empty: none). Nothing else is an input.
     expect(Object.keys(workflow.on ?? {}).sort()).toEqual([
       'pull_request',
       'push',
       'workflow_dispatch',
     ]);
     const inputs = workflow.on?.workflow_dispatch?.inputs ?? {};
-    expect(Object.keys(inputs)).toEqual(['bench_models']);
-    expect(inputs.bench_models?.type).toBe('string');
-    expect(inputs.bench_models?.default).toBe('');
-    expect(inputs.bench_models?.required).not.toBe(true);
+    expect(Object.keys(inputs)).toEqual(['bench_models', 'setup_version']);
+    for (const name of ['bench_models', 'setup_version'] as const) {
+      expect(inputs[name]?.type, name).toBe('string');
+      expect(inputs[name]?.default, name).toBe('');
+      expect(inputs[name]?.required, name).not.toBe(true);
+    }
+  });
+
+  it('setup-release builds one Setup by hand, from the version in the environment only', () => {
+    const job = loadWorkflow().jobs?.['setup-release'];
+    expect(job?.if).toBe("github.event_name == 'workflow_dispatch' && inputs.setup_version != ''");
+    expect(job?.env?.SETUP_VERSION).toBe('${{ inputs.setup_version }}');
+    const runs = (job?.steps ?? []).flatMap((step) => (step.run === undefined ? [] : [step.run]));
+    // The input never lands in a script as text: only $env:SETUP_VERSION reaches it.
+    for (const run of runs) expect(run, run).not.toContain('${{');
+    expect(runs).toContain('node installer/build-setup.ts --version $env:SETUP_VERSION');
+    // Built, never installed: no test, service or install step in this job.
+    expect(runs.join('\n')).not.toMatch(/vitest|playwright|Setup\.exe|\/VERYSILENT|sc\.exe/i);
+    const upload = (job?.steps ?? []).find((step) =>
+      step.uses?.startsWith('actions/upload-artifact@'),
+    );
+    expect(upload?.with?.name).toBe('rampart-setup-release');
   });
 
   it('verify job runs frozen install and pnpm verify on both OSes', () => {

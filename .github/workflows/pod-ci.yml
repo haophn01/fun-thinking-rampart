@@ -12,6 +12,10 @@ on:
         description: 'Models for the ai-bench job: all, or tags separated by commas'
         type: string
         default: ''
+      setup_version:
+        description: 'Build Rampart-Setup-<version>.exe from this commit and keep it as the rampart-setup-release download (numbers and dots, above the installed version); empty: none'
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -257,6 +261,46 @@ jobs:
   # (tests/repo/installer-backup.test.ts, with tests/repo/helpers/restore-cut.ts). The same
   # guard as the package job: they refuse to run anywhere CI=true and RUNNER_OS=Windows aren't
   # both set.
+  # By hand only: one Setup.exe at the version given on the Actions tab, from the commit it runs
+  # on, kept as a download for the human to run on their own PC (an update needs a version above
+  # the installed one). Built the way the package job builds it; nothing here installs it. The
+  # version reaches the script only through the environment, and build-setup.ts refuses anything
+  # but numbers and dots.
+  setup-release:
+    name: setup release (windows)
+    if: github.event_name == 'workflow_dispatch' && inputs.setup_version != ''
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      SETUP_VERSION: ${{ inputs.setup_version }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: installer/.cache
+          key: installer-cache-${{ hashFiles('installer/components.json') }}
+      - run: node installer/fetch.ts
+      - run: node installer/assemble.ts
+      - run: node installer/build-setup.ts --install-inno
+      - run: node installer/build-setup.ts --version $env:SETUP_VERSION
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: rampart-setup-release
+          path: |
+            installer/out/setup/*.exe
+            installer/out/setup/*.sha256
+          retention-days: 14
+          if-no-files-found: error
+
   backup-update:
     name: backup-update (windows)
     runs-on: windows-latest
