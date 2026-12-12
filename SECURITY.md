@@ -228,8 +228,7 @@ These are known and accepted for now. Each is either parked as a later plan or a
   antivirus engine; it checks an upload by type, structure and size. Scan a file before you add it, as
   the stricter checklist says (`apps/api/src/contract/ops.ts`).
 - **The master key sits on the same PC as the data it opens.** The key for CUI files comes from the
-  master key in `key
-ampart-secret.key` under the data folder, with HKDF-SHA-256 and the info string
+  master key in `key\rampart-secret.key` under the data folder, with HKDF-SHA-256 and the info string
   `rampart cui-file v1`, and every backup holds that key. Anyone who is a Windows administrator on the
   PC, or who holds a backup and the Recovery Sheet, can read the CUI files. The seal protects a file
   that leaves the PC alone. Protect the PC, its backup drives and the sheets as CUI; the hardening
