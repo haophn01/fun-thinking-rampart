@@ -1,7 +1,8 @@
-import { randomUUID } from 'node:crypto';
 import { loadCatalog } from '@rampart/catalog';
 import { count, eq } from 'drizzle-orm';
-import { first } from '../../db';
+import { claim, finishDrafted, finishFailed, queueDrafts } from '../../ai/store';
+import { scoreDraft } from '../../ai/rubric';
+import { first, writeTx } from '../../db';
 import { sspAiDraft } from '../../db/tables';
 import type { MatrixEntry, SeedContext } from '../../security/route-matrix';
 
@@ -17,38 +18,46 @@ const NO_URL_ID = { notApplicable: 'no row id in the url: it acts on the active 
 /**
  * A draft under the second assessment, on the next requirement it has no draft for (one open
  * draft per requirement is allowed): drafted, so accepting it would succeed but for the
- * assessment, or failed, so discarding it would.
+ * assessment, or failed, so discarding it would. Made through the store's own steps (queue,
+ * claim, finish), so the store stays the draft table's one writer.
  */
 async function seedDraft(ctx: SeedContext, state: 'drafted' | 'failed'): Promise<string> {
-  const held = first(
-    await ctx.db
-      .select({ n: count() })
-      .from(sspAiDraft)
-      .where(eq(sspAiDraft.assessmentId, ctx.assessmentId)),
-  );
-  const requirement = loadCatalog().requirements[held?.n ?? 0];
-  if (requirement === undefined) throw new Error('seedDraft ran out of requirements');
-  const id = randomUUID();
-  await ctx.db.insert(sspAiDraft).values({
-    id,
-    assessmentId: ctx.assessmentId,
-    requirementId: requirement.id,
-    state,
-    queuedBy: ctx.userId,
-    queuedAt: ctx.at,
-    startedAt: ctx.at,
-    finishedAt: ctx.at,
-    ...(state === 'drafted'
-      ? {
-          draftText: 'Another assessment’s draft.',
-          model: 'qwen3:4b-instruct',
-          promptVersion: 'ssp-draft-2',
-          rubric: '{}',
-        }
-      : { failure: 'Another assessment’s failed draft.' }),
+  const at = new Date(ctx.at);
+  return writeTx(ctx.db, async (tx) => {
+    const held = first(
+      await tx
+        .select({ n: count() })
+        .from(sspAiDraft)
+        .where(eq(sspAiDraft.assessmentId, ctx.assessmentId)),
+    );
+    const requirement = loadCatalog().requirements[held?.n ?? 0];
+    if (requirement === undefined) throw new Error('seedDraft ran out of requirements');
+    const { queued } = await queueDrafts(tx, {
+      assessmentId: ctx.assessmentId,
+      requirementIds: [requirement.id],
+      by: ctx.userId,
+      at,
+    });
+    const row = queued[0];
+    if (row === undefined || !(await claim(tx, row.id, at))) {
+      throw new Error('seedDraft could not queue and claim its draft');
+    }
+    const finished =
+      state === 'drafted'
+        ? await finishDrafted(tx, row.id, {
+            text: DRAFT_TEXT,
+            model: 'qwen3:4b-instruct',
+            promptVersion: 'ssp-draft-2',
+            rubric: scoreDraft({ draft: DRAFT_TEXT, prompt: '', objectiveIds: [], statuses: {} }),
+            at,
+          })
+        : await finishFailed(tx, row.id, { failure: 'Another assessment’s failed draft.', at });
+    if (!finished) throw new Error('seedDraft could not finish its draft');
+    return row.id;
   });
-  return id;
 }
+
+const DRAFT_TEXT = 'Another assessment’s draft.';
 
 export const AI_DRAFTS_ROUTE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   // The queue: queued, running, drafted and failed drafts, with AI on or off.
