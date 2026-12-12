@@ -67,6 +67,8 @@ export const AUDIT_ACTIONS = [
   'ops.ai_changed',
   'ssp.ai_draft_accepted',
   'ssp.ai_draft_discarded',
+  /** The system's 30-day purge of discarded drafts: no actor, `after` is `{ count, cutoff }`. */
+  'ssp.ai_drafts_purged',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -102,7 +104,8 @@ export const AUDIT_ENTITY_TYPES = [
   'ops_settings',
   /**
    * The entity ID is the draft's UUID. An accepted draft is recorded on `requirement_state` (the
-   * requirement ID), as the statement it wrote.
+   * requirement ID), as the statement it wrote. A purge names no one draft: its entity ID is
+   * `purge`.
    */
   'ssp_ai_draft',
 ] as const;
