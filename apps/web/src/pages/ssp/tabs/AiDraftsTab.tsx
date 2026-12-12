@@ -320,7 +320,7 @@ export function AiDraftsTab() {
   }
 
   const columns: SspColumn<AiDraft>[] = [
-    { header: 'Requirement', cell: (d) => <span className={styles.mono}>{d.requirementId}</span> },
+    { header: 'Requirement', cell: (d) => <span className={[styles.mono, styles.id].join(' ')}>{d.requirementId}</span> },
     { header: 'Draft', cell: (d) => <DraftCell draft={d} /> },
     {
       header: 'When',
@@ -331,6 +331,7 @@ export function AiDraftsTab() {
       cell: (d) =>
         d.state === 'drafted' ? (
           <Button
+            className={styles.rowButton}
             aria-label={`Review the draft for ${d.requirementId}`}
             disabled={busy !== null}
             onClick={() => {
@@ -342,6 +343,7 @@ export function AiDraftsTab() {
           </Button>
         ) : d.state === 'running' ? null : (
           <Button
+            className={styles.rowButton}
             aria-label={`Discard the draft for ${d.requirementId}`}
             disabled={busy !== null}
             onClick={() => {

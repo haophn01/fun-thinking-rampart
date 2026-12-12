@@ -37,6 +37,17 @@
   overflow-wrap: anywhere;
 }
 
+/* A requirement ID stays on one line, so its column doesn't squeeze it. */
+.id {
+  display: inline-block;
+  min-width: 12ch;
+  white-space: nowrap;
+}
+
+.rowButton {
+  white-space: nowrap;
+}
+
 .checks {
   display: grid;
   gap: 4px;
