@@ -1,7 +1,7 @@
 # Two-step sign-in (MFA)
 
 ## What it is
-Every account signs in with its password and then a 6-digit code from an authenticator app (TOTP, RFC 6238: HMAC-SHA1, 30 s steps), or one of ten single-use recovery codes (3.5.3). An account without an app is shown **Set up two-step sign-in** straight after its password (a QR code and the key in groups of 4), confirms with the first code, and sees its recovery codes once. An admin can reset a user's two-step sign-in under Settings › Users; `pnpm admin:reset-mfa <email>` does the same on the machine when no admin can sign in.
+Every account signs in with its password and then a 6-digit code from an authenticator app (TOTP, RFC 6238: HMAC-SHA1, 30 s steps), or one of ten single-use recovery codes (3.5.3). An account without an app is shown **Set up two-step sign-in** straight after its password (a QR code and the key in groups of 4), confirms with the first code, and sees its recovery codes once. An admin can reset a user's two-step sign-in under Settings › Users; `pnpm admin:reset-mfa <email>` does the same on the machine when no admin can sign in. Its twin for a forgotten password is `pnpm admin:reset-password <email>` ([setup-and-sign-in.md](setup-and-sign-in.md)); a password reset leaves two-step sign-in as it was.
 
 **One-way door (sec-mfa A2):** since A2 merged, nobody reaches the app without the second step. Accounts from before it keep their password and enroll at their next sign-in, or at their next click if already signed in. Undo: `git revert -m 1 <A2 merge>`, then stop the app, run `psql "$DATABASE_URL" -c 'delete from session'` (the database at `DATABASE_URL`), and start it again, so no session that only passed the password becomes a full one. Stored secrets and codes stay sealed and unused.
 
@@ -42,3 +42,4 @@ stateDiagram-v2
 - 2026-11-29 · plan postgres-object-storage · the migration tool's key check: the key must open every sealed two-step secret before anything is written (data-migration sprint, wave 1, PR #76)
 - 2026-11-29 · plan postgres-object-storage · plan complete: replay guard and recovery codes run on Postgres, and the key must open every sealed secret before the human's data moved · [report](../reports/postgres-object-storage.html) · [PR #81](https://github.com/haophn01/fun-thinking-rampart/pull/81)
 - 2026-11-29 · plan self-hosted-foundation · new key files locked to the account that runs Rampart and Administrators, on Windows and elsewhere (shop-mode K1, a one-way door; and its built-in Administrator fix) · [PR #83](https://github.com/haophn01/fun-thinking-rampart/pull/83)
+- 2026-12-12 · task admin-reset-password · `admin:reset-mfa`'s failure text moved to `security/cli-failure.ts`, shared with its new twin `admin:reset-password`; unchanged in behaviour

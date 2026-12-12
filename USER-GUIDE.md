@@ -400,7 +400,8 @@ Rampart protects your data the way CMMC expects you to protect yours:
 | The page says "Rampart isn't answering"    | Restart the computer Rampart is on, and wait two minutes. If it still says so, call your IT helper.                            |
 | The browser warns that the site isn't safe | That computer hasn't been told to trust Rampart. Open `/trust` from a computer that works, or ask your IT helper.              |
 | "Too many requests"                        | Wait the seconds shown, then press **Retry**.                                                                                  |
-| My account is locked                       | Wait 15 minutes, then try again.                                                                                               |
+| My account is locked                       | Wait 15 minutes, then try again. Or ask an admin to reset your password (below).                                               |
+| I forgot my password                       | See **Forgot your password**, below.                                                                                           |
 | My file was refused                        | Save it as PDF, PNG, JPEG, .docx, .xlsx, or a UTF-8 TXT/CSV, and upload again.                                                 |
 | It says CUI files are off                  | Record where the file lives instead, or ask an admin to turn on CUI files (Part 6).                                            |
 | The screen locked                          | Enter your password to continue. Your unsaved typing is kept.                                                                  |
@@ -409,6 +410,15 @@ Rampart protects your data the way CMMC expects you to protect yours:
 | It says Ollama isn't running               | Make sure someone is signed in to the Rampart computer and Ollama is open there. Or ask your IT helper.                        |
 | No AI drafts appeared overnight            | The computer was off, or no one was signed in. Drafts wait. Or press **Run now** on the SSP's AI drafts tab.                   |
 | There is no AI drafts tab in the SSP       | AI drafts are off. An admin can turn them on in **Settings › AI drafts** (Part 6).                                             |
+
+### Forgot your password
+
+Rampart sends no email, so there is no reset link. Instead:
+
+- **Ask an admin** to reset it: **Settings › Users**, your name, **Reset password**. They give you a temporary password. Sign in with it, with your two-step code as usual, then choose a new password of your own. It can't be one of your last 5.
+- **If you are the only admin,** or no admin can sign in, the password is reset on the computer Rampart runs on, by someone who can sign in to that computer as a Windows administrator. They run one command, which shows a new temporary password once. Your IT helper has the steps (in "Details for your IT helper", below, and in `docs/install-guide.md`).
+
+After a reset, your account is unlocked at once, every place you were signed in is signed out, and the Audit log records the reset. Your two-step sign-in stays as it was: if you lost your phone and your recovery codes too, ask for that to be reset as well.
 
 ---
 
@@ -430,6 +440,8 @@ This part is for the person who looks after the computer Rampart is on. It uses 
 **Update.** A Setup of a newer version updates the installed one: it makes a backup first, keeps the old program as `Rampart-previous` beside `C:\Program Files\Rampart` and a copy of the database, then replaces and starts the new one. If any step fails, `update.ts recover` from the old copy puts the old version back, and Setup exits with code 5. A Setup of an older version is refused, and so is one for a Rampart too old to update this way (Setup says so, and changes nothing). `Rampart-previous` and the database copy stay until the next update, so keep free disk space for them. The Setup file is **unsigned**: check its SHA-256 as `docs/install-guide.md` says.
 
 **Uninstall.** Open **Settings › Apps** in Windows, find **Rampart** and remove it. Setup removes the three services, the restore task and its `\Rampart` task folder (only when empty), the firewall rule, the trusted root, the shortcuts, the event sources `Rampart`, `RampartPostgres` and `RampartCaddy`, and `Rampart-previous`. It **keeps the data folder** and `HKLM\SOFTWARE\Rampart` (`DataDir`), so a reinstall finds the data. Tick **Also delete my data** only if you mean to delete everything Rampart keeps on this computer; only a backup brings it back. **Backups in the backup place are never deleted**, and Setup's own logs and the Visual C++ runtime stay. **What stays, by default:** Windows keeps the three service accounts' profiles, the folders `C:\Windows\ServiceProfiles\RampartPostgres`, `\Rampart` and `\RampartCaddy` and their `ProfileList` keys, by SID, because it still holds a removed service's profile loaded (`tasks.ts forget-accounts` logs "Windows still holds NT SERVICE\<name>'s profile (<SID>); it stays, and is Windows' own record of a removed service account"). It is recorded as a default, holds no Rampart data and is no failure. The table of every change is in `docs/install-guide.md`, under "What Setup changes, exactly".
+
+**A forgotten password, when no admin can sign in.** `admin:reset-password` sets a temporary password for one account and prints it once. It also unlocks the account, ends all its sessions and writes one audit event, "Password reset on the Rampart computer", by the system. It refuses an unknown email or a deactivated account, and changes nothing then. Two-step sign-in is untouched; `admin:reset-mfa` resets that, the same way. On a Setup install, run it in an administrator's PowerShell on this computer; `docs/install-guide.md` has the exact lines, under "Details for your IT helper". For an install that runs from `docker-compose.install.yml` (the appendix below), use a window with the top-of-window lines, then `corepack pnpm admin:reset-password <email>` (and `corepack pnpm admin:reset-mfa <email>`). Give the temporary password to its owner in person or by phone, never by email.
 
 **Backups by hand.** The engine is `app\api\dist\backup.js`, run with the bundled `node\node.exe`. `list` reads only the headers of the backups in a folder and is safe to run any time:
 

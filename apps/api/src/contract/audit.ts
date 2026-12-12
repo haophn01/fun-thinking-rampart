@@ -69,6 +69,11 @@ export const AUDIT_ACTIONS = [
   'ssp.ai_draft_discarded',
   /** The system's 30-day purge of discarded drafts: no actor, `after` is `{ count, cutoff }`. */
   'ssp.ai_drafts_purged',
+  /**
+   * `pnpm admin:reset-password` on the Rampart computer: no actor, no before or after (never the
+   * password or its hash).
+   */
+  'user.password_reset_local',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

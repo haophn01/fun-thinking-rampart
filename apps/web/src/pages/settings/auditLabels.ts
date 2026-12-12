@@ -67,6 +67,7 @@ export const ACTION_LABELS: Record<AuditAction, string> = {
   'ssp.ai_draft_accepted': 'AI draft accepted',
   'ssp.ai_draft_discarded': 'AI draft discarded',
   'ssp.ai_drafts_purged': 'Discarded AI drafts deleted after 30 days',
+  'user.password_reset_local': 'Password reset on the Rampart computer',
 };
 
 export const ENTITY_LABELS: Record<AuditEntityType, string> = {
