@@ -438,6 +438,7 @@ describe('a draft is shown as plain text', () => {
     });
     drafts([markup]);
     const panel = await openTab();
+    await within(panel).findByText(REQ_A);
     const row = rowOf(panel, REQ_A);
     expect(await row.findByText('<b>Fully compliant</b>')).toBeInTheDocument();
     expect(panel.querySelector('b')).toBeNull();

@@ -320,7 +320,10 @@ export function AiDraftsTab() {
   }
 
   const columns: SspColumn<AiDraft>[] = [
-    { header: 'Requirement', cell: (d) => <span className={[styles.mono, styles.id].join(' ')}>{d.requirementId}</span> },
+    {
+      header: 'Requirement',
+      cell: (d) => <span className={[styles.mono, styles.id].join(' ')}>{d.requirementId}</span>,
+    },
     { header: 'Draft', cell: (d) => <DraftCell draft={d} /> },
     {
       header: 'When',
