@@ -555,6 +555,26 @@ describe('the statement a draft would replace', () => {
     expect(sheet.getByRole('button', { name: 'Accept' })).toBeEnabled();
     expect(bannedWordsIn(plainText(panel))).toEqual([]);
   });
+
+  it("says it couldn't check when the re-read fails after a good one, not the old statement", async () => {
+    let fail = false;
+    const old = 'Read when the tab opened.';
+    const api = drafts([DRAFTED], {
+      'GET /api/assessment': () =>
+        fail ? apiError(500, 'internal') : json(200, view({ [REQ_A]: old })),
+    });
+    const panel = await openTab();
+    await within(panel).findByText(REQ_A);
+    await waitFor(() => {
+      expect(api.sent('GET /api/assessment').length).toBeGreaterThanOrEqual(1);
+    });
+    // The statement may have changed since that read: a failed re-read is unknown, never stale.
+    fail = true;
+    const sheet = await review(panel, REQ_A);
+    expect(await sheet.findByText(UNKNOWN)).toBeInTheDocument();
+    expect(sheet.queryByText(old)).toBeNull();
+    expect(sheet.queryByRole('group', { name: 'The statement now' })).toBeNull();
+  });
 });
 
 describe('a draft is shown as plain text', () => {
