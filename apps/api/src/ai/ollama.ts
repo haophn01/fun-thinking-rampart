@@ -226,10 +226,13 @@ function parseModel(entry: unknown): OllamaModel {
   };
 }
 
-/** Whether `tag` is in the listing: as written, or as `<tag>:latest` when it names no tag. */
-function listingHas(listing: readonly OllamaModel[], tag: string): boolean {
+/**
+ * The model `tag` names in the listing, or undefined: as written, or as `<tag>:latest` when it
+ * names no tag, the way Ollama reads it. The one lookup the setting's checks and the client share.
+ */
+export function findModel(listing: readonly OllamaModel[], tag: string): OllamaModel | undefined {
   const full = tag.includes(':') ? tag : `${tag}:latest`;
-  return listing.some((model) => model.name === tag || model.name === full);
+  return listing.find((model) => model.name === tag || model.name === full);
 }
 
 /** The generate answer's shape: `done` true, `response` text, `total_duration` a number. */
@@ -272,7 +275,7 @@ export function createOllamaClient(options: OllamaClientOptions = {}): OllamaCli
     if (!Number.isFinite(asked.timeoutMs) || asked.timeoutMs <= 0) {
       throw new RangeError('timeoutMs must be a positive number of milliseconds');
     }
-    if (asked.checkFirst === true && !listingHas(await models(), asked.model)) {
+    if (asked.checkFirst === true && findModel(await models(), asked.model) === undefined) {
       throw modelMissing(asked.model);
     }
     const body: Record<string, unknown> = {

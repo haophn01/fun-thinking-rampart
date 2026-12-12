@@ -1,6 +1,12 @@
 import { createServer as createNetServer, type AddressInfo } from 'node:net';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { createOllamaClient, DEFAULT_OLLAMA_URL, OllamaError, SHORT_TIMEOUT_MS } from './ollama';
+import {
+  createOllamaClient,
+  DEFAULT_OLLAMA_URL,
+  findModel,
+  OllamaError,
+  SHORT_TIMEOUT_MS,
+} from './ollama';
 import { startFakeOllama, type CannedAnswer, type FakeOllama } from './testing/fake-ollama';
 
 // The client against a fake Ollama on 127.0.0.1 (no real Ollama anywhere in these tests), with
@@ -427,6 +433,24 @@ describe('the Ollama client', () => {
 
     // Rampart asks only through the generate request: nothing else reaches Ollama.
     expect(fake.requests.map((seen) => seen.path)).toEqual(Array(4).fill('/api/generate'));
+  });
+
+  it('the model lookup reads a tag without a colon as :latest', () => {
+    const listing = [
+      { name: 'qwen3:4b-instruct', sizeBytes: 1, parameterSize: null, quantization: null },
+      { name: 'plain:latest', sizeBytes: 2, parameterSize: null, quantization: null },
+      { name: 'bare', sizeBytes: 3, parameterSize: null, quantization: null },
+    ];
+    expect(findModel(listing, 'qwen3:4b-instruct')?.sizeBytes).toBe(1);
+    expect(findModel(listing, 'plain')?.sizeBytes).toBe(2);
+    expect(findModel(listing, 'plain:latest')?.sizeBytes).toBe(2);
+    // A listing name written without its tag still matches the bare name.
+    expect(findModel(listing, 'bare')?.sizeBytes).toBe(3);
+    // Another tag of the same model, or a prefix, is not the model.
+    expect(findModel(listing, 'qwen3')).toBeUndefined();
+    expect(findModel(listing, 'qwen3:4b')).toBeUndefined();
+    expect(findModel(listing, 'plain:1b')).toBeUndefined();
+    expect(findModel([], 'plain')).toBeUndefined();
   });
 });
 
