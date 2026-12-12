@@ -1,11 +1,14 @@
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { expectNoSecrets } from '../../src/testing/redaction';
 import { parseArgs, USAGE } from './args';
 import { runCli } from './run';
+import { suiteTempDir } from '../../src/testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 const apiRoot = resolve(import.meta.dirname, '..', '..');
 const repoRoot = resolve(apiRoot, '..', '..');
@@ -16,7 +19,7 @@ afterEach(() => {
 });
 
 function scratch(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'rampart-cli-test-'));
+  const dir = tempDir('cli-test');
   dirs.push(dir);
   return dir;
 }

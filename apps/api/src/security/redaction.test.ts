@@ -1,5 +1,4 @@
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { LightMyRequestResponse } from 'fastify';
@@ -33,6 +32,9 @@ import { MIN_SECRET_LENGTH, expectNoSecrets } from '../testing/redaction';
 import { requireTestDatabaseUrl } from '../testing/pg/env';
 import { loadSecretKey, readSecretKey, resolveMasterKey } from './secret-key';
 import { REDACTED } from './secret-values';
+import { suiteTempDir } from '../testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 // A new Recovery Sheet's words are drawn for real, except where a test looks for them in the
 // logs: there they are the list's six longest, which no log line could hold by chance.
@@ -438,7 +440,7 @@ describe('log redaction', () => {
     const fileKey = 'B2C3'.repeat(16);
     const readKey = 'c4D5'.repeat(16);
     const buildKey = 'e6'.repeat(32);
-    const folder = mkdtempSync(join(tmpdir(), 'rampart-g1-keys-'));
+    const folder = tempDir('g1-keys');
     let createdKey: string;
     let randomKey: string;
     try {
@@ -539,7 +541,7 @@ describe('log redaction', () => {
   });
 
   it("no request's secret reaches a log, accepted or refused", async () => {
-    const root = mkdtempSync(join(tmpdir(), 'rampart-g1-flows-'));
+    const root = tempDir('g1-flows');
     try {
       await secretFlows(root);
     } finally {

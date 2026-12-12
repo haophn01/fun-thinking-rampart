@@ -32,7 +32,17 @@ function fakeApi(routes: Record<string, Handler>) {
             ? () => json(200, { required: false, steps: [], finishedAt: null })
             : call.path === '/api/ops/cui-files'
               ? () => json(200, { available: true, on: false, changedAt: null })
-              : () => json(404, { error: { code: 'not_found', message: 'nf', requestId: 'r' } }));
+              : call.path === '/api/ops/ai'
+                ? () =>
+                    json(200, {
+                      available: false,
+                      on: false,
+                      quietHours: { startHour: 19, endHour: 6 },
+                      model: 'qwen3:4b-instruct',
+                      changedAt: null,
+                      ollama: { state: 'not_checked' },
+                    })
+                : () => json(404, { error: { code: 'not_found', message: 'nf', requestId: 'r' } }));
       return Promise.resolve(handler(call));
     }),
   );
@@ -270,7 +280,7 @@ describe('AuditLog', () => {
       'auth.mfa_verified': 'Two-step sign-in verified',
       'user.mfa_reset': 'Two-step sign-in reset',
     };
-    // The installer's ops api appends three actions after those, and one entity last.
+    // The installer's ops api appends three actions after those, and one entity after settings.
     const installer = {
       'ops.helper_updated': 'Helper changed',
       'ops.wizard_step_done': 'Setup step done',
@@ -289,7 +299,7 @@ describe('AuditLog', () => {
     expect(AUDIT_ACTIONS.indexOf('settings.updated') + 1).toBe(
       AUDIT_ACTIONS.indexOf('auth.mfa_enrolled'),
     );
-    expect(AUDIT_ENTITY_TYPES.slice(-Object.keys(installerEntities).length)).toEqual(
+    expect(ordered(AUDIT_ENTITY_TYPES, Object.keys(installerEntities))).toEqual(
       Object.keys(installerEntities),
     );
     expect(AUDIT_ENTITY_TYPES.indexOf('settings') + 1).toBe(
@@ -390,23 +400,90 @@ describe('AuditLog', () => {
     expect(within(row as HTMLElement).getByText('CUI files setting changed')).toBeInTheDocument();
   });
 
+  it('every AI drafts action has a label', async () => {
+    const ai = {
+      'ops.ai_changed': 'AI drafts setting changed',
+      'ssp.ai_draft_accepted': 'AI draft accepted',
+      'ssp.ai_draft_discarded': 'AI draft discarded',
+      'ssp.ai_drafts_purged': 'Discarded AI drafts deleted after 30 days',
+    };
+    const actions: Record<string, string | undefined> = ACTION_LABELS;
+    const entities: Record<string, string | undefined> = ENTITY_LABELS;
+    expect(AUDIT_ACTIONS.slice(-Object.keys(ai).length)).toEqual(Object.keys(ai));
+    for (const [action, label] of Object.entries(ai)) expect(actions[action], action).toBe(label);
+    expect(AUDIT_ENTITY_TYPES).toContain('ssp_ai_draft');
+    expect(entities.ssp_ai_draft).toBe('AI draft');
+
+    // The log shows each one by its label, on what it changed.
+    const events = [
+      event(1, {
+        action: 'ops.ai_changed',
+        entityType: 'ops_settings',
+        entityId: 'ai',
+        before: null,
+        after: { on: true },
+      }),
+      event(2, {
+        action: 'ssp.ai_draft_accepted',
+        entityType: 'requirement_state',
+        entityId: '3.1.1',
+        before: { implementationStatement: null },
+        after: { implementationStatement: 'Access is limited.' },
+      }),
+      event(3, {
+        action: 'ssp.ai_draft_discarded',
+        entityType: 'ssp_ai_draft',
+        entityId: '7d2f1c3e-4b5a-4c6d-8e7f-9a0b1c2d3e4f',
+        before: null,
+        after: null,
+      }),
+      event(4, {
+        actor: null,
+        action: 'ssp.ai_drafts_purged',
+        entityType: 'ssp_ai_draft',
+        entityId: 'purge',
+        before: null,
+        after: { count: 2, cutoff: '2026-11-11T19:00:00.000Z' },
+      }),
+    ];
+    fakeApi({ ...BASE, 'GET /api/audit': () => json(200, { events, nextBefore: null }) });
+    await renderSettings();
+    const rows = await screen.findAllByRole('listitem', EVENT_ROW);
+    expect(rows).toHaveLength(events.length);
+    Object.values(ai).forEach((label, index) => {
+      expect(within(rows[index] as HTMLElement).getByText(label)).toBeInTheDocument();
+    });
+    // The purge is the system's: no person, and only how many went and the cutoff.
+    const purge = within(rows[3] as HTMLElement);
+    expect(purge.getByText(/System/)).toBeInTheDocument();
+    expect(purge.getByText('AI draft purge')).toBeInTheDocument();
+    expect(
+      purge.getByText('null → {"count":2,"cutoff":"2026-11-11T19:00:00.000Z"}'),
+    ).toBeInTheDocument();
+    // The entity filter offers the draft by its label.
+    const options = within(screen.getByLabelText('Entity type')).getAllByRole('option');
+    expect(options.map((option) => option.textContent)).toContain('AI draft');
+  });
+
   it('section order', async () => {
     fakeApi({ ...BASE, 'GET /api/audit': () => json(200, { events: [], nextBefore: null }) });
     await renderSettings();
     await screen.findByText('No audit events yet.');
     const headings = screen.getAllByRole('heading', { level: 2 });
-    expect(headings).toHaveLength(5);
+    expect(headings).toHaveLength(6);
     expect(headings[0]).toHaveTextContent(/Assessment/);
     expect(headings[1]).toHaveTextContent(/Users/);
     expect(headings[2]).toHaveTextContent(/Sign-in notice/);
     expect(headings[3]).toHaveTextContent(/CUI files/);
-    expect(headings[4]).toHaveTextContent(/Audit log/);
+    expect(headings[4]).toHaveTextContent(/AI drafts/);
+    expect(headings[5]).toHaveTextContent(/Audit log/);
     expect(headings.map((h) => h.querySelector('[data-balloon]')?.textContent)).toEqual([
       '1',
       '2',
       '3',
       '4',
       '5',
+      '6',
     ]);
   });
 

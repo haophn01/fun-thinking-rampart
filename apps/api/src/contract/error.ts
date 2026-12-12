@@ -47,6 +47,14 @@ export const ERROR_CODES = [
   'restore_unavailable',
   'restore_task_failed',
   'cui_files_unavailable',
+  'ai_unavailable',
+  'ai_ollama_not_running',
+  'ai_model_missing',
+  'ai_off',
+  'ai_nothing_to_say',
+  'ai_draft_waiting',
+  'ai_draft_not_waiting',
+  'ai_setting_changed',
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];
@@ -143,6 +151,22 @@ export const ERROR_STATUS = {
   restore_task_failed: 500,
   /** Changing the CUI files setting outside a Rampart installed by Setup. */
   cui_files_unavailable: 404,
+  /** Changing the AI setting outside a Rampart installed by Setup. */
+  ai_unavailable: 404,
+  /** Turning AI on, or changing its model while on, when Ollama doesn't answer on this PC. */
+  ai_ollama_not_running: 409,
+  /** Turning AI on, or changing its model while on, when Ollama doesn't have the model. */
+  ai_model_missing: 409,
+  /** Queueing or running drafts while AI is off (or this Rampart isn't installed). */
+  ai_off: 409,
+  /** Drafting a requirement with no Met objective and no statement: nothing to say yet. */
+  ai_nothing_to_say: 409,
+  /** Drafting a requirement whose draft is waiting for review. */
+  ai_draft_waiting: 409,
+  /** Accepting or discarding a draft that isn't waiting for that (already decided, or running). */
+  ai_draft_not_waiting: 409,
+  /** Saving the AI setting when another admin changed it while Rampart was checking Ollama. */
+  ai_setting_changed: 409,
 } as const satisfies Record<ErrorCode, number>;
 
 /** The fixed message the api sends, and the web may show as is, for these codes. */

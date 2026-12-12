@@ -1,8 +1,7 @@
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import { createServer as createNetServer, type AddressInfo, type Socket } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config';
@@ -14,6 +13,9 @@ import {
   sha256Hex,
   type FileStoreConfig,
 } from '.';
+import { suiteTempDir } from '../src/testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 // Which store the app gets: the bucket whenever the S3_ settings are set, in any mode, and
 // otherwise the folder at STORAGE_PATH. The bucket here is a stand-in on a local port that answers
@@ -40,8 +42,8 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-async function scratch(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), 'rampart-select-'));
+function scratch(): string {
+  const dir = tempDir('select');
   cleanups.push(() => rm(dir, { recursive: true, force: true }));
   return dir;
 }
@@ -179,7 +181,7 @@ const SHA = sha256Hex(BYTES);
 
 describe('choosing the file store', () => {
   it('uses the bucket whenever S3 is set', async () => {
-    const root = await scratch();
+    const root = scratch();
     const bucket = await startBucket(200);
 
     // No S3_ settings: the folder at STORAGE_PATH, made only by the first put.
@@ -212,7 +214,7 @@ describe('choosing the file store', () => {
   });
 
   it('openFileStore checks the bucket first', { timeout: 60_000 }, async () => {
-    const root = await scratch();
+    const root = scratch();
 
     // S3: one signed HEAD of the bucket, and the store only once it is answered.
     const held = await startBucket(200, { hold: true });
@@ -310,8 +312,8 @@ describe('describing the file store', () => {
     };
   }
 
-  it('describes the store without credentials', async () => {
-    const root = await scratch();
+  it('describes the store without credentials', () => {
+    const root = scratch();
 
     // The bucket: its name and the endpoint's origin. Nothing else from the S3_ settings, and
     // neither key, even with STORAGE_PATH set beside them.

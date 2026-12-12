@@ -1,6 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { connect, type AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -8,6 +7,9 @@ import { buildApp } from '../app';
 import { loadConfig } from '../config';
 import { createHarness, type Harness } from '../testing/harness';
 import { WebBuildMissingError } from './web-app';
+import { suiteTempDir } from '../testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 const INDEX = '<!doctype html><title>Rampart</title><div id="root"></div>';
 const IMMUTABLE = 'public, max-age=31536000, immutable';
@@ -24,7 +26,7 @@ afterEach(async () => {
 
 /** A temp folder holding `secret.txt` (the sentinel) and `dist/` with the given files. */
 function makeBuild(files: Record<string, string | Buffer>): { root: string; dist: string } {
-  const root = mkdtempSync(join(tmpdir(), 'rampart-web-'));
+  const root = tempDir('web');
   folders.push(root);
   writeFileSync(join(root, 'secret.txt'), SENTINEL);
   const dist = join(root, 'dist');

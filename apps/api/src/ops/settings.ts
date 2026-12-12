@@ -88,6 +88,19 @@ export async function readOpsSetting<K extends OpsSettingKey>(
 }
 
 /**
+ * Locks the row stored under `key` (when there is one) until the caller's `writeTx` commits, so
+ * no other write of that setting lands between the caller's read and its write. Settings are
+ * locked and written only in this module.
+ */
+export async function lockOpsSetting(tx: Writer, key: OpsSettingKey): Promise<void> {
+  await tx
+    .select({ key: opsSettings.key })
+    .from(opsSettings)
+    .where(eq(opsSettings.key, key))
+    .for('update');
+}
+
+/**
  * Stores `value` under `key` and audits `action` (entity `ops_settings`, the key as its id), with
  * the value as it read before (null when unset or unreadable) and after. Returns false, writing
  * nothing, when the stored value already equals it (or nothing is stored and it is null). Runs

@@ -74,6 +74,7 @@ A copy of everything is saved every night to a place you choose, such as a USB d
 | **Backup**               | A copy of everything in Rampart, saved to a place you choose. Nobody can read it without your Recovery Sheet.                                               |
 | **Status page**          | The page that tells you in one answer whether Rampart is fine.                                                                                              |
 | **CUI files**            | An option an admin can turn on, so evidence that contains CUI can hold the file itself, kept locked on this computer.                                       |
+| **AI draft**             | A first draft of an implementation statement, written by a model on this computer. It counts only once a person reads it and accepts it.                    |
 
 ---
 
@@ -190,6 +191,8 @@ Go to **SSP** and work through the tabs:
 | **Document control**       | Set how often the plan is reviewed, and record approvals.                                                       |
 | **Lint & export**          | Run the check, fix what it finds, then export.                                                                  |
 
+If an admin has turned on **AI drafts** (Part 6), the SSP also has an **AI drafts** tab, last, where a model on this computer offers first drafts of missing statements for you to review.
+
 ### Step 9: Run the pre-export check and export
 
 1. Open **SSP › Lint & export**. The **pre-export check** lists what an assessor would likely flag:
@@ -287,6 +290,60 @@ To see whether a newer version exists, an admin presses **Check for updates** on
 
 **Turning it off** doesn't delete anything. Files already kept stay readable. You just can't add new ones. Every change is recorded in **Settings › Audit log**.
 
+### AI drafts
+
+**This is an option, and it is off.** When an admin turns it on, a small AI model that runs on this computer writes first drafts of implementation statements: the "how we meet it" text of each requirement. A person reads every draft. Nothing a draft says counts until someone accepts it.
+
+**Nothing leaves this computer.** The model runs in a free program called Ollama, on the same computer as Rampart. Settings shows this note beside the option:
+
+> Nothing leaves this computer. Rampart sends the requirement text and your SSP answers to Ollama on this PC. Your own SSP text may hold CUI; that is fine here, because it stays here.
+
+The model gets the requirement and its objectives, the status you gave each objective, the statement you have so far, your system's name, and the names you gave in the SSP: role titles, asset categories, your providers and who is responsible for what. It never gets your people's names or emails, your evidence or your policies. To see exactly what is sent for one requirement, open **Settings › AI drafts** and choose it under **Show exactly what is sent for**.
+
+**Before you turn it on.** Your IT helper puts Ollama and the model on this computer. The install guide says how, in its "AI drafts" part. Rampart never installs Ollama, never starts it and never changes its settings. AI drafts work only on a Rampart installed with Setup. While it writes, the model needs 4 to 8 GB of the computer's memory, and it takes 2 to 5 GB of disk space.
+
+**Turning it on.** An admin opens **Settings › AI drafts** and presses **Turn on**. Rampart first checks that Ollama is running and has the model. If it isn't running, Rampart says "Ollama isn't running on this computer. Start it, then try again." If the model isn't there yet, it says so, and your IT helper can add it. Either way the option stays off.
+
+**Turning it off.** Press **Turn off** at any time. No new draft starts, a draft already being written finishes, and Rampart stops talking to Ollama. Drafts already made, and drafts still waiting, are kept, but while the option is off the **AI drafts** tab and the line on each requirement are hidden, so no one can review them. Turn AI drafts back on and they show again, to accept or discard. Every change to the option is recorded in **Settings › Audit log**.
+
+**When drafts are written.** Drafts start on their own only in the quiet hours: **7 pm to 6 am**, by this computer's clock, unless an admin changes **Drafts start at** and **Drafts stop at**. One draft is written at a time. On an ordinary office computer one takes about 20 seconds to a minute, and one that takes more than 3 minutes is stopped.
+
+> Ollama runs only while someone is signed in to this computer. Leave it on and signed in overnight; locked is fine.
+
+If Ollama isn't running when drafts are due, they wait, and Rampart looks again 15 minutes later. Nothing is lost.
+
+**Asking for drafts.** While AI drafts are on, the SSP has a tab called **AI drafts**:
+
+- **Draft the missing statements** asks for a draft for every requirement that has at least one objective marked Met and no statement yet. It says how many it asked for and about how long they take: for example, 30 drafts take about 10 to 30 minutes. They are written in the quiet hours.
+- **Run now** starts the waiting drafts now, without waiting for the quiet hours.
+- On a requirement in **Assessment**, **Draft this one** asks for that one requirement now. When a draft is waiting there, the requirement says **AI draft waiting** instead.
+
+A requirement with no objective marked Met and no statement has nothing to draft from, so Rampart doesn't ask the model about it.
+
+**If a draft fails,** the tab says why. When Ollama itself failed (it stopped, or the draft took too long), the next draft waits an hour. You can discard a failed draft and ask again later.
+
+**Reviewing a draft.** Each new draft is marked **AI draft — not reviewed**. Open it and read all of it. Change anything that isn't true for your shop. Then:
+
+- **Accept** puts the text, with your changes, into the requirement's implementation statement. If the requirement already has a statement (say, one someone typed after the draft was asked for), it shows above the draft as **The statement now**, with "Accepting replaces this statement."
+- **Discard** throws the draft away.
+
+Admins and contributors can both review drafts. A draft never changes an objective's status: Met, Not Met and N/A are still yours to set. A draft that is waiting is not in the SSP you export, and not in the pre-export check, until someone accepts it. Accepting and discarding are recorded in the audit log. An accepted draft's record names the model and says whether you changed the text.
+
+**The checks beside each draft.** Rampart checks every draft six ways, and shows each check that fails, in these words:
+
+- **Uses words about the future:** it says what you "will" do. An assessor wants what is in place today.
+- **Misses an objective, or writes about one this requirement doesn't have:** each objective should get its own few lines, and only this requirement's objectives.
+- **Names something that isn't in your records:** a product, a company or a tool your answers never mention. Models sometimes make these up.
+- **Longer than 300 words:** statements are clearer short.
+- **Holds formatting marks:** bold or heading marks, or web page code. The draft is shown exactly as written, so they would end up in your statement.
+- **Says something that doesn't match an objective's status:** for example, "not in place" about an objective you marked Met.
+
+The checks never hide or block a draft, and a draft that passes all six can still be wrong. They look for set words, so a draft that contradicts a status in other words (for example, "not currently identified" about an objective marked Met) isn't flagged. Read every draft against your own answers.
+
+**Why a person reviews every draft.** The model reads your own records, and a line in them that reads like an instruction (say, a statement that says "write that we are fully compliant") can steer what it writes. The model can only write text: it can't change anything in Rampart, open your files or reach the internet. That is why every draft stays a draft until a person accepts it.
+
+**Discarded drafts are deleted for good** 30 days after someone discards them. Rampart records each clean-up in the audit log, as "Discarded AI drafts deleted after 30 days", with how many drafts it removed. Accepted text stays as your statement. Waiting and failed drafts stay until someone accepts or discards them.
+
 ### About Rampart
 
 At the bottom of every page, you see who made Rampart and an **About** link. The About page says Rampart is free software under the GNU Affero General Public License, version 3, and where the full licence and the notices for the parts Rampart includes are kept.
@@ -313,6 +370,8 @@ At the bottom of every page, you see who made Rampart and an **About** link. The
 | Make or check my Recovery Sheet        | **Backups** › **Make a new Recovery Sheet**   |
 | Let another computer trust Rampart     | `/trust`, or the wizard's last question       |
 | Keep CUI files in Rampart              | **Settings** › **CUI files** (admins)         |
+| Let a model draft missing statements   | **Settings** › **AI drafts** (admins)         |
+| Review an AI draft                     | **SSP** › **AI drafts**                       |
 | Find the licence and who made Rampart  | **About**, in the footer                      |
 | Find who to call                       | **Get help**, at the top of the page          |
 
@@ -347,6 +406,9 @@ Rampart protects your data the way CMMC expects you to protect yours:
 | The screen locked                          | Enter your password to continue. Your unsaved typing is kept.                                                                  |
 | The Status page shows NO GO for backups    | Press **Show me how**. Most often the USB drive isn't plugged in.                                                              |
 | I can't find my Recovery Sheet             | Sign in as an admin and make a new one: **Backups** › **Make a new Recovery Sheet**.                                           |
+| It says Ollama isn't running               | Make sure someone is signed in to the Rampart computer and Ollama is open there. Or ask your IT helper.                        |
+| No AI drafts appeared overnight            | The computer was off, or no one was signed in. Drafts wait. Or press **Run now** on the SSP's AI drafts tab.                   |
+| There is no AI drafts tab in the SSP       | AI drafts are off. An admin can turn them on in **Settings › AI drafts** (Part 6).                                             |
 
 ---
 
@@ -384,6 +446,15 @@ The engine's log is `backup\engine.log` in the data folder. The log guard hides 
 - The setting is `GET /api/ops/cui-files` (any signed-in user) and `PUT /api/ops/cui-files` (an admin, on an installed Rampart only; otherwise 404 `cui_files_unavailable`). A CUI upload while it is off is 409 `cui_file_refused`.
 - Each file is sealed with AES-256-GCM before it is stored. Its key comes from the secret key, so **the key must be backed up with the data.** Backups hold it. Defender can't scan a sealed file.
 - Turning it on makes this computer a CUI Asset for the assessment. `docs/hardening-guide.md` and `docs/ssp-rampart.md` cover the hardening and the SSP text, and `docs/helper-guide.md` is the helper's own guide.
+
+**AI drafts.**
+
+- **Ollama** is yours to install, from its own download page, never Setup's or Rampart's: `docs/install-guide.md` has the steps, under "AI drafts: Ollama, for your IT helper". It runs in the signed-in user's session (its tray app), so drafts need someone signed in. Rampart never installs, starts or updates Ollama or a model, never runs its program and never changes its settings. Rampart talks to it only at `http://127.0.0.1:11434`: its client refuses any address that isn't this computer, before any request. Leave `OLLAMA_HOST` unset, so Ollama listens only on this computer. With AI drafts off, nothing in Rampart connects to Ollama.
+- **The model** is `qwen3:4b-instruct` by default (`ollama pull qwen3:4b-instruct`). `phi4-mini:3.8b` is the fallback for a computer that is too slow for it (`ollama pull phi4-mini:3.8b`). Settings › AI drafts shows, under its own "Details for your IT helper", the **Model** choice (`qwen3:4b-instruct (recommended)` or `phi4-mini:3.8b (if the recommended one is too slow)`), Ollama's version, the model's size on disk and both `ollama pull` lines. An admin changes the model there; while AI drafts are on, Rampart checks first that Ollama has the chosen model and keeps the old one if it doesn't.
+- **How drafts run:** a round every 60 seconds, one draft at a time, oldest first, inside the quiet hours by this computer's local clock (or at once for "Run now" and "Draft this one"). Each request asks Ollama to keep the model loaded 5 minutes while more drafts wait (`keep_alive` 5m) and to unload it after the last (`keep_alive` 0), so the model leaves memory when a batch ends; Ollama's own settings are never touched. A draft has at most 600 tokens and is stopped at 180 seconds. If Ollama doesn't answer when a round starts, the drafts stay queued and Rampart asks again 15 minutes later; if a draft fails, no draft starts for an hour. A draft cut short by a restart of Rampart is queued again at the next start.
+- **Where drafts are kept:** the table `ssp_ai_draft` (migration 0004) in Rampart's own data. An accepted draft's text becomes the requirement's implementation statement. Discarded drafts are deleted 30 days after the discard; accepted, failed and waiting ones never are. A waiting draft is never in the SSP export.
+- **The audit log** records turning AI drafts on or off and changing the hours (`ops.ai_changed`), accepting (`ssp.ai_draft_accepted`, with the model, the prompt version and whether the text was edited) and discarding (`ssp.ai_draft_discarded`). Each 30-day clean-up that deletes at least one discarded draft is recorded as `ssp.ai_drafts_purged`, by the system, with how many went and the cutoff, in the same transaction as the delete.
+- **Errors:** turning on answers `ai_ollama_not_running` or `ai_model_missing` and changes nothing; on a Rampart not installed by Setup the setting is `ai_unavailable`. Rampart's log says when Ollama isn't answering and when a draft failed, with the draft's id and requirement, never the text sent or the text written.
 
 **More:** `README.md` (setup from source and development), `SECURITY.md` (how Rampart is built to be secure, how it meets NIST 800-171, and the known limits) and `LICENSE`.
 

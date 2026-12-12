@@ -1,17 +1,8 @@
 // Setup's machine steps (installer/setup/, sprint installer M1), each run through its command
 // line as Setup runs it, with every Windows tool replaced by a recording fake. Nothing here
 // changes this machine: no runtime is installed, no root trusted and no firewall rule added.
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import type { NetworkInterfaceInfo } from 'node:os';
-import { tmpdir } from 'node:os';
 import { createHash, X509Certificate } from 'node:crypto';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
@@ -37,6 +28,9 @@ import {
 } from '../../installer/setup/https.ts';
 import { canBind, runPorts } from '../../installer/setup/ports.ts';
 import { runVcredist, VCREDIST_PIN } from '../../installer/setup/vcredist.ts';
+import { suiteTempDir } from './helpers/temp-dir.ts';
+
+const tempDir = suiteTempDir();
 
 const root = join(import.meta.dirname, '..', '..');
 const WINDOWS_ENV = { SystemRoot: 'C:\\Windows' };
@@ -46,7 +40,7 @@ let work: string;
 let dataDir: string;
 
 beforeEach(() => {
-  work = mkdtempSync(join(tmpdir(), 'rampart-setup-'));
+  work = tempDir('setup');
   dataDir = join(work, 'Rampart');
 });
 

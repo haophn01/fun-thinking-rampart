@@ -1,9 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { crc32 } from 'node:zlib';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
@@ -30,6 +29,9 @@ import {
 } from './testing/harness';
 import { createHarnessDb, type HarnessDb } from './testing/pg/harness-db';
 import { samplePdf, samplePng } from './uploads/testing/samples';
+import { suiteTempDir } from './testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 // The app on its bucket. Each app is built as server.ts builds it, with no store passed, so it
 // keeps its files where its config says: the bucket whenever the S3_ settings are set. On RustFS
@@ -113,7 +115,7 @@ interface Install {
 async function install(): Promise<Install> {
   const base = await createHarnessDb();
   cleanups.push(() => base.close());
-  const dir = await mkdtemp(join(tmpdir(), 'rampart-bucket-'));
+  const dir = tempDir('bucket');
   cleanups.push(() => rm(dir, { recursive: true, force: true }));
   return { base, storagePath: join(dir, 'files') };
 }

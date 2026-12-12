@@ -1,6 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { asc, eq } from 'drizzle-orm';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -24,6 +22,9 @@ import {
   type Harness,
   type HarnessOptions,
 } from '../testing/harness';
+import { suiteTempDir } from '../testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 const HELP = '/api/ops/help';
 const HELPER_URL = '/api/ops/helper';
@@ -43,7 +44,7 @@ const harnesses: Harness[] = [];
 let dataDir = '';
 
 beforeAll(() => {
-  dataDir = mkdtempSync(join(tmpdir(), 'rampart-ops-'));
+  dataDir = tempDir('ops');
 });
 
 afterAll(() => {

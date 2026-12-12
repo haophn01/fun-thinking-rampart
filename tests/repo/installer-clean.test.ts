@@ -9,11 +9,13 @@
 // machine: with RAMPART_CLEAN_IMAGE set anywhere else the file fails before anything runs.
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { join, win32 } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { RUNTIME_KEY, VCREDIST_PIN } from '../../installer/setup/vcredist.ts';
+import { suiteTempDir } from './helpers/temp-dir.ts';
+
+const tempDir = suiteTempDir();
 
 const root = join(import.meta.dirname, '..', '..');
 const REFUSAL = 'refusing to run the clean-Windows checks outside CI';
@@ -82,7 +84,7 @@ describe('the clean-Windows guard', () => {
 
     // And as vitest runs this file: with RAMPART_CLEAN_IMAGE set and no CI, the file fails before
     // any check runs, so no container starts.
-    const marker = mkdtempSync(join(tmpdir(), 'rampart-clean-guard-'));
+    const marker = tempDir('clean-guard');
     try {
       const env = Object.fromEntries(
         Object.entries(process.env).filter(

@@ -1,9 +1,11 @@
+import { AI_SETTING_URL, aiSettingResponseSchema } from '@rampart/api/contract';
 import { useEffect, useId, useState, type ComponentType, type KeyboardEvent } from 'react';
 import { useSearchParams } from 'react-router';
 import { usePageTitle } from '../usePageTitle';
-import { PanelVisit } from './kit';
+import { PanelVisit, useLoad } from './kit';
 import styles from './ssp.module.css';
-import { SSP_TABS, stepTab, tabFromParam, type SspTabId } from './tabs';
+import { shownTabs, stepTab, tabFromParam, type SspTab, type SspTabId } from './tabs';
+import { AiDraftsTab } from './tabs/AiDraftsTab';
 import { AssetsTab } from './tabs/AssetsTab';
 import { DocumentControlTab } from './tabs/DocumentControlTab';
 import { EnvironmentTab } from './tabs/EnvironmentTab';
@@ -18,19 +20,20 @@ const PANELS: Record<SspTabId, ComponentType> = {
   providers: ProvidersTab,
   'document-control': DocumentControlTab,
   export: ExportTab,
+  'ai-drafts': AiDraftsTab,
 };
 
 /** The keys that move between tabs, and where each goes from `from`. */
-function keyTarget(key: string, from: SspTabId): SspTabId | null {
+function keyTarget(key: string, from: SspTabId, tabs: readonly SspTab[]): SspTabId | null {
   switch (key) {
     case 'ArrowRight':
-      return stepTab(from, 1);
+      return stepTab(from, 1, tabs);
     case 'ArrowLeft':
-      return stepTab(from, -1);
+      return stepTab(from, -1, tabs);
     case 'Home':
-      return SSP_TABS[0].id;
+      return tabs[0]?.id ?? from;
     case 'End':
-      return SSP_TABS[SSP_TABS.length - 1]?.id ?? from;
+      return tabs[tabs.length - 1]?.id ?? from;
     default:
       return null;
   }
@@ -45,7 +48,10 @@ export function SspPage() {
   usePageTitle('SSP');
   const baseId = useId();
   const [params, setParams] = useSearchParams();
-  const selected = tabFromParam(params.get('tab'));
+  // The AI drafts tab shows only while the setting says on; no answer, or a failed one, is off.
+  const aiSetting = useLoad(AI_SETTING_URL, aiSettingResponseSchema);
+  const tabs = shownTabs(aiSetting.data?.on === true);
+  const selected = tabFromParam(params.get('tab'), tabs);
   const [visited, setVisited] = useState<ReadonlySet<SspTabId>>(() => new Set([selected]));
   // Adjusting state while rendering: the newly selected panel joins the mounted ones.
   if (!visited.has(selected)) setVisited(new Set([...visited, selected]));
@@ -76,7 +82,7 @@ export function SspPage() {
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
-    const target = keyTarget(event.key, selected);
+    const target = keyTarget(event.key, selected, tabs);
     if (target === null) return;
     event.preventDefault();
     // Arrow keys replace the entry, so Back doesn't step through every tab the keys passed.
@@ -88,7 +94,7 @@ export function SspPage() {
     <section className={styles.page}>
       <h1>SSP</h1>
       <div className={styles.tabs} role="tablist" aria-label="SSP sections">
-        {SSP_TABS.map((tab) => {
+        {tabs.map((tab) => {
           const isSelected = tab.id === selected;
           return (
             <button
@@ -110,23 +116,25 @@ export function SspPage() {
           );
         })}
       </div>
-      {SSP_TABS.filter((tab) => visited.has(tab.id)).map((tab) => {
-        const Panel = PANELS[tab.id];
-        return (
-          <div
-            key={tab.id}
-            id={panelId(tab.id)}
-            role="tabpanel"
-            aria-labelledby={tabId(tab.id)}
-            className={styles.panel}
-            hidden={tab.id !== selected}
-          >
-            <PanelVisit value={visits[tab.id] ?? 0}>
-              <Panel />
-            </PanelVisit>
-          </div>
-        );
-      })}
+      {tabs
+        .filter((tab) => visited.has(tab.id))
+        .map((tab) => {
+          const Panel = PANELS[tab.id];
+          return (
+            <div
+              key={tab.id}
+              id={panelId(tab.id)}
+              role="tabpanel"
+              aria-labelledby={tabId(tab.id)}
+              className={styles.panel}
+              hidden={tab.id !== selected}
+            >
+              <PanelVisit value={visits[tab.id] ?? 0}>
+                <Panel />
+              </PanelVisit>
+            </div>
+          );
+        })}
     </section>
   );
 }

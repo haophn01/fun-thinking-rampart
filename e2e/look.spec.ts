@@ -62,7 +62,7 @@ import {
 } from '../apps/api/src/contract/index.ts';
 import { BODY_TEXT_MIN, LARGE_TEXT_MIN, contrastRatio } from '../apps/web/src/look/contrast.ts';
 import { COLORS, TEXT_SIZES_PX } from '../apps/web/src/look/tokens.ts';
-import { SSP_TABS } from '../apps/web/src/pages/ssp/tabs.ts';
+import { shownTabs } from '../apps/web/src/pages/ssp/tabs.ts';
 import { api, ensureOk, manualKey, nextTotpCode, setUp, signIn, type Api } from './helpers/api';
 import { e2eDatabaseUrl } from './helpers/databases';
 import { e2eBucket, serverS3Env } from './helpers/object-store';
@@ -874,8 +874,11 @@ async function lookContext(
   return context;
 }
 
-/** `/ssp?tab=<id>` for each SSP tab, in tab order. */
-const SSP_TAB_VIEWS = SSP_TABS.map((tab) => ({
+/**
+ * `/ssp?tab=<id>` for each SSP tab shown, in tab order. AI drafts are off here (no Ollama), so the
+ * AI drafts tab isn't one of them: `?tab=ai-drafts` falls back to the first tab, as it should.
+ */
+const SSP_TAB_VIEWS = shownTabs(false).map((tab) => ({
   name: `/ssp?tab=${tab.id}`,
   path: `/ssp?tab=${tab.id}`,
   label: tab.label,

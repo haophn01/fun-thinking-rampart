@@ -2,14 +2,12 @@ import { createHash, randomBytes } from 'node:crypto';
 import {
   chmodSync,
   existsSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, expect, it } from 'vitest';
@@ -32,6 +30,9 @@ import {
   type FixtureOptions,
   type SqliteFixture,
 } from './testing/fixture';
+import { suiteTempDir } from '../../src/testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 const dirs: string[] = [];
 const readOnly: string[] = [];
@@ -41,7 +42,7 @@ afterEach(() => {
 });
 
 function scratch(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'rampart-source-test-'));
+  const dir = tempDir('source-test');
   dirs.push(dir);
   return dir;
 }

@@ -17,6 +17,7 @@ import { AppError } from '../errors';
 import { respond } from '../respond';
 import type { ApiDeps } from '../routes';
 import { attachmentDisposition } from '../uploads/upload';
+import { registerAiRoutes } from './ai-routes';
 import { registerBackupRoutes } from './backup-routes';
 import { registerCuiRoutes } from './cui-routes';
 import { listDrives } from './places-probe';
@@ -76,8 +77,8 @@ function sendDownload(reply: FastifyReply, text: string, fileName: string, conte
 /**
  * The ops api (`/api/ops/*`), registered inside the session guard: Get help for anyone, signed
  * out too; the helper and the first-run wizard for admins; the status page and the trust files
- * for any signed-in user; then the backup routes, the restore and update routes, and the CUI files
- * setting.
+ * for any signed-in user; then the backup routes, the restore and update routes, the CUI files
+ * setting, and the AI drafts setting with its preview.
  */
 export function registerOpsRoutes(app: FastifyInstance, deps: ApiDeps): void {
   const status = createStatusChecks({
@@ -151,4 +152,5 @@ export function registerOpsRoutes(app: FastifyInstance, deps: ApiDeps): void {
     listDrives({ platform: deps.machine.platform, log: app.log }),
   );
   registerCuiRoutes(app, deps);
+  registerAiRoutes(app, deps);
 }

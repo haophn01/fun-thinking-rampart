@@ -1,6 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { S3Config } from '../../src/config';
@@ -15,6 +14,9 @@ import { s3TestGate } from '../../storage/testing/s3-env';
 import { putRawObject } from '../../storage/testing/s3-objects';
 import { EngineError } from './engine';
 import { storedFileReader } from './export';
+import { suiteTempDir } from '../../src/testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 // `export`'s file reader: it takes the app's own file store (the folder or the bucket, as the
 // install's settings choose it) and reads each file a row names by its storage key, checked
@@ -106,7 +108,7 @@ describe("export's file reader", () => {
       return Promise.resolve();
     });
 
-    const root = await mkdtemp(join(tmpdir(), 'rampart-m1-reader-'));
+    const root = tempDir('m1-reader');
     temps.push(root);
     await readsHashChecked(createLocalStore(root), async (key) => {
       await writeFile(join(root, key.slice(0, 2), key), fresh('tampered'));

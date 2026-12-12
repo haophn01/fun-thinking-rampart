@@ -1,5 +1,4 @@
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { inspect } from 'node:util';
 import { getTableName, is } from 'drizzle-orm';
@@ -10,6 +9,9 @@ import { pgTestUrl, describePg } from '../../src/testing/pg/env';
 import { createScratchDatabase, type ScratchDatabase } from '../../src/testing/pg/scratch';
 import * as sqliteSchema from '../schema';
 import { MIGRATION_LOCK_KEY, runPgMigrations } from './migrate';
+import { suiteTempDir } from '../../src/testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 const MIGRATIONS = resolve(import.meta.dirname, 'migrations');
 
@@ -18,14 +20,14 @@ const SQLITE_TABLES = (Object.values(sqliteSchema) as unknown[])
   .map((table) => getTableName(table))
   .sort();
 
-/** What the migrations make: every SQLite table, plus the one only Postgres has. */
-const MIGRATED_TABLES = [...SQLITE_TABLES, 'ops_settings'].sort();
+/** What the migrations make: every SQLite table, plus the ones only Postgres has. */
+const MIGRATED_TABLES = [...SQLITE_TABLES, 'ops_settings', 'ssp_ai_draft'].sort();
 
 /**
- * The migrations the journal holds: 0000_baseline, 0001_audit_triggers, 0002_ops_settings and
- * 0003_cui_files.
+ * The migrations the journal holds: 0000_baseline, 0001_audit_triggers, 0002_ops_settings,
+ * 0003_cui_files and 0004_ssp_ai_draft.
  */
-const MIGRATION_COUNT = 4;
+const MIGRATION_COUNT = 5;
 
 const scratches: ScratchDatabase[] = [];
 const dirs: string[] = [];
@@ -72,7 +74,7 @@ interface Journal {
 
 /** A migrations folder: the real baseline, then a second migration that fails part way. */
 function folderWithFailingSecond(): string {
-  const folder = join(mkdtempSync(join(tmpdir(), 'rampart-pg-migrate-')), 'migrations');
+  const folder = join(tempDir('pg-migrate'), 'migrations');
   dirs.push(resolve(folder, '..'));
   mkdirSync(join(folder, 'meta'), { recursive: true });
   const journal = JSON.parse(
@@ -94,7 +96,7 @@ function folderWithFailingSecond(): string {
 
 /** A migrations folder holding the real migrations up to and including `lastTag`. */
 function folderUpTo(lastTag: string): string {
-  const folder = join(mkdtempSync(join(tmpdir(), 'rampart-pg-migrate-')), 'migrations');
+  const folder = join(tempDir('pg-migrate'), 'migrations');
   dirs.push(resolve(folder, '..'));
   mkdirSync(join(folder, 'meta'), { recursive: true });
   const journal = JSON.parse(
@@ -138,7 +140,8 @@ interface VersionRow {
   note?: string;
 }
 
-const lit = (text: string) => `'${text}'`;
+/** A SQL string literal: quotes doubled, so `isn't` stays one string. */
+const lit = (text: string) => `'${text.replaceAll("'", "''")}'`;
 /** A plain file, as every version of an item not flagged CUI has always been. */
 const PLAIN_FILE: VersionRow = {
   evidence: 'e-plain',
@@ -181,7 +184,10 @@ function insertVersion(row: VersionRow): string {
       'u1', '${AT}')`;
 }
 
-/** `ok`, or `check:<constraint>` for a CHECK refusal; anything else is thrown. */
+/**
+ * `ok`, or the refusal: `check:<constraint>`, `unique:<constraint>`, `fk:<constraint>` or
+ * `not-null:<column>`; anything else is thrown.
+ */
 async function outcome(url: string, text: string): Promise<string> {
   const sql = postgres(url, { max: 1, onnotice: () => undefined });
   try {
@@ -195,6 +201,9 @@ async function outcome(url: string, text: string): Promise<string> {
     if (error instanceof Error && error.message === 'rollback') return 'ok';
     const pgError = error as postgres.PostgresError;
     if (pgError.code === '23514') return `check:${pgError.constraint_name ?? ''}`;
+    if (pgError.code === '23505') return `unique:${pgError.constraint_name ?? ''}`;
+    if (pgError.code === '23503') return `fk:${pgError.constraint_name ?? ''}`;
+    if (pgError.code === '23502') return `not-null:${pgError.column_name ?? ''}`;
     throw error;
   } finally {
     await sql.end();
@@ -215,6 +224,89 @@ function baselineKindCheck(): string {
   }
   throw new Error('the kind check never closes');
 }
+
+/** One ssp_ai_draft row; each column a SQL literal, `null` included. */
+interface DraftRow {
+  id: string;
+  assessment: string;
+  requirement: string;
+  state: string;
+  runNow?: string;
+  text: string;
+  model: string;
+  promptVersion: string;
+  rubric: string;
+  failure: string;
+  queuedBy: string;
+  startedAt: string;
+  finishedAt: string;
+  decidedAt: string;
+  decidedBy: string;
+}
+
+/** A queued draft for 3.1.1 of `a1`, as `queueDrafts` stores one. */
+const QUEUED: DraftRow = {
+  id: lit('00000000-0000-4000-8000-000000000001'),
+  assessment: lit('a1'),
+  requirement: lit('3.1.1'),
+  state: lit('queued'),
+  text: 'null',
+  model: 'null',
+  promptVersion: 'null',
+  rubric: 'null',
+  failure: 'null',
+  queuedBy: lit('u1'),
+  startedAt: 'null',
+  finishedAt: 'null',
+  decidedAt: 'null',
+  decidedBy: 'null',
+};
+const RUBRIC = lit('{"score":6,"pass":true}');
+/** The same draft, drafted: text, model, prompt version and rubric. */
+const DRAFTED: DraftRow = {
+  ...QUEUED,
+  state: lit('drafted'),
+  text: lit('[a] Access is limited to authorized users.'),
+  model: lit('qwen3:4b-instruct'),
+  promptVersion: lit('ssp-draft-2'),
+  rubric: RUBRIC,
+  startedAt: lit(AT),
+  finishedAt: lit(AT),
+};
+const ACCEPTED: DraftRow = {
+  ...DRAFTED,
+  state: lit('accepted'),
+  decidedAt: lit(AT),
+  decidedBy: lit('u1'),
+};
+const DISCARDED: DraftRow = { ...QUEUED, state: lit('discarded'), decidedAt: lit(AT) };
+const FAILED: DraftRow = {
+  ...QUEUED,
+  state: lit('failed'),
+  failure: lit("Ollama isn't running on this computer"),
+  startedAt: lit(AT),
+  finishedAt: lit(AT),
+};
+const RUNNING: DraftRow = { ...QUEUED, state: lit('running'), startedAt: lit(AT) };
+
+function insertDraft(row: DraftRow): string {
+  const runNow = row.runNow === undefined ? '' : ', run_now';
+  const runNowValue = row.runNow === undefined ? '' : `, ${row.runNow}`;
+  return `insert into ssp_ai_draft (id, assessment_id, requirement_id, state, draft_text, model,
+    prompt_version, rubric, failure, queued_by, queued_at, started_at, finished_at, decided_at,
+    decided_by${runNow})
+    values (${row.id}, ${row.assessment}, ${row.requirement}, ${row.state}, ${row.text},
+      ${row.model}, ${row.promptVersion}, ${row.rubric}, ${row.failure}, ${row.queuedBy}, '${AT}',
+      ${row.startedAt}, ${row.finishedAt}, ${row.decidedAt}, ${row.decidedBy}${runNowValue})`;
+}
+
+/** A second row's id, so two rows can stand side by side. */
+const SECOND = lit('00000000-0000-4000-8000-000000000002');
+
+/** The D1 undo commands, as the sprint's "Undo commands" give them. */
+const D1_UNDO = `DROP TABLE ssp_ai_draft;
+DELETE FROM drizzle.__drizzle_migrations WHERE id = (SELECT max(id) FROM drizzle.__drizzle_migrations);
+DELETE FROM ops_settings WHERE key = 'ai';`;
 
 describePg('runPgMigrations', () => {
   it('applies the baseline once', { timeout: 60_000 }, async () => {
@@ -398,7 +490,10 @@ describePg('runPgMigrations', () => {
 
   it("the undo commands put 0002's check back", { timeout: 60_000 }, async () => {
     const { url } = await scratchDb('cuiundo');
-    await runPgMigrations(url);
+    // The commands undo the newest migration, so they run on a database 0003 was the last to
+    // reach (a later one, 0004, is undone first by its own commands).
+    await runPgMigrations(url, { migrationsFolder: folderUpTo('0003_cui_files') });
+    expect(await recorded(url)).toHaveLength(MIGRATION_COUNT - 1);
     await query(url, SEED_ROWS);
     await query(url, `${insertVersion(PLAIN_FILE)}; ${insertVersion(CUI_REFERENCE)}`);
     // The undo runs only while no CUI file is stored.
@@ -414,14 +509,227 @@ describePg('runPgMigrations', () => {
       ALTER TABLE evidence_version ADD CONSTRAINT evidence_version_kind_check CHECK (${baselineKindCheck()});
       DELETE FROM drizzle.__drizzle_migrations WHERE id = (SELECT max(id) FROM drizzle.__drizzle_migrations);`,
     );
-    expect(await recorded(url)).toHaveLength(MIGRATION_COUNT - 1);
+    expect(await recorded(url)).toHaveLength(MIGRATION_COUNT - 2);
     expect(await outcome(url, insertVersion(CUI_FILE))).toBe(`check:${KIND_CHECK}`);
     expect(await outcome(url, insertVersion({ ...PLAIN_FILE, version: 2 }))).toBe('ok');
 
-    // A later start migrates again, and CUI files are allowed once more.
+    // A later start migrates again (0003, then 0004), and CUI files are allowed once more.
     await runPgMigrations(url);
     expect(await recorded(url)).toHaveLength(MIGRATION_COUNT);
+    expect(await publicTables(url)).toEqual(MIGRATED_TABLES);
     expect(await outcome(url, insertVersion(CUI_FILE))).toBe('ok');
+  });
+});
+
+describePg('0004', () => {
+  it('0004 adds the AI draft store', { timeout: 60_000 }, async () => {
+    const { url } = await scratchDb('aidrafts');
+    // A database as 0003 left it, with a user and an assessment: no draft table yet.
+    await runPgMigrations(url, { migrationsFolder: folderUpTo('0003_cui_files') });
+    await query(url, SEED_ROWS);
+    expect(await publicTables(url)).not.toContain('ssp_ai_draft');
+
+    await runPgMigrations(url);
+    expect(await recorded(url)).toHaveLength(MIGRATION_COUNT);
+    expect(await publicTables(url)).toContain('ssp_ai_draft');
+    // A second user and assessment, for decisions and a second assessment's drafts.
+    await query(
+      url,
+      `insert into "user" (id, email, display_name, role, password_hash)
+        values ('u2', 'b@example.com', 'B', 'contributor', 'x');
+      insert into assessment (id, catalog_version) values ('a2', 'cat@1');`,
+    );
+
+    // Every state stores, with what it needs; run_now is false unless set.
+    for (const row of [QUEUED, RUNNING, DRAFTED, ACCEPTED, DISCARDED, FAILED]) {
+      expect(await outcome(url, insertDraft(row)), row.state).toBe('ok');
+    }
+    expect(await outcome(url, insertDraft({ ...QUEUED, runNow: 'true' }))).toBe('ok');
+    expect(await outcome(url, insertDraft({ ...ACCEPTED, decidedBy: lit('u2') }))).toBe('ok');
+    // A failed job may have started and finished, or not; an empty draft is still a draft.
+    expect(await outcome(url, insertDraft({ ...FAILED, startedAt: 'null' }))).toBe('ok');
+    expect(await outcome(url, insertDraft({ ...DRAFTED, text: lit('') }))).toBe('ok');
+    // A discarded queued row, and a discarded draft that keeps its text.
+    expect(
+      await outcome(url, insertDraft({ ...DRAFTED, state: lit('discarded'), decidedAt: lit(AT) })),
+    ).toBe('ok');
+    await query(url, insertDraft(QUEUED));
+    expect(await query(url, 'select run_now, state from ssp_ai_draft')).toEqual([
+      { run_now: false, state: 'queued' },
+    ]);
+    await query(url, 'delete from ssp_ai_draft');
+
+    const drafted = 'check:ssp_ai_draft_drafted_check';
+    const decided = 'check:ssp_ai_draft_decided_check';
+    const failed = 'check:ssp_ai_draft_failed_check';
+    const nonEmpty = 'check:ssp_ai_draft_nonempty_check';
+    const refused: [string, DraftRow, string][] = [
+      [
+        'a state outside the list',
+        { ...QUEUED, state: lit('done') },
+        'check:ssp_ai_draft_state_check',
+      ],
+      [
+        'a state in another case',
+        { ...QUEUED, state: lit('Queued') },
+        'check:ssp_ai_draft_state_check',
+      ],
+      ['a drafted row without text', { ...DRAFTED, text: 'null' }, drafted],
+      ['a drafted row without a model', { ...DRAFTED, model: 'null' }, drafted],
+      ['a drafted row without a prompt version', { ...DRAFTED, promptVersion: 'null' }, drafted],
+      ['a drafted row without its checks', { ...DRAFTED, rubric: 'null' }, drafted],
+      ['an accepted row without text', { ...ACCEPTED, text: 'null' }, drafted],
+      ['an accepted row without its checks', { ...ACCEPTED, rubric: 'null' }, drafted],
+      ['an accepted row without decided_by', { ...ACCEPTED, decidedBy: 'null' }, decided],
+      ['an accepted row without decided_at', { ...ACCEPTED, decidedAt: 'null' }, decided],
+      ['a discarded row without decided_at', { ...DISCARDED, decidedAt: 'null' }, decided],
+      ['a failed row without failure', { ...FAILED, failure: 'null' }, failed],
+      ['a failed row with an empty failure', { ...FAILED, failure: lit('') }, nonEmpty],
+      ['an empty model', { ...DRAFTED, model: lit('') }, nonEmpty],
+      ['an empty prompt version', { ...DRAFTED, promptVersion: lit('') }, nonEmpty],
+      ['no run_now', { ...QUEUED, runNow: 'null' }, 'not-null:run_now'],
+      ['no queued_by', { ...QUEUED, queuedBy: 'null' }, 'not-null:queued_by'],
+      ['no requirement', { ...QUEUED, requirement: 'null' }, 'not-null:requirement_id'],
+      [
+        'an unknown assessment',
+        { ...QUEUED, assessment: lit('a9') },
+        'fk:ssp_ai_draft_assessment_id_assessment_id_fk',
+      ],
+      [
+        'an unknown queuer',
+        { ...QUEUED, queuedBy: lit('u9') },
+        'fk:ssp_ai_draft_queued_by_user_id_fk',
+      ],
+      [
+        'an unknown decider',
+        { ...ACCEPTED, decidedBy: lit('u9') },
+        'fk:ssp_ai_draft_decided_by_user_id_fk',
+      ],
+    ];
+    for (const [label, row, expected] of refused) {
+      expect(await outcome(url, insertDraft(row)), label).toBe(expected);
+    }
+
+    // One open draft per requirement: queued, running and drafted are open.
+    const open = 'unique:ssp_ai_draft_open_unique';
+    await query(url, insertDraft(QUEUED));
+    for (const second of [QUEUED, RUNNING, DRAFTED]) {
+      expect(await outcome(url, insertDraft({ ...second, id: SECOND })), second.state).toBe(open);
+    }
+    // Closed rows sit beside the open one, and another requirement or assessment is its own.
+    for (const second of [ACCEPTED, DISCARDED, FAILED]) {
+      expect(await outcome(url, insertDraft({ ...second, id: SECOND })), second.state).toBe('ok');
+    }
+    expect(
+      await outcome(url, insertDraft({ ...QUEUED, id: SECOND, requirement: lit('3.1.2') })),
+    ).toBe('ok');
+    expect(await outcome(url, insertDraft({ ...QUEUED, id: SECOND, assessment: lit('a2') }))).toBe(
+      'ok',
+    );
+    // Moving the open row on to drafted keeps it the open one.
+    await query(
+      url,
+      `update ssp_ai_draft set state = 'drafted', draft_text = 't', model = 'm',
+        prompt_version = 'p', rubric = ${RUBRIC}, finished_at = '${AT}'`,
+    );
+    expect(await outcome(url, insertDraft({ ...QUEUED, id: SECOND }))).toBe(open);
+    // Once discarded, a new draft may be queued.
+    await query(url, `update ssp_ai_draft set state = 'discarded', decided_at = '${AT}'`);
+    expect(await outcome(url, insertDraft({ ...QUEUED, id: SECOND }))).toBe('ok');
+
+    // Exactly the contract's columns, checks and index.
+    const columns = await query<{
+      name: string;
+      type: string;
+      nullable: string;
+      fallback: string | null;
+    }>(
+      url,
+      `select column_name as name, data_type as type, is_nullable as nullable,
+          column_default as fallback
+        from information_schema.columns
+        where table_schema = 'public' and table_name = 'ssp_ai_draft' order by ordinal_position`,
+    );
+    expect(
+      columns.map((c) => `${c.name} ${c.type} ${c.nullable === 'YES' ? 'null' : 'not null'}`),
+    ).toEqual([
+      'id text not null',
+      'assessment_id text not null',
+      'requirement_id text not null',
+      'state text not null',
+      'run_now boolean not null',
+      'draft_text text null',
+      'model text null',
+      'prompt_version text null',
+      'rubric text null',
+      'failure text null',
+      'queued_by text not null',
+      'queued_at text not null',
+      'started_at text null',
+      'finished_at text null',
+      'decided_at text null',
+      'decided_by text null',
+    ]);
+    expect(columns.find((c) => c.name === 'run_now')?.fallback).toBe('false');
+    const constraints = await query<{ name: string; kind: string }>(
+      url,
+      `select conname as name, contype as kind from pg_constraint
+        where conrelid = 'public.ssp_ai_draft'::regclass and contype in ('p', 'f', 'c')
+        order by 1`,
+    );
+    expect(constraints).toEqual([
+      { name: 'ssp_ai_draft_assessment_id_assessment_id_fk', kind: 'f' },
+      { name: 'ssp_ai_draft_decided_by_user_id_fk', kind: 'f' },
+      { name: 'ssp_ai_draft_decided_check', kind: 'c' },
+      { name: 'ssp_ai_draft_drafted_check', kind: 'c' },
+      { name: 'ssp_ai_draft_failed_check', kind: 'c' },
+      { name: 'ssp_ai_draft_nonempty_check', kind: 'c' },
+      { name: 'ssp_ai_draft_pkey', kind: 'p' },
+      { name: 'ssp_ai_draft_queued_by_user_id_fk', kind: 'f' },
+      { name: 'ssp_ai_draft_state_check', kind: 'c' },
+    ]);
+    const indexes = await query<{ name: string; definition: string }>(
+      url,
+      `select indexname as name, indexdef as definition from pg_indexes
+        where schemaname = 'public' and tablename = 'ssp_ai_draft' order by 1`,
+    );
+    expect(indexes.map((index) => index.name)).toEqual([
+      'ssp_ai_draft_open_unique',
+      'ssp_ai_draft_pkey',
+    ]);
+    // No trigger: the store's functions guard each move.
+    expect(
+      await query(
+        url,
+        `select tgname from pg_trigger where tgrelid = 'public.ssp_ai_draft'::regclass
+          and not tgisinternal`,
+      ),
+    ).toEqual([]);
+  });
+
+  it('the D1 undo commands take the draft store away', { timeout: 60_000 }, async () => {
+    const { url } = await scratchDb('aiundo');
+    await runPgMigrations(url);
+    await query(url, SEED_ROWS);
+    await query(url, insertDraft(DRAFTED));
+    await query(
+      url,
+      `insert into ops_settings (key, value, updated_by, updated_at)
+        values ('ai', '{}', 'u1', '${AT}'), ('helper', 'null', 'u1', '${AT}')`,
+    );
+
+    await query(url, D1_UNDO);
+    expect(await publicTables(url)).not.toContain('ssp_ai_draft');
+    expect(await recorded(url)).toHaveLength(MIGRATION_COUNT - 1);
+    expect(await query(url, 'select key from ops_settings order by key')).toEqual([
+      { key: 'helper' },
+    ]);
+
+    // A later start migrates again, to an empty draft store.
+    await runPgMigrations(url);
+    expect(await recorded(url)).toHaveLength(MIGRATION_COUNT);
+    expect(await publicTables(url)).toEqual(MIGRATED_TABLES);
+    expect(await query(url, 'select count(*)::int as n from ssp_ai_draft')).toEqual([{ n: 0 }]);
   });
 });
 

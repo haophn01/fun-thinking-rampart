@@ -3,7 +3,6 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
   rmSync,
@@ -11,7 +10,6 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import postgres from 'postgres';
@@ -51,6 +49,9 @@ import {
   type BackupManifest,
   type SlotKey,
 } from './index';
+import { suiteTempDir } from '../../src/testing/temp-dir';
+
+const newTempDir = suiteTempDir();
 
 // The backup engine's commands against a real Postgres (TEST_DATABASE_URL) with real pg_dump and
 // pg_restore, 17 or newer: RAMPART_PG_BIN, the assembled folder's (RAMPART_PACKAGE_DIR), the
@@ -174,7 +175,7 @@ afterEach(async () => {
 }, 120_000);
 
 function tempDir(label: string): string {
-  const dir = mkdtempSync(join(tmpdir(), `rampart-e2-${label}-`));
+  const dir = newTempDir(`e2-${label}`);
   cleanups.push(() => {
     rmSync(dir, { recursive: true, force: true });
   });

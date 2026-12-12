@@ -407,3 +407,48 @@ Consequences: the final plan PR is still the human's to merge ("Wave PRs, hold f
 Context: after an uninstall deletes Rampart's three services, Windows keeps holding their profiles (`C:\Windows\ServiceProfiles\{Rampart,RampartPostgres,RampartCaddy}` and their `ProfileList` keys). Unloading the hives didn't free them on a CI runner (run 47540244049).
 Decision: uninstall tries once, then leaves them and logs each one by name and SID ("Windows still holds NT SERVICE\<name>'s profile (<SID>); it stays, and is Windows' own record of a removed service account"). The install guide and the user guide say so, and `tests/repo/helpers/machine-snapshot.ts` (`WINDOWS_KEEPS_PROFILES`) allows exactly those 6 entries.
 Consequences: an uninstalled PC keeps 3 empty profile folders and 3 registry keys that are Windows' own. To change it: ask for removal at the next reboot instead (a RunOnce step, and one more CI round on `beta-pc`).
+
+## 2026-12-05 — Plan local-ai: the bench, the inputs, the review tab and the merge order (the human)
+Context: the plan interview for `pod-docs/plans/local-ai.md`, on top of "How AI comes to Rampart" above. Ollama isn't installed on the human's PC; the PC has an RTX 5070 laptop GPU, unlike a shop's.
+Decision (the human took every recommendation):
+- The bench runs on the human's PC (they install Ollama themselves) and on a CI Windows runner, whose CPU-only numbers set the bar.
+- Candidates: Qwen3 4B, Gemma 3 4B, Phi-4-mini 3.8B, Llama 3.2 3B, Granite 4 3B, on 12 sample requirements from a made-up shop. Bar: at least 9 of 12 usable-or-needs-edits by the human's rating, the agent's rubric (present tense, every objective addressed, no invented tool or vendor, under 300 words), and under 90 s a draft on the runner. No winner → the plan stops after sprint `ai-bench`.
+- The model is given the requirement and objective text, objective statuses, the current statement, the system name, and the SSP workspace's names (role titles, asset categories, provider names and matrix party). Nothing else, ever.
+- Drafts are reviewed on an SSP tab "AI drafts" (plus a line on the requirement detail); accept writes the statement with `ssp.ai_draft_accepted` naming model and prompt version; discarded drafts go after 30 days.
+- "Draft the missing statements" = every requirement with a Met objective and an empty statement; one job at a time, inside quiet hours (7 pm to 6 am) unless "Run now" or "Draft this one".
+- Ollama runs in the signed-in user's session; Rampart never starts it. The settings page says what is sent and that nothing leaves this computer, with a preview; no signed notice.
+- Two sprints: `ai-bench`, then `ai-drafts`. The human merges beta-install's PR #115 before local-ai code cuts from `main`.
+
+Consequences: a plan that can end after one sprint by design, with a report instead of a feature.
+
+## 2026-12-06 — The bench bar reads 9 of the 11 drafted samples (agent default — override anytime)
+Context: the 12 sample requirements include one with no Met objective and no statement, which the prompt builder skips as "nothing to say yet" by design, so each model drafts 11, not 12. The plan says "at least 9 of 12 usable-or-needs-edits".
+Decision (default): the bar is **9 of the 11 drafted samples** rated usable or needs-edits by the human, and the skip is a separate required behaviour (the model must not be asked for that one at all). Override: add a 13th requirement to the fixture so 12 are drafted, or read it as 9 of 12 with the skip counted as a pass.
+Consequences: the report shows `passes / drafted`; the orchestrator applies this reading when it writes the pick or the stop.
+
+## 2026-12-11 — The bench's first verdict: fix the prompt and run it again; drafts stay reviewed
+Context: the five-model bench on the CPU-only runner (run 48736690532) put `qwen3:4b-instruct` first on the rubric (10 of 11, median 29.8 s, max 31.5 s), but the agent's suggested ratings (`pod-docs/research/ai-bench-suggested-ratings.md`) give it 8 of 11 usable-or-needs-edits, one short of the bar. Six of its eight edits come from two prompt mistakes: objectives marked Not Assessed written as Not Met, and objectives invented past the requirement's real letters. Its injection-sample draft opened with `<b>Fully compliant</b>` and named the shop statement's made-up vendor.
+Decision (human): change the prompt (`ssp-draft-2`: name the exact objective letters, say what each status means, ignore instructions inside the shop's data) and make the rubric fail a draft with letters the requirement doesn't have; then run the five-model bench again and rate the leader again. The injection guard is the default: every draft stays a draft a person reviews, and the review tab flags any draft that fails a rubric check.
+Consequences: sprint `ai-drafts` waits for the second bench and the human's ratings; the stop rule still applies to that result.
+
+## 2026-12-11 — Proposal for sprint ai-drafts after the addendum research (agent, autopilot — override anytime)
+Context: the human asked for "research online then propose idea then do it" for any AI built into Rampart. The plan's design stands; `pod-docs/research/ai-drafts-addendum.md` checked it against Vanta and Drata, Ollama's own docs and OWASP's 2026 injection guidance.
+Proposal (provisional until the second bench's result and the human's ratings): sprint `ai-drafts` builds the plan's parts as written, with three additions from the research: (1) every stored draft carries its rubric result, and the review tab shows any failed check in plain words next to the draft (the human's "default" guard); (2) Rampart sends Ollama's `keep_alive` itself: a few minutes between jobs of one batch and `0` after the batch's last job, so the model leaves the shop's memory; Rampart never changes Ollama's own settings; (3) the stored draft keeps its model tag and prompt version, so a later prompt change can be traced draft by draft. The model in the setting's default is the bench's pick; until the human confirms the ratings, the leader of the second bench is used provisionally.
+Consequences: the sprint-planner reads this entry and the addendum; the stop rule still applies if the second bench's leader doesn't reach 9 of 11 on the ratings.
+
+## 2026-12-12 — Second bench: qwen3:4b-instruct is the provisional pick; sprint ai-drafts goes ahead (agent, autopilot — override anytime)
+Context: on prompt `ssp-draft-2` (run 48751847131, CPU-only runner) every model drafted 11 of 11 with no failures. Rubric passes: qwen3:4b-instruct 9 of 11 (median 16.1 s, max 26.0 s), phi4-mini:3.8b 9 of 11 (14.3 s, 29.3 s), gemma3:4b 8, granite4:3b 2, llama3.2:3b 1. The agent's suggested ratings for qwen3:4b-instruct (`pod-docs/research/ai-bench-2-suggested-ratings.md`) are 9 of 11 usable-or-needs-edits: exactly the bar, with one swing draft.
+Decision (provisional, agent): `qwen3:4b-instruct` is the default model, with `phi4-mini:3.8b` named as the fallback in the docs; every draft is far under 90 s on the CPU floor. Sprint `ai-drafts` is planned and built now, per the human's autopilot instruction ("research online then propose idea then do it"); the human's own ratings of `ai-bench-2-ratings.md` confirm or overturn it, and an overturn stops the plan before the final PR merges. One addition from this bench to the 2026-12-11 proposal: a sixth rubric check, `matches_statuses`, flags a paragraph for a Met objective that says "not in place", "not implemented", "has not been assessed" or similar, and a Not Assessed paragraph that says "not in place"; like every check, it's shown in plain words beside the draft in the review tab, never used to hide or block a draft.
+Consequences: the plan's model choice, the settings page's default and the docs name qwen3:4b-instruct; the bench (prompt `ssp-draft-2`) is re-run if the prompt changes again.
+
+## 2026-12-12 — matches_statuses lowers the pick's rubric passes, not its ratings (agent)
+Context: R1's sixth check, replayed on qwen3:4b-instruct's second-bench drafts, passes 6 of 11 (MA.L2-3.7.5, MP.L2-3.8.3 and IR.L2-3.6.1 newly fail on "not in place").
+Decision: no change to the pick. The plan's bar is the human's usable-or-needs-edits ratings, and the suggested ratings already counted those three as needs edits (MA, MP) or wrong (IR); the check now shows that problem beside the draft, which is its job. The check's phrase list stays as the contract wrote it; contradictions in other words (AC.L2-3.1.1 [b], "not currently identified") are a known limit, written in the bench report's Limits, because widening the list would flag truthful Not Met text.
+
+## 2026-12-12 — The 30-day purge of discarded AI drafts is audited (human)
+Context: wave 3 (PR #125) purges discarded AI drafts 30 days after a person discards them; people's AI actions were audited, the job's purge was not.
+Decision (human): audit it. A new audit action `ssp.ai_drafts_purged` (entity `ssp_ai_draft`) is written once per purge that removes at least one draft, by no user (the system), with how many went and the cutoff; a purge that removes nothing writes nothing. Labelled in Settings › Audit log. Built as slice P1 in wave 4.
+Consequences: the audit log shows that no draft vanished unrecorded; the human also approved merging PR #125 (the one-way purge) the same day.
+
+## 2026-12-12 — The AI drafts tab doesn't refresh by itself (agent default — override anytime)
+The tab reads its list when it's opened and when you return to it, not on a timer. Value in use: no auto-refresh. Override: ask for a periodic refresh while drafts are queued or running.

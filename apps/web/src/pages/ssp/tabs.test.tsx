@@ -3,7 +3,7 @@ import { act, configure, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { json, renderSsp, stubApi } from './kit/testing';
-import { SSP_TABS } from './tabs';
+import { SSP_TABS, shownTabs, stepTab, tabFromParam } from './tabs';
 
 configure({ asyncUtilTimeout: 5000 });
 vi.setConfig({ testTimeout: 15_000 });
@@ -74,8 +74,12 @@ describe('SSP tabs', () => {
       'providers',
       'document-control',
       'export',
+      'ai-drafts',
     ]);
-    expect(SSP_TABS.map((t) => t.label)).toEqual(LABELS);
+    expect(SSP_TABS.map((t) => t.label)).toEqual([...LABELS, 'AI drafts']);
+    // Off, the AI drafts tab is not one of the tabs shown.
+    expect(shownTabs(false).map((t) => t.label)).toEqual(LABELS);
+    expect(shownTabs(true).map((t) => t.id)).toEqual(SSP_TABS.map((t) => t.id));
 
     api();
     const page = renderSsp();
@@ -88,6 +92,21 @@ describe('SSP tabs', () => {
     expect(selectedTab()).toHaveTextContent('Identification & roles');
     expect(page.location().search).toBe('');
     expect(await screen.findByRole('form', { name: 'System profile' })).toBeInTheDocument();
+  });
+
+  it('steps and names tabs over the tabs shown', () => {
+    const off = shownTabs(false);
+    const on = shownTabs(true);
+    // The last tab wraps to the first, and the first back to the last, over what is shown.
+    expect(stepTab('export', 1, off)).toBe('identification');
+    expect(stepTab('identification', -1, off)).toBe('export');
+    expect(stepTab('export', 1, on)).toBe('ai-drafts');
+    expect(stepTab('ai-drafts', 1, on)).toBe('identification');
+    expect(stepTab('identification', -1, on)).toBe('ai-drafts');
+    // A tab that is not shown is not selectable.
+    expect(tabFromParam('ai-drafts', off)).toBe('identification');
+    expect(tabFromParam('ai-drafts', on)).toBe('ai-drafts');
+    expect(tabFromParam('assets', off)).toBe('assets');
   });
 
   it('an unknown tab selects Identification and leaves the URL alone', async () => {

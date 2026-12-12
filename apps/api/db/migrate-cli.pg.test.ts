@@ -1,6 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import postgres from 'postgres';
 import { afterEach, expect, it } from 'vitest';
@@ -8,6 +7,9 @@ import { describePg, pgTestUrl } from '../src/testing/pg/env';
 import { testDatabasePrefix, withDatabase } from '../src/testing/pg/scratch';
 import { randomBytes } from 'node:crypto';
 import { APP_ROLE_PRIVILEGES, provisionDatabase, type ProvisionOptions } from './pg/roles';
+import { suiteTempDir } from '../src/testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 const apiRoot = join(import.meta.dirname, '..');
 const adminUrl = (): string => pgTestUrl() ?? '';
@@ -54,7 +56,7 @@ async function provisioned(): Promise<{ options: ProvisionOptions; ownerUrl: str
 
 /** Runs `db:migrate` with `args` as the owner, from source, as the installer would. */
 function migrate(args: string[], databaseUrl: string): { status: number | null; output: string } {
-  const dir = mkdtempSync(join(tmpdir(), 'rampart-migrate-cli-'));
+  const dir = tempDir('migrate-cli');
   cleanups.push(() => {
     rmSync(dir, { recursive: true, force: true });
     return Promise.resolve();

@@ -1,7 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
@@ -11,6 +10,9 @@ import {
   filterPasswords,
   parseBuildArgs,
 } from '../../scripts/build-blocklist.ts';
+import { suiteTempDir } from './helpers/temp-dir.ts';
+
+const tempDir = suiteTempDir();
 
 const root = join(import.meta.dirname, '..', '..');
 const script = join(root, 'scripts', 'build-blocklist.ts');
@@ -111,7 +113,7 @@ describe('build-blocklist', () => {
   });
 
   it('writes byte-identical files when run twice from the command line', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'build-blocklist-'));
+    const dir = tempDir('build-blocklist');
     tempDirs.push(dir);
     const input = join(dir, 'list.txt');
     writeFileSync(input, lines('Zebra-crossing-12', 'apple-pie-1234', 'short', 'APPLE-PIE-1234'));

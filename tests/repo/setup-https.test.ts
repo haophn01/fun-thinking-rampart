@@ -10,16 +10,18 @@
 // rendered file exactly as Setup writes it.
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash, X509Certificate } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { request } from 'node:https';
 import { connect } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { connect as connectTls } from 'node:tls';
 import { afterAll, describe, expect, it } from 'vitest';
 import { HOSTED_WEB_CSP, PERMISSIONS_POLICY } from '../../apps/api/src/security/headers.ts';
 import { caddyRootPath, renderCaddyfile } from '../../installer/setup/https.ts';
+import { suiteTempDir } from './helpers/temp-dir.ts';
+
+const tempDir = suiteTempDir();
 
 const root = join(import.meta.dirname, '..', '..');
 const packageDir = process.env.RAMPART_PACKAGE_DIR ?? '';
@@ -218,7 +220,7 @@ describe.runIf(process.platform === 'win32')('the cleanup after a process', () =
   it('a folder a stopped process held is removed', { timeout: 60_000 }, async () => {
     // A process whose working folder is inside the folder holds it open until it has exited, as
     // Caddy holds its logs and storage.
-    const folder = mkdtempSync(join(tmpdir(), 'rampart-caddy-hold-'));
+    const folder = tempDir('caddy-hold');
     const inside = join(folder, 'held');
     mkdirSync(inside);
     writeFileSync(join(inside, 'file'), 'kept open');
@@ -273,7 +275,7 @@ interface Stack {
  * part is stopped and removed in afterAll too, so a failed check leaves nothing running.
  */
 async function startStack(handler: Parameters<typeof createServer>[1]): Promise<Stack> {
-  const work = mkdtempSync(join(tmpdir(), 'rampart-caddy-'));
+  const work = tempDir('caddy');
   cleanup.push(() => {
     removeTree(work);
   });

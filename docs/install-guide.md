@@ -116,6 +116,32 @@ Before the first admin exists, a restore reads only this computer's own drives, 
 
 If a restore is cut short, for example by a power cut, Rampart puts things right by itself the next time it starts. **If the Status page says it couldn't put everything back as it was, it says "Ask your IT helper before using Rampart."** Don't use Rampart until your IT helper has looked.
 
+## AI drafts: Ollama, for your IT helper
+
+Only if the shop wants AI drafts: an option, off until an admin turns it on, in which a model on this computer drafts implementation statements for people to review (`USER-GUIDE.md`, Part 6, "AI drafts"). The model runs in Ollama. **Setup never installs Ollama or a model, and Rampart never installs, starts or updates either.** You do this once, on the computer Rampart is installed on, as the Windows account that stays signed in there.
+
+1. Install Ollama from its own download page, [ollama.com/download](https://ollama.com/download), and follow its steps there. This guide doesn't copy them, because they are Ollama's and they change.
+2. In a PowerShell window, as that same account, get the model:
+
+   ```powershell
+   ollama pull qwen3:4b-instruct
+   ```
+
+3. `ollama list` now names it. Tell the shop's admin: they turn AI drafts on in **Settings › AI drafts**, and Rampart checks first that Ollama is running and has the model.
+4. If drafts are too slow on this computer, get the fallback, then have an admin choose it under Settings › AI drafts › Details for your IT helper › **Model** (the user guide's "AI drafts" says more):
+
+   ```powershell
+   ollama pull phi4-mini:3.8b
+   ```
+
+**What a model needs.** 4–8 GB of memory while it writes a draft, and 2–5 GB of disk for the model (`qwen3:4b-instruct` is about 2.5 GB). No graphics card is needed: on a test computer without one, a draft took 16 seconds at the median and 26 seconds at most. Rampart stops a draft at 3 minutes, and estimates a batch at 20 to 60 seconds a draft.
+
+**Keep it on this computer.** Ollama listens on `127.0.0.1:11434` by default. Leave it so: don't set `OLLAMA_HOST` to open it to the network. Rampart talks only to this computer and refuses any other address. Rampart never changes Ollama's settings; it asks on each request how long to keep the model loaded (`keep_alive`: 5 minutes while more drafts wait, 0 after the last), so the model leaves memory when a batch ends.
+
+**Ollama runs only while someone is signed in** to this computer, as its tray app. Leave the computer on and signed in overnight; locked is fine.
+
+**The model's licence** is between the shop and the model's makers: Ollama downloads the model to this computer, and Rampart passes on neither Ollama nor a model.
+
 ## Details for your IT helper
 
 - **Setup:** `Rampart-Setup-<version>.exe` needs an administrator and 64-bit Windows 10 1809, or Windows Server 2019, or newer. It installs `C:\Program Files\Rampart`, makes three Windows services (`RampartPostgres`, `Rampart` and `RampartCaddy`, each under its own virtual account), a data folder at `C:\ProgramData\Rampart`, a firewall rule for the private network profile and the local subnet only (below), and trusts a root that Caddy made on this computer. Setup runs the Visual C++ runtime installer if the runtime is missing.

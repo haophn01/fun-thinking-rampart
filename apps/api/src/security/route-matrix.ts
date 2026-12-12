@@ -15,9 +15,11 @@ import {
   sspApproval,
   systemRole,
 } from '../db/tables';
+import { AI_ROUTE_MATRIX } from '../ops/ai-matrix';
 import { BACKUP_ROUTE_MATRIX } from '../ops/backup-matrix';
 import { CUI_ROUTE_MATRIX } from '../ops/cui-matrix';
 import { RESTORE_ROUTE_MATRIX } from '../ops/restore-matrix';
+import { AI_DRAFTS_ROUTE_MATRIX } from '../ssp-data/ai-drafts/matrix';
 import type { RouteEntry } from './route-table';
 
 /**
@@ -604,11 +606,13 @@ export const ROUTE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
     onlyInstalled: TRUST_INSTALLED_ONLY,
   },
 
-  // Backups, the Recovery Sheet, restore, updates and CUI files: each slice's routes in its own
-  // file.
+  // Backups, the Recovery Sheet, restore, updates, CUI files, the AI setting and the AI drafts
+  // review queue: each slice's routes in its own file.
   ...BACKUP_ROUTE_MATRIX,
   ...RESTORE_ROUTE_MATRIX,
   ...CUI_ROUTE_MATRIX,
+  ...AI_ROUTE_MATRIX,
+  ...AI_DRAFTS_ROUTE_MATRIX,
 };
 
 /** A route's matrix key, `<METHOD> <url>`. */

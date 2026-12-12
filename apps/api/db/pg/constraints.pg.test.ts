@@ -4,6 +4,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { describePg, pgTestUrl } from '../../src/testing/pg/env';
 import { createScratchDatabase, type ScratchDatabase } from '../../src/testing/pg/scratch';
 import { openDb, runMigrations } from '../client';
+import { POSTGRES_ONLY_TABLES } from '../sqlite-to-postgres/tables';
 import { runPgMigrations } from './migrate';
 import { readPgShape, readSqliteShape } from './testing/shape';
 
@@ -743,7 +744,17 @@ describePg('constraint behaviour', () => {
     for (const table of Object.values(readSqliteShape(handle.sqlite).tables)) {
       for (const name of table.checks) names.add(name);
     }
-    for (const table of Object.values((await readPgShape(sql)).tables)) {
+    // The tables only Postgres has have no SQLite twin to compare with; ssp_ai_draft's checks are
+    // tested case by case in migrate.pg.test.ts (0004 adds the AI draft store), and ops_settings
+    // has none.
+    const pgTables = Object.values((await readPgShape(sql)).tables);
+    expect(
+      pgTables
+        .filter((table) => POSTGRES_ONLY_TABLES.includes(table.name))
+        .map((table) => table.name),
+    ).toEqual(['ops_settings', 'ssp_ai_draft']);
+    for (const table of pgTables) {
+      if (POSTGRES_ONLY_TABLES.includes(table.name)) continue;
       for (const name of table.checks) names.add(name);
     }
     expect(names.size).toBe(25);

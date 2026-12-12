@@ -1,6 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, readdir, readFile, rm, stat, unlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readdir, readFile, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
@@ -11,6 +10,9 @@ import {
   type FileStore,
 } from '.';
 import { s3TestGate } from './testing/s3-env';
+import { suiteTempDir } from '../src/testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 /** The NIST FIPS 180-2 SHA-256 test vector for "abc". */
 const ABC_SHA256 = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
@@ -19,8 +21,8 @@ const EMPTY_SHA256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b78
 
 const scratch: string[] = [];
 
-async function scratchDir(prefix = 'rampart-store-'): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), prefix));
+function scratchDir(label = 'store'): string {
+  const dir = tempDir(label);
   scratch.push(dir);
   return dir;
 }
@@ -60,9 +62,9 @@ interface Subject {
 const subjects: Subject[] = [
   {
     name: 'local',
-    async make() {
-      const root = join(await scratchDir(), 'files');
-      return { store: createLocalStore(root), root };
+    make() {
+      const root = join(scratchDir(), 'files');
+      return Promise.resolve({ store: createLocalStore(root), root });
     },
   },
   {
@@ -169,7 +171,7 @@ describe.skipIf(s3Gate.state === 'skip')('s3 store', () => {
 
 describe('local store', () => {
   it('content-addressed and atomic', async () => {
-    const root = join(await scratchDir(), 'files');
+    const root = join(scratchDir(), 'files');
     const store = createLocalStore(root);
     const first = await store.put(ABC);
     const second = await store.put(Uint8Array.from(ABC));
@@ -180,7 +182,7 @@ describe('local store', () => {
   });
 
   it('replaces a file at the key whose hash is wrong', async () => {
-    const root = join(await scratchDir(), 'files');
+    const root = join(scratchDir(), 'files');
     const store = createLocalStore(root);
     await store.put(ABC);
     await writeFile(join(root, 'ba', ABC_SHA256), 'tampered');
@@ -190,7 +192,7 @@ describe('local store', () => {
   });
 
   it('a failed write leaves nothing at the key and no temp file', async () => {
-    const root = join(await scratchDir(), 'files');
+    const root = join(scratchDir(), 'files');
     const store = createLocalStore(root);
     // A plain file where the key's folder must go makes the move into place fail.
     await store.put(new TextEncoder().encode('seed'));
@@ -202,7 +204,7 @@ describe('local store', () => {
   });
 
   it('integrity', async () => {
-    const root = join(await scratchDir(), 'files');
+    const root = join(scratchDir(), 'files');
     const store = createLocalStore(root);
     await store.put(ABC);
     const path = join(root, 'ba', ABC_SHA256);
@@ -218,7 +220,7 @@ describe('local store', () => {
   });
 
   it('key validation touches nothing outside the root', async () => {
-    const parent = await scratchDir();
+    const parent = scratchDir();
     const root = join(parent, 'files');
     const store = createLocalStore(root);
     // A file one level up, reachable by a naive path join of "../x".
@@ -233,7 +235,7 @@ describe('local store', () => {
   });
 
   it('creates its root', async () => {
-    const parent = await scratchDir('rampart store with spaces ');
+    const parent = scratchDir('store with spaces');
     const root = join(parent, 'evidence files', 'nested deeper');
     const store = createLocalStore(root);
     await expect(stat(root)).rejects.toThrow();
@@ -243,7 +245,7 @@ describe('local store', () => {
   });
 
   it('a missing root reads as missing, not as an error of its own', async () => {
-    const root = join(await scratchDir(), 'never-created');
+    const root = join(scratchDir(), 'never-created');
     const store = createLocalStore(root);
     expect((await storageError(store.get(ABC_SHA256, ABC_SHA256))).kind).toBe('missing');
   });

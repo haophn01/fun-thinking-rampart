@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
@@ -25,6 +24,9 @@ import {
   sheetWordChecks,
   sheetWordMatches,
 } from './sheet';
+import { suiteTempDir } from '../../src/testing/temp-dir';
+
+const tempDir = suiteTempDir();
 
 const WORDLIST = new URL('./wordlist/eff-large.txt', import.meta.url);
 const SOURCES = new URL('./wordlist/SOURCES.md', import.meta.url);
@@ -212,7 +214,7 @@ describe('one word can be checked without keeping the words', () => {
   });
 
   it('starts, confirms and checks a sheet with no word in the lock file or any answer', async () => {
-    const folder = mkdtempSync(join(tmpdir(), 'rampart-sheet-'));
+    const folder = tempDir('sheet');
     try {
       const path = join(folder, 'backup-lock.json');
       const installId = '22222222-2222-4222-8222-222222222222';
