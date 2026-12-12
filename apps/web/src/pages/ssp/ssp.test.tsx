@@ -405,3 +405,68 @@ describe('SSP export tab', () => {
     expect(api.sent('GET /api/assessment')).toHaveLength(2);
   });
 });
+
+const AI_SETTING = {
+  available: true,
+  on: true,
+  quietHours: { startHour: 19, endHour: 6 },
+  model: 'qwen3:4b-instruct',
+  changedAt: SAVED_AT,
+  ollama: {
+    state: 'running',
+    version: '0.13.5',
+    model: { present: true, sizeBytes: 2_500_000_000 },
+  },
+};
+const SIX_TABS = [
+  'Identification & roles',
+  'Environment',
+  'Assets',
+  'Service providers & matrix',
+  'Document control',
+  'Lint & export',
+];
+
+describe('SSP AI drafts tab', () => {
+  const tabNames = () => screen.getAllByRole('tab').map((t) => t.textContent);
+
+  it('the AI drafts tab shows only while AI is on', async () => {
+    const user = userEvent.setup();
+    // On: the seventh and last tab, reached by the arrow keys too.
+    sspApi(SAVED_PROFILE, {
+      'GET /api/ops/ai': () => json(200, AI_SETTING),
+      'GET /api/ssp/ai-drafts': () => json(200, { drafts: [] }),
+    });
+    renderSsp();
+    await screen.findByRole('tab', { name: 'AI drafts' });
+    expect(tabNames()).toEqual([...SIX_TABS, 'AI drafts']);
+    await user.click(screen.getByRole('tab', { name: 'Identification & roles' }));
+    screen.getByRole('tab', { name: 'Identification & roles' }).focus();
+    await user.keyboard('{ArrowLeft}');
+    expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('AI drafts');
+    expect(await screen.findByRole('tabpanel', { name: 'AI drafts' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['off', () => json(200, { ...AI_SETTING, on: false, ollama: { state: 'not_checked' } })],
+    ['a failed answer', () => apiError(500, 'internal')],
+    ['no answer', () => apiError(404, 'not_found')],
+    ['an answer that is not the setting', () => json(200, { hello: 'there' })],
+  ])('leaves the six tabs as they are when AI is %s', async (_name, answer) => {
+    const user = userEvent.setup();
+    const api = sspApi(SAVED_PROFILE, { 'GET /api/ops/ai': answer });
+    // A link to the tab while it is not shown opens Identification.
+    renderSsp('ai-drafts');
+    await screen.findByRole('form', { name: 'System profile' });
+    await waitFor(() => {
+      expect(api.sent('GET /api/ops/ai').length).toBeGreaterThan(0);
+    });
+    expect(tabNames()).toEqual(SIX_TABS);
+    expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('Identification & roles');
+    // The arrow keys wrap over the six.
+    screen.getByRole('tab', { name: 'Identification & roles' }).focus();
+    await user.keyboard('{ArrowLeft}');
+    expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('Lint & export');
+    expect(api.sent('GET /api/ssp/ai-drafts')).toHaveLength(0);
+  });
+});
