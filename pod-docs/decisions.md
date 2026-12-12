@@ -444,3 +444,8 @@ Consequences: the plan's model choice, the settings page's default and the docs 
 ## 2026-12-12 — matches_statuses lowers the pick's rubric passes, not its ratings (agent)
 Context: R1's sixth check, replayed on qwen3:4b-instruct's second-bench drafts, passes 6 of 11 (MA.L2-3.7.5, MP.L2-3.8.3 and IR.L2-3.6.1 newly fail on "not in place").
 Decision: no change to the pick. The plan's bar is the human's usable-or-needs-edits ratings, and the suggested ratings already counted those three as needs edits (MA, MP) or wrong (IR); the check now shows that problem beside the draft, which is its job. The check's phrase list stays as the contract wrote it; contradictions in other words (AC.L2-3.1.1 [b], "not currently identified") are a known limit, written in the bench report's Limits, because widening the list would flag truthful Not Met text.
+
+## 2026-12-12 — The 30-day purge of discarded AI drafts is audited (human)
+Context: wave 3 (PR #125) purges discarded AI drafts 30 days after a person discards them; people's AI actions were audited, the job's purge was not.
+Decision (human): audit it. A new audit action `ssp.ai_drafts_purged` (entity `ssp_ai_draft`) is written once per purge that removes at least one draft, by no user (the system), with how many went and the cutoff; a purge that removes nothing writes nothing. Labelled in Settings › Audit log. Built as slice P1 in wave 4.
+Consequences: the audit log shows that no draft vanished unrecorded; the human also approved merging PR #125 (the one-way purge) the same day.

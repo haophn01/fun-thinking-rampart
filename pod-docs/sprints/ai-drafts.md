@@ -1,5 +1,5 @@
 # Sprint: ai-drafts — the AI setting, the draft store and jobs, the review tab, the docs
-<!-- autopilot-run: started=2026-12-12T00:00:00Z sprints=1 waves=3 -->
+<!-- autopilot-run: started=2026-12-12T00:00:00Z sprints=1 waves=4 -->
 
 _From plan: pod-docs/plans/local-ai.md · Slug: ai-drafts · Status: active · Generated: 2026-12-11_
 
@@ -15,11 +15,12 @@ Built on the decisions of 2026-12-11 and 2026-12-12 in `pod-docs/decisions.md`, 
 | 1 | R1 | Rubric: the sixth check, `matches_statuses` | ai-drafts-R1 | merged #123 | done | — | — |
 | 2 | D1 | Draft store: migration 0004 and the queue functions | ai-drafts-D1 | merged #124 | done | — | C1 |
 | 2 | S1 | AI setting api, the preview, the Ollama seam | ai-drafts-S1 | merged #124 | done | — | C1 |
-| 3 | J1 | Draft jobs: quiet hours, one at a time, keep_alive | ai-drafts-J1 | — | pending | — | R1, D1, S1 |
-| 3 | V1 | Review api: queue, list, accept, discard | ai-drafts-V1 | — | pending | — | D1, S1 |
-| 3 | W1 | Settings › AI drafts | ai-drafts-W1 | — | pending | — | S1 |
+| 3 | J1 | Draft jobs: quiet hours, one at a time, keep_alive | ai-drafts-J1 | merged #125 | done | — | R1, D1, S1 |
+| 3 | V1 | Review api: queue, list, accept, discard | ai-drafts-V1 | merged #125 | done | — | D1, S1 |
+| 3 | W1 | Settings › AI drafts | ai-drafts-W1 | merged #125 | done | — | S1 |
 | 4 | W2 | SSP tab "AI drafts" and the requirement detail line | ai-drafts-W2 | — | pending | — | V1, W1 |
 | 4 | X1 | Docs: user guide, install guide, SECURITY.md, feature details | ai-drafts-X1 | — | pending | — | J1, V1, W1 |
+| 4 | P1 | Purge audit: one event per cleanup that removes drafts (human, 2026-12-12) | ai-drafts-P1 | — | pending | — | J1 |
 
 ## Shared contract
 
