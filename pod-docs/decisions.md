@@ -452,3 +452,9 @@ Consequences: the audit log shows that no draft vanished unrecorded; the human a
 
 ## 2026-12-12 — The AI drafts tab doesn't refresh by itself (agent default — override anytime)
 The tab reads its list when it's opened and when you return to it, not on a timer. Value in use: no auto-refresh. Override: ask for a periodic refresh while drafts are queued or running.
+
+## 2026-12-12 — The AI drafts tab refreshes while drafts are queued or running (human, plan gpu-first-ai Q10)
+Replaces "The AI drafts tab doesn't refresh by itself" above: with drafts landing in seconds on a GPU, the tab refreshes on a short timer while any draft is queued or running, and stops when none are.
+
+## 2026-12-12 — browser: agent-browser (plan gpu-first-ai)
+The headless-browser probe opened and closed a page twice, each under 30 s. Engineers, the reviewer and the reporter get `browser: agent-browser`; no screenshots (the human's standing ask, to save tokens).

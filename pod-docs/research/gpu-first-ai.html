@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Research: GPU-first local AI drafting</title>
+<style>
+body{font-family:Segoe UI,Arial,sans-serif;max-width:1000px;margin:24px auto;padding:0 16px;color:#1d2433;background:#f6f7f9}
+h1{font-size:26px}h2{margin-top:32px;border-bottom:2px solid #d5d9e0;padding-bottom:4px}
+.meta{color:#566}.card{background:#fff;border:1px solid #d5d9e0;border-radius:8px;padding:12px 14px;margin:10px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
+.tag{display:inline-block;font-size:12px;padding:2px 8px;border-radius:10px;color:#fff;margin-right:6px}
+.g{background:#2a8a4a}.y{background:#b8860b}.r{background:#b03a3a}.b{background:#3a5fb0}
+.opt{background:#eef2fb;border-radius:6px;padding:6px 8px;margin:4px 0;font-size:14px}
+.own{color:#7a3ab0;font-weight:600}
+table{border-collapse:collapse;width:100%;background:#fff}td,th{border:1px solid #d5d9e0;padding:6px 8px;font-size:14px;text-align:left}
+a{color:#2549a8}
+</style></head><body>
+<h1>GPU-first local AI drafting via Ollama on Windows</h1>
+<p class="meta">Generated 2026-12-12 · standard depth · 9 searches · 20 pages read. Full detail and the source list are in gpu-first-ai.md.</p>
+
+<h2>Headline</h2>
+<div class="grid">
+<div class="card"><b>Closest thing</b><br>Ollama's own <code>/api/ps</code> <code>size_vram</code> vs <code>size</code>, which is exactly what <code>ollama ps</code> uses.</div>
+<div class="card"><b>Biggest gap</b><br>Almost no measured speeds for 4B/8B on 8 GB laptop GPUs, and nothing on whether a GPU run slows a shared PC.</div>
+<div class="card"><b>Top practice</b><br>Classify from <code>size_vram</code> after a real load; only "fully on GPU" counts as GPU mode.</div>
+<div class="card"><b>Key question</b><br>Is daytime GPU drafting allowed, and under what guard?</div>
+</div>
+
+<h2>How to tell GPU from CPU</h2>
+<div class="card">
+<svg viewBox="0 0 900 150" width="100%" role="img" aria-label="size_vram classification">
+<rect x="10" y="20" width="270" height="50" fill="#b03a3a"/><text x="20" y="50" fill="#fff" font-size="15">size_vram = 0 : 100% CPU</text>
+<rect x="320" y="20" width="270" height="50" fill="#b8860b"/><text x="330" y="50" fill="#fff" font-size="15">0 &lt; size_vram &lt; size : split</text>
+<rect x="630" y="20" width="260" height="50" fill="#2a8a4a"/><text x="640" y="50" fill="#fff" font-size="15">size_vram = size : 100% GPU</text>
+<text x="10" y="110" font-size="14">size_vram &gt; size, or size = 0 : "Unknown". Split CPU share = round((size - size_vram) / size x 100).</text>
+<text x="10" y="132" font-size="14">Model must be loaded (default unload after 5 min). No GPU name or total VRAM in the API.</text>
+</svg>
+<a href="https://raw.githubusercontent.com/ollama/ollama/main/cmd/cmd.go">cmd.go</a> ·
+<a href="https://raw.githubusercontent.com/ollama/ollama/main/docs/api.md">api.md</a> ·
+<a href="https://docs.ollama.com/faq.md">FAQ</a>
+</div>
+
+<h2>What exists</h2>
+<div class="grid">
+<div class="card"><span class="tag g">Very close</span><span class="tag b">Alive</span><br><b>Ollama /api/ps + size_vram</b><br>Only device field in the API. <a href="https://raw.githubusercontent.com/ollama/ollama/main/docs/api.md">source</a></div>
+<div class="card"><span class="tag y">Pattern to copy</span><span class="tag b">v0.3.27</span><br><b>LM Studio memory estimate</b><br>Pre-load estimate with context and offload; warns; admin can override. <a href="https://lmstudio.ai/blog/lmstudio-v0.3.27">source</a></div>
+<div class="card"><span class="tag r">Far</span><br><b>GPT4All</b><br>Manual device and GPU layers; no hardware-based recommendation. <a href="https://raw.githubusercontent.com/wiki/nomic-ai/gpt4all/Frequently-Asked-Questions.md">source</a></div>
+<div class="card"><span class="tag r">Not assessed</span><br><b>Jan, AnythingLLM, Open WebUI</b><br>no evidence found.</div>
+</div>
+
+<h2>Speeds (Ollama, tok/s, measured unless noted)</h2>
+<div class="card">
+<svg viewBox="0 0 900 230" width="100%" role="img" aria-label="speed bars">
+<g font-size="13">
+<text x="10" y="25">3B GPU (3060 Ti desktop) 96.7</text><rect x="260" y="12" width="580" height="16" fill="#2a8a4a"/>
+<text x="10" y="55">8B GPU (3060 Ti desktop) 60.2</text><rect x="260" y="42" width="361" height="16" fill="#2a8a4a"/>
+<text x="10" y="85">8B GPU (3070 Ti desktop) 78.7</text><rect x="260" y="72" width="472" height="16" fill="#2a8a4a"/>
+<text x="10" y="115">8B 4060 Laptop (estimate 24-47)</text><rect x="260" y="102" width="282" height="16" fill="#b8860b"/>
+<text x="10" y="145">3B CPU i7-13700T 16.8</text><rect x="260" y="132" width="101" height="16" fill="#b03a3a"/>
+<text x="10" y="175">8B CPU i7-13700T 8.3</text><rect x="260" y="162" width="50" height="16" fill="#b03a3a"/>
+<text x="10" y="205">8B CPU i7-8700 5.9</text><rect x="260" y="192" width="35" height="16" fill="#b03a3a"/>
+</g></svg>
+No measured qwen3:4b/8b on an 8 GB laptop GPU was found. <a href="https://kreier.github.io/benchmark/llm">kreier</a> · <a href="https://llmconfigurator.com/en/gpu/rtx-4060-laptop">llmconfigurator (modelled)</a>
+</div>
+
+<h2>Model candidates (q4, on disk)</h2>
+<table><tr><th>Tag</th><th>Size</th><th>License</th><th>8 GB?</th></tr>
+<tr><td>qwen3:4b-instruct</td><td>2.5 GB</td><td>Apache 2.0</td><td>Yes</td></tr>
+<tr><td>qwen3:8b (use think:false)</td><td>5.2 GB</td><td>Apache 2.0</td><td>Weights fit; verify</td></tr>
+<tr><td>granite3.3:8b</td><td>4.9 GB</td><td>Apache 2.0</td><td>Weights fit; verify</td></tr>
+<tr><td>llama3.1:8b</td><td>4.9 GB</td><td>Llama 3.1 Community</td><td>Weights fit; verify</td></tr>
+<tr><td>gemma3:4b / 12b</td><td>3.4 / 8.2 GB</td><td>Gemma Terms</td><td>4b yes / 12b no</td></tr></table>
+
+<h2>Is tokens/second a sound measure?</h2>
+<div class="card"><span class="tag g">Yes, with care</span> tok/s = eval_count / eval_duration x 1e9; load time is a separate field. Pair with <code>size_vram</code> to know why. Watch for cold GPU, other load, hidden thinking tokens, battery.</div>
+
+<h2>Ideas</h2>
+<div class="grid">
+<div class="card">Measured mode instead of quiet hours: GPU now / CPU at night / split treated as CPU.</div>
+<div class="card">Store result per PC; recheck after Ollama or driver update (silent fallback seen in <a href="https://github.com/ollama/ollama/issues/11849">issue 11849</a>).</div>
+<div class="card"><span class="own">Own idea</span> Plain-words time estimate from measured tok/s.</div>
+<div class="card"><span class="own">Own idea</span> Try 8B first; if not fully on GPU, drop to 4B and say why.</div>
+</div>
+
+<h2>Questions for the plan</h2>
+<div class="grid">
+<div class="card"><b>Daytime GPU drafting?</b><br>No source shows the PC stays responsive.<div class="opt">A. Only fully on GPU, admin opts in</div><div class="opt">B. Allow with a pause button</div><div class="opt">C. Keep quiet hours for all</div></div>
+<div class="card"><b>GPU model?</b><br>8B tags are 4.9-5.2 GB; fidelity untested.<div class="opt">A. qwen3:8b think:false</div><div class="opt">B. granite3.3:8b</div><div class="opt">C. llama3.1:8b</div><div class="opt">D. Stay on 4B</div></div>
+<div class="card"><b>What counts as "on GPU"?</b><br>A split runs near CPU speed.<div class="opt">A. size_vram = size only</div><div class="opt">B. At least X% GPU</div><div class="opt">C. A tok/s threshold</div></div>
+<div class="card"><b>When to check?</b><br>5-minute unload; silent fallbacks.<div class="opt">A. On enabling AI</div><div class="opt">B. Before each batch</div><div class="opt">C. First draft of each batch</div></div>
+<div class="card"><b>Need GPU name and VRAM?</b><br>The API gives neither.<div class="opt">A. Result only</div><div class="opt">B. Add nvidia-smi or Windows query</div></div>
+<div class="card"><b>Hybrid-graphics laptops?</b><br>Docs give only GGML_VK_VISIBLE_DEVICES.<div class="opt">A. Detect and report</div><div class="opt">B. Document the variable for admins</div></div>
+<div class="card"><b>Battery or thermal guard?</b><br>no evidence found.<div class="opt">A. Skip</div><div class="opt">B. "Plug in" advice</div><div class="opt">C. Pause on battery</div></div>
+</div>
+
+<h2>Not found</h2>
+<div class="card">Measured 4B/8B speeds on 8 GB laptop GPUs; GPU-run effect on shared PC responsiveness; thermal and battery data; Jan, AnythingLLM, Open WebUI behavior; per-release version of each Ollama fact; Llama and Gemma use restrictions.</div>
+<p class="meta">Suspect pages: none.</p>
+</body></html>

@@ -1,0 +1,34 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>gpu-first-ai — overview</title>
+<style>body{font:16px/1.5 system-ui,sans-serif;max-width:1100px;margin:32px auto;padding:0 16px;color:#1c2321}h1{font-size:28px}table{border-collapse:collapse;width:100%;margin:12px 0}td,th{border:1px solid #c9cfcc;padding:6px 8px;vertical-align:top;text-align:left}th{background:#eef1ef}.goal{background:#f4f6f5;border-left:4px solid #2f6f5e;padding:12px 16px}.mermaid{margin:20px 0}</style></head><body>
+<h1>Plan: GPU-first AI drafts</h1><p class="goal"><strong>Goal:</strong> When Ollama runs the draft model fully on a GPU, Rampart notices and behaves like it: drafts start right away instead of waiting for the quiet hours, the time a draft takes is measured on this PC and shown, and a bigger 8B model is recommended for that GPU. When the model spills to the CPU, Settings says so in plain words. A CPU-only PC keeps exactly what plan `local-ai` built.</p>
+<h2>Sprints</h2><table><tr><th>Sprint</th><th>Goal</th><th>Depends on</th></tr><tr><td>gpu-check</td><td>Rampart knows where the model runs and how fast, drafts right away on a GPU, warns on a spill, and can be paused</td><td>—</td></tr><tr><td>gpu-model</td><td>An 8B model benched on the 11 samples and offered as recommended when the GPU holds it; the docs</td><td>gpu-check</td></tr></table>
+<h2>Parts</h2><table><tr><th>Part</th><th>New or changed</th><th>Where</th><th>Does</th></tr><tr><td>Ollama client</td><td>changed</td><td>`apps/api/src/ai/` (ollama)</td><td>adds `loaded()` reading `/api/ps`, and returns `eval_count`/`eval_duration` from a draft</td></tr><tr><td>Device check</td><td>new</td><td>`apps/api/src/ai/`</td><td>turns `/api/ps` into `gpu` / `split (cpu share)` / `cpu` / `unknown`, and a draft&#x27;s timing into seconds a draft</td></tr><tr><td>Draft jobs</td><td>changed</td><td>`apps/api/src/ai/` (jobs)</td><td>checks the device after each draft, stores it, and runs queued drafts at any hour when the last check was `gpu` and drafting isn&#x27;t paused</td></tr><tr><td>AI setting and status</td><td>changed</td><td>`apps/api/src/ops/` (ai, ai-routes), `apps/api/src/contract/ai.ts`</td><td>the device, its time and the measured speed in the status answer; **Check now**; the model list gains the 8B pick and its &quot;recommended for the GPU&quot; flag</td></tr><tr><td>Pause</td><td>new</td><td>`apps/api/src/ssp-data/ai-drafts/`, `apps/api/src/contract/ai.ts`</td><td>pause and resume drafting (who can queue drafts can pause them), audited</td></tr><tr><td>Settings › AI drafts</td><td>changed</td><td>`apps/web/src/pages/settings/`</td><td>shows &quot;Running on the GPU&quot; / the spill warning / &quot;CPU only&quot;, the measured estimate, **Check now**, and the recommended tag in the Model select</td></tr><tr><td>SSP AI drafts tab</td><td>changed</td><td>`apps/web/src/pages/ssp/tabs/`</td><td>**Pause drafting** / **Resume**, the estimate from the measured speed, and a refresh every few seconds while drafts are queued or running</td></tr><tr><td>AI bench</td><td>changed</td><td>`apps/api/ai-bench/`, `.github/workflows/pod-ci.yml`</td><td>runs the two 8B candidates on the CPU runner and reports them against the 9-of-11 bar</td></tr></table>
+<h2>How they connect</h2><pre class="mermaid">flowchart LR
+  jobs[Draft jobs] --&gt;|generate, then /api/ps| ollama[Ollama client]
+  ollama --&gt;|size, size_vram, eval timing| device[Device check]
+  jobs --&gt;|device and speed| store[(ops_settings: ai_device)]
+  routes[AI setting and status] --&gt;|reads| store
+  routes --&gt;|Check now: load + /api/ps| ollama
+  settings[Settings › AI drafts] --&gt;|status, Check now, model| routes
+  tab[SSP AI drafts tab] --&gt;|list, pause, resume| pause[Pause]
+  pause --&gt;|paused flag| store2[(ops_settings: ai_pause)]
+  jobs --&gt;|reads| store2
+  bench[AI bench] --&gt;|8B drafts on CPU| ollama
+</pre>
+<h2>Main flow: a shop with a GPU queues drafts at 10 am</h2><pre class="mermaid">sequenceDiagram
+  actor A as Admin
+  participant T as SSP AI drafts tab
+  participant J as Draft jobs
+  participant O as Ollama
+  A-&gt;&gt;T: Draft the missing statements
+  J-&gt;&gt;J: next round: last device check = gpu, not paused → run now
+  J-&gt;&gt;O: generate (model, keep_alive 5m)
+  O--&gt;&gt;J: draft + eval_count, eval_duration
+  J-&gt;&gt;O: /api/ps
+  O--&gt;&gt;J: size == size_vram
+  J-&gt;&gt;J: store device gpu, 4 s a draft
+  T-&gt;&gt;T: refreshes while drafts run; shows them as they land
+  A-&gt;&gt;T: Pause drafting (if the PC needs its GPU back)
+</pre>
+<p>Full plan: <code>pod-docs/plans/gpu-first-ai.md</code> · research: <code>pod-docs/research/gpu-first-ai.html</code></p>
+<script type="module">import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs";mermaid.initialize({startOnLoad:true});</script></body></html>
