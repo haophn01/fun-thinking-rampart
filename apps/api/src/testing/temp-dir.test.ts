@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   copyTree,
-  DEFAULT_LEFTOVERS_DIR,
+  LEFTOVERS_FOLDER,
   dropTempDir,
   makeTempDir,
   STALE_AFTER_MS,
@@ -305,8 +305,16 @@ describe('temp-dir', () => {
       expect(held.warnings[0]).toContain('left in place');
       expect(held.warnings[0]).toContain(code);
     }
+  });
 
-    // Unset, the leftovers folder is D:\Delete when it exists; a rename that works needs no copy.
+  it("unset, what can't be removed goes to a leftovers folder in the temp folder", () => {
+    const root = sandbox();
+    const leftovers = join(root, LEFTOVERS_FOLDER);
+    expect(LEFTOVERS_FOLDER).toBe('rampart-test-leftovers');
+
+    // No RAMPART_LEFTOVERS_DIR: the folder is <temp>/rampart-test-leftovers, made the first time
+    // it is needed, and a rename that works needs no copy.
+    expect(existsSync(leftovers)).toBe(false);
     const renames: [string, string][] = [];
     const byDefault = fake(root, {
       rm: rmRefuses,
@@ -317,14 +325,52 @@ describe('temp-dir', () => {
     });
     const plain = dirname(suiteTempDir(byDefault.deps)('plain'));
     finishSuite(byDefault);
-    if (existsSync(DEFAULT_LEFTOVERS_DIR)) {
-      expect(renames).toEqual([[plain, join(DEFAULT_LEFTOVERS_DIR, basename(plain))]]);
-    } else {
-      expect(renames).toEqual([]);
-      expect(byDefault.warnings[0]).toContain(DEFAULT_LEFTOVERS_DIR);
-    }
+    expect(renames).toEqual([[plain, join(leftovers, basename(plain))]]);
+    expect(lstatSync(leftovers).isDirectory()).toBe(true);
     expect(byDefault.warnings).toHaveLength(1);
+    expect(byDefault.warnings[0]).toContain(join(leftovers, basename(plain)));
     expect(byDefault.calls).toEqual([]);
+
+    // A real move lands there whole, and the next run's sweep leaves the leftovers folder and
+    // what is in it alone, however old: the folder itself holds no marker.
+    const moved = fake(root, { rm: rmRefuses, env: {} });
+    const kept = dirname(suiteTempDir(moved.deps)('kept'));
+    finishSuite(moved);
+    expect(existsSync(kept)).toBe(false);
+    expect(readdirSync(join(leftovers, basename(kept))).sort()).toEqual([TEMP_MARKER, 'work']);
+    const old = new Date(NOW - 10 * STALE_AFTER_MS);
+    utimesSync(leftovers, old, old);
+    utimesSync(join(leftovers, basename(kept)), old, old);
+    const later = fake(root, { sweep: { done: false } });
+    suiteTempDir(later.deps);
+    expect(existsSync(join(leftovers, basename(kept), TEMP_MARKER))).toBe(true);
+
+    // Set, RAMPART_LEFTOVERS_DIR wins, and the default folder is not made.
+    const other = sandbox();
+    const chosen = join(other, 'chosen');
+    mkdirSync(chosen);
+    const overridden = fake(other, { rm: rmRefuses, env: { RAMPART_LEFTOVERS_DIR: chosen } });
+    const picked = dirname(suiteTempDir(overridden.deps)('picked'));
+    finishSuite(overridden);
+    expect(readdirSync(chosen)).toEqual([basename(picked)]);
+    expect(existsSync(join(other, LEFTOVERS_FOLDER))).toBe(false);
+
+    // The default folder can't be made (a file holds its name): the folder stays, whole, and the
+    // warning says so.
+    const blocked = sandbox();
+    writeFileSync(join(blocked, LEFTOVERS_FOLDER), 'not a folder');
+    const stuckFake = fake(blocked, { rm: rmRefuses, env: {} });
+    const stuck = suiteTempDir(stuckFake.deps)('stuck');
+    finishSuite(stuckFake);
+    expect(readdirSync(dirname(stuck)).sort()).toEqual([TEMP_MARKER, 'work']);
+    expect(stuckFake.warnings).toHaveLength(1);
+    expect(stuckFake.warnings[0]).toContain('left in place');
+    expect(stuckFake.warnings[0]).toContain(join(blocked, LEFTOVERS_FOLDER));
+  });
+
+  it('names no folder of one machine', () => {
+    const source = readFileSync(fileURLToPath(new URL('./temp-dir.ts', import.meta.url)), 'utf8');
+    expect(source).not.toMatch(/[A-Za-z]:\\\\?Delete|[A-Za-z]:\/Delete/);
   });
 
   it("what can't be removed is moved across drives by copy, then the original goes", () => {

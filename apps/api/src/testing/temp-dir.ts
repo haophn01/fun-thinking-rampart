@@ -32,9 +32,10 @@ import { afterAll as vitestAfterAll } from 'vitest';
  * Windows first `icacls <folder> /reset /t /c /q /l` from System32 by absolute path (argument
  * array, no shell), so a key file the app locked to another ACL can go, then `rmSync({
  * recursive, force, maxRetries: 5 })`. A folder that still can't be removed is moved whole
- * (`renameSync`) into `RAMPART_LEFTOVERS_DIR` (default `D:\Delete` when that folder exists), else
- * left in place; either way one `console.warn` line names it. When the leftovers folder is on
- * another drive (Temp on `C:`, `D:\Delete`) the rename fails with `EXDEV`, and then only: the
+ * (`renameSync`) into `RAMPART_LEFTOVERS_DIR` when it is set and exists, or else into
+ * `<temp>/rampart-test-leftovers` (made when missing), else left in place; either way one
+ * `console.warn` line names it. When the leftovers folder is on another drive (Temp on `C:`,
+ * `RAMPART_LEFTOVERS_DIR` on another) the rename fails with `EXDEV`, and then only: the
  * folder is copied there as it is by `copyTree` (a junction or symlink becomes a link to the same
  * target, never followed) and the original is removed whole after the copy, ACL reset first. A
  * copy that fails leaves the original in place, removes the part it made (only when the target
@@ -51,8 +52,12 @@ export const TEMP_MARKER = '.rampart-test-temp';
 /** A marked folder older than this is left from a crashed run, and the next run removes it. */
 export const STALE_AFTER_MS = 6 * 60 * 60 * 1000;
 
-/** Where a folder that can't be removed goes when `RAMPART_LEFTOVERS_DIR` isn't set. */
-export const DEFAULT_LEFTOVERS_DIR = 'D:\\Delete';
+/**
+ * Where a folder that can't be removed goes when `RAMPART_LEFTOVERS_DIR` isn't set: this folder
+ * in the temp folder, made the first time it is needed. It holds no marker, so the sweep never
+ * empties it: a person looks at what is there and removes it.
+ */
+export const LEFTOVERS_FOLDER = 'rampart-test-leftovers';
 
 /** The empty folder inside the marked one that the suite gets. */
 const WORK = 'work';
@@ -200,7 +205,15 @@ function removeWhole(folder: string, deps: TempDirDeps): string | undefined {
 function removeMarkedDir(folder: string, deps: TempDirDeps): void {
   if (!existsSync(folder)) return;
   if (removeWhole(folder, deps) === undefined) return;
-  const leftovers = deps.env.RAMPART_LEFTOVERS_DIR ?? DEFAULT_LEFTOVERS_DIR;
+  const chosen = deps.env.RAMPART_LEFTOVERS_DIR;
+  const leftovers = chosen ?? join(deps.tmpdir(), LEFTOVERS_FOLDER);
+  if (chosen === undefined && !existsSync(leftovers)) {
+    try {
+      mkdirSync(leftovers);
+    } catch {
+      // Told below: the folder stays where it is.
+    }
+  }
   if (!isDirectory(leftovers)) {
     deps.warn(
       `A test temp folder couldn't be removed and was left in place: ${folder} (the leftovers ` +

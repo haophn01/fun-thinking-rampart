@@ -78,7 +78,9 @@ afterEach(async () => {
   for (const jobs of jobsMade.splice(0)) jobs.stop();
   for (const h of harnesses.splice(0)) await h.close();
   for (const fake of fakes.splice(0)) await fake.close();
+  // Spies first, so the timers' own restore puts the real ones back.
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 async function fake(models: FakeModel[]): Promise<FakeOllama> {
@@ -652,6 +654,90 @@ describe('the draft jobs', () => {
     const [after] = await restarted.db.select().from(sspAiDraft).where(eq(sspAiDraft.id, next.id));
     expect(after).toMatchObject({ state: 'queued', startedAt: null });
     expect(w.ollama.urls).toEqual([]);
+  });
+
+  it("the app's own jobs start once it is ready, only when installed, and stop when it closes", async () => {
+    // `registerDraftJobs` in the api's routes is the one place the real app starts the jobs. The
+    // round timer is faked (setInterval and clearInterval only: Postgres and the fake Ollama keep
+    // their real timers); the harness clock never moves, so no session runs out.
+    const w = await world();
+    const cut = await queueMet(w, R1, minutes(-3));
+    const asked = await queueMet(w, R2, minutes(-2), true);
+    // Discarded 30 days before the harness clock: the first round purges it, AI on or off.
+    const old = await queue(w, R3, minutes(-31 * 24 * 60));
+    await writeTx(w.h.db, async (tx) => {
+      await claim(tx, cut.id, minutes(-1));
+      await decide(tx, old.id, 'discarded', w.adminId, new Date(T0.getTime() - DISCARDED_KEEP_MS));
+    });
+    w.target.requests.length = 0;
+    w.ollama.urls.length = 0;
+
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const setIntervalSpy = vi.spyOn(globalThis, 'setInterval');
+    const clearIntervalSpy = vi.spyOn(globalThis, 'clearInterval');
+    const roundTimers = () =>
+      setIntervalSpy.mock.results
+        .filter((_result, index) => setIntervalSpy.mock.calls[index]?.[1] === DRAFT_ROUND_EVERY_MS)
+        .map((result) => result.value as NodeJS.Timeout);
+    /** Lets any round a timer started run to its end (real time: only intervals are faked). */
+    const settle = () => new Promise((done) => setTimeout(done, 300));
+    const stateOf = async (h: Harness, id: string) => {
+      const [row] = await h.db.select().from(sspAiDraft).where(eq(sspAiDraft.id, id));
+      return row;
+    };
+
+    // Not installed: once ready, the cut-short row is left alone, no timer starts, and no round
+    // runs however long it waits (the old discard stays, and nothing reaches Ollama).
+    const off = await w.h.reopen({ env: { INSTALLED: 'false' } });
+    harnesses.push(off);
+    await off.app.ready();
+    expect(await stateOf(off, cut.id)).toMatchObject({ state: 'running' });
+    expect(roundTimers()).toEqual([]);
+    vi.advanceTimersByTime(DRAFT_ROUND_EVERY_MS * 3);
+    await settle();
+    expect(await stateOf(off, old.id)).toMatchObject({ state: 'discarded' });
+    expect(w.ollama.urls).toEqual([]);
+
+    // Installed: once ready, the cut-short row is queued again and one round timer starts, every
+    // 60 s; nothing runs before it fires.
+    const on = await off.reopen({ env: { INSTALLED: 'true' } });
+    harnesses.push(on);
+    await on.app.ready();
+    expect(await stateOf(on, cut.id)).toMatchObject({ state: 'queued', startedAt: null });
+    expect(roundTimers()).toHaveLength(1);
+    const [timer] = roundTimers();
+    // The requeued row isn't asked to run now; out of the way, so the round's work is the one
+    // row asked now, whatever hour the runner's clock reads.
+    await writeTx(on.db, (tx) => decide(tx, cut.id, 'discarded', w.adminId, T0));
+    vi.advanceTimersByTime(DRAFT_ROUND_EVERY_MS - 1);
+    await settle();
+    expect(await stateOf(on, old.id)).toMatchObject({ state: 'discarded' });
+    expect(w.ollama.urls).toEqual([]);
+
+    // At 60 s the round runs: it purges the old discard and drafts the row asked now.
+    vi.advanceTimersByTime(1);
+    await until(() => generates(w.target).length === 1);
+    const end = Date.now() + 10_000;
+    while ((await stateOf(on, asked.id))?.state !== 'drafted') {
+      if (Date.now() > end) throw new Error('the round never stored its draft');
+      await new Promise((done) => setTimeout(done, 20));
+    }
+    expect(await stateOf(on, old.id)).toBeUndefined();
+    expect(requirementsAsked(w.target)).toEqual([R2]);
+
+    // Closed (a restart into a copy that runs no jobs): its timer is cleared, and however long
+    // it waits, no further round runs, so the row asked now after it stays queued.
+    await settle();
+    const later = await queue(w, R4, minutes(1), true);
+    w.target.requests.length = 0;
+    w.ollama.urls.length = 0;
+    const after = await on.reopen({ env: { INSTALLED: 'false' } });
+    harnesses.push(after);
+    expect(clearIntervalSpy).toHaveBeenCalledWith(timer);
+    vi.advanceTimersByTime(DRAFT_ROUND_EVERY_MS * 3);
+    await settle();
+    expect(w.ollama.urls).toEqual([]);
+    expect(await stateOf(after, later.id)).toMatchObject({ state: 'queued' });
   });
 
   it('a running job holds no write lock', async () => {

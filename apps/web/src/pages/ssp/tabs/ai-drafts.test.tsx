@@ -8,7 +8,7 @@ import {
   type AiDraftCheck,
 } from '@rampart/api/contract';
 import { loadCatalog } from '@rampart/catalog';
-import { configure, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, configure, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { apiError, json, renderSsp, stubApi, type Handler } from '../kit/testing';
@@ -424,6 +424,136 @@ describe('accept, discard and queue', () => {
     const panel = await openTab();
     await within(panel).findByText(REQ_A);
     expect(within(panel).getByRole('button', { name: 'Run now' })).toBeDisabled();
+  });
+});
+
+/** `GET /api/assessment` with a state row, and its statement, for each requirement named. */
+function view(statements: Record<string, string | null>) {
+  return {
+    assessment: {
+      id: 'a-1',
+      type: 'self',
+      conditionalStatusDate: null,
+      catalogVersion: 'v1',
+      updatedAt: AT,
+    },
+    objectiveResults: [],
+    requirementStates: Object.entries(statements).map(([requirementId, statement]) => ({
+      requirementId,
+      implementationLevel: null,
+      implementationStatement: statement,
+      owner: null,
+      plannedImplementation: null,
+      naRationale: null,
+      updatedAt: AT,
+    })),
+    openPoamRequirementIds: [],
+    evaluation: {
+      outcomes: [],
+      score: {
+        kind: 'incomplete',
+        reason: 'prerequisite_not_met',
+        prerequisites: [],
+        max: 110,
+        floor: -203,
+        notAssessed: [],
+      },
+      conditional: { status: 'incomplete', blockers: [] },
+    },
+    closeout: null,
+  };
+}
+
+const REPLACES = 'Accepting replaces this statement.';
+const UNKNOWN = "Couldn't check the statement now. Accepting replaces any statement it has.";
+
+/** Opens the draft for `id` and answers its panel. */
+async function review(panel: HTMLElement, id: string) {
+  const user = userEvent.setup();
+  await user.click(
+    await within(panel).findByRole('button', { name: `Review the draft for ${id}` }),
+  );
+  return within(within(panel).getByRole('region', { name: `Draft for ${id}` }));
+}
+
+describe('the statement a draft would replace', () => {
+  it('shows the statement now, as plain text, and that Accepting replaces it', async () => {
+    const typed = 'Badges are typed by hand.\n<b>Second line</b> stays as written.';
+    drafts([DRAFTED, CLEAN], {
+      'GET /api/assessment': () => json(200, view({ [REQ_A]: typed, [REQ_B]: null })),
+    });
+    const panel = await openTab();
+    const sheet = await review(panel, REQ_A);
+    const now = await sheet.findByRole('group', { name: 'The statement now' });
+    // All of it, line breaks and markup as characters, and nothing to type into.
+    expect(
+      within(now).getByText((_, el) => el?.textContent === typed && el.tagName === 'P'),
+    ).toBeInTheDocument();
+    expect(now.querySelector('b')).toBeNull();
+    expect(within(now).queryByRole('textbox')).toBeNull();
+    expect(sheet.getByText(REPLACES)).toBeInTheDocument();
+    // Above the draft's own text box.
+    const box = sheet.getByRole('textbox', { name: /Implementation statement/ });
+    expect(now.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(bannedWordsIn(plainText(panel))).toEqual([]);
+  });
+
+  it('shows nothing when the statement is empty, blank or not there yet', async () => {
+    for (const statements of [{}, { [REQ_A]: null }, { [REQ_A]: '  \n ' }]) {
+      drafts([DRAFTED, CLEAN], {
+        'GET /api/assessment': () => json(200, view({ ...statements, [REQ_B]: 'Not this one.' })),
+      });
+      renderSsp('ai-drafts');
+      const panel = await screen.findByRole('tabpanel', { name: 'AI drafts' });
+      const sheet = await review(panel, REQ_A);
+      // The answer is in: the other requirement's statement never shows here.
+      await waitFor(() => {
+        expect(sheet.queryByText(UNKNOWN)).toBeNull();
+      });
+      expect(sheet.queryByRole('group', { name: 'The statement now' })).toBeNull();
+      expect(sheet.queryByText(REPLACES)).toBeNull();
+      expect(sheet.queryByText('Not this one.')).toBeNull();
+      cleanup();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('shows the longest statement whole', async () => {
+    const longest = `${'s'.repeat(19_999)}.`;
+    drafts([DRAFTED], { 'GET /api/assessment': () => json(200, view({ [REQ_A]: longest })) });
+    const panel = await openTab();
+    const sheet = await review(panel, REQ_A);
+    const now = await sheet.findByRole('group', { name: 'The statement now' });
+    expect(now.textContent).toContain(longest);
+  });
+
+  it('reads the statement again when a draft is opened', async () => {
+    let statement: string | null = null;
+    const api = drafts([DRAFTED], {
+      'GET /api/assessment': () => json(200, view({ [REQ_A]: statement })),
+    });
+    const panel = await openTab();
+    await within(panel).findByText(REQ_A);
+    await waitFor(() => {
+      expect(api.sent('GET /api/assessment').length).toBeGreaterThanOrEqual(1);
+    });
+    // Someone types a statement after the tab loaded; opening the draft shows it.
+    statement = 'Typed in Assessment a moment ago.';
+    const sheet = await review(panel, REQ_A);
+    const now = await sheet.findByRole('group', { name: 'The statement now' });
+    expect(within(now).getByText(statement)).toBeInTheDocument();
+    expect(sheet.getByText(REPLACES)).toBeInTheDocument();
+  });
+
+  it("says it couldn't check when the statement can't be read", async () => {
+    drafts([DRAFTED], { 'GET /api/assessment': () => apiError(500, 'internal') });
+    const panel = await openTab();
+    const sheet = await review(panel, REQ_A);
+    expect(await sheet.findByText(UNKNOWN)).toBeInTheDocument();
+    expect(sheet.queryByRole('group', { name: 'The statement now' })).toBeNull();
+    // Accept still works: the check is a warning, never a block.
+    expect(sheet.getByRole('button', { name: 'Accept' })).toBeEnabled();
+    expect(bannedWordsIn(plainText(panel))).toEqual([]);
   });
 });
 

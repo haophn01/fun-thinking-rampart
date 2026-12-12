@@ -158,7 +158,7 @@ reads includes the shop's own records, which any contributor can write.
   accepting and discarding are audited. The purge that deletes discarded drafts 30 days after the
   discard writes one `ssp.ai_drafts_purged` event per run that removes at least one, by the system,
   with the count and the cutoff and never a draft's text, in the same transaction as the delete
-  (being added by slice P1 of the same sprint).
+  (`apps/api/src/ai/store.ts`).
 
 Tests:
 

@@ -304,7 +304,7 @@ The model gets the requirement and its objectives, the status you gave each obje
 
 **Turning it on.** An admin opens **Settings › AI drafts** and presses **Turn on**. Rampart first checks that Ollama is running and has the model. If it isn't running, Rampart says "Ollama isn't running on this computer. Start it, then try again." If the model isn't there yet, it says so, and your IT helper can add it. Either way the option stays off.
 
-**Turning it off.** Press **Turn off** at any time. No new draft starts, a draft already being written finishes, and Rampart stops talking to Ollama. Drafts already made stay, and you can still accept or discard them. Every change to the option is recorded in **Settings › Audit log**.
+**Turning it off.** Press **Turn off** at any time. No new draft starts, a draft already being written finishes, and Rampart stops talking to Ollama. Drafts already made, and drafts still waiting, are kept, but while the option is off the **AI drafts** tab and the line on each requirement are hidden, so no one can review them. Turn AI drafts back on and they show again, to accept or discard. Every change to the option is recorded in **Settings › Audit log**.
 
 **When drafts are written.** Drafts start on their own only in the quiet hours: **7 pm to 6 am**, by this computer's clock, unless an admin changes **Drafts start at** and **Drafts stop at**. One draft is written at a time. On an ordinary office computer one takes about 20 seconds to a minute, and one that takes more than 3 minutes is stopped.
 
@@ -324,7 +324,7 @@ A requirement with no objective marked Met and no statement has nothing to draft
 
 **Reviewing a draft.** Each new draft is marked **AI draft — not reviewed**. Open it and read all of it. Change anything that isn't true for your shop. Then:
 
-- **Accept** puts the text, with your changes, into the requirement's implementation statement.
+- **Accept** puts the text, with your changes, into the requirement's implementation statement. If the requirement already has a statement (say, one someone typed after the draft was asked for), it shows above the draft as **The statement now**, with "Accepting replaces this statement."
 - **Discard** throws the draft away.
 
 Admins and contributors can both review drafts. A draft never changes an objective's status: Met, Not Met and N/A are still yours to set. A draft that is waiting is not in the SSP you export, and not in the pre-export check, until someone accepts it. Accepting and discarding are recorded in the audit log. An accepted draft's record names the model and says whether you changed the text.
