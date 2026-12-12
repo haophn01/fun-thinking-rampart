@@ -280,6 +280,7 @@ describe('contract schemas', () => {
       'ops.ai_changed',
       'ssp.ai_draft_accepted',
       'ssp.ai_draft_discarded',
+      'ssp.ai_drafts_purged',
     ]);
     expect(AUDIT_ENTITY_TYPES).toEqual([
       'user',
@@ -305,8 +306,14 @@ describe('contract schemas', () => {
   });
 
   it('the AI audit actions', () => {
-    // ai-drafts appends three actions and one entity, last, in this order.
-    const actions = ['ops.ai_changed', 'ssp.ai_draft_accepted', 'ssp.ai_draft_discarded'];
+    // ai-drafts appends four actions and one entity, last, in this order: the setting, a
+    // person's accept and discard, and the system's 30-day purge of discarded drafts.
+    const actions = [
+      'ops.ai_changed',
+      'ssp.ai_draft_accepted',
+      'ssp.ai_draft_discarded',
+      'ssp.ai_drafts_purged',
+    ];
     expect(AUDIT_ACTIONS.slice(-actions.length)).toEqual(actions);
     expect(AUDIT_ACTIONS.indexOf('ops.cui_files_changed') + 1).toBe(
       AUDIT_ACTIONS.indexOf('ops.ai_changed'),
@@ -334,6 +341,15 @@ describe('contract schemas', () => {
     for (const action of actions) {
       expect(auditEventSchema.parse({ ...event, action }).action).toBe(action);
     }
+    // The purge is the system's (no actor), on no one draft, with only its count and cutoff.
+    const purged = {
+      ...event,
+      actor: null,
+      action: 'ssp.ai_drafts_purged',
+      entityId: 'purge',
+      after: { count: 2, cutoff: '2026-11-11T19:00:00.000Z' },
+    };
+    expect(auditEventSchema.parse(purged)).toEqual(purged);
     expect(auditQuerySchema.parse({ entityType: 'ssp_ai_draft' }).entityType).toBe('ssp_ai_draft');
   });
 

@@ -66,6 +66,7 @@ export const ACTION_LABELS: Record<AuditAction, string> = {
   'ops.ai_changed': 'AI drafts setting changed',
   'ssp.ai_draft_accepted': 'AI draft accepted',
   'ssp.ai_draft_discarded': 'AI draft discarded',
+  'ssp.ai_drafts_purged': 'Discarded AI drafts deleted after 30 days',
 };
 
 export const ENTITY_LABELS: Record<AuditEntityType, string> = {

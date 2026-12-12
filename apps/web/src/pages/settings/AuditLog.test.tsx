@@ -405,6 +405,7 @@ describe('AuditLog', () => {
       'ops.ai_changed': 'AI drafts setting changed',
       'ssp.ai_draft_accepted': 'AI draft accepted',
       'ssp.ai_draft_discarded': 'AI draft discarded',
+      'ssp.ai_drafts_purged': 'Discarded AI drafts deleted after 30 days',
     };
     const actions: Record<string, string | undefined> = ACTION_LABELS;
     const entities: Record<string, string | undefined> = ENTITY_LABELS;
@@ -436,6 +437,14 @@ describe('AuditLog', () => {
         before: null,
         after: null,
       }),
+      event(4, {
+        actor: null,
+        action: 'ssp.ai_drafts_purged',
+        entityType: 'ssp_ai_draft',
+        entityId: 'purge',
+        before: null,
+        after: { count: 2, cutoff: '2026-11-11T19:00:00.000Z' },
+      }),
     ];
     fakeApi({ ...BASE, 'GET /api/audit': () => json(200, { events, nextBefore: null }) });
     await renderSettings();
@@ -444,6 +453,13 @@ describe('AuditLog', () => {
     Object.values(ai).forEach((label, index) => {
       expect(within(rows[index] as HTMLElement).getByText(label)).toBeInTheDocument();
     });
+    // The purge is the system's: no person, and only how many went and the cutoff.
+    const purge = within(rows[3] as HTMLElement);
+    expect(purge.getByText(/System/)).toBeInTheDocument();
+    expect(purge.getByText('AI draft purge')).toBeInTheDocument();
+    expect(
+      purge.getByText('null → {"count":2,"cutoff":"2026-11-11T19:00:00.000Z"}'),
+    ).toBeInTheDocument();
     // The entity filter offers the draft by its label.
     const options = within(screen.getByLabelText('Entity type')).getAllByRole('option');
     expect(options.map((option) => option.textContent)).toContain('AI draft');
