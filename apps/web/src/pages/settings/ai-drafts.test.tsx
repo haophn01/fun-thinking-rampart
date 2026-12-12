@@ -311,6 +311,107 @@ describe('turning AI drafts on and choosing the hours', () => {
   }, 20_000);
 });
 
+describe('choosing the model', () => {
+  const MODEL_LABEL = 'Model';
+
+  it('offers the recommended and the fallback, with the stored one selected', async () => {
+    fakeApi(ADMIN, { [`GET ${SETTING_URL}`]: () => json(200, onSetting) });
+    await renderSettings();
+    const panel = await panelOf();
+    await userEvent.click(await panel.findByRole('button', { name: /Details for your IT helper/ }));
+    const select = panel.getByRole('combobox', { name: MODEL_LABEL });
+    expect(select).toHaveValue(AI_DEFAULT_MODEL);
+    expect(
+      within(select)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual([
+      `${AI_DEFAULT_MODEL} (recommended)`,
+      `${AI_FALLBACK_MODEL} (if the recommended one is too slow)`,
+    ]);
+  }, 20_000);
+
+  it('shows a stored model that is neither as a third option, selected', async () => {
+    fakeApi(ADMIN, {
+      [`GET ${SETTING_URL}`]: () => json(200, { ...onSetting, model: 'llama3.2:3b' }),
+    });
+    await renderSettings();
+    const panel = await panelOf();
+    await userEvent.click(await panel.findByRole('button', { name: /Details for your IT helper/ }));
+    const select = panel.getByRole('combobox', { name: MODEL_LABEL });
+    expect(select).toHaveValue('llama3.2:3b');
+    expect(within(select).getAllByRole('option')).toHaveLength(3);
+  }, 20_000);
+
+  it('choosing the fallback sends { model } and the panel then shows it', async () => {
+    const user = userEvent.setup();
+    const api = fakeApi(ADMIN, {
+      [`GET ${SETTING_URL}`]: () => json(200, onSetting),
+      [`PUT ${SETTING_URL}`]: (call) =>
+        json(200, { ...onSetting, model: (call.body as { model: string }).model }),
+    });
+    await renderSettings();
+    const panel = await panelOf();
+    await user.click(await panel.findByRole('button', { name: /Details for your IT helper/ }));
+    await user.selectOptions(panel.getByRole('combobox', { name: MODEL_LABEL }), AI_FALLBACK_MODEL);
+    await waitFor(() => {
+      expect(panel.getByRole('combobox', { name: MODEL_LABEL })).toHaveValue(AI_FALLBACK_MODEL);
+    });
+    expect(api.sent(`PUT ${SETTING_URL}`)).toHaveLength(1);
+    expect(api.sent(`PUT ${SETTING_URL}`)[0]?.body).toEqual({ model: AI_FALLBACK_MODEL });
+  }, 20_000);
+
+  it.each([
+    ['ai_model_missing', /Ollama doesn't have the model/],
+    ['ai_ollama_not_running', /Ollama isn't running on this computer/],
+    ['ai_setting_changed', /changed while Rampart was checking Ollama/],
+  ])(
+    'a refusal (%s) says why and the select returns to the stored model',
+    async (code, sentence) => {
+      const user = userEvent.setup();
+      fakeApi(ADMIN, {
+        [`GET ${SETTING_URL}`]: () => json(200, onSetting),
+        [`PUT ${SETTING_URL}`]: () => failure(409, code),
+      });
+      await renderSettings();
+      const panel = await panelOf();
+      await user.click(await panel.findByRole('button', { name: /Details for your IT helper/ }));
+      await user.selectOptions(
+        panel.getByRole('combobox', { name: MODEL_LABEL }),
+        AI_FALLBACK_MODEL,
+      );
+      const alert = await panel.findByRole('alert');
+      expect(alert).toHaveTextContent(sentence);
+      expect(bannedWordsIn(alert.textContent)).toEqual([]);
+      expect(panel.getByRole('combobox', { name: MODEL_LABEL })).toHaveValue(AI_DEFAULT_MODEL);
+    },
+    20_000,
+  );
+
+  it('is disabled while the change is sent', async () => {
+    const user = userEvent.setup();
+    let release: (r: Response) => void = () => undefined;
+    fakeApi(ADMIN, {
+      [`GET ${SETTING_URL}`]: () => json(200, onSetting),
+      [`PUT ${SETTING_URL}`]: () =>
+        new Promise<Response>((resolve) => {
+          release = resolve;
+        }),
+    });
+    await renderSettings();
+    const panel = await panelOf();
+    await user.click(await panel.findByRole('button', { name: /Details for your IT helper/ }));
+    await user.selectOptions(panel.getByRole('combobox', { name: MODEL_LABEL }), AI_FALLBACK_MODEL);
+    await waitFor(() => {
+      expect(panel.getByRole('combobox', { name: MODEL_LABEL })).toBeDisabled();
+    });
+    release(json(200, { ...onSetting, model: AI_FALLBACK_MODEL }));
+    await waitFor(() => {
+      expect(panel.getByRole('combobox', { name: MODEL_LABEL })).toBeEnabled();
+    });
+  }, 20_000);
+});
+
 describe('one change at a time', () => {
   it('Turn on is disabled while the change is sent, so a second click sends nothing more', async () => {
     const user = userEvent.setup();
