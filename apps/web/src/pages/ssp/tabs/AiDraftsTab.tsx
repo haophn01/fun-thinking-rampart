@@ -8,8 +8,10 @@ import {
   aiDraftResponseSchema,
   aiDraftRunNowResponseSchema,
   aiSettingResponseSchema,
+  assessmentViewSchema,
   type AiDraft,
   type AiSettingResponse,
+  type AssessmentView,
 } from '@rampart/api/contract';
 import { useId, useState } from 'react';
 import { ApiError, apiSend } from '../../../api/client';
@@ -144,8 +146,57 @@ function DraftCell({ draft }: { draft: AiDraft }) {
   }
 }
 
+/** What the requirement's statement is as a draft is reviewed: Accept replaces it. */
+type StatementNow =
+  | { kind: 'loading' }
+  | { kind: 'unknown' }
+  | { kind: 'empty' }
+  | { kind: 'statement'; text: string };
+
+/**
+ * The requirement's statement from the latest read of `GET /api/assessment`. A read that failed,
+ * even after an earlier one worked, is unknown: an older answer may no longer be true.
+ */
+function statementNow(
+  view: AssessmentView | null,
+  failed: boolean,
+  requirementId: string,
+): StatementNow {
+  if (failed) return { kind: 'unknown' };
+  if (view === null) return { kind: 'loading' };
+  const text = view.requirementStates.find(
+    (state) => state.requirementId === requirementId,
+  )?.implementationStatement;
+  return text === undefined || text === null || text.trim() === ''
+    ? { kind: 'empty' }
+    : { kind: 'statement', text };
+}
+
+/** The statement Accept would replace, as plain text, with the warning; nothing when empty. */
+function CurrentStatement({ now }: { now: StatementNow }) {
+  const labelId = useId();
+  if (now.kind === 'unknown') {
+    return (
+      <Alert tone="info">
+        Couldn't check the statement now. Accepting replaces any statement it has.
+      </Alert>
+    );
+  }
+  if (now.kind !== 'statement') return null;
+  return (
+    <div className={styles.now} role="group" aria-labelledby={labelId}>
+      <p id={labelId} className={styles.hint}>
+        The statement now
+      </p>
+      <p className={styles.nowText}>{now.text}</p>
+      <Alert tone="info">Accepting replaces this statement.</Alert>
+    </div>
+  );
+}
+
 interface SheetProps {
   draft: AiDraft;
+  now: StatementNow;
   busy: boolean;
   failure: string | null;
   onAccept: (text: string) => void;
@@ -154,7 +205,7 @@ interface SheetProps {
 }
 
 /** One draft in full: its text to edit, what to look at, Accept and Discard. */
-function DraftSheet({ draft, busy, failure, onAccept, onDiscard, onClose }: SheetProps) {
+function DraftSheet({ draft, now, busy, failure, onAccept, onDiscard, onClose }: SheetProps) {
   const headingId = useId();
   const [text, setText] = useState(draft.text ?? '');
   return (
@@ -165,6 +216,7 @@ function DraftSheet({ draft, busy, failure, onAccept, onDiscard, onClose }: Shee
       <DraftChip />
       <FailedChecks draft={draft} />
       {failure !== null && <Alert tone="error">{failure}</Alert>}
+      <CurrentStatement now={now} />
       <TextArea
         label="Implementation statement (edit it before you accept)"
         value={text}
@@ -208,6 +260,8 @@ type Note = { tone: 'info' | 'error'; text: string };
 export function AiDraftsTab() {
   const setting = useLoad(AI_SETTING_URL, aiSettingResponseSchema);
   const list = useLoad(AI_DRAFTS_URL, aiDraftListResponseSchema);
+  // Each requirement's statement as it is now, read again when a draft opens: Accept replaces it.
+  const statements = useLoad('/api/assessment', assessmentViewSchema);
   const [opened, setOpened] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<Note | null>(null);
@@ -302,7 +356,7 @@ export function AiDraftsTab() {
             ? `The statement for ${draft.requirementId} is saved.`
             : `The draft for ${draft.requirementId} is discarded.`,
       });
-      await list.reload();
+      await Promise.all([list.reload(), statements.reload()]);
     } catch (error) {
       const changed = error instanceof ApiError && error.code === 'ai_draft_not_waiting';
       if (changed) {
@@ -340,6 +394,7 @@ export function AiDraftsTab() {
             onClick={() => {
               setSheetFailure(null);
               setOpened(d.id);
+              void statements.reload();
             }}
           >
             Review
@@ -421,6 +476,7 @@ export function AiDraftsTab() {
           <DraftSheet
             key={open.id}
             draft={open}
+            now={statementNow(statements.data, statements.failed, open.requirementId)}
             busy={busy !== null}
             failure={sheetFailure}
             onAccept={(text) => {

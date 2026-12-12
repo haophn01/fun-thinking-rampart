@@ -74,3 +74,16 @@
   font-weight: 400;
   overflow-wrap: anywhere;
 }
+
+/* The statement Accept would replace: plain text, its line breaks kept. */
+.now {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.nowText {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
