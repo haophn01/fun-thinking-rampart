@@ -3,7 +3,7 @@ import { asc, eq } from 'drizzle-orm';
 import { afterEach, expect, it } from 'vitest';
 import { AI_DEFAULT_QUIET_HOURS, type QuietHours } from '../contract';
 import { writeTx } from '../db';
-import { assessment, sspAiDraft, user } from '../db/tables';
+import { assessment, auditEvent, sspAiDraft, user } from '../db/tables';
 import { describePg } from '../testing/pg/env';
 import { createHarnessDb, type HarnessDb } from '../testing/pg/harness-db';
 import type { RubricResult } from './rubric';
@@ -105,6 +105,15 @@ async function queueOne(
 async function rowOf(h: HarnessDb, id: string): Promise<AiDraftRow | undefined> {
   const [row] = await h.db.select().from(sspAiDraft).where(eq(sspAiDraft.id, id));
   return row;
+}
+
+/** Every stored audit event of `action`, oldest first. */
+async function eventsOf(h: HarnessDb, action: string) {
+  return h.db
+    .select()
+    .from(auditEvent)
+    .where(eq(auditEvent.action, action))
+    .orderBy(asc(auditEvent.id));
 }
 
 async function allRows(h: HarnessDb): Promise<AiDraftRow[]> {
@@ -500,5 +509,83 @@ describePg('the AI draft store', () => {
     expect((await allRows(h)).map((row) => row.id).sort()).toEqual(
       [accepted.id, failed.id, queued.id].sort(),
     );
+  });
+
+  it('a purge that deletes drafts is audited once, by the system, without their text', async () => {
+    const h = await seeded();
+    const PURGED = 'ssp.ai_drafts_purged';
+    const discardedAt = at(3 * MINUTE);
+    // Two discarded drafts with text (one on each assessment), and a failed one discarded with
+    // its message; a fourth is discarded a millisecond later.
+    const first = await draftedRow(h, '3.1.1', T0);
+    const second = await queueOne(h, '3.1.2', T0, { assessmentId: 'a2' });
+    await writeTx(h.db, (tx) => claim(tx, second.id, at(MINUTE)));
+    await writeTx(h.db, (tx) =>
+      finishDrafted(tx, second.id, { ...drafted, text: 'Badges open the doors.', at: at(MINUTE) }),
+    );
+    const failed = await failedRow(h, '3.1.3', T0);
+    const young = await draftedRow(h, '3.1.4', T0);
+    for (const row of [first, second, failed]) {
+      await writeTx(h.db, (tx) => decide(tx, row.id, 'discarded', 'u1', discardedAt));
+    }
+    await writeTx(h.db, (tx) => decide(tx, young.id, 'discarded', 'u2', at(3 * MINUTE + 1)));
+
+    // A purge that deletes nothing writes nothing.
+    expect(await writeTx(h.db, (tx) => purgeDiscarded(tx, at(28 * DAY)))).toBe(0);
+    expect(await h.db.select().from(auditEvent)).toEqual([]);
+
+    // Three go at once: one event, by no user, on no assessment, with the count and the cutoff.
+    const now = new Date(discardedAt.getTime() + DISCARDED_KEEP_MS);
+    expect(await writeTx(h.db, (tx) => purgeDiscarded(tx, now))).toBe(3);
+    const events = await eventsOf(h, PURGED);
+    expect(events).toHaveLength(1);
+    const [event] = events;
+    expect(event).toMatchObject({
+      at: now.toISOString(),
+      actorUserId: null,
+      assessmentId: null,
+      action: PURGED,
+      entityType: 'ssp_ai_draft',
+      entityId: 'purge',
+      before: null,
+      requestId: null,
+    });
+    // The cutoff is `now` less 30 days: the moment the three were discarded.
+    expect(JSON.parse(event?.after ?? 'null')).toEqual({
+      count: 3,
+      cutoff: discardedAt.toISOString(),
+    });
+    // It joins the hash chain, and holds no draft's text, failure, requirement or id.
+    expect(event?.hash).toMatch(/^[0-9a-f]{64}$/);
+    const stored = JSON.stringify(await h.db.select().from(auditEvent));
+    for (const secret of [
+      drafted.text,
+      'Badges open the doors.',
+      "Ollama isn't running",
+      '3.1.1',
+      first.id,
+      second.id,
+      failed.id,
+    ]) {
+      expect(stored).not.toContain(secret);
+    }
+    // Only the purge wrote an event here.
+    expect(await h.db.select().from(auditEvent)).toHaveLength(1);
+
+    // Again at once: nothing left to delete, so nothing more is written.
+    expect(await writeTx(h.db, (tx) => purgeDiscarded(tx, now))).toBe(0);
+    expect(await eventsOf(h, PURGED)).toHaveLength(1);
+
+    // A millisecond later the young one goes: its own event, counting one.
+    const later = new Date(now.getTime() + 1);
+    expect(await writeTx(h.db, (tx) => purgeDiscarded(tx, later))).toBe(1);
+    const after = (await eventsOf(h, PURGED)).map(
+      (row) => JSON.parse(row.after ?? 'null') as unknown,
+    );
+    expect(after).toEqual([
+      { count: 3, cutoff: discardedAt.toISOString() },
+      { count: 1, cutoff: new Date(later.getTime() - DISCARDED_KEEP_MS).toISOString() },
+    ]);
+    expect(await allRows(h)).toEqual([]);
   });
 });

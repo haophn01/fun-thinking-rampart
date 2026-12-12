@@ -1,5 +1,6 @@
 import { loadCatalog } from '@rampart/catalog';
 import {
+  AI_DEFAULT_MODEL,
   AI_FALLBACK_MODEL,
   AI_PREVIEW_URL,
   AI_SENT_NOTE,
@@ -79,12 +80,36 @@ function ollamaLine(value: AiSettingResponse): string | null {
   }
 }
 
-function Details({ value }: { value: AiSettingResponse }) {
+function Details({
+  value,
+  pending,
+  onModel,
+}: {
+  value: AiSettingResponse;
+  pending: boolean;
+  onModel: (model: string) => void;
+}) {
   const { ollama } = value;
+  const known = value.model === AI_DEFAULT_MODEL || value.model === AI_FALLBACK_MODEL;
   return (
     <ITDetails>
       <ul>
-        <li>Model: {value.model}</li>
+        <li>
+          <Select
+            label="Model"
+            value={value.model}
+            disabled={pending}
+            onChange={(event) => {
+              onModel(event.target.value);
+            }}
+          >
+            <option value={AI_DEFAULT_MODEL}>{AI_DEFAULT_MODEL} (recommended)</option>
+            <option value={AI_FALLBACK_MODEL}>
+              {AI_FALLBACK_MODEL} (if the recommended one is too slow)
+            </option>
+            {!known && <option value={value.model}>{value.model}</option>}
+          </Select>
+        </li>
         <li>Ollama version: {ollama.state === 'running' ? ollama.version : 'not known'}</li>
         <li>
           Model size on disk:{' '}
@@ -300,7 +325,13 @@ export function AiDraftsPanel() {
       <p>{AI_SENT_NOTE}</p>
       <p>{AI_SESSION_NOTE}</p>
       <WhatIsSent />
-      <Details value={value} />
+      <Details
+        value={value}
+        pending={pending}
+        onModel={(model) => {
+          if (model !== value.model) void send({ model });
+        }}
+      />
     </div>
   );
 }

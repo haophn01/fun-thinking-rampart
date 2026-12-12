@@ -1,0 +1,26 @@
+/* The chip on a draft no one has reviewed: the gauge's dashed Graphite block, then its words. */
+.chip {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.block {
+  padding: 2px 8px;
+  border: var(--rp-rule) dashed var(--rp-graphite);
+  background: var(--rp-sheet);
+  color: var(--rp-graphite);
+  font-family: var(--rp-font-mono);
+  font-size: var(--rp-text-label);
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.words {
+  font-family: var(--rp-font-mono);
+  font-size: var(--rp-text-label);
+  color: var(--rp-ink);
+}
