@@ -434,6 +434,18 @@ describe('the draft jobs', () => {
       .from(objectiveResult)
       .orderBy(asc(objectiveResult.assessmentId), asc(objectiveResult.objectiveId));
     expect(after).toEqual(before);
+
+    // An empty answer is still a draft for a person to see: stored empty, with its checks.
+    await met(w.admin, '3.1.2[a]');
+    const empty = await queue(w, R2, minutes(6));
+    w.target.nextAnswers.push(
+      { status: 200, body: JSON.stringify({ version: '0.40.21' }) },
+      { status: 200, body: JSON.stringify({ response: '', done: true, total_duration: 1 }) },
+    );
+    await w.jobs().round();
+    const emptyRow = await rowOf(w, empty.id);
+    expect(emptyRow).toMatchObject({ state: 'drafted', draftText: '' });
+    expect(JSON.parse(emptyRow.rubric ?? 'null')).toMatchObject({ score: 4, pass: false });
   });
 
   it('a failed job pauses drafting for an hour', async () => {
