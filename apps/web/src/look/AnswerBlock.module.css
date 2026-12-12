@@ -11,6 +11,9 @@
   min-width: 0;
   padding: 16px;
   border-radius: 0;
+  transition:
+    background-color var(--rp-dur-base) var(--rp-ease-out),
+    color var(--rp-dur-base) var(--rp-ease-out);
 }
 
 .block[data-kind='todo'] {

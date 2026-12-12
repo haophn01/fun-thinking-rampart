@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { COLORS, FONT_FAMILIES, TEXT_SIZES_PX } from './tokens';
+import { COLORS, DURATIONS_MS, EASINGS, FONT_FAMILIES, TEXT_SIZES_PX } from './tokens';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const tokensCss = readFileSync(join(here, 'tokens.css'), 'utf8');
@@ -89,5 +89,54 @@ describe('token values', () => {
         '@fontsource/space-mono/700.css',
       ].sort(),
     );
+  });
+});
+
+/** The reduced-motion block of tokens.css: its `:root` declarations, name → value. */
+function reducedMotionBlock(css: string): Map<string, string> | undefined {
+  const at = css.search(/@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)\s*\{/);
+  if (at < 0) return undefined;
+  return cssCustomProperties(css.slice(at));
+}
+
+/** tokens.css up to its first @media: the values every user gets. */
+const rootCss = tokensCss.split('@media')[0] ?? '';
+
+describe('motion tokens', () => {
+  const props = cssCustomProperties(rootCss);
+
+  it('has the plan durations and easings, in tokens.ts and tokens.css alike', () => {
+    expect(DURATIONS_MS).toEqual({ instant: 0, fast: 120, base: 200, page: 220, fill: 400 });
+    expect(EASINGS).toEqual({
+      out: 'cubic-bezier(0.2, 0, 0, 1)',
+      in: 'cubic-bezier(0.4, 0, 1, 1)',
+    });
+
+    const cssDurations = [...props].filter(([name]) => name.startsWith('--rp-dur-'));
+    expect(cssDurations.map(([name]) => name).sort()).toEqual(
+      Object.keys(DURATIONS_MS)
+        .map((key) => `--rp-dur-${key}`)
+        .sort(),
+    );
+    for (const [key, ms] of Object.entries(DURATIONS_MS)) {
+      expect(props.get(`--rp-dur-${key}`), `--rp-dur-${key}`).toBe(`${String(ms)}ms`);
+    }
+    const cssEasings = [...props].filter(([name]) => name.startsWith('--rp-ease-'));
+    expect(cssEasings.map(([name]) => name).sort()).toEqual(['--rp-ease-in', '--rp-ease-out']);
+    for (const [key, curve] of Object.entries(EASINGS)) {
+      expect(props.get(`--rp-ease-${key}`), `--rp-ease-${key}`).toBe(curve);
+    }
+  });
+
+  it('keeps every duration at 500 ms or less', () => {
+    for (const ms of Object.values(DURATIONS_MS)) expect(ms).toBeLessThanOrEqual(500);
+  });
+
+  it('sets every duration to 0 ms under prefers-reduced-motion: reduce', () => {
+    const reduced = reducedMotionBlock(tokensCss);
+    expect(reduced, 'a prefers-reduced-motion: reduce block').toBeDefined();
+    const names = Object.keys(DURATIONS_MS).map((key) => `--rp-dur-${key}`);
+    expect([...(reduced ?? new Map<string, string>()).keys()].sort()).toEqual(names.sort());
+    for (const name of names) expect(reduced?.get(name), name).toBe('0ms');
   });
 });

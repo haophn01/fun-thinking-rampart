@@ -27,6 +27,7 @@
   line-height: 1.5;
   resize: vertical;
   appearance: none;
+  transition: border-color var(--rp-dur-fast) var(--rp-ease-out);
 }
 
 .input::placeholder {

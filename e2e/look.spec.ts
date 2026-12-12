@@ -849,6 +849,9 @@ async function lookContext(
   const context = await browser.newContext({
     ...(baseURL === undefined ? {} : { baseURL }),
     storageState,
+    // The look checks read settled colours; with motion on, a fade caught halfway is a blend
+    // of two palette colours. Reduced motion zeroes every --rp-dur-* token, so what's read is final.
+    reducedMotion: 'reduce',
   });
   await collectCspViolations(context);
   // Pages come from the config's server; their api calls go to the look api.

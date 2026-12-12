@@ -38,6 +38,9 @@
   border: var(--rp-rule) solid var(--rp-ink);
   border-radius: 0;
   background: var(--rp-sheet);
+  transition:
+    background-color var(--rp-dur-fast) var(--rp-ease-out),
+    border-color var(--rp-dur-fast) var(--rp-ease-out);
 }
 
 /* The Sheet mark: a tick drawn from two borders, so it needs no glyph or icon font. */
@@ -51,7 +54,12 @@
   border-right: 2.5px solid var(--rp-sheet);
   border-bottom: 2.5px solid var(--rp-sheet);
   transform: rotate(45deg);
+  /* The tick draws in from its centre; visibility keeps it shown while it shrinks away. */
+  scale: 0;
   visibility: hidden;
+  transition:
+    scale var(--rp-dur-base) var(--rp-ease-out),
+    visibility var(--rp-dur-base) var(--rp-ease-out);
 }
 
 .input:checked + .box {
@@ -59,6 +67,7 @@
 }
 
 .input:checked + .box::after {
+  scale: 1;
   visibility: visible;
 }
 

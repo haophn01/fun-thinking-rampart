@@ -24,6 +24,7 @@
   font-family: var(--rp-font-body);
   font-size: var(--rp-text-body);
   appearance: none;
+  transition: border-color var(--rp-dur-fast) var(--rp-ease-out);
 }
 
 .input::placeholder {
