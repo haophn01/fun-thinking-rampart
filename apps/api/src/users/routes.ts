@@ -5,10 +5,7 @@ import { z } from 'zod';
 import { user } from '../db/tables';
 import { recordAudit } from '../audit/record';
 import { clearSessionCookie } from '../auth/cookie';
-import { clearFailures } from '../auth/lockout';
 import { resetMfa } from '../auth/mfa/reset';
-import { hashPassword, passwordSchemeFor } from '../auth/password';
-import { checkNewPassword, pushPasswordHistory } from '../auth/password-policy';
 import { deleteUserSessions, type SessionStore } from '../auth/sessions';
 import {
   createUserRequestSchema,
@@ -21,6 +18,7 @@ import { AppError } from '../errors';
 import { respond } from '../respond';
 import type { ApiDeps } from '../routes';
 import { first, writeTx } from '../db';
+import { hashTemporaryPassword, setTemporaryPassword } from './temporary-password';
 
 type UserRow = typeof user.$inferSelect;
 
@@ -82,7 +80,7 @@ export function profileChanges(
 
 async function createUser(deps: ApiDeps, request: FastifyRequest): Promise<UserRow> {
   const body = createUserRequestSchema.parse(request.body);
-  checkNewPassword(body.password);
+  const passwordHash = await hashTemporaryPassword(body.password, deps.config);
   const taken = () => new AppError('email_taken', 'That email is already used.');
   if (
     first(
@@ -91,7 +89,6 @@ async function createUser(deps: ApiDeps, request: FastifyRequest): Promise<UserR
   ) {
     throw taken();
   }
-  const passwordHash = await hashPassword(body.password, passwordSchemeFor(deps.config));
   const now = deps.now();
   const at = now.toISOString();
   return writeTx(deps.db, async (tx) => {
@@ -141,11 +138,8 @@ async function updateUser(
   const { id } = paramsSchema.parse(request.params);
   const body = updateUserRequestSchema.parse(request.body);
   if (!(await findUser(deps.db, id))) throw notFound();
-  if (body.password !== undefined) checkNewPassword(body.password);
   const passwordHash =
-    body.password === undefined
-      ? null
-      : await hashPassword(body.password, passwordSchemeFor(deps.config));
+    body.password === undefined ? null : await hashTemporaryPassword(body.password, deps.config);
   const now = deps.now();
   const actorUserId = request.auth?.user.id ?? null;
 
@@ -166,19 +160,14 @@ async function updateUser(
     if (passwordHash !== null) {
       // A reset is temporary and remembered: the replaced hash goes to history, the user must
       // choose their own at next sign-in, and a lockout lifts so the new password works at once.
-      await pushPasswordHistory(tx, id, current.passwordHash, now);
-      await clearFailures(tx, id);
+      await setTemporaryPassword(tx, id, current.passwordHash, passwordHash, now);
     }
-    await tx
-      .update(user)
-      .set({
-        ...after,
-        ...(passwordHash === null
-          ? {}
-          : { passwordHash, mustChangePassword: true, passwordChangedAt: now.toISOString() }),
-        updatedAt: now.toISOString(),
-      })
-      .where(eq(user.id, id));
+    if (changed) {
+      await tx
+        .update(user)
+        .set({ ...after, updatedAt: now.toISOString() })
+        .where(eq(user.id, id));
+    }
     if (changed) {
       await recordAudit(tx, {
         at: now,

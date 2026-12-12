@@ -3,6 +3,7 @@ import { ApiError } from '../api/client';
 import { Alert, Button, TextField } from '../look';
 import { usePageTitle } from '../pages/usePageTitle';
 import styles from './auth.module.css';
+import { ForgotPassword } from './ForgotPassword';
 import notice from './SignInNotice.module.css';
 import { useSession } from './session';
 
@@ -150,6 +151,7 @@ export function SignInPage() {
           </Button>
         </div>
       </form>
+      <ForgotPassword />
     </>
   );
 }

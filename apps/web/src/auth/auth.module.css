@@ -74,6 +74,34 @@
   margin-top: 12px;
 }
 
+/* The sign-in page's "Forgot your password?", under the form, below a rule. */
+.forgot {
+  display: grid;
+  gap: 8px;
+  padding-top: 20px;
+  border-top: var(--rp-rule) solid var(--rp-ink);
+  color: var(--rp-graphite);
+  overflow-wrap: anywhere;
+}
+
+.forgotHeading {
+  color: var(--rp-ink);
+  font-family: var(--rp-font-body);
+  font-size: var(--rp-text-body);
+  font-weight: 600;
+}
+
+.forgotLink {
+  color: var(--rp-blue);
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.forgotLink:focus-visible {
+  outline: var(--rp-focus-width) solid var(--rp-ink);
+  outline-offset: var(--rp-focus-offset);
+}
+
 /* The masthead's user slot. */
 .slot {
   display: flex;

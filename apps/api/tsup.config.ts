@@ -8,16 +8,18 @@ const WORDLIST = fileURLToPath(new URL('./ops/backup/wordlist/', import.meta.url
 const WORDLIST_FILES = ['eff-large.txt', 'SOURCES.md'];
 
 export default defineConfig({
-  // The five commands the Windows package runs with its own node.exe (installer/assemble.ts):
+  // The six commands the Windows package runs with its own node.exe (installer/assemble.ts):
   // the server (`pnpm start` keeps running dist/server.js), db:migrate, db:provision,
-  // admin:reset-mfa and the backup engine. Each finds the migrations at ../db/pg/migrations from
-  // dist/. The sixth, ai-bench, is the local-AI bench CI runs as `node dist/ai-bench.js`; it is a
-  // developer tool and assemble never packs it (its BUNDLES stay five).
+  // admin:reset-mfa, admin:reset-password and the backup engine. Each finds the migrations at
+  // ../db/pg/migrations from dist/. The seventh, ai-bench, is the local-AI bench CI runs as
+  // `node dist/ai-bench.js`; it is a developer tool and assemble never packs it (its BUNDLES stay
+  // six).
   entry: {
     server: 'src/server.ts',
     migrate: 'db/migrate.ts',
     provision: 'db/provision.ts',
     'reset-mfa': 'src/auth/mfa/cli.ts',
+    'reset-password': 'src/users/reset-password-cli.ts',
     backup: 'ops/backup/cli.ts',
     'ai-bench': 'ai-bench/cli.ts',
   },

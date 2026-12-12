@@ -281,6 +281,7 @@ describe('contract schemas', () => {
       'ssp.ai_draft_accepted',
       'ssp.ai_draft_discarded',
       'ssp.ai_drafts_purged',
+      'user.password_reset_local',
     ]);
     expect(AUDIT_ENTITY_TYPES).toEqual([
       'user',
@@ -306,15 +307,17 @@ describe('contract schemas', () => {
   });
 
   it('the AI audit actions', () => {
-    // ai-drafts appends four actions and one entity, last, in this order: the setting, a
-    // person's accept and discard, and the system's 30-day purge of discarded drafts.
+    // ai-drafts appends four actions and one entity, in this order: the setting, a person's
+    // accept and discard, and the system's 30-day purge of discarded drafts. Only the password
+    // reset from the Rampart computer comes after them.
     const actions = [
       'ops.ai_changed',
       'ssp.ai_draft_accepted',
       'ssp.ai_draft_discarded',
       'ssp.ai_drafts_purged',
     ];
-    expect(AUDIT_ACTIONS.slice(-actions.length)).toEqual(actions);
+    expect(AUDIT_ACTIONS.slice(-actions.length - 1, -1)).toEqual(actions);
+    expect(AUDIT_ACTIONS.at(-1)).toBe('user.password_reset_local');
     expect(AUDIT_ACTIONS.indexOf('ops.cui_files_changed') + 1).toBe(
       AUDIT_ACTIONS.indexOf('ops.ai_changed'),
     );

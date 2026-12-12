@@ -409,7 +409,8 @@ describe('AuditLog', () => {
     };
     const actions: Record<string, string | undefined> = ACTION_LABELS;
     const entities: Record<string, string | undefined> = ENTITY_LABELS;
-    expect(AUDIT_ACTIONS.slice(-Object.keys(ai).length)).toEqual(Object.keys(ai));
+    const aiStart = AUDIT_ACTIONS.indexOf('ops.ai_changed');
+    expect(AUDIT_ACTIONS.slice(aiStart, aiStart + Object.keys(ai).length)).toEqual(Object.keys(ai));
     for (const [action, label] of Object.entries(ai)) expect(actions[action], action).toBe(label);
     expect(AUDIT_ENTITY_TYPES).toContain('ssp_ai_draft');
     expect(entities.ssp_ai_draft).toBe('AI draft');
@@ -463,6 +464,28 @@ describe('AuditLog', () => {
     // The entity filter offers the draft by its label.
     const options = within(screen.getByLabelText('Entity type')).getAllByRole('option');
     expect(options.map((option) => option.textContent)).toContain('AI draft');
+  });
+
+  it("a password reset on the Rampart computer reads as the system's, with nothing in it", async () => {
+    const actions: Record<string, string | undefined> = ACTION_LABELS;
+    expect(AUDIT_ACTIONS.at(-1)).toBe('user.password_reset_local');
+    expect(actions['user.password_reset_local']).toBe('Password reset on the Rampart computer');
+    const events = [
+      event(1, {
+        actor: null,
+        action: 'user.password_reset_local',
+        entityType: 'user',
+        entityId: 'u1',
+        before: null,
+        after: null,
+      }),
+    ];
+    fakeApi({ ...BASE, 'GET /api/audit': () => json(200, { events, nextBefore: null }) });
+    await renderSettings();
+    const [row] = await screen.findAllByRole('listitem', EVENT_ROW);
+    const shown = within(row as HTMLElement);
+    expect(shown.getByText('Password reset on the Rampart computer')).toBeInTheDocument();
+    expect(shown.getByText(/System/)).toBeInTheDocument();
   });
 
   it('section order', async () => {
