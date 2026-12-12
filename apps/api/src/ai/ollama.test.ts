@@ -401,6 +401,33 @@ describe('the Ollama client', () => {
     // And the fake, on 127.0.0.1, answers for real.
     await expect(createOllamaClient({ baseUrl: fake.baseUrl }).version()).resolves.toBe('0.40.21');
   });
+
+  it('keep alive', async () => {
+    const client = createOllamaClient({ baseUrl: fake.baseUrl });
+    const base = { model: 'qwen3:0.6b', prompt: 'p', timeoutMs: 5_000 };
+
+    // Not given: no `keep_alive` key, so Ollama's own default holds.
+    await client.generate(base);
+    expect(Object.keys(fake.requests[0]?.json as object)).not.toContain('keep_alive');
+
+    // A duration string and a number of seconds each go over as given, 0 (unload now) included.
+    await client.generate({ ...base, keepAlive: '5m' });
+    await client.generate({ ...base, keepAlive: 0 });
+    await client.generate({ ...base, keepAlive: 300 });
+    expect(
+      fake.requests.slice(1).map((seen) => (seen.json as { keep_alive?: unknown }).keep_alive),
+    ).toEqual(['5m', 0, 300]);
+    expect(fake.requests[2]?.json).toStrictEqual({
+      model: 'qwen3:0.6b',
+      prompt: 'p',
+      stream: false,
+      options: { temperature: 0.2, num_predict: 600 },
+      keep_alive: 0,
+    });
+
+    // Rampart asks only through the generate request: nothing else reaches Ollama.
+    expect(fake.requests.map((seen) => seen.path)).toEqual(Array(4).fill('/api/generate'));
+  });
 });
 
 // Kept for the later tests: a port nothing listens on, and the error a promise rejects with.

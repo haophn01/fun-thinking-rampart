@@ -52,6 +52,12 @@ export interface GenerateRequest {
   think?: boolean;
   /** Read `/api/tags` first and fail `model_missing` when the tag isn't there. */
   checkFirst?: boolean;
+  /**
+   * Sent as `keep_alive` only when given: how long Ollama keeps the model loaded after this
+   * answer, as a duration (`'5m'`) or seconds (`0` unloads it at once). Unset, Ollama's own
+   * default holds; Rampart never changes Ollama's settings, only asks per request.
+   */
+  keepAlive?: string | number;
 }
 
 export interface GenerateResult {
@@ -276,6 +282,7 @@ export function createOllamaClient(options: OllamaClientOptions = {}): OllamaCli
       options: GENERATE_OPTIONS,
     };
     if (asked.think !== undefined) body.think = asked.think;
+    if (asked.keepAlive !== undefined) body.keep_alive = asked.keepAlive;
     const answer = await request(
       fetchImpl,
       `${baseUrl}/api/generate`,
