@@ -193,7 +193,7 @@ describe('the app role privilege matrix', () => {
     const publicTables = Object.keys(APP_ROLE_PRIVILEGES.public).sort();
     // Every table in the schema has an entry, and the matrix names no other table.
     expect(publicTables).toEqual([...TABLES.values()].sort());
-    expect(publicTables).toHaveLength(26);
+    expect(publicTables).toHaveLength(27);
     expect(Object.keys(APP_ROLE_PRIVILEGES).sort()).toEqual(['drizzle', 'public']);
     expect(APP_ROLE_PRIVILEGES.drizzle).toEqual({ __drizzle_migrations: ['SELECT'] });
     // The app reads every table, and audit_event is append-only.
@@ -250,12 +250,28 @@ describe('the app role privilege matrix', () => {
   it('ops_settings is granted select, insert and update only', () => {
     expect(granted('ops_settings')).toEqual(['SELECT', 'INSERT', 'UPDATE']);
     // Its one writer upserts (INSERT, then UPDATE on conflict) and never deletes: clearing the
-    // helper stores null.
+    // helper stores null. It also locks a row (SELECT … FOR UPDATE, which needs UPDATE) so the AI
+    // setting isn't changed between its read and its write.
     const writes = scanApp().writes.filter((write) => write.table === 'ops_settings');
-    expect(writes.map((write) => `${write.file} ${write.privilege}`)).toEqual([
-      'src/ops/settings.ts INSERT',
-      'src/ops/settings.ts UPDATE',
+    expect([...new Set(writes.map((write) => write.file))]).toEqual(['src/ops/settings.ts']);
+    expect([...new Set(writes.map((write) => write.privilege))].sort()).toEqual([
+      'INSERT',
+      'UPDATE',
     ]);
+  });
+
+  it('ssp_ai_draft is granted what the queue needs', () => {
+    expect(granted('ssp_ai_draft')).toEqual(['SELECT', 'INSERT', 'UPDATE', 'DELETE']);
+    // The draft store is its one writer: it queues (INSERT), moves each row on (UPDATE) and
+    // purges discarded drafts (DELETE, once, and nowhere else).
+    const writes = scanApp().writes.filter((write) => write.table === 'ssp_ai_draft');
+    expect([...new Set(writes.map((write) => write.file))]).toEqual(['src/ai/store.ts']);
+    expect([...new Set(writes.map((write) => write.privilege))].sort()).toEqual([
+      'DELETE',
+      'INSERT',
+      'UPDATE',
+    ]);
+    expect(writes.filter((write) => write.privilege === 'DELETE')).toHaveLength(1);
   });
 
   it('the scanner sees aliases, namespaces, upserts, locking reads and raw SQL', () => {

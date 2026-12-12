@@ -15,6 +15,7 @@ import {
   sspApproval,
   systemRole,
 } from '../db/tables';
+import { AI_ROUTE_MATRIX } from '../ops/ai-matrix';
 import { BACKUP_ROUTE_MATRIX } from '../ops/backup-matrix';
 import { CUI_ROUTE_MATRIX } from '../ops/cui-matrix';
 import { RESTORE_ROUTE_MATRIX } from '../ops/restore-matrix';
@@ -609,6 +610,7 @@ export const ROUTE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   ...BACKUP_ROUTE_MATRIX,
   ...RESTORE_ROUTE_MATRIX,
   ...CUI_ROUTE_MATRIX,
+  ...AI_ROUTE_MATRIX,
 };
 
 /** A route's matrix key, `<METHOD> <url>`. */

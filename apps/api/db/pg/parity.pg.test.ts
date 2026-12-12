@@ -3,6 +3,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { describePg, pgTestUrl } from '../../src/testing/pg/env';
 import { createScratchDatabase, type ScratchDatabase } from '../../src/testing/pg/scratch';
 import { openDb, runMigrations } from '../client';
+import { POSTGRES_ONLY_TABLES, TABLE_NAMES } from '../sqlite-to-postgres/tables';
 import { runPgMigrations } from './migrate';
 import {
   PINNED_DIFFERENCES,
@@ -44,11 +45,11 @@ describePg('schema parity', () => {
   it('the Postgres schema matches the SQLite schema', async () => {
     const sqliteShape = migratedSqliteShape();
     const pgShape = await readPgShape(sql);
-    expect(Object.keys(pgShape.tables)).toHaveLength(26);
-    // Every SQLite table, plus the one Postgres-only table (below).
-    expect(Object.keys(pgShape.tables).filter((name) => name !== 'ops_settings')).toEqual(
-      Object.keys(sqliteShape.tables),
-    );
+    expect(Object.keys(pgShape.tables)).toHaveLength(27);
+    // Every SQLite table, plus the Postgres-only tables (below).
+    expect(
+      Object.keys(pgShape.tables).filter((name) => !POSTGRES_ONLY_TABLES.includes(name)),
+    ).toEqual(Object.keys(sqliteShape.tables));
     // The intended type changes read as the same class: citext as text-nocase, identity as
     // autoincrement, boolean as boolean.
     expect(pgShape.tables.user?.columns.find((c) => c.name === 'email')?.type).toBe('text-nocase');
@@ -65,6 +66,7 @@ describePg('schema parity', () => {
     expect(compareShapes(sqliteShape, pgShape)).toEqual(PINNED_DIFFERENCES);
     expect(PINNED_DIFFERENCES).toEqual([
       'ops_settings: table only in postgres',
+      'ssp_ai_draft: table only in postgres',
       'evidence_item.evidence_item_contains_cui_check: check only in sqlite',
       'system_role.system_role_privileged_check: check only in sqlite',
       'user.user_active_check: check only in sqlite',
@@ -102,23 +104,32 @@ describePg('schema parity', () => {
     expect(journal?.n).toBe(1);
   });
 
-  it('ops_settings is the one table only in postgres', async () => {
+  it('the tables only in postgres', async () => {
     const sqliteShape = migratedSqliteShape();
     const pgShape = await readPgShape(sql);
     const only = (from: SchemaShape, other: SchemaShape) =>
       Object.keys(from.tables).filter((name) => !(name in other.tables));
-    expect(only(pgShape, sqliteShape)).toEqual(['ops_settings']);
+    expect(only(pgShape, sqliteShape)).toEqual(['ops_settings', 'ssp_ai_draft']);
     expect(only(sqliteShape, pgShape)).toEqual([]);
-    // Exactly the contract's columns: key text COLLATE "C" PRIMARY KEY, value text NOT NULL
-    // (JSON), updated_by text NULL REFERENCES "user", updated_at text NOT NULL. No check, index
-    // or trigger.
-    const column = (name: string, notNull: boolean) => ({
+    // The migration tool leaves exactly these to the app: it neither reads nor copies them.
+    expect(POSTGRES_ONLY_TABLES).toEqual(['ops_settings', 'ssp_ai_draft']);
+    expect(TABLE_NAMES).toEqual(Object.keys(sqliteShape.tables));
+    for (const name of POSTGRES_ONLY_TABLES) expect(TABLE_NAMES).not.toContain(name);
+
+    const column = (
+      name: string,
+      notNull: boolean,
+      type = 'text',
+      fallback: string | null = null,
+    ) => ({
       name,
-      type: 'text',
+      type,
       notNull,
-      default: null,
+      default: fallback,
       autoIncrement: false,
     });
+    // ops_settings: key text COLLATE "C" PRIMARY KEY, value text NOT NULL (JSON), updated_by
+    // text NULL REFERENCES "user", updated_at text NOT NULL. No check, index or trigger.
     expect(pgShape.tables.ops_settings).toEqual({
       name: 'ops_settings',
       columns: [
@@ -134,9 +145,66 @@ describePg('schema parity', () => {
       checks: [],
       indexes: [],
     });
-    expect(pgShape.triggers.filter((trigger) => trigger.table === 'ops_settings')).toEqual([]);
-    // The compare names it, and the pin allows exactly that.
-    expect(compareShapes(sqliteShape, pgShape)[0]).toBe('ops_settings: table only in postgres');
-    expect(PINNED_DIFFERENCES[0]).toBe('ops_settings: table only in postgres');
+    // ssp_ai_draft (0004): the draft store, with its state checks and one open draft per
+    // requirement. No trigger: the store's functions guard each move.
+    expect(pgShape.tables.ssp_ai_draft).toEqual({
+      name: 'ssp_ai_draft',
+      columns: [
+        column('id', true),
+        column('assessment_id', true),
+        column('requirement_id', true),
+        column('state', true),
+        column('run_now', true, 'boolean', 'false'),
+        column('draft_text', false),
+        column('model', false),
+        column('prompt_version', false),
+        column('rubric', false),
+        column('failure', false),
+        column('queued_by', true),
+        column('queued_at', true),
+        column('started_at', false),
+        column('finished_at', false),
+        column('decided_at', false),
+        column('decided_by', false),
+      ],
+      primaryKey: ['id'],
+      foreignKeys: [
+        {
+          columns: ['assessment_id'],
+          table: 'assessment',
+          references: ['id'],
+          onDelete: 'no action',
+        },
+        { columns: ['decided_by'], table: 'user', references: ['id'], onDelete: 'no action' },
+        { columns: ['queued_by'], table: 'user', references: ['id'], onDelete: 'no action' },
+      ],
+      checks: [
+        'ssp_ai_draft_decided_check',
+        'ssp_ai_draft_drafted_check',
+        'ssp_ai_draft_failed_check',
+        'ssp_ai_draft_nonempty_check',
+        'ssp_ai_draft_state_check',
+      ],
+      indexes: [
+        {
+          name: 'ssp_ai_draft_open_unique',
+          columns: ['assessment_id', 'requirement_id'],
+          unique: true,
+          where: expect.stringMatching(/'queued'.*'running'.*'drafted'/) as string,
+        },
+      ],
+    });
+    for (const name of POSTGRES_ONLY_TABLES) {
+      expect(pgShape.triggers.filter((trigger) => trigger.table === name)).toEqual([]);
+    }
+    // The compare names them, and the pin allows exactly that.
+    expect(compareShapes(sqliteShape, pgShape).slice(0, 2)).toEqual([
+      'ops_settings: table only in postgres',
+      'ssp_ai_draft: table only in postgres',
+    ]);
+    expect(PINNED_DIFFERENCES.slice(0, 2)).toEqual([
+      'ops_settings: table only in postgres',
+      'ssp_ai_draft: table only in postgres',
+    ]);
   });
 });

@@ -83,7 +83,7 @@ function foreignKeyOrder(specs: readonly TableSpec[]): TableSpec[] {
  * The tables only the Postgres schema has, which the app fills itself. The target must have them
  * empty (`targetProblems`), and the tool neither reads nor writes them.
  */
-export const POSTGRES_ONLY_TABLES: readonly string[] = ['ops_settings'];
+export const POSTGRES_ONLY_TABLES: readonly string[] = ['ops_settings', 'ssp_ai_draft'];
 
 /** Every table of the Postgres schema but `POSTGRES_ONLY_TABLES`, in foreign-key order. */
 export const TABLES: readonly TableSpec[] = foreignKeyOrder(

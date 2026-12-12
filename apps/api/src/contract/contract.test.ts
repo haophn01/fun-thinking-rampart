@@ -120,6 +120,7 @@ describe('api contract', () => {
       'ai_nothing_to_say',
       'ai_draft_waiting',
       'ai_draft_not_waiting',
+      'ai_setting_changed',
     ]);
     expect(ERROR_STATUS.file_refused).toBe(415);
 
@@ -138,6 +139,7 @@ describe('api contract', () => {
       ai_nothing_to_say: 409,
       ai_draft_waiting: 409,
       ai_draft_not_waiting: 409,
+      ai_setting_changed: 409,
     };
     // ai-drafts appends its seven codes last, in this order.
     expect(ERROR_CODES.slice(-Object.keys(ai).length)).toEqual(Object.keys(ai));

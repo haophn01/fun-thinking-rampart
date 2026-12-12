@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import Fastify, { LogController, type FastifyInstance } from 'fastify';
 import type { DestinationStream } from 'pino';
 import { createFileStore, type FileStore } from '../storage';
+import { createOllamaClient, type OllamaClient } from './ai/ollama';
 import type { Config } from './config';
 import { healthResponseSchema } from './contract';
 import { ping, type AppDb } from './db';
@@ -54,6 +55,11 @@ export interface BuildAppOptions {
    * Omitted, the real ones for `config` (nothing runs until a route calls it). Tests pass fakes.
    */
   ops?: OpsRunners;
+  /**
+   * Ollama on this PC. Omitted, the real client at its default address, which opens no connection
+   * until a route calls it (and none does while AI drafts are off). Tests pass one for a fake.
+   */
+  ollama?: OllamaClient;
 }
 
 /** Reuses a well-formed incoming `x-request-id`; anything else gets a fresh UUID. */
@@ -75,6 +81,7 @@ export function buildApp({
   store = createFileStore(config),
   machine = REAL_MACHINE,
   ops = realOpsRunners(config.installed ? config.dataDir : null, config.installed),
+  ollama = createOllamaClient(),
 }: BuildAppOptions): FastifyInstance {
   const keys = deriveKeys(resolveMasterKey(secretKey, config));
   const app = Fastify({
@@ -121,7 +128,7 @@ export function buildApp({
   });
 
   // Everything else under /api needs a session unless the route says it is public.
-  registerApiRoutes(app, { config, db, keys, now, store, machine, ops });
+  registerApiRoutes(app, { config, db, keys, now, store, machine, ops, ollama });
 
   // Last, so the api routes always win over the web app's fallback.
   registerWebApp(app, ctx);

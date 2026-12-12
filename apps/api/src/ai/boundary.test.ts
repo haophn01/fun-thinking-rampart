@@ -5,8 +5,10 @@ import { describe, expect, it } from 'vitest';
 
 // The loopback boundary, in the tree: only the client (this folder) knows Ollama's port and its
 // generate path, so the bench and anything later take the address from DEFAULT_OLLAMA_URL and
-// the host rule in createOllamaClient; and nothing in the app imports the client yet, so no route
-// and no startup path can reach a model in this sprint.
+// the host rule in createOllamaClient; and inside the app only the AI parts import this folder:
+// the AI setting (`src/ops/ai*.ts`), the review api (`src/ssp-data/ai-drafts/`), the seam that
+// hands the client to the routes (`src/app.ts`, `src/routes/index.ts`), the test harness, and
+// test files. Nothing else can reach a model.
 
 /** The repo root. */
 const ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
@@ -21,6 +23,19 @@ const SKIPPED = new Set(['node_modules', 'dist', '.cache', 'out', 'coverage', 't
 const AI = 'apps/api/src/ai/';
 /** The app: no file here outside `AI` may import from `AI`. */
 const API_SRC = 'apps/api/src/';
+
+/**
+ * Whether `file` (repo-relative, `/`-separated, inside `API_SRC`) may import from `AI`: the AI
+ * parts, the seam, the harness and test files.
+ */
+export function mayImportAi(file: string): boolean {
+  if (!file.startsWith(API_SRC)) return false;
+  const inApp = file.slice(API_SRC.length);
+  if (/\.test\.tsx?$/.test(inApp)) return true;
+  if (inApp.startsWith('ai/') || inApp.startsWith('ssp-data/ai-drafts/')) return true;
+  if (/^ops\/ai[^/]*\.ts$/.test(inApp)) return true;
+  return ['app.ts', 'routes/index.ts', 'testing/harness.ts'].includes(inApp);
+}
 
 /** What only the client may say, named for the failure message. */
 const OLLAMA_FORMS: readonly (readonly [name: string, pattern: RegExp])[] = [
@@ -80,7 +95,7 @@ function read(file: string): string {
 }
 
 describe('the Ollama boundary', () => {
-  it('only the client talks to Ollama, and nothing in the app imports it yet', () => {
+  it('only the client talks to Ollama, and only the AI parts import it', () => {
     // The scanners catch what they are for, and pass what they aren't.
     expect(
       ollamaForms("const url = 'http://127.0.0.1:11434';\nfetch(`${base}/api/generate`)"),
@@ -136,7 +151,39 @@ describe('the Ollama boundary', () => {
     );
     expect(talkers).toEqual([]);
 
-    // Inside the app, outside the client's folder, nothing imports the client.
+    // The allowlist takes the AI parts, the seam, the harness and test files, and nothing else.
+    for (const allowed of [
+      'apps/api/src/ai/workspace.ts',
+      'apps/api/src/ops/ai.ts',
+      'apps/api/src/ops/ai-routes.ts',
+      'apps/api/src/ssp-data/ai-drafts/routes.ts',
+      'apps/api/src/ssp-data/ai-drafts/x/y.ts',
+      'apps/api/src/app.ts',
+      'apps/api/src/routes/index.ts',
+      'apps/api/src/testing/harness.ts',
+      'apps/api/src/ops/cui-files.test.ts',
+      'apps/api/src/security/route-matrix.test.ts',
+    ]) {
+      expect(mayImportAi(allowed), allowed).toBe(true);
+    }
+    for (const refused of [
+      'apps/api/src/server.ts',
+      'apps/api/src/ops/routes.ts',
+      'apps/api/src/ops/cui-files.ts',
+      'apps/api/src/ops/sub/ai.ts',
+      'apps/api/src/opsai.ts',
+      'apps/api/src/ssp-data/routes.ts',
+      'apps/api/src/ssp-data/ai-draftsx/routes.ts',
+      'apps/api/src/routes/other.ts',
+      'apps/api/src/testing/fixtures.ts',
+      'apps/api/src/security/route-matrix.ts',
+      'apps/api/src/app.tsx',
+      'apps/web/src/main.tsx',
+    ]) {
+      expect(mayImportAi(refused), refused).toBe(false);
+    }
+
+    // Inside the app, outside the client's folder, only the allowlisted files import the client.
     const app = outsideAi.filter((file) => file.startsWith(API_SRC));
     expect(app).toContain('apps/api/src/app.ts');
     expect(app).toContain('apps/api/src/server.ts');
@@ -144,7 +191,19 @@ describe('the Ollama boundary', () => {
     const importers = app.flatMap((file) =>
       aiImports(read(file), file).map((specifier) => `${file} imports ${specifier}`),
     );
-    expect(importers).toEqual([]);
+    const outsideAllowlist = importers.filter((line) => !mayImportAi(line.split(' ')[0] ?? ''));
+    expect(outsideAllowlist).toEqual([]);
+
+    // The seam is wired: the app builds the client, the routes take it, and the harness fakes it.
+    const importing = new Set(importers.map((line) => line.split(' ')[0]));
+    for (const seam of [
+      'apps/api/src/app.ts',
+      'apps/api/src/routes/index.ts',
+      'apps/api/src/testing/harness.ts',
+      'apps/api/src/ops/ai.ts',
+    ]) {
+      expect(importing.has(seam), `${seam} imports src/ai/`).toBe(true);
+    }
   });
 
   it('lint and typecheck cover the bench folder', () => {
