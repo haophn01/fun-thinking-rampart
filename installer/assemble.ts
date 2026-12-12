@@ -3,7 +3,8 @@
 // `node installer/assemble.ts`. It reads nothing else, runs no pnpm and reaches no network.
 //
 //   node\node.exe, node\LICENSE
-//   app\api\dist\{server,migrate,provision,reset-mfa,backup}.js (+ .map), app\api\package.json
+//   app\api\dist\{server,migrate,provision,reset-mfa,reset-password,backup}.js (+ .map),
+//   app\api\package.json
 //   app\api\dist\wordlist\{eff-large.txt,SOURCES.md} (the Recovery Sheet's words, attributed)
 //   app\api\db\pg\migrations\…   app\api\node_modules\… (production only)   app\web\dist\…
 //   pgsql\bin\… (the six tools and their DLLs), pgsql\lib\…, pgsql\share\…
@@ -33,7 +34,14 @@ export const MARKER_TEXT =
   'This folder was made by installer/assemble.ts and is replaced on each run.\n';
 export const MANIFEST = 'MANIFEST.sha256';
 /** The commands the folder runs, each one tsup bundle (apps/api/tsup.config.ts). */
-export const BUNDLES = ['server', 'migrate', 'provision', 'reset-mfa', 'backup'] as const;
+export const BUNDLES = [
+  'server',
+  'migrate',
+  'provision',
+  'reset-mfa',
+  'reset-password',
+  'backup',
+] as const;
 /**
  * What the bundles read beside themselves: sheet.ts's `./wordlist/` (server.js makes Recovery
  * Sheets, backup.js reads typed words), copied there by the api build.

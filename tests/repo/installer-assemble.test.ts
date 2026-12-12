@@ -55,124 +55,141 @@ function plainEnv(): NodeJS.ProcessEnv {
 
 describe('the api build', () => {
   // Builds the api with tsup into a temp folder, then runs each bundle; Windows CI is slow.
-  it('tsup builds server, migrate, provision and reset-mfa', { timeout: 180_000 }, () => {
-    const config = tsupConfig as unknown as Record<string, unknown>;
-    expect(config.entry).toEqual({
-      server: 'src/server.ts',
-      migrate: 'db/migrate.ts',
-      provision: 'db/provision.ts',
-      'reset-mfa': 'src/auth/mfa/cli.ts',
-      backup: 'ops/backup/cli.ts',
-      'ai-bench': 'ai-bench/cli.ts',
-    });
-    // The bench is built for CI but never packed: the app folder's bundles stay the five.
-    expect(BUNDLES).toEqual(['server', 'migrate', 'provision', 'reset-mfa', 'backup']);
-    // `pnpm start` runs dist/server.js, and the folder keeps that path.
-    expect(config.outDir).toBe('dist');
-
-    // dist/ in a folder of its own, beside a link to the api's node_modules, as in apps/api.
-    const folder = tempDir('tsup');
-    const out = join(folder, 'dist');
-    mkdirSync(out);
-    symlinkSync(join(apiRoot, 'node_modules'), join(folder, 'node_modules'), 'junction');
-    const built = spawnSync(
-      process.execPath,
-      [join(apiRoot, 'node_modules', 'tsup', 'dist', 'cli-default.js'), '--out-dir', out],
-      { cwd: apiRoot, encoding: 'utf8', env: plainEnv(), timeout: 170_000 },
-    );
-    expect(built.status, `${built.stdout}${built.stderr}`).toBe(0);
-    // Each entry is one file of its own: no shared chunk the folder's layout doesn't name. The
-    // Recovery Sheet's wordlist and its attribution go beside them: sheet.ts, bundled into
-    // server.js and backup.js, reads ./wordlist/eff-large.txt from its own folder.
-    expect(readdirSync(out).sort()).toEqual([
-      'ai-bench.js',
-      'ai-bench.js.map',
-      'backup.js',
-      'backup.js.map',
-      'migrate.js',
-      'migrate.js.map',
-      'provision.js',
-      'provision.js.map',
-      'reset-mfa.js',
-      'reset-mfa.js.map',
-      'server.js',
-      'server.js.map',
-      'wordlist',
-    ]);
-    expect(readdirSync(join(out, 'wordlist')).sort()).toEqual(['SOURCES.md', 'eff-large.txt']);
-    expect(readFileSync(join(out, 'wordlist', 'eff-large.txt'))).toEqual(
-      readFileSync(join(apiRoot, 'ops', 'backup', 'wordlist', 'eff-large.txt')),
-    );
-
-    // Each bundle runs on its own and answers as its command does.
-    const run = (file: string, args: string[]) => {
-      const result = spawnSync(process.execPath, [join(out, file), ...args], {
-        cwd: out,
-        encoding: 'utf8',
-        env: plainEnv(),
-        timeout: 60_000,
+  it(
+    'tsup builds server, migrate, provision, reset-mfa and reset-password',
+    { timeout: 180_000 },
+    () => {
+      const config = tsupConfig as unknown as Record<string, unknown>;
+      expect(config.entry).toEqual({
+        server: 'src/server.ts',
+        migrate: 'db/migrate.ts',
+        provision: 'db/provision.ts',
+        'reset-mfa': 'src/auth/mfa/cli.ts',
+        'reset-password': 'src/users/reset-password-cli.ts',
+        backup: 'ops/backup/cli.ts',
+        'ai-bench': 'ai-bench/cli.ts',
       });
-      return { status: result.status, out: `${result.stdout}${result.stderr}` };
-    };
-    const server = run('server.js', []);
-    expect(server.status, server.out).toBe(1);
-    expect(server.out).toContain('database-url-required');
-    const migrate = run('migrate.js', ['--no-such-flag']);
-    expect(migrate.status, migrate.out).toBe(1);
-    expect(migrate.out).toContain('--app-role');
-    const provision = run('provision.js', ['--no-such-flag']);
-    expect(provision.status, provision.out).toBe(1);
-    expect(provision.out).toContain('--database');
-    const reset = run('reset-mfa.js', []);
-    expect(reset.status, reset.out).toBe(2);
-    expect(reset.out).toContain('Usage: pnpm admin:reset-mfa <email>');
-    const backup = run('backup.js', []);
-    expect(backup.status, backup.out).toBe(1);
-    expect(backup.out).toContain('usage: backup.js');
-    const bench = run('ai-bench.js', []);
-    expect(bench.status, bench.out).toBe(1);
-    expect(bench.out).toContain('usage: ai-bench.js');
+      // The bench is built for CI but never packed: the app folder's bundles stay the six.
+      expect(BUNDLES).toEqual([
+        'server',
+        'migrate',
+        'provision',
+        'reset-mfa',
+        'reset-password',
+        'backup',
+      ]);
+      // `pnpm start` runs dist/server.js, and the folder keeps that path.
+      expect(config.outDir).toBe('dist');
 
-    // backup.js from outside the source tree, laid out as the app folder lays it out (the
-    // migrations at ../db/pg/migrations): the format 1 sample, opened with its Recovery Sheet
-    // words, which only the shipped wordlist can read, is staged for a restore.
-    cpSync(join(apiRoot, 'db', 'pg', 'migrations'), join(folder, 'db', 'pg', 'migrations'), {
-      recursive: true,
-    });
-    const data = join(folder, 'data');
-    mkdirSync(join(data, 'key'), { recursive: true });
-    writeFileSync(join(data, 'key', 'backup-password'), 'ABCD'.repeat(8));
-    const testing = join(apiRoot, 'ops', 'backup', 'testing');
-    const record = JSON.parse(readFileSync(join(testing, 'format-1-sample.json'), 'utf8')) as {
-      words: string[];
-    };
-    const staged = spawnSync(
-      process.execPath,
-      [
-        join(out, 'backup.js'),
-        'stage-restore',
-        '--data-dir',
-        data,
-        '--file',
-        join(testing, 'format-1-sample.rampart'),
-      ],
-      {
-        cwd: folder,
-        encoding: 'utf8',
-        env: plainEnv(),
-        input: JSON.stringify({ method: 'sheet', words: record.words }),
-        timeout: 120_000,
-      },
-    );
-    const lines = staged.stdout.trim().split(/\r?\n/);
-    expect(staged.status, `${staged.stdout}${staged.stderr}`).toBe(0);
-    expect(lines[0]).toBe('{"phase":"unlocked"}');
-    expect(JSON.parse(lines.at(-1) ?? '')).toMatchObject({ ok: true, command: 'stage-restore' });
-    expect(readdirSync(join(data, 'restore', 'staged', 'key')).sort()).toEqual([
-      'backup-lock.json',
-      'rampart-secret.key',
-    ]);
-  });
+      // dist/ in a folder of its own, beside a link to the api's node_modules, as in apps/api.
+      const folder = tempDir('tsup');
+      const out = join(folder, 'dist');
+      mkdirSync(out);
+      symlinkSync(join(apiRoot, 'node_modules'), join(folder, 'node_modules'), 'junction');
+      const built = spawnSync(
+        process.execPath,
+        [join(apiRoot, 'node_modules', 'tsup', 'dist', 'cli-default.js'), '--out-dir', out],
+        { cwd: apiRoot, encoding: 'utf8', env: plainEnv(), timeout: 170_000 },
+      );
+      expect(built.status, `${built.stdout}${built.stderr}`).toBe(0);
+      // Each entry is one file of its own: no shared chunk the folder's layout doesn't name. The
+      // Recovery Sheet's wordlist and its attribution go beside them: sheet.ts, bundled into
+      // server.js and backup.js, reads ./wordlist/eff-large.txt from its own folder.
+      expect(readdirSync(out).sort()).toEqual([
+        'ai-bench.js',
+        'ai-bench.js.map',
+        'backup.js',
+        'backup.js.map',
+        'migrate.js',
+        'migrate.js.map',
+        'provision.js',
+        'provision.js.map',
+        'reset-mfa.js',
+        'reset-mfa.js.map',
+        'reset-password.js',
+        'reset-password.js.map',
+        'server.js',
+        'server.js.map',
+        'wordlist',
+      ]);
+      expect(readdirSync(join(out, 'wordlist')).sort()).toEqual(['SOURCES.md', 'eff-large.txt']);
+      expect(readFileSync(join(out, 'wordlist', 'eff-large.txt'))).toEqual(
+        readFileSync(join(apiRoot, 'ops', 'backup', 'wordlist', 'eff-large.txt')),
+      );
+
+      // Each bundle runs on its own and answers as its command does.
+      const run = (file: string, args: string[]) => {
+        const result = spawnSync(process.execPath, [join(out, file), ...args], {
+          cwd: out,
+          encoding: 'utf8',
+          env: plainEnv(),
+          timeout: 60_000,
+        });
+        return { status: result.status, out: `${result.stdout}${result.stderr}` };
+      };
+      const server = run('server.js', []);
+      expect(server.status, server.out).toBe(1);
+      expect(server.out).toContain('database-url-required');
+      const migrate = run('migrate.js', ['--no-such-flag']);
+      expect(migrate.status, migrate.out).toBe(1);
+      expect(migrate.out).toContain('--app-role');
+      const provision = run('provision.js', ['--no-such-flag']);
+      expect(provision.status, provision.out).toBe(1);
+      expect(provision.out).toContain('--database');
+      const reset = run('reset-mfa.js', []);
+      expect(reset.status, reset.out).toBe(2);
+      expect(reset.out).toContain('Usage: pnpm admin:reset-mfa <email>');
+      const resetPassword = run('reset-password.js', []);
+      expect(resetPassword.status, resetPassword.out).toBe(2);
+      expect(resetPassword.out).toContain('Usage: pnpm admin:reset-password <email>');
+      const backup = run('backup.js', []);
+      expect(backup.status, backup.out).toBe(1);
+      expect(backup.out).toContain('usage: backup.js');
+      const bench = run('ai-bench.js', []);
+      expect(bench.status, bench.out).toBe(1);
+      expect(bench.out).toContain('usage: ai-bench.js');
+
+      // backup.js from outside the source tree, laid out as the app folder lays it out (the
+      // migrations at ../db/pg/migrations): the format 1 sample, opened with its Recovery Sheet
+      // words, which only the shipped wordlist can read, is staged for a restore.
+      cpSync(join(apiRoot, 'db', 'pg', 'migrations'), join(folder, 'db', 'pg', 'migrations'), {
+        recursive: true,
+      });
+      const data = join(folder, 'data');
+      mkdirSync(join(data, 'key'), { recursive: true });
+      writeFileSync(join(data, 'key', 'backup-password'), 'ABCD'.repeat(8));
+      const testing = join(apiRoot, 'ops', 'backup', 'testing');
+      const record = JSON.parse(readFileSync(join(testing, 'format-1-sample.json'), 'utf8')) as {
+        words: string[];
+      };
+      const staged = spawnSync(
+        process.execPath,
+        [
+          join(out, 'backup.js'),
+          'stage-restore',
+          '--data-dir',
+          data,
+          '--file',
+          join(testing, 'format-1-sample.rampart'),
+        ],
+        {
+          cwd: folder,
+          encoding: 'utf8',
+          env: plainEnv(),
+          input: JSON.stringify({ method: 'sheet', words: record.words }),
+          timeout: 120_000,
+        },
+      );
+      const lines = staged.stdout.trim().split(/\r?\n/);
+      expect(staged.status, `${staged.stdout}${staged.stderr}`).toBe(0);
+      expect(lines[0]).toBe('{"phase":"unlocked"}');
+      expect(JSON.parse(lines.at(-1) ?? '')).toMatchObject({ ok: true, command: 'stage-restore' });
+      expect(readdirSync(join(data, 'restore', 'staged', 'key')).sort()).toEqual([
+        'backup-lock.json',
+        'rampart-secret.key',
+      ]);
+    },
+  );
 });
 
 // ---------- fake inputs: a built repo with a pnpm install, and a verified cache ----------
@@ -265,7 +282,7 @@ function fakeInputs(): Fake {
   const cache = join(base, 'cache');
   const out = join(base, 'out', 'Rampart');
 
-  // The api: its package.json, the five bundles and the wordlist, its migrations, and things never packed.
+  // The api: its package.json, the six bundles and the wordlist, its migrations, and things never packed.
   const api = join(repo, 'apps', 'api');
   writeJson(join(api, 'package.json'), {
     name: '@rampart/api',
@@ -297,6 +314,7 @@ function fakeInputs(): Fake {
     migrate: 'import { Document } from "docx";\nexport { x } from "./x.js";',
     provision: 'const plugin = await import("fastify/plugin");',
     'reset-mfa': 'import "docx";',
+    'reset-password': 'import "docx";',
     backup: 'import { z } from "fastify";',
   };
   for (const [name, code] of Object.entries(bundles)) {
@@ -567,7 +585,7 @@ const PGSQL_BIN = [
 ];
 
 const BUNDLE_FILES = [
-  ...['server', 'migrate', 'provision', 'reset-mfa', 'backup'].flatMap((name) => [
+  ...['server', 'migrate', 'provision', 'reset-mfa', 'reset-password', 'backup'].flatMap((name) => [
     `app/api/dist/${name}.js`,
     `app/api/dist/${name}.js.map`,
   ]),

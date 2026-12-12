@@ -511,6 +511,32 @@ describe.skipIf(!runs)('the assembled app folder', () => {
       expect(disabled.status, disabled.out).not.toBe(0);
       expect(disabled.out).toContain('must be owner of table audit_event');
 
+      // The folder's reset-password.js, as docs/install-guide.md runs it: the app role, its
+      // password read from the locked file, while Rampart runs. It prints the temporary password
+      // once, and the running Rampart signs in with it at once.
+      const reset = run(node, [bundle('reset-password'), 'Owner@Shop.example'], {
+        cwd: work,
+        env: {
+          DATABASE_URL: url('rampart_app', readFileSync(passwordFile, 'utf8').trim(), 'rampart'),
+        },
+      });
+      expect(reset.status, reset.out).toBe(0);
+      expectNoSecret(reset.out);
+      const temporary = /[0-9a-z]{5}(?:-[0-9a-z]{5}){3}/.exec(reset.out)?.[0] ?? '';
+      expect(temporary, reset.out).not.toBe('');
+      const back = new Client(base);
+      const signedIn = await back.send('POST', '/api/session', {
+        email: 'owner@shop.example',
+        password: temporary,
+      });
+      expect(signedIn.status, signedIn.text).toBe(200);
+      expect(signedIn.body?.mustChangePassword).toBe(true);
+      const old = await new Client(base).send('POST', '/api/session', {
+        email: 'owner@shop.example',
+        password: 'installed folder passphrase 4417',
+      });
+      expect(old.status, old.text).toBe(401);
+
       // The key the start made is locked to this account.
       expect(checkKeyFileLocked(join(dataDir, 'key', 'rampart-secret.key'))).toEqual({ ok: true });
 

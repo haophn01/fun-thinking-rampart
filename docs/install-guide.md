@@ -159,6 +159,18 @@ Only if the shop wants AI drafts: an option, off until an admin turns it on, in 
   The `netsh advfirewall firewall add rule` form of the same rule works too. Uninstall removes only `Rampart HTTPS`, so delete your own rule by name.
 
 - **The pages:** Caddy serves HTTP/1.1 and HTTP/2 over TCP only: no UDP, no HTTP/3 and no `Alt-Svc` header, and it removes the `Server` and `Via` headers. A page requested over plain http gets a 308 to the https address; only `/api` on loopback answers over plain http.
+- **A forgotten password, when no admin can sign in** (a shop's only admin, say). Rampart sends no email, so the reset runs on this computer. In an administrator's PowerShell, with the account's email in place of `owner@example.com`:
+
+  ```powershell
+  $Data = (Get-ItemProperty 'HKLM:\SOFTWARE\Rampart').DataDir
+  $Port = (Get-Content "$Data\config\install.json" -Raw | ConvertFrom-Json).ports.postgres
+  $env:DATABASE_URL = "postgres://rampart_app:$((Get-Content "$Data\key\database-password" -Raw).Trim())@127.0.0.1:$Port/rampart"
+  & "C:\Program Files\Rampart\node\node.exe" "C:\Program Files\Rampart\app\api\dist\reset-password.js" owner@example.com
+  Remove-Item Env:DATABASE_URL
+  ```
+
+  Rampart can keep running. The command prints a temporary password once: give it to its owner in person or by phone. They sign in with it and their two-step code, then choose their own. It also unlocks the account and ends all its sessions, and the Audit log shows "Password reset on the Rampart computer", by the system. It never writes the password to a log or the audit log. An unknown email or a deactivated account is refused (exit 1) and nothing changes; no email at all prints the usage (exit 2). If the owner also lost their phone and recovery codes, run `reset-mfa.js` the same way, with the same email, to reset their two-step sign-in. Only an administrator of this computer can read the password file, so only they can run either command; close the window when done. Started from the program folder (`app\api\dist`), the two commands are the same as `corepack pnpm admin:reset-password <email>` and `corepack pnpm admin:reset-mfa <email>` from source.
+
 - **First admin and a restore before it:** both are taken only from this computer: loopback, or one of the PC's own addresses. A request from another computer is refused before anything is read. A restore there reads only the PC's own drives; a `\server` path is refused.
 - **A cut-short restore:** the restore task keeps `restore-journal\journal.json` in the data folder while it works, and `restore.log` beside it. Only SYSTEM and Administrators can write that folder; Rampart's account only reads it. The task repairs a cut-short restore at its next start, to the old data or the finished new data. Rampart's own start asks the task to do it and waits (rule `installed-restore-unfinished`). `restore\result.json` has the outcome (`restored`, `rolled-back`, `refused` or `not-put-back`). For `not-put-back`, check `restore-journal\restore.log` and the kept `rampart_before_restore` database before anyone uses Rampart.
 
