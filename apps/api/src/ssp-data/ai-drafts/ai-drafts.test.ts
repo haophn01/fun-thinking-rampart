@@ -20,6 +20,7 @@ import {
   errorEnvelopeSchema,
   type AiDraft,
 } from '../../contract';
+import { writeImplementationStatement } from '../../assessment/repository';
 import { writeTx } from '../../db';
 import {
   assessment,
@@ -29,10 +30,11 @@ import {
   requirementState,
   sspAiDraft,
 } from '../../db/tables';
+import { AppError } from '../../errors';
 import { seedOtherAssessment } from '../../security/route-matrix';
 import { createHarness, type Client, type Harness } from '../../testing/harness';
 import { suiteTempDir } from '../../testing/temp-dir';
-import { draftOf, missingRequirementIds } from './repository';
+import { acceptRow, draftOf, missingRequirementIds } from './repository';
 
 // The review api: queue drafts (the missing statements, one requirement, run now), list them,
 // and accept or discard each one. Accepting writes the statement; nothing here writes an
@@ -445,17 +447,20 @@ describe('the review api', () => {
 
     const first = aiDraftMissingResponseSchema.parse(ok(await admin.post(MISSING)).json());
     expect(first).toEqual({ queued: 3, alreadyOpen: 0, estimate: { low: 1, high: 3 } });
+    // In catalog order, 1 ms apart, so the list and the jobs take them in that order.
     const queued = await rows(h);
-    expect(queued.map((r) => r.requirementId).sort()).toEqual([R1, R2, R5]);
-    for (const r of queued) {
+    expect(queued.map((r) => r.requirementId)).toEqual([R1, R2, R5]);
+    const start = h.clock.now().getTime();
+    for (const [i, r] of queued.entries()) {
       expect(r).toMatchObject({
         assessmentId: await activeId(h),
         state: 'queued',
         runNow: false,
         queuedBy: adminId,
-        queuedAt: h.clock.now().toISOString(),
+        queuedAt: new Date(start + i).toISOString(),
       });
     }
+    expect((await list(admin)).map((d) => d.requirementId)).toEqual([R1, R2, R5]);
 
     // A repeat queues nothing: each already has an open draft.
     h.clock.advance(1000);
@@ -602,18 +607,14 @@ describe('the review api', () => {
       queued: 1,
     });
 
-    // Only queued, running, drafted and failed rows: the first batch by id, then the later one.
+    // Only queued, running, drafted and failed rows: the first batch in catalog order, then the
+    // later one.
     const all = await list(contributor);
     const expected = (await rows(h))
       .filter((r) => ['queued', 'running', 'drafted', 'failed'].includes(r.state))
       .map((r) => r.id);
     expect(all.map((d) => d.id)).toEqual(expected);
-    expect(
-      all
-        .map((d) => d.requirementId)
-        .slice(0, 3)
-        .sort(),
-    ).toEqual([R1, R2, R3]);
+    expect(all.map((d) => d.requirementId)).toEqual([R1, R2, R3, R5]);
     expect(all.at(-1)).toMatchObject({ id: r5.id, state: 'queued', runNow: true });
     expect(all.find((d) => d.id === r1.id)).toMatchObject({
       state: 'drafted',
@@ -852,6 +853,110 @@ describe('the review api', () => {
     ok(await admin.post(discard(r4.id)));
     expect(await events(h, 'ssp.ai_draft_discarded')).toHaveLength(4);
     expect(await verified(admin)).toBe(true);
+  });
+
+  it('a draft that moved on after it was read is refused, and nothing is written', async () => {
+    const { h, admin, adminId } = await world();
+    await mark(admin, R1, 'met');
+    await state(admin, R1, { implementationStatement: 'Old words.' });
+    const draft = await draftThisOne(admin, R1);
+    await drafted(h, draft.id);
+    const assessmentId = await activeId(h);
+    const actor = { userId: adminId, now: h.clock.now(), requestId: 'race-test' };
+    for (const moveOn of ['discarded', 'accepted'] as const) {
+      // Read while it waits...
+      const [read] = await h.db.select().from(sspAiDraft).where(eq(sspAiDraft.id, draft.id));
+      if (read === undefined) throw new Error('no draft');
+      expect(read.state).toBe('drafted');
+      // ...then it moves on (a person elsewhere) before this accept decides.
+      const restore = { state: read.state, decidedAt: null, decidedBy: null };
+      await writeTx(h.db, (tx) => decide(tx, draft.id, moveOn, adminId, h.clock.now()));
+      const before = {
+        rows: await rows(h),
+        states: await h.db.select().from(requirementState),
+        events: (await h.db.select().from(auditEvent)).length,
+      };
+      const refused = await writeTx(h.db, (tx) =>
+        acceptRow(tx, assessmentId, read, 'New words.', actor),
+      ).then(
+        () => 'accepted',
+        (error: unknown) => (error instanceof AppError ? error.code : String(error)),
+      );
+      expect(refused, moveOn).toBe('ai_draft_not_waiting');
+      expect(await rows(h)).toEqual(before.rows);
+      expect(await h.db.select().from(requirementState)).toEqual(before.states);
+      expect((await h.db.select().from(auditEvent)).length).toBe(before.events);
+      expect(await statementOf(admin, R1)).toBe('Old words.');
+      // Put it back to drafted for the next case (past the store: a test-only reset).
+      await h.db.update(sspAiDraft).set(restore).where(eq(sspAiDraft.id, draft.id));
+    }
+    // The same read, still waiting, is accepted.
+    const [read] = await h.db.select().from(sspAiDraft).where(eq(sspAiDraft.id, draft.id));
+    if (read === undefined) throw new Error('no draft');
+    await writeTx(h.db, (tx) => acceptRow(tx, assessmentId, read, 'New words.', actor));
+    expect(await statementOf(admin, R1)).toBe('New words.');
+  });
+
+  it('the statement writer is the one PATCH uses', async () => {
+    const { h, admin, adminId } = await world();
+    const assessmentId = await activeId(h);
+    const write = (requirementId: string, statement: string | null, at = h.clock.now()) =>
+      writeTx(h.db, (tx) =>
+        writeImplementationStatement(tx, {
+          assessmentId,
+          requirementId,
+          statement,
+          actor: { userId: adminId, now: at },
+        }),
+      );
+    const stateOf = async (requirementId: string) => {
+      const [found] = await h.db
+        .select()
+        .from(requirementState)
+        .where(eq(requirementState.requirementId, requirementId));
+      return found;
+    };
+
+    // No row: one is inserted, stamped, and there was no statement before.
+    expect(await write(R1, 'First words.')).toEqual({ before: null, changed: true });
+    expect(await stateOf(R1)).toMatchObject({
+      implementationStatement: 'First words.',
+      updatedBy: adminId,
+      updatedAt: h.clock.now().toISOString(),
+    });
+    // The same words again: nothing written, the stamp kept.
+    const stamped = await stateOf(R1);
+    expect(await write(R1, 'First words.', new Date(h.clock.now().getTime() + 60_000))).toEqual({
+      before: 'First words.',
+      changed: false,
+    });
+    expect(await stateOf(R1)).toEqual(stamped);
+    // A row PATCH made: only the statement changes, the other fields stay.
+    await state(admin, R2, {
+      implementationStatement: 'Old words.',
+      plannedImplementation: 'Keep the plan.',
+      naRationale: 'Keep the reason.',
+    });
+    h.clock.advance(1000);
+    expect(await write(R2, 'New words.')).toEqual({ before: 'Old words.', changed: true });
+    expect(await stateOf(R2)).toMatchObject({
+      implementationStatement: 'New words.',
+      plannedImplementation: 'Keep the plan.',
+      naRationale: 'Keep the reason.',
+      updatedAt: h.clock.now().toISOString(),
+    });
+    // It audits nothing itself: the caller does.
+    expect((await events(h, 'requirement_state.updated')).map((e) => e.entityId)).toEqual([R2]);
+    // And PATCH, through it, still writes its one event per change.
+    await state(admin, R2, { implementationStatement: 'Words from PATCH.' });
+    expect(await events(h, 'requirement_state.updated')).toEqual([
+      expect.objectContaining({ entityId: R2, before: null }),
+      expect.objectContaining({
+        entityId: R2,
+        before: { implementationStatement: 'New words.' },
+        after: { implementationStatement: 'Words from PATCH.' },
+      }),
+    ]);
   });
 
   it("another assessment's draft is not found", async () => {

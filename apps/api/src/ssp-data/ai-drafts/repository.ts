@@ -13,7 +13,7 @@ import {
 import { buildPrompt, selectPromptInput } from '../../ai/prompt';
 import type { DraftWorkspace } from '../../ai/types';
 import { loadDraftWorkspace, promptFor } from '../../ai/workspace';
-import type { Actor } from '../../assessment/repository';
+import { writeImplementationStatement, type Actor } from '../../assessment/repository';
 import { recordAudit } from '../../audit/record';
 import {
   AI_CHECK_KEYS,
@@ -25,7 +25,7 @@ import {
   type AiDraftRunNowResponse,
 } from '../../contract';
 import { first, writeTx, type AppDb, type AppTx } from '../../db';
-import { requirementState, sspAiDraft } from '../../db/tables';
+import { sspAiDraft } from '../../db/tables';
 import { AppError } from '../../errors';
 import { readAiSetting, effectiveOn } from '../../ops/ai';
 import { requireAssessmentId } from '../common';
@@ -34,7 +34,7 @@ import { requireAssessmentId } from '../common';
 // list them, and accept or discard one. Queueing needs AI effectively on; the list, accept and
 // discard work with it off. Every write runs in one `writeTx`; accept and discard are audited.
 // `src/ai/store.ts` is the only writer of the draft table; the statement an accept writes goes
-// into `requirement_state` as `PATCH /api/assessment/requirements/:id` writes it. Nothing here
+// through the assessment's own writer, `writeImplementationStatement`. Nothing here
 // writes an objective's status or talks to Ollama.
 
 /** What every route here needs. */
@@ -272,8 +272,9 @@ async function decideOrRefuse(
 
 /**
  * `POST /api/ssp/ai-drafts/:id/accept`, in one `writeTx`: the (edited, trimmed) text becomes the
- * requirement's implementation statement, upserted as `PATCH /api/assessment/requirements/:id`
- * upserts it (the other fields kept, the row stamped; no write when it already reads so); the
+ * requirement's implementation statement through `writeImplementationStatement`, the writer
+ * `PATCH /api/assessment/requirements/:id` uses (the other fields kept, the row stamped; no write
+ * when it already reads so); the
  * draft is accepted; and one `ssp.ai_draft_accepted` event records the statement before and
  * after with the draft's id, model, prompt version and whether the person edited it. Only a
  * drafted row can be accepted (409 `ai_draft_not_waiting`).
@@ -282,53 +283,53 @@ export function acceptDraft(db: AppDb, id: string, text: string, actor: Actor): 
   return writeTx(db, async (tx) => {
     const assessmentId = await requireAssessmentId(tx);
     const row = await findDraft(tx, assessmentId, id);
-    if (row.state !== 'drafted') throw new AppError('ai_draft_not_waiting', NOT_WAITING);
-
-    const where = and(
-      eq(requirementState.assessmentId, assessmentId),
-      eq(requirementState.requirementId, row.requirementId),
-    );
-    const current = first(await tx.select().from(requirementState).where(where).limit(1));
-    const statementBefore = current?.implementationStatement ?? null;
-    if (statementBefore !== text) {
-      const stamp = { updatedBy: actor.userId, updatedAt: actor.now.toISOString() };
-      if (current) {
-        await tx
-          .update(requirementState)
-          .set({ implementationStatement: text, ...stamp })
-          .where(where);
-      } else {
-        await tx.insert(requirementState).values({
-          assessmentId,
-          requirementId: row.requirementId,
-          implementationStatement: text,
-          ...stamp,
-        });
-      }
-    }
-
-    await decideOrRefuse(tx, row, 'accepted', actor);
-    await recordAudit(tx, {
-      at: actor.now,
-      actorUserId: actor.userId,
-      assessmentId,
-      action: 'ssp.ai_draft_accepted',
-      entityType: 'requirement_state',
-      entityId: row.requirementId,
-      before: { implementationStatement: statementBefore },
-      after: {
-        implementationStatement: text,
-        aiDraft: {
-          id: row.id,
-          model: row.model,
-          promptVersion: row.promptVersion,
-          edited: text !== (row.draftText ?? '').trim(),
-        },
-      },
-      requestId: actor.requestId,
-    });
-    return reread(tx, assessmentId, id);
+    return acceptRow(tx, assessmentId, row, text, actor);
   });
+}
+
+/**
+ * `acceptDraft` once the row is read: `row` is what was read, and may have moved on since (a
+ * round, another person). The statement is written, then the decision is made conditional on the
+ * row still being drafted; when it isn't, the 409 rolls the statement back with it, so nothing
+ * is written and nothing audited.
+ */
+export async function acceptRow(
+  tx: AppTx,
+  assessmentId: string,
+  row: AiDraftRow,
+  text: string,
+  actor: Actor,
+): Promise<AiDraft> {
+  if (row.state !== 'drafted') throw new AppError('ai_draft_not_waiting', NOT_WAITING);
+
+  const { before: statementBefore } = await writeImplementationStatement(tx, {
+    assessmentId,
+    requirementId: row.requirementId,
+    statement: text,
+    actor,
+  });
+
+  await decideOrRefuse(tx, row, 'accepted', actor);
+  await recordAudit(tx, {
+    at: actor.now,
+    actorUserId: actor.userId,
+    assessmentId,
+    action: 'ssp.ai_draft_accepted',
+    entityType: 'requirement_state',
+    entityId: row.requirementId,
+    before: { implementationStatement: statementBefore },
+    after: {
+      implementationStatement: text,
+      aiDraft: {
+        id: row.id,
+        model: row.model,
+        promptVersion: row.promptVersion,
+        edited: text !== (row.draftText ?? '').trim(),
+      },
+    },
+    requestId: actor.requestId,
+  });
+  return reread(tx, assessmentId, row.id);
 }
 
 /**
