@@ -1,5 +1,10 @@
 import {
+  AI_DRAFTS_URL,
+  AI_SETTING_URL,
   NIST_STATUS_LABELS,
+  aiDraftListResponseSchema,
+  aiDraftResponseSchema,
+  aiSettingResponseSchema,
   nistImplementationStatus,
   type RequirementState,
 } from '@rampart/api/contract';
@@ -7,7 +12,10 @@ import type { Requirement } from '@rampart/catalog';
 import type { ImplementationLevel, ObjectiveStatus, RequirementOutcome } from '@rampart/rules';
 import { useId, useState } from 'react';
 import { Link } from 'react-router';
+import { ApiError, apiSend } from '../../api/client';
 import { Button, Select, TextArea } from '../../look';
+import { useLoad } from '../ssp/kit';
+import { plainFailure } from '../ssp/tabs';
 import { ObjectiveRow } from './ObjectiveRow';
 import styles from './assessment.module.css';
 
@@ -56,6 +64,87 @@ export interface RequirementDetailProps {
 
 const PLANNED_HINT = 'What will be done, and when. The SSP prints it for Not Met requirements.';
 const NA_HINT = "Why the objectives marked N/A don't apply.";
+
+/** The plain sentence for a draft that could not be queued. */
+function queueFailure(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.code === 'ai_off') return 'AI drafts are off. Turn them on in Settings first.';
+    if (error.code === 'ai_nothing_to_say') {
+      return 'There is nothing to draft from yet: mark an objective Met first.';
+    }
+  }
+  return "Couldn't start the draft. Try again.";
+}
+
+/** With AI drafts on: this requirement's draft, waiting for review or on its way, or a way to ask. */
+function AiDraftLineOn({ requirementId }: { requirementId: string }) {
+  const url = `${AI_DRAFTS_URL}?requirement=${encodeURIComponent(requirementId)}`;
+  const list = useLoad(url, aiDraftListResponseSchema);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  if (list.data === null) return null;
+  const drafts = list.data.drafts;
+  const waiting = drafts.some((d) => d.state === 'drafted');
+  const onItsWay = drafts.some((d) => d.state === 'queued' || d.state === 'running');
+  const lastFailed = drafts.findLast((d) => d.state === 'failed');
+
+  async function draftThisOne() {
+    setBusy(true);
+    setFailure(null);
+    try {
+      const answer = await apiSend(
+        'POST',
+        `${AI_DRAFTS_URL}/requirements/${encodeURIComponent(requirementId)}`,
+        undefined,
+        aiDraftResponseSchema,
+      );
+      list.replace({ drafts: [answer.draft] });
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'ai_draft_waiting') await list.reload();
+      else setFailure(queueFailure(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className={styles.block} aria-live="polite">
+      {waiting ? (
+        <p>
+          <Link to="/ssp?tab=ai-drafts">AI draft waiting</Link>
+        </p>
+      ) : onItsWay ? (
+        <p>A draft is on its way.</p>
+      ) : (
+        <>
+          {lastFailed?.failure != null && (
+            <p className={styles.hint}>
+              The last draft didn't work. {plainFailure(lastFailed.failure).text}
+            </p>
+          )}
+          <div>
+            <Button
+              disabled={busy}
+              onClick={() => {
+                void draftThisOne();
+              }}
+            >
+              Draft this one
+            </Button>
+          </div>
+        </>
+      )}
+      {failure !== null && <p role="alert">{failure}</p>}
+    </div>
+  );
+}
+
+/** The detail's AI draft line, only while AI drafts are on. A failed or unanswered read is off. */
+function AiDraftLine({ requirementId }: { requirementId: string }) {
+  const setting = useLoad(AI_SETTING_URL, aiSettingResponseSchema);
+  if (setting.data?.on !== true) return null;
+  return <AiDraftLineOn requirementId={requirementId} />;
+}
 
 /** A text field that saves on its own button; drafts follow the stored value. */
 function SavedText(props: {
@@ -178,6 +267,8 @@ export function RequirementDetail(props: RequirementDetailProps) {
           </Button>
         </div>
       </div>
+
+      <AiDraftLine requirementId={requirement.id} />
 
       <p className={styles.sspStatus}>
         SSP status:{' '}
