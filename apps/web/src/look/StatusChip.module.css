@@ -11,10 +11,18 @@
   line-height: 1.6;
   white-space: nowrap;
   vertical-align: middle;
+  /* A changed status cross-fades its colour; the word changes at once. */
+  transition:
+    color var(--rp-dur-base) var(--rp-ease-out),
+    background-color var(--rp-dur-base) var(--rp-ease-out),
+    border-color var(--rp-dur-base) var(--rp-ease-out);
 }
 
 .gauge {
   padding: 0 7px;
+  transition:
+    background-color var(--rp-dur-base) var(--rp-ease-out),
+    color var(--rp-dur-base) var(--rp-ease-out);
 }
 
 .word {

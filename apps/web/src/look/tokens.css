@@ -1,4 +1,4 @@
-/* Mirrors tokens.ts exactly (tokens.test.ts). The only place a colour literal may appear in CSS. */
+/* Mirrors tokens.ts exactly (tokens.test.ts). The only place a colour literal or a time may appear in CSS. */
 :root {
   --rp-vellum: #f2f1ec;
   --rp-sheet: #ffffff;
@@ -26,4 +26,24 @@
   --rp-focus-width: 2px;
   --rp-focus-offset: 2px;
   --rp-control-min: 44px;
+
+  /* Motion: every transition and animation takes its time from these (motion.test.ts). */
+  --rp-dur-instant: 0ms;
+  --rp-dur-fast: 120ms;
+  --rp-dur-base: 200ms;
+  --rp-dur-page: 220ms;
+  --rp-dur-fill: 400ms;
+  --rp-ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --rp-ease-in: cubic-bezier(0.4, 0, 1, 1);
+}
+
+/* Asked for less motion: nothing moves. Colour and content still change, at once. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --rp-dur-instant: 0ms;
+    --rp-dur-fast: 0ms;
+    --rp-dur-base: 0ms;
+    --rp-dur-page: 0ms;
+    --rp-dur-fill: 0ms;
+  }
 }

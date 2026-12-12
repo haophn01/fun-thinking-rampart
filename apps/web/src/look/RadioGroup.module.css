@@ -64,6 +64,9 @@
   font-weight: 500;
   line-height: 1.25;
   white-space: nowrap;
+  transition:
+    background-color var(--rp-dur-fast) var(--rp-ease-out),
+    color var(--rp-dur-fast) var(--rp-ease-out);
 }
 
 .option:hover .face {

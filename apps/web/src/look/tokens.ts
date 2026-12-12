@@ -47,6 +47,29 @@ export const TEXT_SIZES_PX = {
 
 export type TextToken = keyof typeof TEXT_SIZES_PX;
 
+/**
+ * Motion durations in ms (plan ux-motion): `fast` for press and hover, `base` for a status, an
+ * alert or a check mark, `page` for the page fade, `fill` for a gauge filling once. tokens.css
+ * states them as `--rp-dur-*` and sets every one to 0 ms under `prefers-reduced-motion: reduce`.
+ */
+export const DURATIONS_MS = {
+  instant: 0,
+  fast: 120,
+  base: 200,
+  page: 220,
+  fill: 400,
+} as const;
+
+export type DurationToken = keyof typeof DURATIONS_MS;
+
+/** Enter eases out, exit eases in; tokens.css states them as `--rp-ease-*`. */
+export const EASINGS = {
+  out: 'cubic-bezier(0.2, 0, 0, 1)',
+  in: 'cubic-bezier(0.4, 0, 1, 1)',
+} as const;
+
+export type EasingToken = keyof typeof EASINGS;
+
 /** `var(--rp-<colour>)`, for the rare inline style that needs a token (the specimen swatches). */
 export function colorVar(token: ColorToken): string {
   return `var(--rp-${token})`;

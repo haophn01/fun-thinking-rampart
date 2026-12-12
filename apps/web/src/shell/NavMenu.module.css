@@ -1,3 +1,8 @@
+.nav {
+  /* Its own snapshot, held still while the page fades (page-transition.css). */
+  view-transition-name: rp-nav;
+}
+
 .list {
   display: flex;
   flex-wrap: wrap;

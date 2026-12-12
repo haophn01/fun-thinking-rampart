@@ -32,6 +32,7 @@
   text-overflow: ellipsis;
   appearance: none;
   cursor: pointer;
+  transition: border-color var(--rp-dur-fast) var(--rp-ease-out);
 }
 
 /* The chevron: two Ink sides of a small square, turned 45 degrees. It ignores the pointer, so a click still opens the select. */

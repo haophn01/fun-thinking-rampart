@@ -37,6 +37,23 @@
   line-height: 1.2;
   text-align: center;
   white-space: nowrap;
+  /* The plug fills once from the left when shown (its word is never on a lighter face), then
+     eases a changed state. */
+  animation: rp-plug-fill var(--rp-dur-fill) var(--rp-ease-out);
+  transition:
+    background-color var(--rp-dur-base) var(--rp-ease-out),
+    border-color var(--rp-dur-base) var(--rp-ease-out),
+    color var(--rp-dur-base) var(--rp-ease-out);
+}
+
+@keyframes rp-plug-fill {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+
+  to {
+    clip-path: inset(0 0 0 0);
+  }
 }
 
 .tile[data-state='go'] .plug {
