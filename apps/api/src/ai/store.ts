@@ -32,7 +32,7 @@ function withoutNul(text: string): string {
 
 export interface QueueDraftsInput {
   assessmentId: string;
-  /** Each is queued once, in this order; a repeat is ignored. */
+  /** Each is queued once, in this order (`queued_at` 1 ms apart); a repeat is ignored. */
   requirementIds: readonly string[];
   /** The user who asked. */
   by: string;
@@ -66,18 +66,20 @@ export async function queueDrafts(tx: AppTx, input: QueueDraftsInput): Promise<Q
   const alreadyOpen = requirementIds.filter((id) => open.has(id));
   const toQueue = requirementIds.filter((id) => !open.has(id));
   if (toQueue.length === 0) return { queued: [], alreadyOpen };
-  const queuedAt = input.at.toISOString();
+  // One millisecond apart, in the order asked, so the contract's `queued_at, id` order lists and
+  // runs a batch as it was asked (catalog order for "Draft the missing statements").
+  const start = input.at.getTime();
   const queued = await tx
     .insert(sspAiDraft)
     .values(
-      toQueue.map((requirementId) => ({
+      toQueue.map((requirementId, index) => ({
         id: randomUUID(),
         assessmentId: input.assessmentId,
         requirementId,
         state: 'queued' as const,
         runNow: input.runNow ?? false,
         queuedBy: input.by,
-        queuedAt,
+        queuedAt: new Date(start + index).toISOString(),
       })),
     )
     .returning();

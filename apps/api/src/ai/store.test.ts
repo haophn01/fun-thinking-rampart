@@ -366,9 +366,10 @@ describePg('the AI draft store', () => {
     // Nothing queued: nothing next.
     expect(await next(inside)).toBeNull();
 
-    // 3.1.3 is oldest; 3.1.1 and 3.1.2 tie on time, so the id breaks the tie.
+    // 3.1.3 is oldest; 3.1.1 and 3.1.2, queued one at a time at the same moment, tie on time, so
+    // the id breaks the tie.
     const old = await queueOne(h, '3.1.3', T0);
-    const tied = (await queue(h, ['3.1.1', '3.1.2'], at(MINUTE))).queued;
+    const tied = [await queueOne(h, '3.1.1', at(MINUTE)), await queueOne(h, '3.1.2', at(MINUTE))];
     const [firstTied, secondTied] = [...tied].sort((x, y) => (x.id < y.id ? -1 : 1)) as [
       AiDraftRow,
       AiDraftRow,
@@ -425,6 +426,45 @@ describePg('the AI draft store', () => {
     expect(await listDrafts(h.db, 'a1', { requirementId: '3.1.6' })).toEqual([]);
     expect(await listDrafts(h.db, 'a2')).toEqual([]);
     expect(await listDrafts(h.db, 'a9')).toEqual([]);
+  });
+
+  it('a batch lists and runs in the order asked', async () => {
+    const h = await seeded();
+    const inside = { hour: 19, quietHours: AI_DEFAULT_QUIET_HOURS };
+    // Asked in catalog order, and again in another order on a1's second batch: each row is
+    // stamped 1 ms after the one before, so the ids never decide.
+    const asked = ['3.1.1', '3.1.2', '3.1.3', '3.1.4', '3.1.5', '3.1.6', '3.1.7', '3.1.8'];
+    const batch = (await queue(h, asked, T0)).queued;
+    expect(batch.map((row) => row.queuedAt)).toEqual(asked.map((_, i) => at(i).toISOString()));
+    const later = (await queue(h, ['3.1.20', '3.1.10', '3.1.9'], at(MINUTE))).queued;
+    expect(later.map((row) => row.queuedAt)).toEqual(
+      [0, 1, 2].map((i) => at(MINUTE + i).toISOString()),
+    );
+
+    const order = [...asked, '3.1.20', '3.1.10', '3.1.9'];
+    expect((await listDrafts(h.db, 'a1')).map((row) => row.requirementId)).toEqual(order);
+    // The jobs take them in the same order.
+    const ran: string[] = [];
+    for (
+      let row = await nextQueued(h.db, inside);
+      row !== null;
+      row = await nextQueued(h.db, inside)
+    ) {
+      ran.push(row.requirementId);
+      const { id } = row;
+      expect(await writeTx(h.db, (tx) => claim(tx, id, T0))).toBe(true);
+    }
+    expect(ran).toEqual(order);
+    // Requirements already open aren't stamped: the new ones keep the asked order among them.
+    const failing = batch[1]?.id ?? '';
+    expect(
+      await writeTx(h.db, (tx) => finishFailed(tx, failing, { failure: 'stopped', at: T0 })),
+    ).toBe(true);
+    const mixed = await queue(h, ['3.1.1', '3.1.2', '3.1.3'], at(2 * MINUTE));
+    expect(mixed.alreadyOpen).toEqual(['3.1.1', '3.1.3']);
+    expect(mixed.queued.map((row) => [row.requirementId, row.queuedAt])).toEqual([
+      ['3.1.2', at(2 * MINUTE).toISOString()],
+    ]);
   });
 
   it('discarded drafts go after 30 days', async () => {
