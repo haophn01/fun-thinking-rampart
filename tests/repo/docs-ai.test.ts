@@ -10,6 +10,7 @@ import {
   AI_SENT_NOTE,
   AI_SESSION_NOTE,
 } from '../../apps/api/src/contract/ai';
+import { DEFAULT_OLLAMA_URL } from '../../apps/api/src/ai/ollama.ts';
 import { bannedWordsIn } from '../../apps/api/src/contract/ops';
 
 // The AI drafts docs (sprint ai-drafts, X1): the user guide's section and its IT helper part, the
@@ -277,7 +278,12 @@ describe('the AI drafts docs', () => {
 
     expect(bannedWordsIn(text)).toEqual([]);
     // Model tags, the address and `ollama pull` lines are the IT helper's.
-    for (const technical of [AI_DEFAULT_MODEL, AI_FALLBACK_MODEL, 'ollama pull', '11434']) {
+    for (const technical of [
+      AI_DEFAULT_MODEL,
+      AI_FALLBACK_MODEL,
+      'ollama pull',
+      new URL(DEFAULT_OLLAMA_URL).port,
+    ]) {
       expect(text, technical).not.toContain(technical);
     }
     // What the screens say, word for word from the contract.

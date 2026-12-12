@@ -128,7 +128,7 @@ Only if the shop wants AI drafts: an option, off until an admin turns it on, in 
    ```
 
 3. `ollama list` now names it. Tell the shop's admin: they turn AI drafts on in **Settings › AI drafts**, and Rampart checks first that Ollama is running and has the model.
-4. If drafts are too slow on this computer, get the fallback, then have the setting's model changed to it (the user guide's "Details for your IT helper", "AI drafts", says how):
+4. If drafts are too slow on this computer, get the fallback, then have an admin choose it under Settings › AI drafts › Details for your IT helper › **Model** (the user guide's "AI drafts" says more):
 
    ```powershell
    ollama pull phi4-mini:3.8b

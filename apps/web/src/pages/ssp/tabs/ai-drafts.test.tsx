@@ -514,7 +514,7 @@ describe('a failure message in plain words', () => {
   it('leaves a sentence with no tag, and an address with a port, as it is', () => {
     const plain = 'The model took longer than 180 s and was stopped';
     expect(plainFailure(plain)).toEqual({ text: plain, tags: [] });
-    const address = 'Nothing answered at http://localhost:11434 or 127.0.0.1:11434';
+    const address = 'Nothing answered at http://localhost:8080 or 127.0.0.1:8080';
     expect(plainFailure(address)).toEqual({ text: address, tags: [] });
   });
 });
