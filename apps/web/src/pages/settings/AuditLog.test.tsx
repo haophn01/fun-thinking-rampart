@@ -32,7 +32,17 @@ function fakeApi(routes: Record<string, Handler>) {
             ? () => json(200, { required: false, steps: [], finishedAt: null })
             : call.path === '/api/ops/cui-files'
               ? () => json(200, { available: true, on: false, changedAt: null })
-              : () => json(404, { error: { code: 'not_found', message: 'nf', requestId: 'r' } }));
+              : call.path === '/api/ops/ai'
+                ? () =>
+                    json(200, {
+                      available: false,
+                      on: false,
+                      quietHours: { startHour: 19, endHour: 6 },
+                      model: 'qwen3:4b-instruct',
+                      changedAt: null,
+                      ollama: { state: 'not_checked' },
+                    })
+                : () => json(404, { error: { code: 'not_found', message: 'nf', requestId: 'r' } }));
       return Promise.resolve(handler(call));
     }),
   );
@@ -444,18 +454,20 @@ describe('AuditLog', () => {
     await renderSettings();
     await screen.findByText('No audit events yet.');
     const headings = screen.getAllByRole('heading', { level: 2 });
-    expect(headings).toHaveLength(5);
+    expect(headings).toHaveLength(6);
     expect(headings[0]).toHaveTextContent(/Assessment/);
     expect(headings[1]).toHaveTextContent(/Users/);
     expect(headings[2]).toHaveTextContent(/Sign-in notice/);
     expect(headings[3]).toHaveTextContent(/CUI files/);
-    expect(headings[4]).toHaveTextContent(/Audit log/);
+    expect(headings[4]).toHaveTextContent(/AI drafts/);
+    expect(headings[5]).toHaveTextContent(/Audit log/);
     expect(headings.map((h) => h.querySelector('[data-balloon]')?.textContent)).toEqual([
       '1',
       '2',
       '3',
       '4',
       '5',
+      '6',
     ]);
   });
 

@@ -1,0 +1,51 @@
+.body {
+  gap: 20px;
+  max-width: 720px;
+}
+
+.hours {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 200px));
+  gap: 12px 24px;
+}
+
+.hint {
+  color: var(--rp-graphite);
+  font-size: var(--rp-text-body);
+}
+
+.preview {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.previewChoice {
+  max-width: 360px;
+}
+
+/* What would be sent, exactly: mono, ruled like the IT details, wrapped, never markup. */
+.prompt {
+  margin: 0;
+  padding: 12px 16px;
+  min-width: 0;
+  max-height: 480px;
+  overflow: auto;
+  border: var(--rp-rule) solid var(--rp-ink);
+  background: var(--rp-sheet);
+  color: var(--rp-ink);
+  font-family: var(--rp-font-mono);
+  font-size: var(--rp-text-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pull {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 767px) {
+  .hours {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
