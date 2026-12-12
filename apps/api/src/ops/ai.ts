@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { OllamaError, type OllamaClient, type OllamaModel } from '../ai/ollama';
+import { findModel, OllamaError, type OllamaClient, type OllamaModel } from '../ai/ollama';
 import {
   AI_SETTING_DEFAULT,
   aiOllamaStateSchema,
@@ -56,12 +56,6 @@ export async function readAiSetting(db: Reader, log: SettingsLog): Promise<AiSet
 /** Whether AI drafts are on: only on an installed Rampart, and only when stored on. */
 export function effectiveOn(installed: boolean, setting: Pick<AiSettingRead, 'on'>): boolean {
   return installed && setting.on;
-}
-
-/** Whether `tag` is in the listing: as written, or as `<tag>:latest` when it names no tag. */
-function findModel(listing: readonly OllamaModel[], tag: string): OllamaModel | undefined {
-  const full = tag.includes(':') ? tag : `${tag}:latest`;
-  return listing.find((model) => model.name === tag || model.name === full);
 }
 
 /** A size the answer can carry: a whole number of bytes, 0 or more; anything else is unknown. */

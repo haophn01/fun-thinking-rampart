@@ -12,7 +12,7 @@ import {
 } from '@rampart/rules';
 import { REGULATION, closeoutClock } from '@rampart/rules/poam';
 import { and, asc, eq } from 'drizzle-orm';
-import { first, writeTx, type AppDb } from '../db';
+import { first, writeTx, type AppDb, type AppTx } from '../db';
 import { assessment, objectiveResult, poamItem, requirementState, user } from '../db/tables';
 import { recordAudit } from '../audit/record';
 import type {
@@ -370,6 +370,91 @@ async function checkOwner(db: Reader, ownerId: string): Promise<void> {
   }
 }
 
+/** What `writeRequirementState` did: whether the row was there, and the fields it changed. */
+export interface RequirementStateWrite {
+  existed: boolean;
+  before: Partial<StateFields>;
+  after: Partial<StateFields>;
+}
+
+/**
+ * The one writer of a requirement's content, in the caller's `writeTx`: the fields `fields`
+ * names (undefined means "not sent") are set, the others kept, and the row stamped with the
+ * actor; with no row yet one is inserted. Fields that already read so write nothing. Answers
+ * whether the row existed and the changed fields before and after; the caller audits.
+ */
+export async function writeRequirementState(
+  tx: AppTx,
+  assessmentId: string,
+  requirementId: string,
+  fields: { readonly [K in keyof StateFields]?: StateFields[K] | undefined },
+  actor: Pick<Actor, 'userId' | 'now'>,
+): Promise<RequirementStateWrite> {
+  const where = and(
+    eq(requirementState.assessmentId, assessmentId),
+    eq(requirementState.requirementId, requirementId),
+  );
+  const row = first(await tx.select().from(requirementState).where(where).limit(1));
+  const current: StateFields = row
+    ? {
+        implementationStatement: row.implementationStatement,
+        implementationLevel: row.implementationLevel,
+        ownerId: row.ownerUserId,
+        plannedImplementation: row.plannedImplementation,
+        naRationale: row.naRationale,
+      }
+    : { ...EMPTY_STATE };
+  const { before, after } = changedFields<StateFields>(current, fields, [
+    'implementationStatement',
+    'implementationLevel',
+    'ownerId',
+    'plannedImplementation',
+    'naRationale',
+  ]);
+
+  if (!isEmpty(after)) {
+    const next = { ...current, ...after };
+    const values = {
+      implementationStatement: next.implementationStatement,
+      implementationLevel: next.implementationLevel,
+      ownerUserId: next.ownerId,
+      plannedImplementation: next.plannedImplementation,
+      naRationale: next.naRationale,
+      updatedBy: actor.userId,
+      updatedAt: actor.now.toISOString(),
+    };
+    if (row) await tx.update(requirementState).set(values).where(where);
+    else await tx.insert(requirementState).values({ assessmentId, requirementId, ...values });
+  }
+  return { existed: row !== undefined, before, after };
+}
+
+/**
+ * A requirement's implementation statement, written as `PATCH /api/assessment/requirements/:id`
+ * writes it (`writeRequirementState`), in the caller's `writeTx`. Answers the statement before
+ * (null when there was none) and whether it changed. The caller audits.
+ */
+export async function writeImplementationStatement(
+  tx: AppTx,
+  input: {
+    assessmentId: string;
+    requirementId: string;
+    statement: string | null;
+    actor: Pick<Actor, 'userId' | 'now'>;
+  },
+): Promise<{ before: string | null; changed: boolean }> {
+  const { existed, before, after } = await writeRequirementState(
+    tx,
+    input.assessmentId,
+    input.requirementId,
+    { implementationStatement: input.statement },
+    input.actor,
+  );
+  const changed = 'implementationStatement' in after;
+  const previous = changed ? before.implementationStatement : input.statement;
+  return { before: existed ? (previous ?? null) : null, changed };
+}
+
 /**
  * `PATCH /api/assessment/requirements/:requirementId`: the implementation statement, the
  * partial-credit level, the owner, the planned implementation and the N/A rationale (the last two
@@ -399,41 +484,14 @@ export function patchRequirement(
     const { id: assessmentId } = await requireAssessment(tx);
     if (body.ownerId !== undefined && body.ownerId !== null) await checkOwner(tx, body.ownerId);
 
-    const where = and(
-      eq(requirementState.assessmentId, assessmentId),
-      eq(requirementState.requirementId, requirementId),
+    const { existed, before, after } = await writeRequirementState(
+      tx,
+      assessmentId,
+      requirementId,
+      body,
+      actor,
     );
-    const row = first(await tx.select().from(requirementState).where(where).limit(1));
-    const current: StateFields = row
-      ? {
-          implementationStatement: row.implementationStatement,
-          implementationLevel: row.implementationLevel,
-          ownerId: row.ownerUserId,
-          plannedImplementation: row.plannedImplementation,
-          naRationale: row.naRationale,
-        }
-      : { ...EMPTY_STATE };
-    const { before, after } = changedFields<StateFields>(current, body, [
-      'implementationStatement',
-      'implementationLevel',
-      'ownerId',
-      'plannedImplementation',
-      'naRationale',
-    ]);
-
     if (!isEmpty(after)) {
-      const next = { ...current, ...after };
-      const values = {
-        implementationStatement: next.implementationStatement,
-        implementationLevel: next.implementationLevel,
-        ownerUserId: next.ownerId,
-        plannedImplementation: next.plannedImplementation,
-        naRationale: next.naRationale,
-        updatedBy: actor.userId,
-        updatedAt: actor.now.toISOString(),
-      };
-      if (row) await tx.update(requirementState).set(values).where(where);
-      else await tx.insert(requirementState).values({ assessmentId, requirementId, ...values });
       await recordAudit(tx, {
         at: actor.now,
         actorUserId: actor.userId,
@@ -441,7 +499,7 @@ export function patchRequirement(
         action: 'requirement_state.updated',
         entityType: 'requirement_state',
         entityId: requirementId,
-        before: row ? before : null,
+        before: existed ? before : null,
         after,
         requestId: actor.requestId,
       });
