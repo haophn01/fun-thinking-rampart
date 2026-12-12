@@ -39,7 +39,17 @@ function fakeApi(routes: Record<string, Handler>) {
             ? () => json(200, { required: false, steps: [], finishedAt: null })
             : call.path === '/api/ops/cui-files'
               ? () => json(200, { available: true, on: false, changedAt: null })
-              : () => apiError(404, 'not_found'));
+              : call.path === '/api/ops/ai'
+                ? () =>
+                    json(200, {
+                      available: false,
+                      on: false,
+                      quietHours: { startHour: 19, endHour: 6 },
+                      model: 'qwen3:4b-instruct',
+                      changedAt: null,
+                      ollama: { state: 'not_checked' },
+                    })
+                : () => apiError(404, 'not_found'));
       return Promise.resolve(handler(call));
     }),
   );
