@@ -66,6 +66,12 @@ export type HelpLink = z.infer<typeof helpLinkSchema>;
  */
 export const PROJECT_HELP_LINKS: readonly HelpLink[] = [];
 
+/**
+ * Where USER-GUIDE.md is published, for links to its sections (the sign-in page's "Forgot your
+ * password?"). Null until the public repository exists; the pages then name the section in words.
+ */
+export const USER_GUIDE_URL: string | null = null;
+
 /** Control characters (C0, DEL and C1), refused in the helper's fields. */
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
