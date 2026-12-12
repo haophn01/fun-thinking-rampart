@@ -89,3 +89,4 @@ Plan local-ai built it in two sprints: ai-bench measured five models and picked 
 - 2026-12-12 · plan local-ai · sprint ai-drafts, wave 2: the draft store and migration 0004 (D1, one-way, PR #124), the setting, the preview and the Ollama seam (S1)
 - 2026-12-12 · plan local-ai · sprint ai-drafts, wave 3: the draft jobs with the 30-day purge (J1, one-way, PR #125), the review api (V1), Settings › AI drafts (W1)
 - 2026-12-12 · plan local-ai · sprint ai-drafts, wave 4: the SSP tab and the requirement line (W2), the purge's audit event (P1), these docs (X1)
+- 2026-12-12 · plan local-ai · final review fixes: the panel shows "The statement now" before Accept (PR #128); plan report `pod-docs/reports/local-ai.html`

@@ -1,6 +1,6 @@
 # Plan: ux-motion — page and click transitions
 
-_Generated: 2026-12-11 (autopilot, the human said "your call")_
+_Generated: 2026-12-11 (autopilot, the human said "your call") · Status: archived (merged as PR #122)_
 Merge target: main · Plan branch: ux-motion · Port base: 3300
 
 ## Goal

@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plan report: Local AI drafts</title>
+<!--
+  pod plan report skeleton. /pod:code copies it at plan end to pod-docs/reports/<plan-slug>.html; the reporter fills it.
+  Keep: the <style> block, the section ids and their order, the classes below. Replace every UPPER_CASE placeholder
+  and every "fill:" note. Remove a block's example rows; never remove a section (empty → say so in one line).
+  The plan has a Look → set --accent and --display in :root to its palette and display font; change no other CSS.
+  At most 2,000 words.
+  No scripts but the Mermaid loader at the end, nothing else from the web. Images are JPEG files in the PLAN_SLUG/ folder
+  next to this page. No hand-drawn SVG: the one diagram is the Mermaid flowchart below; offline it shows as its text.
+  Scannable: every section opens with one <p class="lead"> takeaway. Anything a reader can skip goes in <details>.
+  No paragraph over three lines; prefer a table row, a list item, or a pill.
+-->
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #fff; --fg: #1b1b1f; --muted: #5d5d66; --line: #d9d9e0; --soft: #f4f4f7;
+  --accent: #3554d1; --ok: #1d7a3e; --bad: #b42318; --warn: #a15c07;
+  --display: system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #131316; --fg: #ececf1; --muted: #a2a2ad; --line: #34343c; --soft: #1d1d22;
+          --accent: #8da2ff; --ok: #5cc98a; --bad: #ff8a80; --warn: #f0b45c; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.55 system-ui, sans-serif; }
+main { max-width: 980px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+h1, h2, h3 { font-family: var(--display); line-height: 1.25; }
+h1 { font-size: 1.9rem; margin: 0 0 .25rem; }
+h2 { font-size: 1.4rem; margin: 2.5rem 0 .75rem; padding-top: .5rem; border-top: 1px solid var(--line); }
+h3 { font-size: 1.1rem; margin: 1.25rem 0 .5rem; }
+a { color: var(--accent); }
+code, pre { font: 15px/1.45 ui-monospace, Consolas, monospace; }
+pre { background: var(--soft); padding: .75rem; overflow-x: auto; border-radius: 6px; }
+.meta { color: var(--muted); margin: 0 0 1rem; }
+nav.toc { background: var(--soft); border-radius: 8px; padding: .75rem 1rem; }
+nav.toc ol { margin: 0; padding-left: 1.25rem; columns: 2 14rem; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; margin: .5rem 0; }
+th, td { border: 1px solid var(--line); padding: .4rem .6rem; text-align: left; vertical-align: top; }
+th { background: var(--soft); }
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; margin: 1rem 0 .25rem; }
+.stat { background: var(--soft); border-radius: 8px; padding: .5rem .75rem; }
+.stat b { display: block; font-size: 1.3rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stat span { color: var(--muted); font-size: .9rem; }
+.note { color: var(--muted); font-size: .9rem; margin: 0 0 1rem; }
+.pill { display: inline-block; padding: 0 .5rem; border-radius: 99px; font-size: .9rem; border: 1px solid currentColor; white-space: nowrap; }
+.ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); } .muted { color: var(--muted); }
+.lead { font-size: 1.1rem; font-weight: 600; margin: 0 0 .75rem; }
+details { border: 1px solid var(--line); border-radius: 8px; padding: .5rem .9rem; margin: .5rem 0; }
+details > summary { cursor: pointer; font-weight: 600; }
+details[open] > summary { margin-bottom: .5rem; }
+table.decisions td:first-child { font-weight: 600; min-width: 12rem; }
+.shots { display: grid; grid-template-columns: 3fr 1fr; gap: .75rem; align-items: start; }
+.shots figure { margin: 0; } .shots img { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; }
+figcaption { color: var(--muted); font-size: .9rem; }
+.small { display: block; color: var(--muted); font-size: .9rem; }
+table.risks td:first-child { font-weight: 600; }
+pre.mermaid { background: var(--soft); text-align: center; }
+@media (max-width: 520px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { body { font-size: 16px; } .shots { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Local AI: SSP narrative drafts from a model on the shop's own PC</h1>
+<p class="meta">Plan <code>local-ai</code> · final PR <a href="https://github.com/haophn01/fun-thinking-rampart/pull/127">#127</a> (review: round 2 verdict <b>fix</b>, three findings since addressed) · written 2026-12-12 by pod:reporter</p>
+
+<nav class="toc" aria-label="Contents"><ol>
+  <li><a href="#glance">At a glance</a></li>
+  <li><a href="#features">Key features</a></li>
+  <li><a href="#proof">Proof</a></li>
+  <li><a href="#risks">Risks and undo</a></li>
+  <li><a href="#fit">How it fits together, as built</a></li>
+  <li><a href="#decisions">Key decisions</a></li>
+  <li><a href="#left">What's left</a></li>
+</ol></nav>
+
+<section id="glance">
+<h2>At a glance</h2>
+<p><b>Goal:</b> Give a shop first drafts of its SSP implementation statements from a small model run by Ollama on the same PC, so nothing leaves the computer and a person accepts every draft.</p>
+<p><b>Shipped:</b></p>
+<ul>
+<li>A bench that measured five 3–4B models on a CPU-only runner and picked <code>qwen3:4b-instruct</code> (provisional).</li>
+<li>Settings › AI drafts: off by default, admin and installed only, audited, with "Show exactly what is sent".</li>
+<li>Overnight draft jobs, one at a time, inside quiet hours (7 pm to 6 am) unless "Run now".</li>
+<li>An SSP tab "AI drafts" and a requirement line: read, edit, Accept or Discard, each checked by six plain-words rubric checks.</li>
+<li>Docs: user guide, install guide (Ollama steps), SECURITY.md threat model.</li>
+</ul>
+<!-- The six facts: values only, a number or one or two words. Keep the labels. Explanations go in the note below. -->
+<div class="stats">
+  <div class="stat"><b>2 · 8 · 19</b><span>sprints · waves · slices</span></div>
+  <div class="stat"><b>11</b><span>PRs</span></div>
+  <div class="stat"><b>225 · +26,615 −501</b><span>files · lines changed</span></div>
+  <div class="stat"><b>~6 days</b><span>wall time</span></div>
+  <div class="stat"><b>≥3.3M</b><span>agent context</span></div>
+  <div class="stat"><b>fix · fix</b><span>review, 2 rounds</span></div>
+</div>
+<p class="note">Wall time is elapsed time (estimated from commit times, 5 to 12 Dec). Agent context is final context size, partial, not tokens billed.</p>
+<h3>Look here first</h3>
+<ol>
+<li><code>apps/api/src/ai/prompt.ts</code> and <code>workspace.ts</code>: the shop's own text goes to a model between data markers. A statement holding <code>--- shop data ends ---</code> can fake the marker closed (queued, someday). Riskiest and the most surprising.</li>
+<li><code>apps/api/src/ssp-data/ai-drafts/repository.ts</code>: Accept writes the statement, the row and the audit event in one transaction, and replaces what is there. Review round 1 found it replaced a newer statement unseen; the panel now shows it first.</li>
+<li><code>apps/api/db/pg/migrations/0004_ssp_ai_draft.sql</code> and the 30-day purge in <code>apps/api/src/ai/store.ts</code>: two one-way doors, merged by the human (#124, #125).</li>
+<li><code>apps/api/src/ai/jobs.ts</code>: never run against a real Ollama, and the least checked part (timers, pauses, restart recovery).</li>
+<li><code>apps/api/src/ai/rubric.ts</code> (<code>matches_statuses</code>): looks for set phrases only, so a draft that passes all six can still be wrong.</li>
+</ol>
+</section>
+
+<section id="features">
+<h2>Key features</h2>
+<p class="lead">A shop with Ollama can turn on AI drafts, queue the missing statements, and accept or discard each draft the next morning. No screenshots: nothing here has run as an app.</p>
+<div class="scroll"><table>
+  <tr><th>Feature</th><th>What changed</th><th>Shown by</th></tr>
+  <tr><td>Model bench</td><td>Five models drafted 11 samples each on a CPU-only runner; the pick is <code>qwen3:4b-instruct</code></td><td>Report <code>pod-docs/research/ai-bench-2.md</code>: 9 of 11 rubric passes, median 16.1 s, max 26.0 s</td></tr>
+  <tr><td>AI setting</td><td>Off by default; On needs an admin, an installed PC and a running Ollama</td><td>API tests; <code>ops.ai_changed</code> audit event</td></tr>
+  <tr><td>Draft jobs</td><td>One draft at a time in quiet hours; a failure pauses an hour</td><td>Tests against a fake Ollama</td></tr>
+  <tr><td>AI drafts tab</td><td>Read, edit, Accept or Discard; failed checks shown in words; "The statement now" shown before Accept</td><td>Web tests against a fake api</td></tr>
+  <tr><td>Show exactly what is sent</td><td>The preview is the same prompt a job sends</td><td>Test: preview equals the job's prompt</td></tr>
+</table></div>
+<!-- One row per feature; each cell one short line, no commands. -->
+<p class="note">No screenshots: the app cannot start on this PC without Postgres (none here by rule), and the browser was off. No image is invented.</p>
+</section>
+
+<section id="proof">
+<h2>Proof</h2>
+<p class="lead">Most criteria are met by the engineers' tests and the reviewer's reading; nothing ran against a real Ollama, and the human's ratings are still blank.</p>
+<div class="scroll"><table>
+  <tr><th>Criterion or feature</th><th>Result</th><th>Checked by</th><th>How</th></tr>
+  <tr><td>Whole feature against a real Ollama</td><td><span class="pill warn">not checked</span></td><td>nobody</td><td>Every test used a fake Ollama; the first real run is the human's</td></tr>
+  <tr><td>4. Model bar: 9 of 11 usable-or-needs-edits</td><td><span class="pill warn">not checked</span></td><td>nobody</td><td>Ratings sheet is blank; the agent's suggested ratings reach exactly 9 of 11, so the pick is provisional</td></tr>
+  <tr><td>11. Bench pipeline on a real Ollama in CI</td><td><span class="pill ok">met</span></td><td>engineer's tests</td><td>Windows runner job ran two benches (runs 47631019989, 48751847131)</td></tr>
+  <tr><td>1, 2, 3, 8. Off means no calls; gate and audit; prompt holds only named fields; export omits drafts</td><td><span class="pill ok">met</span></td><td>engineer's tests, reviewer</td><td>Boundary, setting, workspace and export tests; CI 13/13 green</td></tr>
+  <tr><td>5, 6, 9. Accept in one transaction; jobs ordering, window, failure; injection stays text</td><td><span class="pill ok">met</span></td><td>engineer's tests, reviewer</td><td>Store, jobs and review-api tests; round 2 added a missing test (0b7c6cd)</td></tr>
+  <tr><td>7, 10. Plain words and docs cite real things</td><td><span class="pill ok">met</span></td><td>engineer's tests</td><td>Panel and <code>docs-ai.test.ts</code> tests</td></tr>
+</table></div>
+<!-- At most 6 rows: every not met and not checked first, then the most important met. How: a short phrase, no commands.
+     Result: met (ok) · not met (bad) · not checked (warn). Checked by: engineer's tests · reviewer · human · this report · nobody. -->
+<h3>Not checked by this report</h3>
+<ul>
+<li>No app run, no screenshots, no browser: what a user sees is known from tests only.</li>
+<li>The final PR's two review comments were read from the dispatch note and the queue, not the PR page itself.</li>
+<li>CI's 13/13 green on the head is as reported; this report did not re-run it.</li>
+</ul>
+</section>
+
+<section id="risks">
+<h2>Risks and undo</h2>
+<p class="lead">Two one-way doors (a table and a purge), no auth or money change, and one new setting that is off by default.</p>
+<div class="scroll"><table class="risks">
+  <tr><th>Risk</th><th>Undo</th></tr>
+  <tr><td>Migration 0004 adds the <code>ssp_ai_draft</code> table to every database<span class="small"><code>apps/api/db/pg/migrations/0004_ssp_ai_draft.sql</code> (PR #124)</span></td><td>Revert the merge, then run D1's undo commands in <code>pod-docs/sprints/archive/ai-drafts.md</code> on each database. Run them before any older migration's undo.</td></tr>
+  <tr><td>The purge deletes discarded drafts for good after 30 days<span class="small"><code>apps/api/src/ai/store.ts</code> (PR #125)</span></td><td>Revert its merge to stop deletions; deleted drafts return only from an earlier backup.</td></tr>
+  <tr><td>New audit actions and an admin-only, installed-only setting<span class="small"><code>apps/api/src/ops/ai.ts</code></span></td><td>Turn AI off in Settings; the setting is one <code>ops_settings</code> row named <code>ai</code>.</td></tr>
+  <tr><td>Accept overwrites the statement<span class="small"><code>apps/api/src/ssp-data/ai-drafts/routes.ts</code></span></td><td>The audit event holds before and after; restore the text by hand.</td></tr>
+</table></div>
+<!-- None → one line: "No auth, data, migration, money, public-API, or one-way-door change." -->
+</section>
+
+<section id="fit">
+<h2>How it fits together, as built</h2>
+<p class="lead">As built, one prompt path and one client serve the preview, the jobs and the bench; a boundary test keeps everything else away from Ollama.</p>
+<pre class="mermaid">
+flowchart LR
+  W["AiDraftsPanel.tsx"] -- "PUT, GET, preview" --> OR["ops/ai-routes.ts"]
+  OR -- "setting row, Ollama checks" --> OA["ops/ai.ts"]
+  OA -- "version, models" --> OC["ai/ollama.ts"]
+  OR -- "preview" --> PR["ai/prompt.ts, workspace.ts"]
+  T["SSP tab, requirement line"] -- "list, accept, discard, draft" --> RV["ssp-data/ai-drafts/routes.ts"]
+  RV -- "queue, decide" --> ST["ai/store.ts"]
+  J["ai/jobs.ts"] -- "next queued row" --> ST
+  J -- "promptFor" --> PR
+  J -- "generate" --> OC
+  J -- "scoreDraft" --> RB["ai/rubric.ts"]
+  B["ai-bench/run.ts"] -- "prompt, generate, score" --> OC
+  B --> PR
+  B --> RB
+</pre>
+<!-- A --> B means A uses B (imports or calls it). One edge per real import or call that matters, labelled with what is used.
+     Node labels: file names. At most about 12 nodes. -->
+<h3>Differences from the plan</h3>
+<ul>
+<li><b>Migration is 0004, not 0006:</b> the numbering followed the migrations that already existed.</li>
+<li><b>The setting is one JSON row <code>ai</code></b> in <code>ops_settings</code>, not three keys: it follows the other ops settings.</li>
+<li><b>Review api and jobs sit where the plan said, but the Ollama client, prompt, rubric, store and jobs are all in <code>apps/api/src/ai</code>;</b> a boundary test pins that only they touch port 11434.</li>
+<li><b>Added:</b> a rubric (six checks, stored with each draft), <code>keep_alive</code> sent per request, the purge's audit event, and a Model select in Settings (slice W1b).</li>
+<li><b>Changed numbers:</b> a job limit of 180 s, not 10 minutes (about 7 times the runner's slowest); prompt <code>ssp-draft-2</code> after the first bench.</li>
+</ul>
+</section>
+
+<section id="decisions">
+<h2>Key decisions</h2>
+<p class="lead">The human set the guardrails (local only, reviewed, bench first); agents chose the model provisionally and the human settled the purge audit.</p>
+<div class="scroll"><table class="decisions">
+  <tr><th>Decision</th><th>By</th><th>Why</th><th>Instead of</th><th>Consequence</th></tr>
+  <tr><td><a href="../decisions.md">Local only, Ollama, off by default, bench first</a> (2026-12-05)</td><td>human</td><td>A shop's SSP text may hold CUI; a cloud would need FedRAMP Moderate</td><td>A cloud or bring-your-own endpoint</td><td>Needs a PC that can run a model; cloud is a later plan</td></tr>
+  <tr><td>Fix the prompt and re-bench; every draft stays reviewed (2026-12-11)</td><td>human</td><td>The first pick got 8 of 11, and obeyed text inside the shop's data</td><td>Stop at the first bench</td><td>Prompt <code>ssp-draft-2</code>; the rubric flags, never blocks</td></tr>
+  <tr><td>qwen3:4b-instruct is the default, provisional (2026-12-12)</td><td>agent</td><td>9 of 11 on the runner, median 16.1 s; suggested ratings at exactly the bar</td><td>phi4-mini (the named fallback)</td><td>The human's ratings can overturn it, which stops the plan before the merge</td></tr>
+  <tr><td>Audit the 30-day purge (2026-12-12)</td><td>human</td><td>No draft should vanish unrecorded</td><td>Purge silently</td><td>New action <code>ssp.ai_drafts_purged</code>, one event per purge</td></tr>
+  <tr><td>The bar reads 9 of the 11 drafted (2026-12-06)</td><td>agent</td><td>One sample is skipped by design</td><td>9 of 12, or a 13th sample</td><td>Still waiting on the human</td></tr>
+  <tr><td>No auto-refresh of the AI drafts tab (2026-12-12)</td><td>agent</td><td>Simplest; the tab reloads on return</td><td>A periodic refresh</td><td>Open question for the human</td></tr>
+</table></div>
+<!-- One row per decision, most important first. Each cell one short line, plain text. By: human or agent.
+     A decisions.md entry → link the Decision text to it; no entry → no link, no label. -->
+</section>
+
+<section id="left">
+<h2>What's left</h2>
+<p class="lead">3 need the human, 1 is a pre-merge check on real hardware, and several hardening items are for someday.</p>
+<h3>Fix next</h3><ul>
+<li>The human's ratings in <code>pod-docs/research/ai-bench-2-ratings.md</code> and the 9-of-11 reading; an overturn stops the plan.</li>
+<li>The first real run on a PC with Ollama and <code>qwen3:4b-instruct</code> (no real Ollama has been used).</li>
+<li>Whether the drafts tab should refresh by itself while drafts are queued.</li>
+<li>The rubric's <code>[a]</code> marker rule (a value is in use).</li>
+</ul>
+<h3>Before hosting</h3><ul><li>Nothing queued: AI drafts work on installed mode only and a cloud option is out of scope.</li></ul>
+<h3>Someday</h3><ul>
+<li>Escape marker lines inside shop text in the prompt, with a version bump and a re-bench.</li>
+<li>A row left <code>running</code> if both finishing writes fail with the database down.</li>
+<li>Bench tooling edges: stalled download guard, redirect-count limit, Linux path case, layout note.</li>
+</ul>
+</section>
+
+
+</main>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs";
+const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+mermaid.initialize({ startOnLoad: true, theme: dark ? "dark" : "neutral", securityLevel: "strict" });
+</script>
+</body>
+</html>

@@ -449,3 +449,6 @@ Decision: no change to the pick. The plan's bar is the human's usable-or-needs-e
 Context: wave 3 (PR #125) purges discarded AI drafts 30 days after a person discards them; people's AI actions were audited, the job's purge was not.
 Decision (human): audit it. A new audit action `ssp.ai_drafts_purged` (entity `ssp_ai_draft`) is written once per purge that removes at least one draft, by no user (the system), with how many went and the cutoff; a purge that removes nothing writes nothing. Labelled in Settings › Audit log. Built as slice P1 in wave 4.
 Consequences: the audit log shows that no draft vanished unrecorded; the human also approved merging PR #125 (the one-way purge) the same day.
+
+## 2026-12-12 — The AI drafts tab doesn't refresh by itself (agent default — override anytime)
+The tab reads its list when it's opened and when you return to it, not on a timer. Value in use: no auto-refresh. Override: ask for a periodic refresh while drafts are queued or running.

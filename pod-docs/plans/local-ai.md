@@ -1,6 +1,6 @@
 # Plan: Local AI: SSP narrative drafts from a model on the shop's own PC
 
-_Generated: 2026-12-05 · Status: active_
+_Generated: 2026-12-05 · Status: archived_
 Port base: 3200
 
 ## Goal
