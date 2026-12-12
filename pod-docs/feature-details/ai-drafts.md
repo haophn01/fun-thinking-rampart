@@ -62,7 +62,7 @@ Plan local-ai built it in two sprints: ai-bench measured five models and picked 
 - **Effective on is `installed && stored.on`** in every reader. A stored on row in a local or hosted Rampart stays off.
 - **Changing the prompt** means a new `PROMPT_VERSION` and fingerprint, and re-running the bench (decisions.md, 2026-12-12).
 - **A draft stopped by an app close is drafted again** after the next start (`resetRunning`), so a restart can cost one draft's time.
-- **One-way doors and their undo.** Migration 0004 (PR #124) adds `ssp_ai_draft` to every database, and the purge (PR #125) deletes discarded drafts for good; one comes back only from a backup made before. Undo the purge by reverting its merge, which stops further deletions. Undo the table with the D1 commands in `pod-docs/sprints/ai-drafts.md` ("Undo commands") on each database that ran 0004, after the revert. **Run D1's undo before any older migration's undo**, whose "delete the newest migration record" is right only on a database that never ran 0004 (`pod-docs/handoff-queue.md`, 2026-12-12).
+- **One-way doors and their undo.** Migration 0004 (PR #124) adds `ssp_ai_draft` to every database, and the purge (PR #125) deletes discarded drafts for good; one comes back only from a backup made before. Undo the purge by reverting its merge, which stops further deletions. Undo the table with the D1 commands in `pod-docs/sprints/archive/ai-drafts.md` ("Undo commands") on each database that ran 0004, after the revert. **Run D1's undo before any older migration's undo**, whose "delete the newest migration record" is right only on a database that never ran 0004 (`pod-docs/handoff-queue.md`, 2026-12-12).
 - **A new audit action needs its label** in `apps/web/src/pages/settings/auditLabels.ts`.
 
 ## Tests
