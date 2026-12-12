@@ -1,6 +1,7 @@
 import { loadCatalog } from '@rampart/catalog';
 import { SSP_LINT_VERSION, lintSspFrom, type SspLintFinding } from '@rampart/rules';
-import { Table, getTableName, is } from 'drizzle-orm';
+import { asc, getTableName, is } from 'drizzle-orm';
+import { PgTable, getTableConfig, type PgColumn } from 'drizzle-orm/pg-core';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { pngOf } from '../../ssp/testing/docx-text';
@@ -80,11 +81,28 @@ function rulesOf(findings: readonly SspLintFinding[]): string[] {
   return [...new Set(findings.map((f) => f.rule))];
 }
 
-/** Every stored row, so a read can be shown to change none. */
+/** A table's primary-key columns, in order: its own key column, or its composite key's. */
+function primaryKeyOf(table: PgTable): PgColumn[] {
+  const config = getTableConfig(table);
+  const own = config.columns.filter((column) => column.primary);
+  const keys = own.length > 0 ? own : (config.primaryKeys[0]?.columns ?? []);
+  if (keys.length === 0) throw new Error(`${config.name} has no primary key to order by`);
+  return keys;
+}
+
+/**
+ * Every stored row, each table in primary-key order (Postgres gives no order otherwise, and an
+ * update can move a row), so a read can be shown to change none.
+ */
 async function snapshot(h: Harness): Promise<unknown> {
   const rows: Record<string, unknown[]> = {};
   for (const table of Object.values(schema)) {
-    if (is(table, Table)) rows[getTableName(table)] = await h.db.select().from(table);
+    if (!is(table, PgTable)) continue;
+    const order = primaryKeyOf(table).map((column) => asc(column));
+    rows[getTableName(table)] = await h.db
+      .select()
+      .from(table)
+      .orderBy(...order);
   }
   return rows;
 }
