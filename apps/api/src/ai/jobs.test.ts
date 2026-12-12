@@ -220,11 +220,16 @@ async function queue(
   return row;
 }
 
-/** Marks the requirement's first objective Met, then queues it as of `at`. */
-async function queueMet(w: World, requirementId: string, at: Date, runNow = false) {
+/** The requirement's first objective. */
+function objectiveOf(requirementId: string): string {
   const objectiveId = FIRST_OBJECTIVE[requirementId];
   if (objectiveId === undefined) throw new Error(`no objective for ${requirementId}`);
-  await met(w.admin, objectiveId);
+  return objectiveId;
+}
+
+/** Marks the requirement's first objective Met, then queues it as of `at`. */
+async function queueMet(w: World, requirementId: string, at: Date, runNow = false) {
+  await met(w.admin, objectiveOf(requirementId));
   return queue(w, requirementId, at, runNow);
 }
 
@@ -452,6 +457,10 @@ describe('the draft jobs', () => {
     const w = await world([{ name: MODEL, hang: true }]);
     const first = await queueMet(w, R1, minutes(-2));
     const second = await queueMet(w, R2, minutes(-1));
+    // R3 and R4 are queued after the clock has moved an hour on, past the admin's idle limit:
+    // their objectives are marked Met now, while the admin is still signed in.
+    await met(w.admin, objectiveOf(R3));
+    await met(w.admin, objectiveOf(R4));
     const jobs = w.jobs();
 
     // Ollama stops while the first draft is being written.
@@ -481,14 +490,14 @@ describe('the draft jobs', () => {
 
     // A model that never answers is stopped at the limit, in plain words, and pauses too.
     back.models = [{ name: MODEL, hang: true }];
-    const slow = await queueMet(w, R3, minutes(70));
+    const slow = await queue(w, R3, minutes(70));
     const short = w.jobs({ timeoutMs: 200 });
     await short.round();
     expect(await rowOf(w, slow.id)).toMatchObject({
       state: 'failed',
       failure: 'The model took longer than 0.2 s and was stopped',
     });
-    const after = await queueMet(w, R4, minutes(71));
+    const after = await queue(w, R4, minutes(71));
     back.requests.length = 0;
     await short.round();
     expect(back.requests).toEqual([]);
