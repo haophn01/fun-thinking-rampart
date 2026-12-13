@@ -68,10 +68,9 @@ function setEntry<K extends Kind>(
 }
 
 /**
- * What the score counts on top of the saved input: what the controls on screen show. Values
- * equal to the saved ones are dropped, so an empty result means "as saved". A control leaves the
- * screen only once its save is answered (React holds a move to another requirement, a
- * transition, until the save's own transition ends), so the stored rows then have its value.
+ * What the score counts on top of the saved input: what the controls on screen show, and what a
+ * control that left the screen with its save still out showed last. Values equal to the saved
+ * ones are dropped, so an empty result means "as saved".
  */
 function unconfirmedChanges(saved: AssessmentInput, shown: Unconfirmed) {
   const savedStatus = new Map(saved.objectiveResults.map((r) => [r.objectiveId, r.status]));
@@ -137,6 +136,12 @@ export function useAssessment(): AssessmentState {
    * rows instead (the same rules as the api's).
    */
   const writes = useRef({ out: 0, overlapped: false });
+  /*
+   * Instant saves still out, by control (`statuses:<id>` or `levels:<id>`). Another requirement
+   * opens while a save is out, so its control can leave first: the score keeps the value it
+   * showed until every save of that control has settled.
+   */
+  const instant = useRef(new Map<string, { out: number; left: boolean }>());
   const view = load.status === 'ready' ? load.view : null;
 
   useEffect(() => {
@@ -283,16 +288,46 @@ export function useAssessment(): AssessmentState {
     [tracked, adopt],
   );
 
+  /** Runs one instant save of a control, counting it as out until it settles. */
+  const instantly = useCallback(async <R>(kind: Kind, id: string, run: () => Promise<R>) => {
+    const key = `${kind}:${id}`;
+    const controls = instant.current;
+    const entry = controls.get(key) ?? { out: 0, left: false };
+    controls.set(key, entry);
+    entry.out += 1;
+    try {
+      return await run();
+    } finally {
+      entry.out -= 1;
+      // A change waiting in the control is sent in the same run of promise jobs that takes this
+      // answer, so the check waits for the next task, when that send is counted.
+      setTimeout(() => {
+        if (entry.out > 0 || controls.get(key) !== entry) return;
+        controls.delete(key);
+        if (entry.left) setShown((current) => setEntry(current, kind, id, undefined));
+      }, 0);
+    }
+  }, []);
+
   const sendStatus = useCallback(
-    async (objectiveId: string, status: ObjectiveStatus, note: string | null) =>
-      (await putObjective(objectiveId, status, note)).status,
-    [putObjective],
+    (objectiveId: string, status: ObjectiveStatus, note: string | null) =>
+      instantly(
+        'statuses',
+        objectiveId,
+        async () => (await putObjective(objectiveId, status, note)).status,
+      ),
+    [instantly, putObjective],
   );
 
   const sendLevel = useCallback(
-    async (requirementId: string, level: ImplementationLevel | null) =>
-      (await patch(requirementId, { implementationLevel: level })).implementationLevel,
-    [patch],
+    (requirementId: string, level: ImplementationLevel | null) =>
+      instantly(
+        'levels',
+        requirementId,
+        async () =>
+          (await patch(requirementId, { implementationLevel: level })).implementationLevel,
+      ),
+    [instantly, patch],
   );
 
   const saveNote = useCallback(
@@ -327,14 +362,24 @@ export function useAssessment(): AssessmentState {
     [patch],
   );
 
-  const showStatus = useCallback((objectiveId: string, status: ObjectiveStatus | undefined) => {
-    setShown((current) => setEntry(current, 'statuses', objectiveId, status));
+  /** A control shows a value, or leaves (`undefined`): its value stays while a save is out. */
+  const show = useCallback(<K extends Kind>(kind: K, id: string, value: ValueOf<K> | undefined) => {
+    const entry = instant.current.get(`${kind}:${id}`);
+    if (entry) entry.left = value === undefined;
+    if (value === undefined && entry) return;
+    setShown((current) => setEntry(current, kind, id, value));
   }, []);
+  const showStatus = useCallback(
+    (objectiveId: string, status: ObjectiveStatus | undefined) => {
+      show('statuses', objectiveId, status);
+    },
+    [show],
+  );
   const showLevel = useCallback(
     (requirementId: string, level: ImplementationLevel | null | undefined) => {
-      setShown((current) => setEntry(current, 'levels', requirementId, level));
+      show('levels', requirementId, level);
     },
-    [],
+    [show],
   );
 
   return {

@@ -35,10 +35,7 @@ const catalog = loadCatalog();
 const ADMIN = { id: 'u-1', email: 'ada@example.com', displayName: 'Ada Admin', role: 'admin' };
 const AT = '2026-11-23T10:00:00.000Z';
 
-/**
- * Writes not answered yet. React holds every pending async transition together, so one left
- * unanswered would hold the next test's rollbacks too: each test's leftovers are answered after it.
- */
+/** Writes not answered yet: each test's leftovers are answered after it. */
 const undelivered = new Set<Write>();
 
 function json(status: number, body?: unknown) {
@@ -394,25 +391,100 @@ describe('instant status', () => {
     expect(score()).toHaveTextContent(scoreOf(s));
   });
 
-  it('another requirement opened while a save is out opens once it lands, with its score', async () => {
+  it('another requirement opens at once while a save is out, and the score keeps the tick', async () => {
     const s = server();
+    const before = scoreOf(s);
     const api = fakeApi(s);
     mount(target);
     await ready(target);
 
     await userEvent.click(radio(first.id, 'Not Met'));
     const moved = scoreOf(s);
+    expect(moved).not.toBe(before);
     const other = catalog.requirements.find((r) => r.id === 'AC.L2-3.1.2') as Requirement;
     await userEvent.click(requirementLink(other.id));
-    // React holds a move to another requirement until the save is answered; the score keeps
-    // the tick meanwhile.
+    // The save holds nothing: the other requirement opens before the server answers, and the
+    // score still counts the tick whose row has left.
+    expect(await screen.findByRole('heading', { level: 2, name: other.id })).toBeInTheDocument();
+    expect(api.writes).toHaveLength(1);
     expect(score()).toHaveTextContent(moved);
     await api.writes[0]?.deliver();
-    expect(await screen.findByRole('heading', { level: 2, name: other.id })).toBeInTheDocument();
+    expect(score()).toHaveTextContent(moved);
+
+    // Back on the first requirement, the tick is the stored status.
+    await userEvent.click(requirementLink(target.id));
+    expect(await screen.findByRole('heading', { level: 2, name: target.id })).toBeInTheDocument();
+    expect(radio(first.id, 'Not Met')).toBeChecked();
     expect(score()).toHaveTextContent(moved);
   });
 
-  it('a save that fails while another requirement is opening puts the score back and says so in Recent', async () => {
+  it('a change still waiting when its requirement is left is sent, and the score keeps it', async () => {
+    const s = server();
+    const api = fakeApi(s);
+    mount(target);
+    await ready(target);
+
+    await userEvent.click(radio(first.id, 'Not Met'));
+    await userEvent.click(radio(first.id, 'N/A'));
+    const other = catalog.requirements.find((r) => r.id === 'AC.L2-3.1.2') as Requirement;
+    await userEvent.click(requirementLink(other.id));
+    expect(await screen.findByRole('heading', { level: 2, name: other.id })).toBeInTheDocument();
+    const na = scoreOf(server((x) => x.statuses.set(first.id, 'na')));
+    expect(score()).toHaveTextContent(na);
+
+    // The first answer lands; the waiting N/A goes next, and the score never drops it meanwhile.
+    await api.writes[0]?.deliver();
+    await waitFor(() => {
+      expect(api.writes).toHaveLength(2);
+    });
+    expect(api.writes[1]?.body.status).toBe('na');
+    expect(score()).toHaveTextContent(na);
+
+    // Its failure puts the score back to the first answer, the last one confirmed.
+    await api.writes[1]?.deliver(failure(423, 'session_locked', 'Rampart locked.'));
+    await waitFor(() => {
+      expect(score()).toHaveTextContent(scoreOf(s));
+    });
+    expect(scoreOf(s)).toBe(scoreOf(server((x) => x.statuses.set(first.id, 'not_met'))));
+    expect(recent()[0]).toMatchObject({
+      tone: 'problem',
+      text: `${UNDONE_TEXT} Rampart locked.`,
+      where: `Assessment · ${first.id}`,
+    });
+  });
+
+  it('a level left with its save out stays in the score until it settles', async () => {
+    const [objective] = mfa.objectives;
+    if (!objective) throw new Error('catalog');
+    const s = server((x) => {
+      x.statuses.set(objective.id, 'not_met');
+      x.levels.set(mfa.id, 'none');
+    });
+    const before = scoreOf(s);
+    const api = fakeApi(s);
+    mount(mfa);
+    await ready(mfa);
+
+    await userEvent.selectOptions(level(), 'partial');
+    const partial = scoreOf(s);
+    expect(partial).not.toBe(before);
+    const other = 'IA.L2-3.5.1';
+    await userEvent.click(requirementLink(other));
+    expect(await screen.findByRole('heading', { level: 2, name: other })).toBeInTheDocument();
+    expect(score()).toHaveTextContent(partial);
+
+    // Back while the save is still out: the control shows it again, then the failure undoes it.
+    await userEvent.click(requirementLink(mfa.id));
+    expect(await screen.findByRole('heading', { level: 2, name: mfa.id })).toBeInTheDocument();
+    expect(level()).toHaveValue('partial');
+    await api.writes[0]?.deliver(failure(500, 'internal_error', 'Could not save.'));
+    await waitFor(() => {
+      expect(level()).toHaveValue('none');
+    });
+    expect(score()).toHaveTextContent(before);
+  });
+
+  it('a save that fails after another requirement opened puts the score back and says so in Recent', async () => {
     const s = server();
     const before = scoreOf(s);
     const api = fakeApi(s);
@@ -422,9 +494,12 @@ describe('instant status', () => {
     await userEvent.click(radio(first.id, 'Not Met'));
     const other = catalog.requirements.find((r) => r.id === 'AC.L2-3.1.2') as Requirement;
     await userEvent.click(requirementLink(other.id));
-    await api.writes[0]?.deliver(failure(500, 'internal_error', 'Could not save.'));
     expect(await screen.findByRole('heading', { level: 2, name: other.id })).toBeInTheDocument();
-    expect(score()).toHaveTextContent(before);
+    expect(score()).not.toHaveTextContent(before);
+    await api.writes[0]?.deliver(failure(500, 'internal_error', 'Could not save.'));
+    await waitFor(() => {
+      expect(score()).toHaveTextContent(before);
+    });
     expect(recent()[0]).toMatchObject({
       tone: 'problem',
       text: `${UNDONE_TEXT} Could not save.`,
