@@ -375,10 +375,12 @@ describe('pod-ci workflow', () => {
       'docker compose up -d --wait postgres rustfs',
       'docker compose run --rm rustfs-init',
       'ikalnytskyi/action-setup-postgres',
-      WINDOWS_SECURITY_ON,
       'corepack enable',
       'pnpm install --frozen-lockfile',
       'pnpm verify',
+      // Windows Security on only after verify, then the real AMSI test alone (sprint scan).
+      WINDOWS_SECURITY_ON,
+      'pnpm exec vitest run apps/api/src/uploads/amsi.test.ts',
     ]);
     const steps = verify.steps ?? [];
     const setupNode = steps.find((step) => step.uses?.startsWith('actions/setup-node@'));
@@ -392,11 +394,14 @@ describe('pod-ci workflow', () => {
       "matrix.os == 'ubuntu-latest'",
       "matrix.os == 'ubuntu-latest'",
       "matrix.os == 'windows-latest'",
+      undefined,
+      undefined,
+      undefined,
       "matrix.os == 'windows-latest'",
-      undefined,
-      undefined,
-      undefined,
+      "matrix.os == 'windows-latest'",
     ]);
+    // The real AMSI test runs only with its switch, which `pnpm verify` never sets.
+    expect(steps.at(-1)?.env?.RAMPART_REAL_AMSI).toBe('1');
     const setupPostgres = steps[4];
     const inputs = Object.fromEntries(
       Object.entries(setupPostgres?.with ?? {}).map(([key, value]) => [key, String(value)]),
