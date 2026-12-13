@@ -10,6 +10,7 @@ The assessment workspace. You mark each of the 320 NIST SP 800-171A objectives M
 - The API computes `evaluateAssessment(catalog, stored rows, REGULATION)` on every read and write; the web app runs the same function for its what-if score.
 - Example: all Met, then 3.1.20[a] Not Met gives 109, "Not eligible", blocker "cannot go on a POA&M ... 32 CFR 170.21(a)(2)(iii)".
 - Files: `apps/api/src/assessment/{repository,routes}.ts`, `apps/web/src/pages/assessment/`.
+- **The morph (sprint morph):** a requirement row's ID and the detail's `<h2>` title share the name `morphName('req', id)` (`look/Morph.tsx`, class `rp-morph`, 220 ms on `--rp-dur-page`), so opening a requirement glides its ID into the title and closing it glides it back. The row carries the name only while its requirement isn't the one shown; the title carries it while shown. Switching from A to B pairs both ways; a family change pairs nothing (the old list leaves under `rp-tab`). At 1280 px the list stays beside the detail and closing is choosing the family again; at phone width (where **Back to requirements** shows) the list hides while the detail shows, so opening scrolls the detail's top into view and **Back to requirements** scrolls the closed row back, centred, in the commit that shows it. Browser Back and Forward run the same morph (the transition history, `shell/transition-history.ts`), and Back puts the list back at the position it was left at.
 
 ## Why it's this way
 - Objectives are first-class records, the gap the research found in every other tool.
@@ -20,7 +21,11 @@ The assessment workspace. You mark each of the 320 NIST SP 800-171A objectives M
 - Status values are validated to exactly `met | not_met | na | not_assessed`; the rules don't check at runtime.
 - The selected Not Met radio is filled Ink, not red (agent default).
 - The score floor of -203 is derived from catalog data and pinned by a test.
+- One morph name, one mounted element: a second element with the same name makes the browser skip the whole view transition. Chrome glides the pair only when both ends are on screen (an off-screen end only fades), which is why the phone width scrolls the other end into view.
+- On a browser Back to the list, two things could scroll: the history's restore (`ScrollKeeper` in `shell/AppRouter.tsx`) and the list's "bring the closed row back". `ScrollKeeper` sits before the routes, so its layout effect runs first and the row is then in view; moving it after the routes gives two scrolls (`pages/assessment/back-morph.test.tsx` fails).
+- At phone width, **Forward** onto a requirement whose details you had scrolled down lands at the top of the details, not where you were: the history restores the position, then the detail's own scroll (title above the screen) moves the details' top back into view, in the same commit (seen at 375 px: restore to 1441, then the details' top at 541). Open, reported by sprint morph X1.
 
 ## History
 - 2026-11-25 · plan cmmc-l2-grc · built (assessment sprint, PRs #4 to #6) · [report](../reports/cmmc-l2-grc.html)
 - 2026-12-13 · plan responsive · sprint responsive: Assessment status and level save instantly: the change shows at once, then "Saved ✓"; a failure undoes it with the undo words (and the api's reason) by the control and in Recent; clicking again while one saves is allowed, the last click wins. The family list cross-fades and a 4 px Red marker glides to the chosen family; docs (X1)
+- 2026-12-13 · plan installer-ux · sprint morph: a requirement row's ID glides into the detail's title and back, at phone width with both ends brought into view (M1); browser Back and Forward run as transitions with the scroll kept (H1); the Back-into-the-list check and docs (X1)
