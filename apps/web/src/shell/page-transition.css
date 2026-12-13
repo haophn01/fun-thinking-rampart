@@ -34,6 +34,38 @@
   }
 }
 
+/*
+ * A tab or a filter (sprint responsive): the content under `rp-tab` (the SSP panels, the
+ * Assessment requirement list) cross-fades as one, with no rise; its box eases to the new size.
+ */
+::view-transition-group(.rp-tab) {
+  animation-duration: var(--rp-dur-page);
+  animation-timing-function: var(--rp-ease-out);
+}
+
+::view-transition-old(.rp-tab) {
+  animation: rp-page-out var(--rp-dur-page) var(--rp-ease-in) both;
+}
+
+::view-transition-new(.rp-tab) {
+  animation: rp-tab-in var(--rp-dur-page) var(--rp-ease-out) both;
+}
+
+@keyframes rp-tab-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/*
+ * A shared element (the selected SSP tab's underline) glides from its old place to its new
+ * one: the group moves and resizes, and the two snapshots of the same mark need no fade.
+ */
+::view-transition-group(.rp-ssp-tab) {
+  animation-duration: var(--rp-dur-page);
+  animation-timing-function: var(--rp-ease-out);
+}
+
 ::view-transition-group(rp-masthead),
 ::view-transition-old(rp-masthead),
 ::view-transition-new(rp-masthead),

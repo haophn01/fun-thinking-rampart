@@ -256,6 +256,36 @@ describe('the page change, in CSS and in the router', () => {
     expect(read('shell/Shell.tsx')).toMatch(/import\s+'\.\/page-transition\.css'/);
   });
 
+  it('cross-fades rp-tab and glides the shared names on the page tokens', () => {
+    const css = rules(read('shell/page-transition.css'));
+    const body = (selector: string) =>
+      css
+        .filter((r) =>
+          r.selector
+            .split(',')
+            .map((part) => part.trim())
+            .includes(selector),
+        )
+        .map((r) => r.body)
+        .join(';');
+    // The content cross-fades as one: the old fades out, the new fades in, on the page time.
+    expect(body('::view-transition-old(.rp-tab)')).toMatch(
+      /animation[^;]*var\(--rp-dur-page\)[^;]*var\(--rp-ease-in\)/,
+    );
+    expect(body('::view-transition-new(.rp-tab)')).toMatch(
+      /animation[^;]*var\(--rp-dur-page\)[^;]*var\(--rp-ease-out\)/,
+    );
+    // A shared element glides between positions on the page time.
+    for (const name of ['.rp-ssp-tab']) {
+      expect(body(`::view-transition-group(${name})`), name).toMatch(
+        /animation-duration:\s*var\(--rp-dur-page\)/,
+      );
+      expect(body(`::view-transition-group(${name})`), name).toMatch(
+        /animation-timing-function:\s*var\(--rp-ease-out\)/,
+      );
+    }
+  });
+
   it('keeps the masthead and the nav still, under names of their own', () => {
     expect(read('shell/Masthead.module.css')).toMatch(/view-transition-name:\s*rp-masthead/);
     expect(read('shell/NavMenu.module.css')).toMatch(/view-transition-name:\s*rp-nav/);
