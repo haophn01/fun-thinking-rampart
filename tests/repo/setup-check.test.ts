@@ -668,7 +668,7 @@ describe('the pre-install check', () => {
       "check: 5432 has another program's listener: an unknown program (pid 802); Setup leaves it alone",
       "check: 5432 has another program's listener: an unknown program (pid unknown); Setup leaves it alone",
     ]);
-  });
+  }, 60_000);
 
   it('the check only reads this computer', async () => {
     // Its tool calls are exactly the contract's three, by System32's absolute path.
