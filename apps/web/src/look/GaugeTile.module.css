@@ -81,6 +81,16 @@
   overflow-wrap: break-word;
 }
 
+/* What else belongs to the check (a warning, a button), under the line and inside the tile. */
+.slot {
+  display: grid;
+  justify-items: start;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
 @media (min-width: 768px) {
   .grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));

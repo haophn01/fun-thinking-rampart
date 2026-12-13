@@ -99,6 +99,46 @@ describe('GaugeTile', () => {
     // NO GO is its own word, never GO with a colour change.
     expect(tiles[1]).not.toHaveAccessibleName(/^GO /);
   });
+
+  it('a tile holds an optional slot', () => {
+    const { unmount } = render(
+      <GaugeGrid label="Checks">
+        <GaugeTile state="nogo" line="Stored files were checked">
+          <p>One file has a threat.</p>
+          <button type="button">Check all files now</button>
+        </GaugeTile>
+      </GaugeGrid>,
+    );
+    const tile = within(screen.getByRole('list', { name: 'Checks' })).getByRole('listitem');
+    const line = within(tile).getByText('Stored files were checked');
+    const words = within(tile).getByText('One file has a threat.');
+    const button = within(tile).getByRole('button', { name: 'Check all files now' });
+    // Inside the tile, under its line, in the order given.
+    expect(line.compareDocumentPosition(words) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(words.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(tile.textContent).toBe(
+      'NO GOStored files were checkedOne file has a threat.Check all files now',
+    );
+    // The slot never joins the tile's name: it stays plug + line.
+    expect(tile).toHaveAccessibleName('NO GO Stored files were checked');
+    unmount();
+
+    // No children (or nothing to show) renders the tile as before: the plug and the line only.
+    for (const empty of [undefined, null, false]) {
+      const view = render(
+        <GaugeGrid label="Checks">
+          <GaugeTile state="go" line="Rampart is running">
+            {empty}
+          </GaugeTile>
+        </GaugeGrid>,
+      );
+      const only = within(screen.getByRole('list', { name: 'Checks' })).getByRole('listitem');
+      expect(only.children).toHaveLength(2);
+      expect(only.textContent).toBe('GORampart is running');
+      expect(only).toHaveAccessibleName('GO Rampart is running');
+      view.unmount();
+    }
+  });
 });
 
 describe('WizardFrame', () => {

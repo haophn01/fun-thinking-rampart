@@ -222,6 +222,16 @@ function GaugePanel() {
           <GaugeTile key={check.line} state={check.state} line={check.line} />
         ))}
       </GaugeGrid>
+      <p className={styles.meta}>Gauge tiles · a warning and a button inside a tile</p>
+      <GaugeGrid label="Checks with more">
+        <GaugeTile state="go" line="Uploads are checked by your antivirus">
+          <p className={styles.meta}>Set it to send no sample files automatically.</p>
+        </GaugeTile>
+        <GaugeTile state="go" line="Stored files were re-checked">
+          <Button>Check all files now</Button>
+        </GaugeTile>
+        <GaugeTile state="na" line="Couldn't check the disk" />
+      </GaugeGrid>
       <p className={styles.meta}>Gauge tiles · draft B&apos;s six</p>
       <GaugeGrid label="Draft checks">
         {DRAFT_CHECKS.map((check) => (
