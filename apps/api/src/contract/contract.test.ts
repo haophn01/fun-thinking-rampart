@@ -121,6 +121,9 @@ describe('api contract', () => {
       'ai_draft_waiting',
       'ai_draft_not_waiting',
       'ai_setting_changed',
+      'upload_threat_found',
+      'upload_not_checked',
+      'file_threat_blocked',
     ]);
     expect(ERROR_STATUS.file_refused).toBe(415);
 
@@ -141,9 +144,24 @@ describe('api contract', () => {
       ai_draft_not_waiting: 409,
       ai_setting_changed: 409,
     };
-    // ai-drafts appends its seven codes last, in this order.
-    expect(ERROR_CODES.slice(-Object.keys(ai).length)).toEqual(Object.keys(ai));
+    // ai-drafts appends its codes, in this order, after cui-and-open's.
+    const start = ERROR_CODES.indexOf('ai_unavailable');
+    expect(ERROR_CODES[start - 1]).toBe('cui_files_unavailable');
+    expect(ERROR_CODES.slice(start, start + Object.keys(ai).length)).toEqual(Object.keys(ai));
     const status: Record<string, number | undefined> = ERROR_STATUS;
     for (const [code, expected] of Object.entries(ai)) expect(status[code], code).toBe(expected);
+  });
+
+  it('the virus check error codes', () => {
+    const scan = {
+      upload_threat_found: 422,
+      upload_not_checked: 409,
+      file_threat_blocked: 409,
+    };
+    // The scan sprint appends its three codes last, in this order, after ai-drafts'.
+    expect(ERROR_CODES.slice(-Object.keys(scan).length)).toEqual(Object.keys(scan));
+    expect(ERROR_CODES.at(-Object.keys(scan).length - 1)).toBe('ai_setting_changed');
+    const status: Record<string, number | undefined> = ERROR_STATUS;
+    for (const [code, expected] of Object.entries(scan)) expect(status[code], code).toBe(expected);
   });
 });

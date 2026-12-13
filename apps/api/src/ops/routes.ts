@@ -21,6 +21,7 @@ import { registerAiRoutes } from './ai-routes';
 import { registerBackupRoutes } from './backup-routes';
 import { registerCuiRoutes } from './cui-routes';
 import { listDrives } from './places-probe';
+import { registerRecheckRoutes } from './recheck-routes';
 import { registerRestoreRoutes } from './restore-routes';
 import {
   finishWizard,
@@ -39,6 +40,7 @@ import {
   windowsTrustFile,
   type TrustReady,
 } from './trust';
+import { registerVirusCheckRoutes } from './virus-check-routes';
 
 /** Who is writing, now, from the signed-in admin's request. */
 function writeContext(deps: ApiDeps, request: FastifyRequest): WriteContext {
@@ -78,7 +80,8 @@ function sendDownload(reply: FastifyReply, text: string, fileName: string, conte
  * The ops api (`/api/ops/*`), registered inside the session guard: Get help for anyone, signed
  * out too; the helper and the first-run wizard for admins; the status page and the trust files
  * for any signed-in user; then the backup routes, the restore and update routes, the CUI files
- * setting, and the AI drafts setting with its preview.
+ * setting, the AI drafts setting with its preview, the virus check setting with the refused
+ * uploads and blocked files, and "Check all files now".
  */
 export function registerOpsRoutes(app: FastifyInstance, deps: ApiDeps): void {
   const status = createStatusChecks({
@@ -153,4 +156,6 @@ export function registerOpsRoutes(app: FastifyInstance, deps: ApiDeps): void {
   );
   registerCuiRoutes(app, deps);
   registerAiRoutes(app, deps);
+  registerVirusCheckRoutes(app, deps);
+  registerRecheckRoutes(app, deps);
 }

@@ -955,6 +955,64 @@ describe('the ops contract', () => {
     });
   });
 
+  it('the virus check settings are ops settings', () => {
+    // Two JSON values: the setting an admin changes, and the last re-check of stored files.
+    expect(Object.keys(opsSettingSchemas)).toEqual(
+      expect.arrayContaining(['virusCheck', 'fileCheck']),
+    );
+
+    const setting = { refuseUnavailable: true, changedAt: AT, changedBy: USER_ID };
+    expect(opsSettingSchemas.virusCheck.parse(setting)).toEqual(setting);
+    expect(opsSettingSchemas.virusCheck.parse({ ...setting, refuseUnavailable: false })).toEqual({
+      ...setting,
+      refuseUnavailable: false,
+    });
+    const withoutChangedBy: Partial<typeof setting> = { ...setting };
+    delete withoutChangedBy.changedBy;
+    for (const bad of [
+      withoutChangedBy,
+      { ...setting, changedBy: '' },
+      { ...setting, changedBy: 'x'.repeat(65) },
+      { ...setting, changedAt: null },
+      { ...setting, refuseUnavailable: 'true' },
+      { refuseUnavailable: true },
+      null,
+    ]) {
+      expect(opsSettingSchemas.virusCheck.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+    }
+    expect(
+      opsSettingSchemas.virusCheck.parse({ ...setting, changedBy: 'x'.repeat(64) }).changedBy,
+    ).toBe('x'.repeat(64));
+
+    // The last pass: its counts, and who started it (null for the night pass). Who is never left
+    // out: the night pass names no one as null.
+    const lastPass = {
+      startedAt: AT,
+      finishedAt: AT,
+      checked: 3,
+      clean: 2,
+      threats: 1,
+      notChecked: 0,
+      missing: 0,
+      by: USER_ID,
+    };
+    for (const stored of [{ lastPass }, { lastPass: { ...lastPass, by: null } }]) {
+      expect(opsSettingSchemas.fileCheck.parse(stored)).toEqual(stored);
+    }
+    const withoutBy: Partial<typeof lastPass> = { ...lastPass };
+    delete withoutBy.by;
+    for (const bad of [
+      { lastPass: withoutBy },
+      { lastPass: { ...lastPass, by: '' } },
+      { lastPass: { ...lastPass, missing: -1 } },
+      { lastPass: null },
+      {},
+      null,
+    ]) {
+      expect(opsSettingSchemas.fileCheck.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+    }
+  });
+
   it('banned words are found as whole words, in any case', () => {
     expect(bannedWordsIn('All OK')).toEqual([]);
     expect(bannedWordsIn('Your Database needs a new Certificate')).toEqual([

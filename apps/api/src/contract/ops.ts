@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { aiStoredSettingSchema } from './ai';
 import { sha256Schema } from './files';
+import { fileCheckSettingSchema, virusCheckSettingSchema } from './virus-check';
 
 // The ops api (`/api/ops/*`): Get help, the shop's helper, the first-run wizard's progress, the
 // status page and the trust downloads. Every shape both sides share lives here; the api answers
@@ -561,6 +562,13 @@ export const opsSettingSchemas = {
    * as `AI_SETTING_DEFAULT` (off); effective on also needs an installed Rampart.
    */
   ai: aiStoredSettingSchema,
+  /**
+   * "Refuse uploads when no antivirus can check them". No row, or an unreadable one, reads as off
+   * (`virusCheckFromStored`).
+   */
+  virusCheck: virusCheckSettingSchema,
+  /** The last re-check of every stored file ("Check all files now" or the night pass). */
+  fileCheck: fileCheckSettingSchema,
 } as const;
 export type OpsSettingKey = keyof typeof opsSettingSchemas;
 export type OpsSettingValue<K extends OpsSettingKey> = z.infer<(typeof opsSettingSchemas)[K]>;

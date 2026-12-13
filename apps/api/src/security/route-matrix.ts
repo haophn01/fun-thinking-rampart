@@ -18,7 +18,9 @@ import {
 import { AI_ROUTE_MATRIX } from '../ops/ai-matrix';
 import { BACKUP_ROUTE_MATRIX } from '../ops/backup-matrix';
 import { CUI_ROUTE_MATRIX } from '../ops/cui-matrix';
+import { RECHECK_ROUTE_MATRIX } from '../ops/recheck-matrix';
 import { RESTORE_ROUTE_MATRIX } from '../ops/restore-matrix';
+import { VIRUS_CHECK_ROUTE_MATRIX } from '../ops/virus-check-matrix';
 import { AI_DRAFTS_ROUTE_MATRIX } from '../ssp-data/ai-drafts/matrix';
 import type { RouteEntry } from './route-table';
 
@@ -606,13 +608,15 @@ export const ROUTE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
     onlyInstalled: TRUST_INSTALLED_ONLY,
   },
 
-  // Backups, the Recovery Sheet, restore, updates, CUI files, the AI setting and the AI drafts
-  // review queue: each slice's routes in its own file.
+  // Backups, the Recovery Sheet, restore, updates, CUI files, the AI setting, the AI drafts
+  // review queue, the virus check and the re-check: each slice's routes in its own file.
   ...BACKUP_ROUTE_MATRIX,
   ...RESTORE_ROUTE_MATRIX,
   ...CUI_ROUTE_MATRIX,
   ...AI_ROUTE_MATRIX,
   ...AI_DRAFTS_ROUTE_MATRIX,
+  ...VIRUS_CHECK_ROUTE_MATRIX,
+  ...RECHECK_ROUTE_MATRIX,
 };
 
 /** A route's matrix key, `<METHOD> <url>`. */
