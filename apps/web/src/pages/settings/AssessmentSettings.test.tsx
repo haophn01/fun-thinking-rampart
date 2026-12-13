@@ -259,6 +259,7 @@ describe('AssessmentSettings', () => {
     await renderSettings();
     await user.click(await screen.findByRole('radio', { name: 'C3PAO certification assessment' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText('Only admins can change these settings.')).toBeInTheDocument();
+    // By the form, and in Recent (its newest line and its full list).
+    expect(await screen.findAllByText('Only admins can change these settings.')).toHaveLength(3);
   });
 });

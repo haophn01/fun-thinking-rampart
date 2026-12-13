@@ -16,6 +16,9 @@ import { Link } from 'react-router';
 import { ApiError, apiGet, apiSend } from '../../api/client';
 import { useSession } from '../../auth/session';
 import { Alert, Button, SectionLabel } from '../../look';
+import { InlineMessage } from '../../look/InlineMessage';
+import { useInlineMessage } from '../../look/messages';
+import { Placeholder } from '../../look/Placeholder';
 import { usePageTitle } from '../usePageTitle';
 import styles from './VirusCheckPage.module.css';
 
@@ -76,11 +79,11 @@ function RefusedRow({
 }) {
   const headingId = useId();
   const [pending, setPending] = useState(false);
-  const [failure, setFailure] = useState(false);
+  const inline = useInlineMessage(`Virus check · ${upload.fileName}`);
 
   async function markReviewed() {
     setPending(true);
-    setFailure(false);
+    inline.clear();
     try {
       const answer = await apiSend(
         'POST',
@@ -90,7 +93,7 @@ function RefusedRow({
       );
       onReviewed(answer.upload);
     } catch {
-      setFailure(true);
+      inline.show('problem', MARK_FAILED);
     } finally {
       setPending(false);
     }
@@ -129,11 +132,7 @@ function RefusedRow({
           </p>
         ) : (
           <>
-            {failure && (
-              <p className={styles.failure} role="alert">
-                {MARK_FAILED}
-              </p>
-            )}
+            <InlineMessage message={inline.message} />
             <Button
               disabled={pending}
               onClick={() => {
@@ -247,7 +246,7 @@ function Review() {
     );
   }, []);
 
-  if (load.phase === 'loading') return <p role="status">Loading…</p>;
+  if (load.phase === 'loading') return <Placeholder label="Loading…" rows={4} />;
   if (load.phase === 'forbidden') return <p>{ADMINS_ONLY}</p>;
   if (load.phase === 'failed') {
     return (

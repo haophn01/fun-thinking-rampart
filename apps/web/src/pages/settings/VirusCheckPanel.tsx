@@ -6,8 +6,11 @@ import {
 } from '@rampart/api/contract';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import { ApiError, apiGet, apiSend } from '../../api/client';
+import { apiGet, apiSend } from '../../api/client';
 import { Alert, Button, Checkbox } from '../../look';
+import { useInstantSave } from '../../look/instant';
+import { Placeholder } from '../../look/Placeholder';
+import { SaveMark } from '../../look/SaveMark';
 import styles from './VirusCheckPanel.module.css';
 import settings from './settings.module.css';
 
@@ -17,31 +20,45 @@ export const VIRUS_CHECK_PAGE = '/settings/virus-check';
 type Load =
   { status: 'loading' } | { status: 'error' } | { status: 'ready'; setting: VirusCheckResponse };
 
-function saveFailure(error: unknown): string {
-  if (error instanceof ApiError) {
-    switch (error.code) {
-      case 'forbidden':
-        return 'Only admins can change this setting.';
-      case 'csrf_failed':
-        return 'The security check failed. Reload the page and try again.';
-      case 'network_error':
-        return "Can't reach Rampart. Check your connection and try again.";
-    }
-  }
-  return "Couldn't change the setting. Try again.";
+/** Says where a failed save of this switch is named in Recent. */
+const WHERE = 'Settings · Virus check';
+
+/** Saves the switch's answer; resolves with the value the server now holds. */
+async function saveRefuse(next: boolean): Promise<boolean> {
+  const body: VirusCheckRequest = { refuseUnavailable: next };
+  const setting = await apiSend('PUT', VIRUS_CHECK_URL, body, virusCheckResponseSchema);
+  return setting.refuseUnavailable;
+}
+
+/** The tick: moves at once, "Saved ✓" follows the answer, a failure undoes it with plain words. */
+function RefuseSwitch({ confirmed }: { confirmed: boolean }) {
+  const refuse = useInstantSave(confirmed, saveRefuse, WHERE);
+  return (
+    <div className={styles.choice}>
+      <Checkbox
+        label="Refuse files no antivirus can check"
+        description={
+          refuse.value
+            ? "On: when no antivirus answers, Rampart doesn't save the file."
+            : 'Off: when no antivirus answers, Rampart saves the file and marks it Not checked.'
+        }
+        checked={refuse.value}
+        onChange={(checked) => {
+          refuse.change(checked);
+        }}
+      />
+      <SaveMark state={refuse.state} problem={refuse.problem} />
+    </div>
+  );
 }
 
 /**
  * Settings › Virus check (admin): whether an upload no antivirus could check is refused, and the
- * way to the refused uploads and blocked files. The tick moves at once; "Saved ✓" follows the
- * answer, and a failure undoes the tick with plain words.
+ * way to the refused uploads and blocked files.
  */
 export function VirusCheckPanel() {
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
-  const [pending, setPending] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
 
   useEffect(() => {
     const live = { on: true };
@@ -63,24 +80,7 @@ export function VirusCheckPanel() {
     setAttempt((n) => n + 1);
   }, []);
 
-  async function change(before: VirusCheckResponse, body: VirusCheckRequest) {
-    setPending(true);
-    setSaved(false);
-    setFailure(null);
-    setLoad({ status: 'ready', setting: { ...before, refuseUnavailable: body.refuseUnavailable } });
-    try {
-      const setting = await apiSend('PUT', VIRUS_CHECK_URL, body, virusCheckResponseSchema);
-      setLoad({ status: 'ready', setting });
-      setSaved(true);
-    } catch (caught) {
-      setLoad({ status: 'ready', setting: before });
-      setFailure(saveFailure(caught));
-    } finally {
-      setPending(false);
-    }
-  }
-
-  if (load.status === 'loading') return <p className={settings.muted}>Loading…</p>;
+  if (load.status === 'loading') return <Placeholder label="Loading…" rows={2} />;
   if (load.status === 'error') {
     return (
       <Alert tone="error" title="The virus check setting could not be loaded">
@@ -91,7 +91,6 @@ export function VirusCheckPanel() {
       </Alert>
     );
   }
-  const { setting } = load;
 
   return (
     <div className={[settings.panel, styles.body].join(' ')}>
@@ -99,25 +98,7 @@ export function VirusCheckPanel() {
         Rampart asks the antivirus already on this computer to check every file before saving it. It
         never changes your antivirus or its settings.
       </p>
-      {failure !== null && <Alert tone="error">{failure}</Alert>}
-      <div className={styles.choice}>
-        <Checkbox
-          label="Refuse files no antivirus can check"
-          description={
-            setting.refuseUnavailable
-              ? "On: when no antivirus answers, Rampart doesn't save the file."
-              : 'Off: when no antivirus answers, Rampart saves the file and marks it Not checked.'
-          }
-          checked={setting.refuseUnavailable}
-          disabled={pending}
-          onChange={(checked) => {
-            void change(setting, { refuseUnavailable: checked });
-          }}
-        />
-        <p className={styles.saved} aria-live="polite">
-          {saved ? 'Saved ✓' : ''}
-        </p>
-      </div>
+      <RefuseSwitch confirmed={load.setting.refuseUnavailable} />
       <p>
         <Link className={styles.link} to={VIRUS_CHECK_PAGE}>
           See refused uploads and blocked files
