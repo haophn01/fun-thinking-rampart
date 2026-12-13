@@ -355,7 +355,7 @@ describe('sections', () => {
 describe('loading and error', () => {
   it('waits with its words and busy at once, and draws outlines only after 0.2 s', async () => {
     fakeApi({
-      assessment: () => new Promise<Response>(() => undefined) as unknown as Response,
+      assessment: () => new Promise<Response>(() => undefined),
     });
     mount();
     await screen.findByRole('heading', { level: 1, name: 'Dashboard' });
