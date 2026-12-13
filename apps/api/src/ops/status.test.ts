@@ -32,6 +32,8 @@ import { RESTORE_NOTICE_FILE } from './restore-notice';
 import { writeOpsSetting } from './settings';
 import { answerFor, createStatusChecks, type OpsMachine } from './status';
 import { suiteTempDir } from '../testing/temp-dir';
+import { unreadAntivirus } from '../uploads/scan';
+import { createFakeScanner } from '../uploads/testing/fake-scanner';
 
 const tempDir = suiteTempDir();
 
@@ -170,6 +172,14 @@ const BACKED_UP = {
   'recovery-sheet': 'go',
   updates: 'go',
 } as const;
+
+/**
+ * The two virus checks with nothing to say (sprint scan): no re-check yet (—), and on Windows the
+ * harness's fake antivirus answers clean (GO); elsewhere uploads aren't checked (—). Their own
+ * suite is status-virus.test.ts.
+ */
+const VIRUS_ON_WINDOWS = { 'stored-files': 'na', antivirus: 'go' } as const;
+const VIRUS_OFF_WINDOWS = { 'stored-files': 'na', antivirus: 'na' } as const;
 
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
@@ -335,6 +345,7 @@ describe('the status checks', () => {
     expect(ok.answer).toEqual({ kind: 'ok' });
     expect(statesOf(ok)).toEqual({
       ...BACKED_UP,
+      ...VIRUS_ON_WINDOWS,
       running: 'go',
       network: 'go',
       'disk-encrypted': 'go',
@@ -344,6 +355,7 @@ describe('the status checks', () => {
     const unsure = await after(h, admin, pc, pcSays('0', []));
     expect(statesOf(unsure)).toEqual({
       ...BACKED_UP,
+      ...VIRUS_ON_WINDOWS,
       running: 'go',
       network: 'na',
       'disk-encrypted': 'na',
@@ -382,6 +394,7 @@ describe('the status checks', () => {
       const status = statusOf(await admin.get(FRESH));
       expect(statesOf(status), name).toEqual({
         ...(installed ? BACKED_UP : NOT_CHECKED),
+        ...(platform === 'win32' ? VIRUS_ON_WINDOWS : VIRUS_OFF_WINDOWS),
         running: 'go',
         network: 'na',
         'disk-encrypted': 'na',
@@ -418,6 +431,7 @@ describe('the status checks', () => {
     const status = statusOf(await admin.get(STATUS));
     expect(statesOf(status)).toEqual({
       ...BACKED_UP,
+      ...VIRUS_ON_WINDOWS,
       running: 'go',
       network: 'go',
       'disk-encrypted': 'go',
@@ -430,6 +444,7 @@ describe('the status checks', () => {
     );
     expect(statesOf(down)).toEqual({
       ...BACKED_UP,
+      ...VIRUS_ON_WINDOWS,
       running: 'go',
       network: 'na',
       'disk-encrypted': 'na',
@@ -503,6 +518,8 @@ describe('the status checks', () => {
       config: loadConfig({ ...installedEnv(slowDir), DATABASE_URL: 'postgres://u@127.0.0.1:1/x' }),
       machine,
       now: () => at,
+      scanner: createFakeScanner(),
+      antivirus: unreadAntivirus(() => at),
     });
     const log = { warn: vi.fn() };
     let settled: StatusResponse | null = null;
@@ -519,6 +536,7 @@ describe('the status checks', () => {
     // With no settings to read (no database here), the backup and update checks are — too.
     expect(statesOf(status)).toEqual({
       ...NOT_CHECKED,
+      ...VIRUS_ON_WINDOWS,
       running: 'go',
       network: 'na',
       'disk-encrypted': 'na',

@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../app';
 import type { ApiDeps } from '../routes';
+import type { OpsMachine } from '../ops/status';
 import { createHarness } from '../testing/harness';
 import {
   CONTENT_NAME_PREFIX,
@@ -748,19 +749,31 @@ describe('the harness seams', () => {
     }
   });
 
-  it('buildApp defaults to the real scanner and a stub that read nothing', async () => {
+  it('buildApp defaults to the real scanner and the real antivirus probe', async () => {
     const h = await createHarness();
     const at = new Date('2026-12-12T10:00:00.000Z');
-    const app = buildApp({ config: h.config, db: h.db, now: () => at, store: h.store });
+    // Off Windows the real probe runs nothing and says so; on Windows it would ask PowerShell.
+    const linux: OpsMachine = {
+      platform: 'linux',
+      runProbe: () => Promise.reject(new Error('the PC probe is not part of this')),
+    };
+    const app = buildApp({
+      config: h.config,
+      db: h.db,
+      now: () => at,
+      store: h.store,
+      machine: linux,
+    });
     try {
       await app.ready();
       const deps = seen.deps.at(-1);
       expect(deps?.scanner).not.toBe(h.scanner);
       expect(typeof deps?.scanner.scan).toBe('function');
+      expect(deps?.antivirus).not.toBe(h.antivirus);
       expect(await factsOf(deps?.antivirus)).toEqual({
         products: [],
-        productsError: 'not read',
-        defender: { active: null, sampleConsent: null, error: 'not read' },
+        productsError: 'not Windows',
+        defender: { active: null, sampleConsent: null, error: 'not Windows' },
         checkedAt: at.toISOString(),
       });
     } finally {

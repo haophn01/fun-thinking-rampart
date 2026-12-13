@@ -89,6 +89,8 @@ export function registerOpsRoutes(app: FastifyInstance, deps: ApiDeps): void {
     machine: deps.machine,
     now: deps.now,
     db: deps.db,
+    scanner: deps.scanner,
+    antivirus: deps.antivirus,
   });
 
   app.get('/api/ops/help', { config: { public: true } }, async (request) =>
