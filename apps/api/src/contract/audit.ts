@@ -74,6 +74,23 @@ export const AUDIT_ACTIONS = [
    * password or its hash).
    */
   'user.password_reset_local',
+  /** The PC's antivirus found a threat in an upload: on `refused_upload`, nothing stored. */
+  'upload.threat_refused',
+  /**
+   * No antivirus answered and the setting refuses unchecked files: on the evidence item or policy
+   * it was for, nothing stored.
+   */
+  'upload.unchecked_refused',
+  /** An admin marked a refused upload reviewed. */
+  'upload.refusal_reviewed',
+  /** A re-check found a threat in a stored file (`stored_file`): its download is blocked. */
+  'file.threat_found',
+  /** A re-check found a once-blocked stored file clean again. */
+  'file.threat_cleared',
+  /** The virus check setting (`ops_settings` key `virusCheck`). */
+  'ops.virus_check_changed',
+  /** A re-check pass of every stored file ended (`ops_settings` key `fileCheck`). */
+  'ops.files_checked',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -103,8 +120,8 @@ export const AUDIT_ENTITY_TYPES = [
   'settings',
   /**
    * The entity ID is the `ops_settings` key (`helper`, `wizard`, `backupPlace`, `recoverySheet`,
-   * `updateCheck`, `updateDismissed`, `cuiFiles`, `ai`), also for the backup and restore events
-   * that write none.
+   * `updateCheck`, `updateDismissed`, `cuiFiles`, `ai`, `virusCheck`, `fileCheck`), also for the
+   * backup and restore events that write none.
    */
   'ops_settings',
   /**
@@ -113,6 +130,10 @@ export const AUDIT_ENTITY_TYPES = [
    * `purge`.
    */
   'ssp_ai_draft',
+  /** The entity ID is the refused upload's UUID (its `refused_upload` row; no file is kept). */
+  'refused_upload',
+  /** The entity ID is the stored file's SHA-256: one file may back several versions. */
+  'stored_file',
 ] as const;
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];
 

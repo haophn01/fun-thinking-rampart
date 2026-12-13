@@ -68,6 +68,13 @@ export const ACTION_LABELS: Record<AuditAction, string> = {
   'ssp.ai_draft_discarded': 'AI draft discarded',
   'ssp.ai_drafts_purged': 'Discarded AI drafts deleted after 30 days',
   'user.password_reset_local': 'Password reset on the Rampart computer',
+  'upload.threat_refused': 'Upload refused: the antivirus found a threat',
+  'upload.unchecked_refused': 'Upload refused: no antivirus could check it',
+  'upload.refusal_reviewed': 'Refused upload reviewed',
+  'file.threat_found': 'Threat found in a stored file',
+  'file.threat_cleared': 'Stored file no longer has a threat',
+  'ops.virus_check_changed': 'Virus check setting changed',
+  'ops.files_checked': 'Stored files checked for viruses',
 };
 
 export const ENTITY_LABELS: Record<AuditEntityType, string> = {
@@ -90,4 +97,6 @@ export const ENTITY_LABELS: Record<AuditEntityType, string> = {
   settings: 'Settings',
   ops_settings: 'Setup settings',
   ssp_ai_draft: 'AI draft',
+  refused_upload: 'Refused upload',
+  stored_file: 'Stored file',
 };
