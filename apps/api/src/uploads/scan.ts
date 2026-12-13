@@ -20,6 +20,14 @@ export interface Scanner {
 export const SCAN_TIMEOUT_MS = 30_000;
 /** How long after a failed load (or AmsiInitialize) the next scan tries again. */
 export const LOAD_RETRY_MS = 60_000;
+/**
+ * HRESULT_FROM_WIN32(ERROR_NOT_READY): no antivirus is ready to answer yet (its engine starting
+ * or updating), the one failure worth asking again.
+ */
+export const NOT_READY_HRESULT = 0x80070015;
+/** How many more times a not-ready scan is asked, each after this wait, inside its 30 s. */
+export const NOT_READY_RETRIES = 2;
+export const NOT_READY_RETRY_MS = 250;
 /** What the antivirus sees as the content's name: this, then the file's name. */
 export const CONTENT_NAME_PREFIX = 'Rampart upload: ';
 
@@ -81,6 +89,11 @@ export function hresultHex(hr: number): string {
   return `0x${(hr >>> 0).toString(16).toUpperCase().padStart(8, '0')}`;
 }
 
+/** Whether AmsiScanBuffer answered ERROR_NOT_READY (signed, as koffi gives it, or not). */
+function isNotReady(hr: number): boolean {
+  return hr >>> 0 === NOT_READY_HRESULT;
+}
+
 /** What one AmsiScanBuffer answer means. */
 export function resultOf({ hr, result }: AmsiAnswer): ScanResult {
   // A negative HRESULT (as a signed 32-bit number) is a failure; S_OK and S_FALSE succeed.
@@ -128,17 +141,31 @@ export function createScanner(options: ScannerOptions = {}): Scanner {
     }
   }
 
-  /** The load (if needed) and the scan: the part the limit covers. */
-  async function ask(bytes: Uint8Array, contentName: string): Promise<ScanResult> {
+  /**
+   * The load (if needed) and the scan: the part the limit covers. A not-ready answer is asked
+   * again, up to NOT_READY_RETRIES times, unless the scan is past its limit (`isLate`).
+   */
+  async function ask(
+    bytes: Uint8Array,
+    contentName: string,
+    isLate: () => boolean,
+  ): Promise<ScanResult> {
     const ready = await bindingOrReason();
     if (!('scanBuffer' in ready)) return ready;
-    try {
-      return resultOf(await ready.scanBuffer(bytes, `${CONTENT_NAME_PREFIX}${contentName}`));
-    } catch (error) {
-      return {
-        kind: 'unavailable',
-        reason: `the antivirus could not be asked: ${messageOf(error)}`,
-      };
+    for (let retries = 0; ; retries += 1) {
+      let answer: AmsiAnswer;
+      try {
+        answer = await ready.scanBuffer(bytes, `${CONTENT_NAME_PREFIX}${contentName}`);
+      } catch (error) {
+        return {
+          kind: 'unavailable',
+          reason: `the antivirus could not be asked: ${messageOf(error)}`,
+        };
+      }
+      if (!isNotReady(answer.hr) || retries === NOT_READY_RETRIES) return resultOf(answer);
+      await new Promise((resolve) => setTimeout(resolve, NOT_READY_RETRY_MS));
+      // Past its limit, its answer is dropped anyway: asking again only keeps the antivirus busy.
+      if (isLate()) return resultOf(answer);
     }
   }
 
@@ -152,7 +179,7 @@ export function createScanner(options: ScannerOptions = {}): Scanner {
         busy = true;
         resolve({ kind: 'unavailable', reason: TOO_SLOW });
       }, SCAN_TIMEOUT_MS);
-      void ask(bytes, contentName).then((result) => {
+      void ask(bytes, contentName, () => late).then((result) => {
         clearTimeout(timer);
         // A late answer is dropped; its return frees the antivirus for the next scan.
         if (late) busy = false;
