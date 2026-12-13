@@ -78,7 +78,9 @@ function fakeApi(user: unknown, routes: Record<string, Handler>) {
                 ? () => json(200, { events: [], nextBefore: null })
                 : call.path === '/api/users'
                   ? () => json(200, { users: [] })
-                  : () => failure(404, 'not_found'));
+                  : call.path === '/api/ops/virus-check'
+                    ? () => json(200, { refuseUnavailable: false, changedAt: null })
+                    : () => failure(404, 'not_found'));
       return Promise.resolve(handler(call));
     }),
   );
@@ -101,14 +103,15 @@ afterEach(() => {
 });
 
 describe('who sees AI drafts in Settings', () => {
-  it('an admin sees the section, after CUI files and before the audit log', async () => {
+  it('an admin sees the section, after Virus check and before the audit log', async () => {
     fakeApi(ADMIN, { [`GET ${SETTING_URL}`]: () => json(200, offSetting) });
     await renderSettings();
     const panel = await panelOf();
     await panel.findByText(/AI drafts are off/);
     const names = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
     const at = (needle: string) => names.findIndex((n) => n.includes(needle));
-    expect(at('AI drafts')).toBe(at('CUI files') + 1);
+    expect(at('Virus check')).toBe(at('CUI files') + 1);
+    expect(at('AI drafts')).toBe(at('Virus check') + 1);
     expect(at('Audit log')).toBe(at('AI drafts') + 1);
   });
 

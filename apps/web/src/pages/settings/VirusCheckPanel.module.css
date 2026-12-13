@@ -1,0 +1,42 @@
+.body {
+  gap: 16px;
+  max-width: 720px;
+}
+
+.choice {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+/* "Saved ✓" follows the answer: it fades in, and takes no time under reduced motion. */
+.saved {
+  min-height: 1.5em;
+  margin: 0;
+  font-family: var(--rp-font-mono);
+  font-size: var(--rp-text-mono);
+}
+
+.saved:not(:empty) {
+  animation: saved-in var(--rp-dur-base) var(--rp-ease-out);
+}
+
+@keyframes saved-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--rp-control-min);
+  color: var(--rp-blue);
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.link:focus-visible {
+  outline: var(--rp-focus-width) solid var(--rp-ink);
+  outline-offset: var(--rp-focus-offset);
+}

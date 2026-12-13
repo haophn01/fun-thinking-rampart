@@ -12,6 +12,7 @@ import { REGULATION } from '@rampart/rules/poam';
 import {
   NIST_STATUS_LABELS,
   PRODUCT_NAME,
+  SCAN_STAMPS,
   SYSTEM_PROFILE_FIELDS,
   UPLOAD_EXTENSIONS,
   approvalResponseSchema,
@@ -106,6 +107,8 @@ const POLICY_FILE = {
   name: 'access-policy.txt',
   bytes: Buffer.from('# Access policy\n\nLeast privilege.\n'),
 };
+/** The tracker's last stamp after a saved upload: checked, or not where no antivirus answered. */
+const UPLOAD_STAMP = new RegExp(`^Stamp: (?:${SCAN_STAMPS.clean}|${SCAN_STAMPS.not_checked})$`);
 const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 /** The run's bucket, when TEST_S3_* name one: every server then keeps its files there. */
 const bucket = e2eBucket();
@@ -484,6 +487,11 @@ test.describe('verification path', () => {
     });
     expect((await uploaded).status()).toBe(201);
     await expect(card.getByText(sha256(EVIDENCE_FILE.bytes)).first()).toBeVisible();
+    // The upload tracker ends on a stamp: clean where an antivirus answered, not checked where
+    // none did (CI's ubuntu has no AMSI).
+    await expect(
+      card.locator('[aria-live="polite"]').getByRole('img', { name: UPLOAD_STAMP }),
+    ).toBeVisible();
 
     // Where the file is kept: with the run's bucket, at files/<sha256> there, byte for byte, and
     // the config server's STORAGE_PATH is never made; without one, in that folder.
@@ -559,6 +567,9 @@ test.describe('verification path', () => {
       buffer: POLICY_FILE.bytes,
     });
     expect((await uploaded).status()).toBe(201);
+    await expect(
+      item.locator('[aria-live="polite"]').getByRole('img', { name: UPLOAD_STAMP }),
+    ).toBeVisible();
 
     const links = item.getByRole('form', { name: 'Requirement links' });
     await links.getByText(linkedRequirement.id, { exact: true }).click();

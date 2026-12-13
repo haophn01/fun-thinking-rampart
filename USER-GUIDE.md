@@ -171,7 +171,7 @@ The **Dashboard** is your status at a glance:
    - **If an admin has turned on CUI files** (Part 6), you can also add the file. Rampart keeps it locked on this computer.
    - **If you try to add a file and CUI files are off,** Rampart tells you so and asks you to record where the file lives instead.
 
-> **Safety:** Rampart checks what each file really is. A program renamed to look like a PDF, or a booby-trapped archive, is refused with a clear message.
+> **Safety:** Rampart checks what each file really is. A program renamed to look like a PDF, or a booby-trapped archive, is refused with a clear message. Then it asks this computer's antivirus about the file before it saves it (see Virus check, in Part 6).
 
 ### Step 7: Add your policies
 
@@ -224,7 +224,7 @@ Open **Status** in the menu. It gives one answer in big letters:
 - **ALL OK:** nothing needs you.
 - **1 THING TO DO** (or more): one button, **Show me how**, lists the steps in plain words. When you've done them, press **I did it. Check again**.
 
-Under the answer, one tile per check says **GO** (fine), **NO GO** (needs you) or **—** (Rampart couldn't tell). They are: Rampart is running, the backup, the backup test, the Recovery Sheet, other computers can reach Rampart, the disk is encrypted, and updates.
+Under the answer, one tile per check says **GO** (fine), **NO GO** (needs you) or **—** (Rampart couldn't tell). They are: Rampart is running, the backup, the backup test, the Recovery Sheet, the stored files, the antivirus, other computers can reach Rampart, the disk is encrypted, and updates. The stored files and the antivirus are explained under Virus check, below.
 
 After a restore that was cut short, the page also shows one sentence about how it ended, for 7 days (see Restoring from a backup, below).
 
@@ -289,6 +289,44 @@ To see whether a newer version exists, an admin presses **Check for updates** on
 **What happens to the files:** each CUI file is locked with a key that stays on this computer, and the same key is inside every backup. **Your backups then hold CUI too.** Treat the backup drive and the Recovery Sheet as you treat CUI.
 
 **Turning it off** doesn't delete anything. Files already kept stay readable. You just can't add new ones. Every change is recorded in **Settings › Audit log**.
+
+### Virus check
+
+**Every file you upload is checked by this computer's own antivirus before Rampart saves it.** That is the antivirus already on the computer Rampart is on: Windows Security, or one you bought, such as Norton. Rampart only asks it about each file. **Rampart never changes your antivirus** or its settings, never turns it on or off, and has no virus checker of its own, so it doesn't replace your antivirus. Keep your antivirus on and up to date.
+
+**While a file uploads,** you see three steps, **Upload**, **Virus check** and **Saved**, with the words "Uploading, then checking with your antivirus…". When the answer comes, the steps fill in, and a stamp says how it went:
+
+- **SCANNED · CLEAN:** your antivirus checked the file and found nothing, and Rampart saved it. It says which antivirus checked it, for example "Checked by Norton just now".
+- **NOT CHECKED:** "Saved, but no antivirus on this computer answered, so it wasn't checked for viruses." The file's version keeps a **NOT CHECKED** mark. This happens when no antivirus is on, or when it is too busy to answer. The next re-check asks about it again (below).
+- **REFUSED · THREAT FOUND:** for example, "Your antivirus found a threat in report.pdf, so Rampart didn't save it. The Audit log records it." The **Saved** step stays empty.
+
+**What happens to a refused file.** Rampart keeps no part of it: only its name, its fingerprint, what the antivirus said, who uploaded it and when. An admin sees every refused upload under **Settings › Virus check**, with these next steps:
+
+- "Rampart kept no copy of this file."
+- "To see what your antivirus did with it, open Windows Security › Virus & threat protection › Protection history, or your own antivirus's history (Norton: Security History)."
+- "Your antivirus decides what happens to the file."
+
+When an admin has looked into it, they press **Mark reviewed**, and the list then says who reviewed it. Your antivirus doesn't tell Rampart the name of the threat it found, so Rampart says only "Malware found", or "Blocked by your antivirus's policy" when the antivirus's own rules block that kind of file. Your antivirus's own history may say more.
+
+**When no antivirus answers.** By default Rampart saves the file and marks it **NOT CHECKED**, so an antivirus that is busy or updating doesn't stop your work. An admin can choose to refuse those files instead: in **Settings › Virus check**, turn on the switch that refuses files no antivirus can check. Then the upload says "No antivirus on this computer answered, and an admin chose to refuse files that can't be checked, so Rampart didn't save it." Every change to the switch is recorded in the Audit log.
+
+**Files Rampart already keeps.** Antivirus makers learn about new threats every day, so a file that was clean when it was uploaded may be found later. Rampart asks your antivirus about every file it keeps again:
+
+- **Once a month, at night,** between 1 am and 4 am by this computer's clock, on a Rampart installed with Setup. Rampart does this itself, while it runs. It adds nothing to Windows' list of scheduled jobs.
+- **Whenever an admin asks:** on the Status page, under the stored files tile, press **Check all files now**. It says **Checking…**, then what it found.
+
+If your antivirus doesn't answer about 3 files in a row, the re-check stops asking it, counts the rest as not checked, and says so. Try again later. The re-check never deletes a file.
+
+**A blocked file.** If your antivirus later finds a threat in a file Rampart keeps, nobody can download it. Its version shows **BLOCKED · THREAT FOUND** and "Your antivirus later found a threat in this file, so nobody can download it. An admin can see it under Settings › Virus check." The file stays, so your records stay whole, and an SSP you export leaves out a blocked diagram. Under **Settings › Virus check**, **Blocked stored files** lists each one and every place it is used. If a later check finds the file clean, it can be downloaded again.
+
+**On the Status page,** two tiles are about this:
+
+- **The antivirus.** GO names the antivirus that checks uploads, for example "Uploads are checked by Norton". NO GO says "No antivirus is checking uploads", and **Show me how** gives the steps to turn your antivirus on. To tell, Rampart asks your antivirus about a small harmless test, never about one of your files.
+- **The stored files.** GO says no stored file has a threat, and when they were last checked. NO GO says how many were found with a threat, with a link to **Review them**. Until the first re-check it says "Stored files haven’t been re-checked yet".
+
+**What the check can miss.** Your antivirus gets each file exactly as it was uploaded, and it decides how deeply to look. In Rampart's own tests on Windows Security, a test virus was caught in a plain file and inside a zip file, but **missed when hidden inside a PDF**. So a clean stamp means your antivirus found nothing, not that the file is certainly safe. Keep your antivirus's own real-time protection on: it watches the files on this computer too.
+
+**Sample sending and CUI.** Some antivirus programs send files they aren't sure about to their maker, to study. Because your antivirus gets each file as it is, a file with CUI in it could be sent that way. If Windows Security is set to send every sample, the antivirus tile on the Status page warns, in red: "Windows Security is set to send every sample file to Microsoft. If you keep CUI on this computer, set it to send none automatically." To change it, open Windows Security › Virus & threat protection › Manage settings, and turn **Automatic sample submission** off. If Windows says your organization manages the setting, ask your IT helper. If you use another antivirus, look for the same kind of setting in it. Rampart never changes this setting itself.
 
 ### AI drafts
 
@@ -476,8 +514,20 @@ The engine's log is `backup\engine.log` in the data folder. The log guard hides 
 **CUI files.**
 
 - The setting is `GET /api/ops/cui-files` (any signed-in user) and `PUT /api/ops/cui-files` (an admin, on an installed Rampart only; otherwise 404 `cui_files_unavailable`). A CUI upload while it is off is 409 `cui_file_refused`.
-- Each file is sealed with AES-256-GCM before it is stored. Its key comes from the secret key, so **the key must be backed up with the data.** Backups hold it. Defender can't scan a sealed file.
+- Each file is sealed with AES-256-GCM before it is stored. Its key comes from the secret key, so **the key must be backed up with the data.** Backups hold it. Defender's real-time protection can't scan a sealed file; Rampart's virus check (below) asks the antivirus about its plaintext, in memory, before sealing and in each re-check.
 - Turning it on makes this computer a CUI Asset for the assessment. `docs/hardening-guide.md` and `docs/ssp-rampart.md` cover the hardening and the SSP text, and `docs/helper-guide.md` is the helper's own guide.
+
+**Virus check.**
+
+- **How Rampart asks:** through Windows' Antimalware Scan Interface (AMSI): `amsi.dll` from System32, initialized once as `Rampart`, loaded on the first upload and never before (`apps/api/src/uploads/amsi.ts` is the only file that loads it, through the `koffi` package). Each upload's bytes go to `AmsiScanBuffer` in memory, exactly as uploaded, named `Rampart upload: <file name>`, with no session. Whichever antivirus is registered with Windows answers. Rampart never starts, stops, configures or excludes anything in any antivirus. A CUI evidence file is asked about as its plaintext, before it is sealed. Off Windows nothing is asked, and every upload is not checked.
+- **The answers:** an `AMSI_RESULT` of 0 or 1 is clean; 16384 to 20479 is a threat, "Blocked by your antivirus's policy"; 32768 and up is a threat, "Malware found". AMSI gives no threat name, so Rampart never invents one. A failing HRESULT is no answer, named in hex; `0x80070015` (not ready) is asked twice more, 250 ms apart. Scans run one at a time, each with a 30 s limit; while a call past its limit hasn't returned, every scan answers at once that the antivirus is still busy. A clean answer while Windows reports no antivirus turned on counts as no answer.
+- **What an upload answers:** a threat is 422 `upload_threat_found` (details: the threat and the SHA-256), with a `refused_upload` record and the audit event `upload.threat_refused`; nothing is stored. With the setting on, no answer is 409 `upload_not_checked` and `upload.unchecked_refused`. Otherwise the version is stored, and its `*.version_added` event holds `virusCheck`. A download of a file found with a threat is 409 `file_threat_blocked`, before any byte is read.
+- **The setting and the lists** (admins): `GET` and `PUT /api/ops/virus-check` (`refuseUnavailable`, off by default, audited as `ops.virus_check_changed`), `GET /api/ops/refused-uploads`, `POST /api/ops/refused-uploads/:id/reviewed` (`upload.refusal_reviewed`) and `GET /api/ops/blocked-files`. The screen is `/settings/virus-check`.
+- **Where the answers are kept:** the tables `file_scan` (one row per SHA-256, `clean` or `threat`, with the antivirus and when) and `refused_upload` (migration 0005), never a file's bytes. The app role can't delete from either. A file with no row reads as not checked, and not checked never replaces a clean or threat answer.
+- **The re-check:** `POST /api/ops/files/check` starts "Check all files now", and `GET /api/ops/files/check` says whether one runs and how the last pass went. The night pass runs inside Rampart, only when installed: a round every 10 minutes starts a pass when the local hour is 1 to 4 and the last pass started 30 days ago or more. Rampart registers no Windows task for it. A pass reads each distinct stored file once (a sealed file as its plaintext, in memory), records `file.threat_found` and `file.threat_cleared`, and ends with `ops.files_checked` and its counts. After 3 unanswered files in a row it stops asking and counts the rest not checked. It deletes nothing; a missing or changed file is counted and logged by its SHA-256.
+- **The Status checks:** the antivirus tile reads Security Center's `AntiVirusProduct` list and Defender's `Get-MpComputerStatus` and `Get-MpPreference`, read only, and asks AMSI about a harmless buffer. Results are kept 5 minutes, and "I did it. Check again" re-reads at most every 10 s. On Windows Server, with no Security Center, the list can't be read and Defender's own state is used. The red warning shows when Defender is active and `SubmitSamplesConsent` is 3 (send all samples). The tile's IT details name each product, its state and each part that couldn't be read.
+- **What AMSI can miss:** AMSI is built for scripts. On GitHub's Windows runner, Windows Security found the test file plain and inside a stored zip, and answered clean for it inside a PDF. The PC's own real-time protection still covers the plain stored files; sealed CUI files are covered only by Rampart's own checks.
+- **Testing:** the standard EICAR test file shows a refusal. Never make it on a computer that holds real data, and expect the antivirus to log and remove it.
 
 **AI drafts.**
 

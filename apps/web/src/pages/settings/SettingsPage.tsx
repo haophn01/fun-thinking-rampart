@@ -9,6 +9,7 @@ import { AuditLog } from './AuditLog';
 import { CuiFilesPanel } from './CuiFilesPanel';
 import { SignInNoticeSettings } from './SignInNoticeSettings';
 import { UsersPanel } from './UsersPanel';
+import { VirusCheckPanel } from './VirusCheckPanel';
 
 interface SettingsSection {
   key: string;
@@ -38,7 +39,7 @@ function Section({
 
 /**
  * Settings, in the order Assessment, Users (admin only), Sign-in notice (admin only), CUI files
- * (admin only), AI drafts (admin only), Audit log. Sections are numbered in the
+ * (admin only), Virus check (admin only), AI drafts (admin only), Audit log. Sections are numbered in the
  * order they show, so a contributor's numbers have no gaps.
  */
 export function SettingsPage() {
@@ -52,6 +53,9 @@ export function SettingsPage() {
       : []),
     ...(user?.role === 'admin'
       ? [{ key: 'cui', title: 'CUI files', body: <CuiFilesPanel /> }]
+      : []),
+    ...(user?.role === 'admin'
+      ? [{ key: 'virus', title: 'Virus check', body: <VirusCheckPanel /> }]
       : []),
     ...(user?.role === 'admin' ? [{ key: 'ai', title: 'AI drafts', body: <AiDraftsPanel /> }] : []),
     { key: 'audit', title: 'Audit log', body: <AuditLog /> },

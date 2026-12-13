@@ -1,0 +1,162 @@
+/* The upload tracker (sprint scan): Upload → Virus check → Saved, filling in Ink, Red on a
+   refusal, then a scan stamp. Each step's fill is set at once; the delays below stagger it by
+   the base motion time, so every time here is a token and reduced motion fills at once. */
+.tracker {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.steps {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  display: grid;
+  flex: 1 1 0;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+}
+
+/* Empty: a Graphite outline. On: Ink. Bad: Red. Skipped (not checked): dashed Graphite. */
+.bar {
+  display: block;
+  height: 8px;
+  border: var(--rp-rule) solid var(--rp-graphite);
+  background-color: transparent;
+  transition:
+    background-color var(--rp-dur-base) var(--rp-ease-out),
+    border-color var(--rp-dur-base) var(--rp-ease-out);
+}
+
+.step:nth-child(2) .bar {
+  transition-delay: var(--rp-dur-base);
+}
+
+.step:nth-child(3) .bar {
+  transition-delay: calc(var(--rp-dur-base) * 2);
+}
+
+.step[data-state='on'] .bar {
+  border-color: var(--rp-ink);
+  background-color: var(--rp-ink);
+}
+
+.step[data-state='bad'] .bar {
+  border-color: var(--rp-red);
+  background-color: var(--rp-red);
+}
+
+.step[data-state='skipped'] .bar {
+  border-style: dashed;
+  border-color: var(--rp-graphite);
+  background-color: transparent;
+}
+
+.name {
+  color: var(--rp-graphite);
+  font-family: var(--rp-font-mono);
+  font-size: var(--rp-text-label);
+  overflow-wrap: anywhere;
+}
+
+.step[data-state='on'] .name,
+.step[data-state='bad'] .name {
+  color: var(--rp-ink);
+}
+
+/* Visually hidden: each step's fill in words, so it never relies on colour alone. */
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.live {
+  min-width: 0;
+}
+
+.status {
+  margin: 0;
+  color: var(--rp-graphite);
+  font-family: var(--rp-font-mono);
+  font-size: var(--rp-text-mono);
+}
+
+/* The stamp and its words come in after the third step has filled. */
+.result {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  min-width: 0;
+  animation: rp-tracker-result var(--rp-dur-base) var(--rp-ease-out) calc(var(--rp-dur-base) * 3)
+    both;
+}
+
+@keyframes rp-tracker-result {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+
+.text {
+  margin: 0;
+  color: var(--rp-ink);
+  font-size: var(--rp-text-body);
+  overflow-wrap: anywhere;
+}
+
+.next {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 20px;
+  color: var(--rp-ink);
+  font-size: var(--rp-text-body);
+}
+
+/* An inspection stamp on its own Sheet face, slightly turned, in mono capitals. */
+.stamp {
+  display: inline-block;
+  justify-self: start;
+  max-width: 100%;
+  margin: 4px 0;
+  padding: 4px 10px;
+  border: 2px solid var(--rp-ink);
+  rotate: -2deg;
+  color: var(--rp-ink);
+  background: var(--rp-sheet);
+  font-family: var(--rp-font-mono);
+  font-size: var(--rp-text-mono);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  overflow-wrap: anywhere;
+  transition:
+    color var(--rp-dur-base) var(--rp-ease-out),
+    border-color var(--rp-dur-base) var(--rp-ease-out);
+}
+
+.stamp[data-tone='graphite'] {
+  border-style: dashed;
+  border-color: var(--rp-graphite);
+  color: var(--rp-ink);
+  background: var(--rp-sheet);
+}
+
+.stamp[data-tone='red'] {
+  border-color: var(--rp-red);
+  color: var(--rp-red);
+  background: var(--rp-sheet);
+}

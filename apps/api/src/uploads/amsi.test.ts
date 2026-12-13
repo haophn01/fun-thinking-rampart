@@ -139,9 +139,14 @@ describe('the AMSI binding', () => {
   });
 });
 
-// The real AMSI runs only on Windows CI (GitHub's runners have Windows Security on): never on a
-// developer's PC, where the EICAR string would reach their own antivirus.
-const REAL = process.platform === 'win32' && process.env.CI === 'true';
+// The real AMSI runs only on Windows CI, in the verify job's own step after `pnpm verify`, which
+// turns Windows Security on first and sets RAMPART_REAL_AMSI (Windows Security left on for the
+// whole run slowed the runner until GitHub lost it). Never on a developer's PC, where the EICAR
+// string would reach their own antivirus.
+const REAL =
+  process.platform === 'win32' &&
+  process.env.CI === 'true' &&
+  process.env.RAMPART_REAL_AMSI === '1';
 
 describe.runIf(REAL)('the real antivirus answers through AMSI', () => {
   it('threat for EICAR built at run time, clean for a plain buffer', async () => {
