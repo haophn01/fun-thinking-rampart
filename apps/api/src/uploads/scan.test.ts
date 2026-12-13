@@ -10,6 +10,9 @@ import {
   CONTENT_NAME_PREFIX,
   LOAD_RETRY_MS,
   MALWARE_THREAT,
+  NOT_READY_HRESULT,
+  NOT_READY_RETRIES,
+  NOT_READY_RETRY_MS,
   NOT_WINDOWS,
   POLICY_THREAT,
   SCAN_TIMEOUT_MS,
@@ -118,11 +121,11 @@ describe('AMSI answers become scan results', () => {
 
   it('a failing HRESULT is unavailable, naming it in hex', async () => {
     // Signed, as koffi gives a `long`, and unsigned, as a caller might: the same code.
-    for (const hr of [-2147024875, 0x80070015]) {
+    for (const hr of [-2147024891, 0x80070005]) {
       const { binding } = fakeBinding(() => ok(0, hr));
       expect(await windowsScanner(binding).scan(text('a'), 'a.txt')).toEqual({
         kind: 'unavailable',
-        reason: 'the antivirus answered 0x80070015',
+        reason: 'the antivirus answered 0x80070005',
       });
     }
     expect(hresultHex(-2147024809)).toBe('0x80070057');
@@ -297,9 +300,161 @@ describe('the time limit', () => {
   });
 });
 
+describe('an antivirus that is not ready yet', () => {
+  // HRESULT_FROM_WIN32(ERROR_NOT_READY), signed as koffi gives a `long`.
+  const NOT_READY = -2147024875;
+  const notReady = { kind: 'unavailable', reason: 'the antivirus answered 0x80070015' };
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Scans once, letting every retry wait pass; resolves with the answer. */
+  async function scanThrough(scanner: ReturnType<typeof windowsScanner>): Promise<ScanResult> {
+    const answer = scanner.scan(text('a'), 'a.txt');
+    await vi.advanceTimersByTimeAsync(NOT_READY_RETRIES * NOT_READY_RETRY_MS);
+    return answer;
+  }
+
+  it('asks again after a short wait, and a clean answer then is clean', async () => {
+    expect(NOT_READY_HRESULT).toBe(0x80070015);
+    expect(NOT_READY_RETRIES).toBe(2);
+    expect(NOT_READY_RETRY_MS).toBe(250);
+    const { binding, calls } = fakeBinding((call) => (call === 1 ? ok(0, NOT_READY) : ok(0)));
+    const scanner = windowsScanner(binding);
+    let answered: ScanResult | null = null;
+    const answer = scanner.scan(text('a'), 'a.txt').then((result) => (answered = result));
+    await vi.advanceTimersByTimeAsync(NOT_READY_RETRY_MS - 1);
+    // Not asked again before the wait is over.
+    expect(calls).toHaveLength(1);
+    expect(answered).toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    await answer;
+    expect(answered).toEqual(CLEAN);
+    expect(calls).toHaveLength(2);
+    // The same bytes and name each time.
+    expect(calls[1]?.bytes).toBe(calls[0]?.bytes);
+    expect(calls[1]?.contentName).toBe(calls[0]?.contentName);
+  });
+
+  it('a threat on the last try is a threat; unsigned and signed codes are the same', async () => {
+    const { binding, calls } = fakeBinding((call) =>
+      call === 1 ? ok(0, NOT_READY) : call === 2 ? ok(0, 0x80070015) : ok(32768),
+    );
+    expect(await scanThrough(windowsScanner(binding))).toEqual({
+      kind: 'threat',
+      threat: MALWARE_THREAT,
+    });
+    expect(calls).toHaveLength(1 + NOT_READY_RETRIES);
+  });
+
+  it('not ready every time stays unavailable, naming the code, well inside the limit', async () => {
+    const { binding, calls } = fakeBinding(() => ok(0, NOT_READY));
+    const scanner = windowsScanner(binding);
+    let answered: ScanResult | null = null;
+    const answer = scanner.scan(text('a'), 'a.txt').then((result) => (answered = result));
+    await vi.advanceTimersByTimeAsync(NOT_READY_RETRIES * NOT_READY_RETRY_MS - 1);
+    expect(answered).toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    await answer;
+    expect(answered).toEqual(notReady);
+    expect(calls).toHaveLength(1 + NOT_READY_RETRIES);
+    expect(NOT_READY_RETRIES * NOT_READY_RETRY_MS).toBeLessThan(SCAN_TIMEOUT_MS / 10);
+    // The next scan starts over with its own tries.
+    expect(await scanThrough(scanner)).toEqual(notReady);
+    expect(calls).toHaveLength(2 * (1 + NOT_READY_RETRIES));
+  });
+
+  it('any other failing code is not asked again', async () => {
+    // E_ACCESSDENIED, E_INVALIDARG, E_FAIL, E_UNEXPECTED, ERROR_BUSY, and ERROR_NOT_READY's
+    // neighbours.
+    for (const hr of [
+      0x80070005, 0x80070057, 0x80004005, 0x8000ffff, 0x800700aa, 0x80070014, 0x80070016,
+    ]) {
+      const { binding, calls } = fakeBinding(() => ok(0, hr));
+      expect(await scanThrough(windowsScanner(binding))).toEqual({
+        kind: 'unavailable',
+        reason: `the antivirus answered ${hresultHex(hr)}`,
+      });
+      expect(calls, hresultHex(hr)).toHaveLength(1);
+    }
+    // Nor a result Rampart doesn't know, nor a call that throws.
+    const unknown = fakeBinding(() => ok(2));
+    expect((await scanThrough(windowsScanner(unknown.binding))).kind).toBe('unavailable');
+    expect(unknown.calls).toHaveLength(1);
+    const thrown = fakeBinding(() => Promise.reject(new Error('boom')));
+    expect((await scanThrough(windowsScanner(thrown.binding))).kind).toBe('unavailable');
+    expect(thrown.calls).toHaveLength(1);
+  });
+
+  it('not ready, then another failure, names the other failure', async () => {
+    const { binding, calls } = fakeBinding((call) =>
+      call === 1 ? ok(0, NOT_READY) : call === 2 ? ok(0, 0x80070005) : ok(0),
+    );
+    expect(await scanThrough(windowsScanner(binding))).toEqual({
+      kind: 'unavailable',
+      reason: 'the antivirus answered 0x80070005',
+    });
+    expect(calls).toHaveLength(2);
+  });
+
+  it('not ready, then a call that throws, names the throw', async () => {
+    const { binding, calls } = fakeBinding((call) =>
+      call === 1 ? ok(0, NOT_READY) : Promise.reject(new Error('gone')),
+    );
+    expect(await scanThrough(windowsScanner(binding))).toEqual({
+      kind: 'unavailable',
+      reason: 'the antivirus could not be asked: gone',
+    });
+    expect(calls).toHaveLength(2);
+  });
+
+  it('the next scan waits for every try of the one before it', async () => {
+    const { binding, calls } = fakeBinding((call) => (call === 1 ? ok(0, NOT_READY) : ok(0)));
+    const scanner = windowsScanner(binding);
+    const first = scanner.scan(text('1'), 'one.txt');
+    const second = scanner.scan(text('2'), 'two.txt');
+    await vi.advanceTimersByTimeAsync(NOT_READY_RETRY_MS - 1);
+    expect(calls.map((call) => call.contentName)).toEqual(['Rampart upload: one.txt']);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await first).toEqual(CLEAN);
+    expect(await second).toEqual(CLEAN);
+    expect(calls.map((call) => call.contentName)).toEqual([
+      'Rampart upload: one.txt',
+      'Rampart upload: one.txt',
+      'Rampart upload: two.txt',
+    ]);
+  });
+
+  it('a scan past its limit while waiting to ask again is not asked again', async () => {
+    const slow = deferred<AmsiAnswer>();
+    const { binding, calls } = fakeBinding((call) => (call === 1 ? slow.promise : ok(0)));
+    const scanner = windowsScanner(binding);
+    const first = scanner.scan(text('1'), 'slow.pdf');
+    // The first try answers not ready just before the limit; the wait runs past it.
+    await vi.advanceTimersByTimeAsync(SCAN_TIMEOUT_MS - 100);
+    slow.resolve({ hr: NOT_READY, result: -1 });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(await first).toEqual({ kind: 'unavailable', reason: TOO_SLOW });
+    expect(await scanner.scan(text('2'), 'two.pdf')).toEqual({
+      kind: 'unavailable',
+      reason: STILL_BUSY,
+    });
+    await vi.advanceTimersByTimeAsync(NOT_READY_RETRIES * NOT_READY_RETRY_MS);
+    expect(calls).toHaveLength(1);
+    // Its wait over, it asks nothing more, and scanning resumes.
+    expect(await scanner.scan(text('3'), 'three.pdf')).toEqual(CLEAN);
+    expect(calls).toHaveLength(2);
+  });
+});
+
 describe('loading the binding', () => {
   afterEach(() => {
     vi.doUnmock('koffi');
+    vi.unstubAllEnvs();
     vi.resetModules();
   });
 
@@ -401,11 +556,23 @@ describe('loading the binding', () => {
       reason: NOT_WINDOWS,
     });
     expect(imports).toBe(0);
-    // The default load, on Windows: koffi is imported and amsi.dll opened only now.
-    const result = await scan.createScanner({ platform: 'win32' }).scan(text('a'), 'a.txt');
-    expect(result.kind).toBe('unavailable');
+    // The same on every OS: SystemRoot is set here, as on Windows, or unset, as elsewhere.
+    // Without it (Linux CI), the default load refuses before koffi is imported.
+    vi.stubEnv('SystemRoot', undefined);
+    vi.stubEnv('SYSTEMROOT', undefined);
+    expect(await scan.createScanner({ platform: 'win32' }).scan(text('a'), 'a.txt')).toEqual({
+      kind: 'unavailable',
+      reason: "the antivirus couldn't be reached: SystemRoot is not set to a plain Windows folder",
+    });
+    expect(imports).toBe(0);
+    // With it, the default load on Windows imports koffi and opens amsi.dll only now.
+    vi.stubEnv('SystemRoot', 'C:\\Windows');
+    expect(await scan.createScanner({ platform: 'win32' }).scan(text('a'), 'a.txt')).toEqual({
+      kind: 'unavailable',
+      reason: "the antivirus couldn't be reached: no amsi.dll in this test",
+    });
     expect(imports).toBe(1);
-    expect(opened).toHaveLength(process.env.SystemRoot === undefined ? 0 : 1);
+    expect(opened).toEqual(['C:\\Windows\\System32\\amsi.dll']);
   });
 
   it('only amsi.ts imports koffi', () => {
