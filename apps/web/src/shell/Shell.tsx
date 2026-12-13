@@ -6,6 +6,7 @@ import { Footer } from './Footer';
 import { Masthead } from './Masthead';
 import styles from './Shell.module.css';
 import './page-transition.css';
+import { GetHelp } from '../help/GetHelp';
 
 /** The page's view-transition class: it fades on a path change; `none` keeps it still. */
 export type PageTransitionClass = 'rp-page' | 'none';
@@ -51,6 +52,8 @@ export function Shell() {
         </PageBoundary>
       </main>
       <Footer />
+      {/* Get help: held in the bottom right of the window on every page. */}
+      <GetHelp corner />
     </>
   );
 }

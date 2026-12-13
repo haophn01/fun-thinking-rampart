@@ -38,12 +38,10 @@
   display: none;
 }
 
-.help {
-  margin-left: auto;
-}
-
 .user {
+  /* The signed-in name, role and Sign out: the top right of the masthead. */
   min-width: 0;
+  margin-left: auto;
 }
 
 @media (max-width: 767px) {
@@ -61,11 +59,8 @@
     display: inline-flex;
   }
 
-  .help {
-    margin-top: 8px;
-  }
-
   .user {
+    margin-left: 0;
     margin-top: 8px;
     padding-top: 12px;
     border-top: var(--rp-rule) solid var(--rp-ink);

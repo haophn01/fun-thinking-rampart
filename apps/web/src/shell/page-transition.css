@@ -98,6 +98,9 @@
   display: none;
 }
 
+::view-transition-group(rp-help),
+::view-transition-old(rp-help),
+::view-transition-new(rp-help),
 ::view-transition-group(rp-masthead),
 ::view-transition-old(rp-masthead),
 ::view-transition-new(rp-masthead),

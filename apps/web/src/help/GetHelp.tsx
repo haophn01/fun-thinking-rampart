@@ -54,8 +54,10 @@ function HelpBody({ loaded }: { loaded: Loaded }) {
 /**
  * "Get help": a button that opens the shop's helper (name, phone and email as links) and the
  * project's help links. Public, so it works signed out. It asks the api each time it opens.
+ * `corner`: held in the bottom right of the window (the signed-in shell), its sheet opening
+ * upward; otherwise it sits where it is placed (the sign-in and setup screens).
  */
-export function GetHelp() {
+export function GetHelp({ corner = false }: { corner?: boolean } = {}) {
   const [open, setOpen] = useState(false);
   const [loaded, setLoaded] = useState<Loaded>({ state: 'loading' });
   const button = useRef<HTMLButtonElement>(null);
@@ -89,7 +91,10 @@ export function GetHelp() {
   }
 
   return (
-    <div className={styles.help} onKeyDown={onKeyDown}>
+    <div
+      className={corner ? `${styles.help ?? ''} ${styles.corner ?? ''}` : styles.help}
+      onKeyDown={onKeyDown}
+    >
       <button
         ref={button}
         type="button"

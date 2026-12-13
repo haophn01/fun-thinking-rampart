@@ -85,3 +85,32 @@
   outline: var(--rp-focus-width) solid var(--rp-ink);
   outline-offset: var(--rp-focus-offset);
 }
+
+/*
+ * In the signed-in shell: held in the bottom right of the window on every page, above the
+ * content, with its own view-transition name so a page change never moves it. The sheet opens
+ * upward from the button.
+ */
+.corner {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 30;
+  view-transition-name: rp-help;
+}
+
+.corner .panel {
+  top: auto;
+  bottom: 100%;
+  margin-top: 0;
+  margin-bottom: 8px;
+  max-height: calc(100vh - 120px);
+  overflow-y: auto;
+}
+
+@media (max-width: 767px) {
+  .corner {
+    right: 16px;
+    bottom: 16px;
+  }
+}

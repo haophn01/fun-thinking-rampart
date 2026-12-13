@@ -107,7 +107,8 @@ describe('Get help', () => {
     expect(screen.queryByRole('link', { name: /@/ })).not.toBeInTheDocument();
     setup.unmount();
 
-    // Signed in: in the masthead, a helper with only an email shows just that link.
+    // Signed in: held in the bottom right corner, out of the masthead (whose right holds the
+    // user); a helper with only an email shows just that link.
     stubApi({
       '/api/session': SIGNED_IN,
       '/api/ops/wizard': WIZARD_OFF,
@@ -119,13 +120,17 @@ describe('Get help', () => {
     renderApp();
     await screen.findByRole('navigation', { name: 'Primary' });
     const masthead = screen.getByRole('banner');
-    await userEvent.click(within(masthead).getByRole('button', { name: 'Get help' }));
-    expect(await within(masthead).findByText('Pat')).toBeInTheDocument();
-    expect(within(masthead).getByRole('link', { name: 'pat@example.com' })).toHaveAttribute(
+    expect(within(masthead).queryByRole('button', { name: 'Get help' })).toBeNull();
+    const toggle = screen.getByRole('button', { name: 'Get help' });
+    const corner = toggle.parentElement as HTMLElement;
+    expect(corner.className).toMatch(/corner/);
+    await userEvent.click(toggle);
+    expect(await within(corner).findByText('Pat')).toBeInTheDocument();
+    expect(within(corner).getByRole('link', { name: 'pat@example.com' })).toHaveAttribute(
       'href',
       'mailto:pat@example.com',
     );
-    expect(within(masthead).queryByRole('link', { name: /tel:/ })).not.toBeInTheDocument();
+    expect(within(corner).queryByRole('link', { name: /tel:/ })).not.toBeInTheDocument();
   });
 
   it("says so in plain words when help can't be loaded", async () => {

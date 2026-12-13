@@ -2,7 +2,6 @@ import { PRODUCT_NAME } from '@rampart/api/contract';
 import { useRef, useState, type KeyboardEvent } from 'react';
 import { useSession } from '../auth/session';
 import { UserSlot } from '../auth/UserSlot';
-import { GetHelp } from '../help/GetHelp';
 import { Button } from '../look';
 import styles from './Masthead.module.css';
 import { NavMenu } from './NavMenu';
@@ -51,9 +50,6 @@ export function Masthead() {
           setOpen(false);
         }}
       />
-      <div className={styles.help}>
-        <GetHelp />
-      </div>
       {/* On a phone the user slot sits in the menu, under the nav. */}
       <div className={styles.user} data-open={open}>
         <UserSlot />
