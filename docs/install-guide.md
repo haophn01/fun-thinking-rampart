@@ -104,6 +104,27 @@ Rampart opens in your browser. **Do this part on the computer you ran Setup on.*
 
 `USER-GUIDE.md` is the manual for everything after this.
 
+## Your antivirus
+
+Rampart checks every file people upload with **the antivirus this computer already has**: Windows Security, or one you bought, such as Norton. Rampart only asks it about each file. It changes none of its settings, never turns it on or off, and adds nothing to it, so keep it on and up to date as you do today. Rampart has no virus checker of its own.
+
+**After the wizard,** the Status page has a tile for the antivirus. It should say **GO**, with your antivirus's name. If it says **No antivirus is checking uploads**, turn your antivirus back on. For Windows Security:
+
+1. Click **Start**, type `Windows Security`, and open it.
+2. Choose **Virus & threat protection**.
+3. Under **Virus & threat protection settings**, choose **Manage settings**.
+4. Turn on **Real-time protection**.
+
+If Windows Security names another antivirus there, such as Norton, open that one from the Start menu and turn its protection on instead (Norton calls it "Auto-Protect"). If its subscription has run out, renew it. Then, on the Status page, press **I did it. Check again**.
+
+**Files sent to the antivirus maker.** Your antivirus gets each file exactly as it was uploaded. Some antivirus programs send files they aren't sure about to their maker, to study, so a file with CUI in it could be sent that way. If Windows Security is set to send every sample, the Status page warns, in red:
+
+> Windows Security is set to send every sample file to Microsoft. If you keep CUI on this computer, set it to send none automatically.
+
+To change it, open **Windows Security › Virus & threat protection › Manage settings** and turn **Automatic sample submission** off. If Windows says your organization manages the setting, your IT helper changes it. If you use another antivirus, look for the same kind of setting in it. Rampart never changes it for you.
+
+`USER-GUIDE.md` (Part 6, "Virus check") says what the checks mean once Rampart is running.
+
 ## Moving Rampart to a new computer
 
 If you are setting up a new computer from a backup, run Setup on it as above. On the first page, choose **Restore from a backup** instead of making a new admin. Do this at the new computer itself.
@@ -171,6 +192,7 @@ Only if the shop wants AI drafts: an option, off until an admin turns it on, in 
 
   Rampart can keep running. The command prints a temporary password once: give it to its owner in person or by phone. They sign in with it and their two-step code, then choose their own. It also unlocks the account and ends all its sessions, and the Audit log shows "Password reset on the Rampart computer", by the system. It never writes the password to a log or the audit log. An unknown email or a deactivated account is refused (exit 1) and nothing changes; no email at all prints the usage (exit 2). If the owner also lost their phone and recovery codes, run `reset-mfa.js` the same way, with the same email, to reset their two-step sign-in. Only an administrator of this computer can read the password file, so only they can run either command; close the window when done. Started from the program folder (`app\api\dist`), the two commands are the same as `corepack pnpm admin:reset-password <email>` and `corepack pnpm admin:reset-mfa <email>` from source.
 
+- **The virus check:** Rampart asks the registered antivirus about each upload through Windows' Antimalware Scan Interface (AMSI), in memory. Setup installs nothing in any antivirus, adds no exclusion and changes no Windows Security setting; the Status page only reads Security Center's antivirus list and Defender's status and preferences. `USER-GUIDE.md` has the details, under "Details for your IT helper".
 - **First admin and a restore before it:** both are taken only from this computer: loopback, or one of the PC's own addresses. A request from another computer is refused before anything is read. A restore there reads only the PC's own drives; a `\server` path is refused.
 - **A cut-short restore:** the restore task keeps `restore-journal\journal.json` in the data folder while it works, and `restore.log` beside it. Only SYSTEM and Administrators can write that folder; Rampart's account only reads it. The task repairs a cut-short restore at its next start, to the old data or the finished new data. Rampart's own start asks the task to do it and waits (rule `installed-restore-unfinished`). `restore\result.json` has the outcome (`restored`, `rolled-back`, `refused` or `not-put-back`). For `not-put-back`, check `restore-journal\restore.log` and the kept `rampart_before_restore` database before anyone uses Rampart.
 
