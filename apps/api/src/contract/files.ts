@@ -2,6 +2,7 @@
 // `application/octet-stream` body; the file's name travels in `FILE_NAME_HEADER`.
 import { z } from 'zod';
 import { userRefSchema } from './common';
+import type { FileScanView } from './virus-check';
 
 /** Carries the uploaded file's name as `encodeURIComponent(fileName)`. */
 export const FILE_NAME_HEADER = 'x-file-name';
@@ -50,7 +51,38 @@ export const fileNameSchema = z
 /** A SHA-256 digest as lowercase hex. */
 export const sha256Schema = z.string().regex(/^[0-9a-f]{64}$/);
 
-/** One stored file version of an evidence item or policy, as the api shows it. Never the bytes. */
+/**
+ * A stored file's scan, as a version shows it: the same rules as `fileScanViewSchema` in
+ * `virus-check.ts` (a threat names its threat and nothing else does; a clean or threat answer
+ * says when). Spelled here because `virus-check.ts` imports this module, and a schema built at
+ * import time can't cross that cycle; `uploads/checked-upload.test.ts` holds the two to the same
+ * answers.
+ */
+const versionScanSchema = z
+  .object({
+    state: z.enum(['clean', 'not_checked', 'threat']),
+    antivirus: z.string().min(1).max(500).nullable(),
+    threat: z.string().min(1).max(200).nullable(),
+    checkedAt: z.iso.datetime().nullable(),
+  })
+  .superRefine((view, ctx) => {
+    if ((view.state === 'threat') !== (view.threat !== null)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['threat'],
+        message: 'a threat names its threat, and only a threat does',
+      });
+    }
+    if (view.state !== 'not_checked' && view.checkedAt === null) {
+      ctx.addIssue({ code: 'custom', path: ['checkedAt'], message: 'an answer says when' });
+    }
+  }) satisfies z.ZodType<FileScanView>;
+
+/**
+ * One stored file version of an evidence item or policy, as the api shows it. Never the bytes.
+ * `scan` is the file's last answer from the PC's antivirus, read by its SHA-256; a file with no
+ * record (stored before the virus check, say) is `not_checked` with every field null.
+ */
 export const fileVersionSchema = z.object({
   version: z.number().int().min(1),
   fileName: z.string(),
@@ -58,6 +90,12 @@ export const fileVersionSchema = z.object({
   sha256: sha256Schema,
   createdAt: z.iso.datetime(),
   createdBy: userRefSchema,
+  scan: versionScanSchema.default(() => ({
+    state: 'not_checked' as const,
+    antivirus: null,
+    threat: null,
+    checkedAt: null,
+  })),
 });
 export type FileVersion = z.infer<typeof fileVersionSchema>;
 

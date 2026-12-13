@@ -13,6 +13,7 @@ import {
 import { AppError } from '../errors';
 import { respond } from '../respond';
 import type { ApiDeps } from '../routes';
+import { uploadCheck } from '../uploads/checked-upload';
 import { readUpload, registerUploadBodyParser, sendFile } from '../uploads/upload';
 import {
   addFileVersion,
@@ -78,6 +79,7 @@ export function registerEvidenceRoutes(api: FastifyInstance, deps: ApiDeps): voi
       const { id } = itemParams.parse(request.params);
       const upload = readUpload(request);
       const result = await addFileVersion(deps.db, deps.store, id, upload, actorOf(request, deps), {
+        check: uploadCheck(deps, request.log),
         cuiKey: deps.keys.cuiFile,
         log: request.log,
       });

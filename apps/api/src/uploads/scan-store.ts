@@ -17,13 +17,18 @@ import {
 // antivirus's last real answer for each stored file (by its plaintext SHA-256), and a refused
 // upload keeps the file's name, SHA-256, size and threat, never its bytes.
 
-/** A stored file's last answer from the PC's antivirus. A file with no record is `not_checked`. */
-export const SCAN_STATES = ['clean', 'not_checked', 'threat'] as const;
-export type ScanState = (typeof SCAN_STATES)[number];
-
-/** Where a refused upload was going, and where a stored file is used. */
-export const REFUSED_PLACES = ['evidence', 'policy'] as const;
-export type RefusedPlace = (typeof REFUSED_PLACES)[number];
+/**
+ * A stored file's last answer from the PC's antivirus (a file with no record is `not_checked`),
+ * and where a refused upload was going or a stored file is used: the contract's own lists, which
+ * migration 0005's CHECKs match (`db/pg/schema.test.ts`).
+ */
+export {
+  REFUSED_PLACES,
+  SCAN_STATES,
+  type RefusedPlace,
+  type ScanState,
+} from '../contract/virus-check';
+import type { RefusedPlace, ScanState } from '../contract/virus-check';
 
 export interface ScanRecordInput {
   /** The plaintext's SHA-256, 64 lower-case hex characters. */

@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { loadCatalog, type RequirementId } from '@rampart/catalog';
 import { and, desc, eq, inArray } from 'drizzle-orm';
-import { first, writeTx, type AppDb } from '../db';
+import { first, writeTx, type AppDb, type Queryable } from '../db';
 import { policy, policyLink, policyVersion, user } from '../db/tables';
 import { StorageError, type FileStore } from '../../storage';
 import { findActiveAssessment, type Actor } from '../assessment/repository';
 import { recordAudit } from '../audit/record';
 import {
   FILE_INTEGRITY_MESSAGE,
+  FILE_SCAN_NOT_CHECKED,
   type CreatePolicyRequest,
   type PatchPolicyRequest,
   type Policy,
@@ -17,10 +18,12 @@ import {
   type PutPolicyRequirementsRequest,
 } from '../contract';
 import { AppError } from '../errors';
+import { assertNotBlocked, recordUploadScan, type UploadCheck } from '../uploads/checked-upload';
+import { scanStates } from '../uploads/scan-store';
 import type { Upload } from '../uploads/upload';
 
 /** The app's database or a transaction inside it, for reads. */
-type Reader = Pick<AppDb, 'select'>;
+type Reader = Queryable;
 type PolicyRow = typeof policy.$inferSelect;
 
 let cachedPositions: ReadonlyMap<RequirementId, number> | undefined;
@@ -97,6 +100,10 @@ async function toPolicies(db: Reader, rows: PolicyRow[]): Promise<Policy[]> {
     .innerJoin(user, eq(user.id, policyVersion.createdBy))
     .where(inArray(policyVersion.policyId, ids))
     .orderBy(desc(policyVersion.version));
+  const scans = await scanStates(
+    db,
+    versions.map(({ row: version }) => version.sha256),
+  );
   const creators = new Map(
     (
       await db
@@ -124,6 +131,7 @@ async function toPolicies(db: Reader, rows: PolicyRow[]): Promise<Policy[]> {
         sha256: version.sha256,
         createdAt: version.createdAt,
         createdBy: { id: version.createdBy, displayName: createdByName },
+        scan: scans.get(version.sha256) ?? { ...FILE_SCAN_NOT_CHECKED },
       })),
     createdAt: row.createdAt,
     createdBy: { id: row.createdBy, displayName: creators.get(row.createdBy) ?? '' },
@@ -280,9 +288,11 @@ export function putPolicyRequirements(
 }
 
 /**
- * `POST /api/policies/:id/versions`. The policy must exist before any byte reaches the store.
- * The same bytes and name as the newest version answer `created: false` with no new version and
- * no event; anything else becomes the next version, with a `policy.version_added` event.
+ * `POST /api/policies/:id/versions`. The policy must exist, and the PC's antivirus must have been
+ * asked (`check`, which refuses by throwing), before any byte reaches the store. The same bytes
+ * and name as the newest version answer `created: false` with no new version and no event, but
+ * their answer is recorded; anything else becomes the next version, with a
+ * `policy.version_added` event and the answer recorded in the same `writeTx`.
  */
 export async function addPolicyVersion(
   db: AppDb,
@@ -290,8 +300,15 @@ export async function addPolicyVersion(
   id: string,
   upload: Upload,
   actor: Actor,
+  check: UploadCheck,
 ): Promise<{ item: Policy; created: boolean }> {
-  await requirePolicy(db, await requireAssessmentId(db), id);
+  const target = await requireAssessmentId(db);
+  await requirePolicy(db, target, id);
+  const scan = await check(
+    upload,
+    { place: 'policy', entityType: 'policy', itemId: id, assessmentId: target },
+    actor,
+  );
   const stored = await store.put(upload.bytes);
 
   // One writeTx, so the version number can't race another upload to the same policy.
@@ -307,9 +324,11 @@ export async function addPolicyVersion(
         .limit(1),
     );
     if (newest && newest.sha256 === stored.sha256 && newest.fileName === upload.fileName) {
+      await recordUploadScan(tx, scan, actor);
       return { item: await readPolicy(tx, assessmentId, id), created: false };
     }
     const version = (newest?.version ?? 0) + 1;
+    const virusCheck = await recordUploadScan(tx, scan, actor);
     const stamp = actor.now.toISOString();
     await tx.insert(policyVersion).values({
       policyId: id,
@@ -335,6 +354,7 @@ export async function addPolicyVersion(
         fileName: upload.fileName,
         size: stored.size,
         sha256: stored.sha256,
+        virusCheck,
       },
     });
     return { item: await readPolicy(tx, assessmentId, id), created: true };
@@ -346,7 +366,8 @@ const VERSION = /^[1-9]\d{0,8}$/;
 /**
  * `GET /api/policies/:id/versions/:version/file`: the stored bytes, checked against the recorded
  * SHA-256. An unknown policy or version (or one that isn't a positive integer) is `not_found`; a
- * missing or altered file is 500 `file_integrity_failed`, naming no path.
+ * file the PC's antivirus found a threat in is 409 `file_threat_blocked` before any byte is read;
+ * a missing or altered file is 500 `file_integrity_failed`, naming no path.
  */
 export async function readPolicyFile(
   db: Reader,
@@ -366,6 +387,7 @@ export async function readPolicyFile(
       )
     : undefined;
   if (!row) throw new AppError('not_found', 'No such policy version.');
+  await assertNotBlocked(db, row.sha256);
   try {
     return { bytes: await store.get(row.storageKey, row.sha256), fileName: row.fileName };
   } catch (error) {

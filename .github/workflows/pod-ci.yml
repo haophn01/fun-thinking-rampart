@@ -235,6 +235,18 @@ jobs:
       - run: pnpm exec vitest run --project repo tests/repo/installer-setup.test.ts
         env:
           RAMPART_SETUP_DIR: ${{ github.workspace }}\installer\out\setup
+      # The verify job's step, word for word (this job is windows-only, so it needs no `if`):
+      # GitHub's image turns Windows Security off, and the browser run below reads the status
+      # page's antivirus tile as the Rampart service sees it, which needs an antivirus answering
+      # AMSI. Cloud and sample sending stay off. Rampart itself never changes an antivirus.
+      - name: Windows Security on (this runner only)
+        shell: pwsh
+        run: |
+          Remove-MpPreference -ExclusionPath 'C:\', 'D:\' -ErrorAction SilentlyContinue
+          Set-MpPreference -DisableRealtimeMonitoring $false -DisableScriptScanning $false -DisableIOAVProtection $false -DisableBehaviorMonitoring $false -DisableArchiveScanning $false
+          $atp = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Advanced Threat Protection'
+          if (Test-Path $atp) { Remove-ItemProperty -Path $atp -Name 'ForceDefenderPassiveMode' -ErrorAction SilentlyContinue }
+          Get-MpComputerStatus | Format-List AMRunningMode, AMServiceEnabled, AntivirusEnabled, RealTimeProtectionEnabled
       # A shop's first run in a browser: Rampart installed again from nothing, then Setup, two-step
       # sign-in and the wizard to the status page in Chromium, which trusts only Windows' own store
       # (tests/installed/wizard.spec.ts). It saves the wizard's trust downloads for the next step,

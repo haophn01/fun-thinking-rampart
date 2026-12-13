@@ -415,6 +415,19 @@ test.describe('the installed Rampart in a browser', () => {
     // The disk: never a GO this runner can't back (it has no BitLocker), and a — says why.
     const disk = (await tile('disk-encrypted').getAttribute('data-state')) ?? '';
     expect(['nogo', 'na']).toContain(disk);
+    // The virus checks, read by the Rampart service itself (NT SERVICE\Rampart, the plan's
+    // service-account risk): Windows Security answers the harmless AMSI scan through the koffi in
+    // the app folder, so the antivirus tile is GO. A runner with no Security Center (Windows
+    // Server) names Windows Security. No re-check has run on a fresh install: stored files are —.
+    const antivirusState = (await tile('antivirus').getAttribute('data-state')) ?? '';
+    expect(
+      antivirusState,
+      `the antivirus tile reads "${(await tile('antivirus').textContent()) ?? ''}"`,
+    ).toBe('go');
+    await expect(tile('antivirus')).toHaveAccessibleName(/^GO Uploads are checked by \S/);
+    await expect(tile('stored-files')).toHaveAccessibleName(
+      '— Stored files haven’t been re-checked yet',
+    );
     const states = await tiles.evaluateAll((items) =>
       items.map((item) => item.getAttribute('data-state')),
     );
@@ -424,6 +437,8 @@ test.describe('the installed Rampart in a browser', () => {
     ).toBeVisible();
     await page.getByRole('button', { name: 'Details for your IT helper' }).click();
     if (disk === 'na') await expect(page.getByText(/^BitLocker protection: /)).toBeVisible();
+    // The antivirus answered the service's own scan: koffi and amsi.dll loaded from the app.
+    await expect(page.getByText('Status check scan: answered clean')).toBeVisible();
     await screens(page, '7-status');
     // The first run, from Setup to here, in one document: its CSP was never broken.
     expect(await cspViolations(page)).toEqual([]);
