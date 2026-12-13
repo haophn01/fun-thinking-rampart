@@ -24,6 +24,7 @@ import { StepsList } from './StepsList';
 import styles from './Specimen.module.css';
 import { TextArea } from './TextArea';
 import { TextField } from './TextField';
+import type { UploadTrackerState } from './UploadTracker';
 import { COLORS, colorVar, FONT_FAMILIES, TEXT_SIZES_PX, type ColorToken } from './tokens';
 import { WizardFrame } from './WizardFrame';
 
@@ -317,6 +318,16 @@ function TypeRadio() {
   );
 }
 
+/** The upload tracker in each of its states, under a FileField. */
+const TRACKERS: readonly (readonly [string, UploadTrackerState])[] = [
+  ['Uploading', { kind: 'sending' }],
+  ['Saved, checked', { kind: 'saved', antivirus: 'Norton Antivirus' }],
+  ['Saved, not checked', { kind: 'not_checked' }],
+  ['Refused, threat', { kind: 'threat', fileName: 'invoice.pdf' }],
+  ['Refused, not checked', { kind: 'unchecked_refused' }],
+  ['Saved, blocked', { kind: 'blocked' }],
+];
+
 /** A FileField that shows what onFileChange last received, with a Reset that bumps `reset`. */
 function LiveFileField() {
   const [last, setLast] = useState('nothing yet');
@@ -366,6 +377,11 @@ function FileControls() {
           onFileChange={() => undefined}
         />
         <FileField label="Locked file" disabled onFileChange={() => undefined} />
+      </div>
+      <div className={styles.fields}>
+        {TRACKERS.map(([label, tracker]) => (
+          <FileField key={label} label={label} tracker={tracker} onFileChange={() => undefined} />
+        ))}
       </div>
     </div>
   );

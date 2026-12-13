@@ -55,7 +55,8 @@ export interface PoliciesState {
   loadFailed: boolean;
   reload: () => Promise<void>;
   create: (body: { title: string; description: string }) => Promise<void>;
-  uploadVersion: (policy: Policy, file: File) => Promise<void>;
+  /** Answers with the policy as stored, so the caller can read the new version's scan. */
+  uploadVersion: (policy: Policy, file: File) => Promise<Policy>;
   saveLinks: (policy: Policy, requirementIds: string[]) => Promise<void>;
 }
 
@@ -111,6 +112,7 @@ export function usePolicies(): PoliciesState {
         policyResponseSchema,
       );
       replace(item);
+      return item;
     },
     [replace],
   );

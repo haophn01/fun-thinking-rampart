@@ -1,6 +1,21 @@
-import { UPLOAD_EXTENSIONS, type EvidenceItem, type EvidenceVersion } from '@rampart/api/contract';
+import {
+  BLOCKED_TEXT,
+  UPLOAD_EXTENSIONS,
+  type EvidenceItem,
+  type EvidenceVersion,
+} from '@rampart/api/contract';
 import { useId, useRef, useState, type SyntheticEvent } from 'react';
-import { Alert, Button, FileField, TextArea, TextField } from '../../look';
+import {
+  Alert,
+  Button,
+  FileField,
+  ScanStamp,
+  TextArea,
+  TextField,
+  trackerAfterRefusal,
+  trackerAfterSave,
+  type UploadTrackerState,
+} from '../../look';
 import { ObjectiveLinks } from './ObjectiveLinks';
 import styles from './evidence.module.css';
 import type { EvidenceState } from './useEvidence';
@@ -53,6 +68,7 @@ function UploadPanel({
   const [error, setError] = useState<string | undefined>();
   const [pending, setPending] = useState(false);
   const [uploaded, setUploaded] = useState(0);
+  const [tracker, setTracker] = useState<UploadTrackerState>({ kind: 'idle' });
   const sending = useRef(false);
 
   async function choose(file: File | null) {
@@ -60,11 +76,19 @@ function UploadPanel({
     sending.current = true;
     setPending(true);
     setError(undefined);
+    setTracker({ kind: 'sending' });
     const outcome = await state.upload(item.id, file);
     sending.current = false;
     setPending(false);
-    if (outcome.ok) setUploaded((n) => n + 1);
-    else setError(outcome.message);
+    if (outcome.ok) {
+      setUploaded((n) => n + 1);
+      setTracker(uploadedTracker(outcome.item));
+      return;
+    }
+    // A virus-check refusal shows in the tracker; any other error is today's message.
+    const refused = trackerAfterRefusal(outcome.code, file.name);
+    setTracker(refused ?? { kind: 'idle' });
+    if (refused === null) setError(outcome.message);
   }
 
   return (
@@ -74,8 +98,40 @@ function UploadPanel({
       error={error}
       disabled={pending}
       reset={uploaded}
+      tracker={tracker}
       onFileChange={(file) => void choose(file)}
     />
+  );
+}
+
+/** The tracker after a saved upload: the newest version is the one just sent (or its repeat). */
+function uploadedTracker(item: EvidenceItem): UploadTrackerState {
+  const latest = item.versions[0];
+  return trackerAfterSave(latest?.kind === 'file' ? latest.scan : undefined);
+}
+
+/** A file version's download, or, for a file found with a threat, its BLOCKED mark instead. */
+function VersionFile({ itemId, version }: { itemId: string; version: EvidenceVersion }) {
+  if (version.kind !== 'file') return null;
+  if (version.scan.state === 'threat') {
+    return (
+      <div className={styles.blocked}>
+        <ScanStamp stamp="blocked" />
+        <p className={styles.blockedText}>{BLOCKED_TEXT}</p>
+      </div>
+    );
+  }
+  return (
+    <>
+      {version.scan.state === 'not_checked' && <ScanStamp stamp="not_checked" />}
+      <a
+        className={styles.download}
+        href={downloadPath(itemId, version.version)}
+        aria-label={`Download version ${String(version.version)}`}
+      >
+        Download
+      </a>
+    </>
   );
 }
 
@@ -183,20 +239,12 @@ export function EvidenceItemCard({ item, state }: { item: EvidenceItem; state: E
           {item.versions.length === 0 ? (
             <p className={styles.muted}>Nothing recorded yet.</p>
           ) : (
-            <ol className={styles.versions}>
+            <ol className={styles.versions} aria-label="Versions">
               {item.versions.map((version) => (
                 <li key={version.version} className={styles.version}>
                   <span className={styles.versionNo}>{`Version ${String(version.version)}`}</span>
                   <VersionFacts version={version} />
-                  {version.kind === 'file' && (
-                    <a
-                      className={styles.download}
-                      href={downloadPath(item.id, version.version)}
-                      aria-label={`Download version ${String(version.version)}`}
-                    >
-                      Download
-                    </a>
-                  )}
+                  <VersionFile itemId={item.id} version={version} />
                 </li>
               ))}
             </ol>
