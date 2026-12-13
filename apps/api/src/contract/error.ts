@@ -55,6 +55,9 @@ export const ERROR_CODES = [
   'ai_draft_waiting',
   'ai_draft_not_waiting',
   'ai_setting_changed',
+  'upload_threat_found',
+  'upload_not_checked',
+  'file_threat_blocked',
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];
@@ -167,6 +170,15 @@ export const ERROR_STATUS = {
   ai_draft_not_waiting: 409,
   /** Saving the AI setting when another admin changed it while Rampart was checking Ollama. */
   ai_setting_changed: 409,
+  /**
+   * The PC's antivirus found a threat in the upload, so nothing was stored; `details` follows
+   * `uploadThreatFoundDetailsSchema` (the threat and the SHA-256).
+   */
+  upload_threat_found: 422,
+  /** No antivirus answered and the virus check setting refuses files it can't check. */
+  upload_not_checked: 409,
+  /** A download of a stored file the PC's antivirus later found a threat in. No byte is sent. */
+  file_threat_blocked: 409,
 } as const satisfies Record<ErrorCode, number>;
 
 /** The fixed message the api sends, and the web may show as is, for these codes. */

@@ -117,19 +117,17 @@ const PASSED_ENV = new Set(
 );
 
 /**
- * One part of the probe for `drive`: Windows PowerShell from System32 by absolute path,
- * `-NoProfile -NonInteractive -Command <PROBE_SCRIPT>`. Refuses (ProbeRefused) a drive that isn't
- * one letter, a part the script doesn't have, or a `SystemRoot` that isn't a plain absolute
- * folder. Each environment name is passed once (the first spelling wins, as Windows' names are
- * case-blind), and PSModulePath is PowerShell's own modules folder alone.
+ * Windows PowerShell from System32 by absolute path running `script`: `-NoProfile
+ * -NonInteractive -Command <script>`, with only the environment PowerShell needs plus `vars`.
+ * Refuses (ProbeRefused) a `SystemRoot` that isn't a plain absolute folder. Each environment name
+ * is passed once (the first spelling wins, as Windows' names are case-blind), and PSModulePath is
+ * PowerShell's own modules folder alone. Every probe script runs by these rules.
  */
-export function probeCommand(drive: string, part: ProbePart, env: NodeJS.ProcessEnv): ProbeCommand {
-  if (!/^[A-Za-z]$/.test(drive)) {
-    throw new ProbeRefused(`the data folder's drive ${JSON.stringify(drive)} isn't a drive letter`);
-  }
-  if (!PROBE_PARTS.includes(part)) {
-    throw new ProbeRefused(`the probe has no part ${JSON.stringify(part)}`);
-  }
+export function powershellCommand(
+  script: string,
+  vars: Record<string, string>,
+  env: NodeJS.ProcessEnv,
+): ProbeCommand {
   const systemRoot = Object.entries(env).find(([name]) => name.toLowerCase() === 'systemroot')?.[1];
   if (systemRoot === undefined || !SYSTEM_ROOT.test(systemRoot)) {
     throw new ProbeRefused('SystemRoot is not set to a plain Windows folder');
@@ -145,15 +143,33 @@ export function probeCommand(drive: string, part: ProbePart, env: NodeJS.Process
   const powershellHome = win32.join(system32, 'WindowsPowerShell', 'v1.0');
   return {
     file: win32.join(powershellHome, 'powershell.exe'),
-    args: ['-NoProfile', '-NonInteractive', '-Command', PROBE_SCRIPT],
+    args: ['-NoProfile', '-NonInteractive', '-Command', script],
     env: {
       ...Object.fromEntries(Array.from(passed, ([, entry]) => entry)),
       PATH: [system32, systemRoot, powershellHome].join(';'),
       PSModulePath: win32.join(powershellHome, 'Modules'),
-      [PROBE_DRIVE_ENV]: drive.toUpperCase(),
-      [PROBE_PART_ENV]: part,
+      ...vars,
     },
   };
+}
+
+/**
+ * One part of the probe for `drive`: `PROBE_SCRIPT` by `powershellCommand`'s rules. Refuses
+ * (ProbeRefused) a drive that isn't one letter, a part the script doesn't have, or a `SystemRoot`
+ * that isn't a plain absolute folder.
+ */
+export function probeCommand(drive: string, part: ProbePart, env: NodeJS.ProcessEnv): ProbeCommand {
+  if (!/^[A-Za-z]$/.test(drive)) {
+    throw new ProbeRefused(`the data folder's drive ${JSON.stringify(drive)} isn't a drive letter`);
+  }
+  if (!PROBE_PARTS.includes(part)) {
+    throw new ProbeRefused(`the probe has no part ${JSON.stringify(part)}`);
+  }
+  return powershellCommand(
+    PROBE_SCRIPT,
+    { [PROBE_DRIVE_ENV]: drive.toUpperCase(), [PROBE_PART_ENV]: part },
+    env,
+  );
 }
 
 /** The most a probe prints before it is stopped; its JSON is a few hundred bytes. */
@@ -225,6 +241,47 @@ function partFailed(part: ProbePart, why: string): Record<string, unknown> {
 /** Runs one probe command; tests pass a stand-in for PowerShell. */
 export type ProbeRunner = (command: ProbeCommand, signal: AbortSignal) => Promise<string>;
 
+/** One part's answer read by its schema, or why it couldn't be: plain words for IT. */
+export type PartAnswer<T> = { ok: true; data: T } | { ok: false; why: string };
+
+/**
+ * Runs one part's `command` with its own `partTimeoutMs` limit and reads what it printed with
+ * `schema`. A part that fails, prints what can't be read, or runs past its limit (and is stopped)
+ * answers why. Rejects only when `signal` stopped the whole probe.
+ */
+export async function runProbePart<T>(
+  run: ProbeRunner,
+  command: ProbeCommand,
+  schema: z.ZodType<T>,
+  signal: AbortSignal,
+  partTimeoutMs: number,
+): Promise<PartAnswer<T>> {
+  const limit = AbortSignal.timeout(partTimeoutMs);
+  let stdout: string;
+  try {
+    stdout = await run(command, AbortSignal.any([signal, limit]));
+  } catch (error) {
+    if (signal.aborted) throw error;
+    if (limit.aborted) {
+      return {
+        ok: false,
+        why: `it took longer than ${String(partTimeoutMs / 1000)} s and was stopped`,
+      };
+    }
+    return { ok: false, why: plainDetail(error instanceof Error ? error.message : String(error)) };
+  }
+  let json: unknown;
+  try {
+    json = JSON.parse(stdout);
+  } catch {
+    return { ok: false, why: 'its answer can’t be read (not JSON)' };
+  }
+  const parsed = schema.safeParse(json);
+  return parsed.success
+    ? { ok: true, data: parsed.data }
+    : { ok: false, why: 'its answer can’t be read (unexpected shape)' };
+}
+
 export interface ProbePartsOptions {
   /** How a part is run: `runProbeCommand` unless a test says otherwise. */
   run?: ProbeRunner;
@@ -248,33 +305,14 @@ export async function runProbeParts(
   const commands = PROBE_PARTS.map((part) => ({ part, command: probeCommand(drive, part, env) }));
   const answers = await Promise.all(
     commands.map(async ({ part, command }): Promise<Record<string, unknown>> => {
-      const limit = AbortSignal.timeout(partTimeoutMs);
-      let stdout: string;
-      try {
-        stdout = await run(command, AbortSignal.any([signal, limit]));
-      } catch (error) {
-        if (signal.aborted) throw error;
-        if (limit.aborted) {
-          return partFailed(
-            part,
-            `it took longer than ${String(partTimeoutMs / 1000)} s and was stopped`,
-          );
-        }
-        return partFailed(
-          part,
-          plainDetail(error instanceof Error ? error.message : String(error)),
-        );
-      }
-      let json: unknown;
-      try {
-        json = JSON.parse(stdout);
-      } catch {
-        return partFailed(part, 'its answer can’t be read (not JSON)');
-      }
-      const parsed = partSchemas[part].safeParse(json);
-      return parsed.success
-        ? parsed.data
-        : partFailed(part, 'its answer can’t be read (unexpected shape)');
+      const answer = await runProbePart<Record<string, unknown>>(
+        run,
+        command,
+        partSchemas[part],
+        signal,
+        partTimeoutMs,
+      );
+      return answer.ok ? answer.data : partFailed(part, answer.why);
     }),
   );
   return JSON.stringify(Object.assign({}, ...answers));

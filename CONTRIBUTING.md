@@ -123,6 +123,8 @@ the two files disagree. Run `node installer/fetch.ts` to prove the new pin downl
 - **pnpm guards** (`pnpm-workspace.yaml`): only the packages in `allowBuilds` (`better-sqlite3`,
   `@node-rs/argon2`, `esbuild`) run install scripts, and `strictDepBuilds` fails the install when
   any other one has a build script. Review that package before adding it to the list.
+  `koffi` is listed as `false`, reviewed and refused: its script only checks its prebuilt binary,
+  which comes from `@koromix/koffi-win32-x64` (no script), so nothing runs at install.
   `minimumReleaseAge` holds back versions under a day old, `trustPolicy: no-downgrade` refuses a
   version published with weaker provenance than an earlier one, and `blockExoticSubdeps` refuses
   transitive dependencies from git or tarball URLs.

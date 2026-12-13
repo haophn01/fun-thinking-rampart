@@ -144,6 +144,16 @@ function job(name: string): Job {
 }
 
 /** Each step reduced to what it does: the action it uses or the command it runs. */
+// The verify job's Windows step that undoes the runner image's Windows Security switch-off, so
+// the real AMSI test can prove a threat is caught (plan installer-ux).
+const WINDOWS_SECURITY_ON = [
+  "Remove-MpPreference -ExclusionPath 'C:\\', 'D:\\' -ErrorAction SilentlyContinue",
+  'Set-MpPreference -DisableRealtimeMonitoring $false -DisableScriptScanning $false -DisableIOAVProtection $false -DisableBehaviorMonitoring $false -DisableArchiveScanning $false',
+  "$atp = 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows Advanced Threat Protection'",
+  "if (Test-Path $atp) { Remove-ItemProperty -Path $atp -Name 'ForceDefenderPassiveMode' -ErrorAction SilentlyContinue }",
+  'Get-MpComputerStatus | Format-List AMRunningMode, AMServiceEnabled, AntivirusEnabled, RealTimeProtectionEnabled',
+].join('\n');
+
 function actions(steps: Step[] | undefined): string[] {
   return (steps ?? []).map((step) => step.uses?.replace(/@.*$/, '') ?? step.run?.trim() ?? '');
 }
@@ -333,6 +343,18 @@ describe('pod-ci workflow', () => {
     expect(upload?.with?.name).toBe('rampart-setup-release');
   });
 
+  it('the Windows Security step only turns protection on, on the throwaway runner', () => {
+    const step = (job('verify').steps ?? []).find((s) => s.run?.includes('Set-MpPreference'));
+    expect(step?.if).toBe("matrix.os == 'windows-latest'");
+    expect(step?.shell).toBe('pwsh');
+    // Cloud reporting and sample sending stay as the image left them (off): no file leaves CI.
+    expect(step?.run).not.toMatch(/MAPSReporting|SubmitSamplesConsent|Add-MpPreference/);
+    // Every Set-MpPreference switch here turns a protection back on.
+    const flags = [...(step?.run ?? '').matchAll(/-(Disable\w+) (\$\w+)/g)];
+    expect(flags.length).toBeGreaterThan(0);
+    expect(flags.every(([, , value]) => value === '$false')).toBe(true);
+  });
+
   it('verify job runs frozen install and pnpm verify on both OSes', () => {
     const verify = job('verify');
     expect(verify.strategy?.matrix?.os).toEqual(['ubuntu-latest', 'windows-latest']);
@@ -344,6 +366,7 @@ describe('pod-ci workflow', () => {
       'docker compose up -d --wait postgres rustfs',
       'docker compose run --rm rustfs-init',
       'ikalnytskyi/action-setup-postgres',
+      WINDOWS_SECURITY_ON,
       'corepack enable',
       'pnpm install --frozen-lockfile',
       'pnpm verify',
@@ -359,6 +382,7 @@ describe('pod-ci workflow', () => {
       undefined,
       "matrix.os == 'ubuntu-latest'",
       "matrix.os == 'ubuntu-latest'",
+      "matrix.os == 'windows-latest'",
       "matrix.os == 'windows-latest'",
       undefined,
       undefined,

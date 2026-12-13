@@ -117,6 +117,17 @@ describe('the api build', () => {
         readFileSync(join(apiRoot, 'ops', 'backup', 'wordlist', 'eff-large.txt')),
       );
 
+      // The AMSI binding loads on the first scan: the server reaches koffi only by a dynamic
+      // import (assemble refuses a static one), and only server.js reaches it.
+      const serverCode = readFileSync(join(out, 'server.js'), 'utf8');
+      expect(serverCode).toMatch(/\bimport\(\s*["']koffi["']\s*\)/);
+      expect(serverCode).not.toMatch(
+        /(?:^|[;}\s])(?:import|export)\s*(?:[\w$*{}\s,]+?\s*from\s*)?["']koffi["']/,
+      );
+      for (const bundle of ['migrate', 'provision', 'reset-mfa', 'reset-password', 'backup']) {
+        expect(readFileSync(join(out, `${bundle}.js`), 'utf8'), bundle).not.toContain('koffi');
+      }
+
       // Each bundle runs on its own and answers as its command does.
       const run = (file: string, args: string[]) => {
         const result = spawnSync(process.execPath, [join(out, file), ...args], {
@@ -593,6 +604,54 @@ const BUNDLE_FILES = [
   'app/api/dist/wordlist/eff-large.txt',
 ];
 
+/**
+ * Adds koffi to the fake api, as pnpm would install it with every platform's build present (as
+ * `supportedArchitectures` can make it): its Windows x64 build, a Linux one, a Windows ARM one,
+ * and a macOS one not installed. `server.js` reaches it as `reach` says.
+ */
+function addKoffi(fake: Fake, reach: 'dynamic' | 'static'): void {
+  const api = join(fake.repo, 'apps', 'api');
+  const meta = JSON.parse(readFileSync(join(api, 'package.json'), 'utf8')) as {
+    dependencies: Record<string, string>;
+  };
+  meta.dependencies.koffi = '3.5.0';
+  writeJson(join(api, 'package.json'), meta);
+  const server = join(api, 'dist', 'server.js');
+  const line =
+    reach === 'dynamic'
+      ? 'async function amsi() { return (await import("koffi")).default; }'
+      : 'import koffi from "koffi";';
+  write(server, `${readFileSync(server, 'utf8')}${line}\n`);
+
+  const holder = join(fake.repo, 'node_modules', '.pnpm', 'koffi@3.5.0', 'node_modules');
+  fakePackage(
+    join(holder, 'koffi'),
+    {
+      name: 'koffi',
+      version: '3.5.0',
+      type: 'module',
+      optionalDependencies: {
+        '@koromix/koffi-darwin-arm64': '3.5.0',
+        '@koromix/koffi-linux-x64': '3.5.0',
+        '@koromix/koffi-win32-arm64': '3.5.0',
+        '@koromix/koffi-win32-x64': '3.5.0',
+      },
+    },
+    { 'LICENSE.txt': 'MIT licence of Koffi', 'src/koffi/index.js': '// the loader\n' },
+  );
+  const build = (name: string, os: string, cpu: string, triplet: string) => {
+    fakePackage(
+      join(holder, '@koromix', name),
+      { name: `@koromix/${name}`, version: '3.5.0', os: [os], cpu: [cpu] },
+      { [`${triplet}/koffi.node`]: `native ${triplet}` },
+    );
+  };
+  build('koffi-win32-x64', 'win32', 'x64', 'win32_x64');
+  build('koffi-linux-x64', 'linux', 'x64', 'linux_x64');
+  build('koffi-win32-arm64', 'win32', 'arm64', 'win32_arm64');
+  link(join(holder, 'koffi'), join(api, 'node_modules', 'koffi'));
+}
+
 describe('the app folder', () => {
   it("the folder has exactly the contract's layout", { timeout: 120_000 }, async () => {
     const fake = fakeInputs();
@@ -1003,6 +1062,51 @@ describe('the app folder', () => {
       expect(filesUnder(fake.out)).toEqual(first);
     },
   );
+
+  it('the folder carries the AMSI binding for Windows only', { timeout: 120_000 }, async () => {
+    const fake = fakeInputs();
+    addKoffi(fake, 'dynamic');
+    expect(await runAssemble([], fake.options), fake.lines.join('\n')).toBe(0);
+    const files = filesUnder(fake.out);
+    // koffi, and of its builds only the Windows x64 one: no other platform's, installed or not.
+    expect(files.filter((path) => path.includes('koffi'))).toEqual([
+      'app/api/node_modules/@koromix/koffi-win32-x64/index.js',
+      'app/api/node_modules/@koromix/koffi-win32-x64/package.json',
+      'app/api/node_modules/@koromix/koffi-win32-x64/win32_x64/koffi.node',
+      'app/api/node_modules/koffi/LICENSE.txt',
+      'app/api/node_modules/koffi/index.js',
+      'app/api/node_modules/koffi/package.json',
+      'app/api/node_modules/koffi/src/koffi/index.js',
+    ]);
+    expect(files.filter((path) => /linux|darwin|arm64/.test(path))).toEqual([]);
+    // Where koffi's loader looks for its build: three folders up from src/koffi.
+    expect(
+      existsSync(
+        join(
+          fake.out,
+          'app/api/node_modules/koffi/src/koffi/../../../@koromix/koffi-win32-x64/index.js',
+        ),
+      ),
+    ).toBe(true);
+    const meta = JSON.parse(readFileSync(join(fake.out, 'app', 'api', 'package.json'), 'utf8')) as {
+      dependencies: Record<string, string>;
+    };
+    expect(meta.dependencies['@koromix/koffi-win32-x64']).toBe('3.5.0');
+    expect(meta.dependencies.koffi).toBe('3.5.0');
+    expect(Object.keys(meta.dependencies).filter((name) => name.startsWith('@koromix/'))).toEqual([
+      '@koromix/koffi-win32-x64',
+    ]);
+
+    // server.js reaches koffi only by a dynamic import, so it loads on the first scan, never at
+    // start: a bundle that imports it statically is refused.
+    const eager = fakeInputs();
+    addKoffi(eager, 'static');
+    expect(await runAssemble([], eager.options)).toBe(1);
+    expect(eager.lines.join('\n')).toContain(
+      'server.js imports koffi statically; it may load koffi only by a dynamic import',
+    );
+    expect(existsSync(eager.out)).toBe(false);
+  });
 
   it('assemble refuses a run it cannot do right', { timeout: 120_000 }, async () => {
     const fake = fakeInputs();

@@ -125,6 +125,9 @@ describe('contract schemas', () => {
       ai_draft_waiting: 409,
       ai_draft_not_waiting: 409,
       ai_setting_changed: 409,
+      upload_threat_found: 422,
+      upload_not_checked: 409,
+      file_threat_blocked: 409,
     };
     expect(ERROR_CODES).toEqual(Object.keys(table));
     // Each sprint's codes, in order, found by the first of them.
@@ -149,7 +152,7 @@ describe('contract schemas', () => {
       'file_refused',
     ]);
     // The installer's ops api appends two, then backup-update appends ten, then cui-and-open one,
-    // then ai-drafts seven, last.
+    // then ai-drafts eight, then scan three, last.
     expect(after('wizard_incomplete', 2)).toEqual(['wizard_incomplete', 'trust_unavailable']);
     expect(after('backup_place_unusable', 10)).toEqual([
       'backup_place_unusable',
@@ -164,7 +167,8 @@ describe('contract schemas', () => {
       'restore_task_failed',
     ]);
     expect(after('cui_files_unavailable', 2)).toEqual(['cui_files_unavailable', 'ai_unavailable']);
-    expect(ERROR_CODES.at(-1)).toBe('ai_setting_changed');
+    expect(after('ai_setting_changed', 2)).toEqual(['ai_setting_changed', 'upload_threat_found']);
+    expect(ERROR_CODES.at(-1)).toBe('file_threat_blocked');
     expect(ERROR_STATUS.file_refused).toBe(415);
     expect([ERROR_STATUS.mfa_required, ERROR_STATUS.invalid_mfa_code]).toEqual([403, 401]);
     expect(ERROR_STATUS.mfa_wrong_step).toBe(409);
@@ -282,6 +286,13 @@ describe('contract schemas', () => {
       'ssp.ai_draft_discarded',
       'ssp.ai_drafts_purged',
       'user.password_reset_local',
+      'upload.threat_refused',
+      'upload.unchecked_refused',
+      'upload.refusal_reviewed',
+      'file.threat_found',
+      'file.threat_cleared',
+      'ops.virus_check_changed',
+      'ops.files_checked',
     ]);
     expect(AUDIT_ENTITY_TYPES).toEqual([
       'user',
@@ -303,25 +314,30 @@ describe('contract schemas', () => {
       'settings',
       'ops_settings',
       'ssp_ai_draft',
+      'refused_upload',
+      'stored_file',
     ]);
   });
 
   it('the AI audit actions', () => {
     // ai-drafts appends four actions and one entity, in this order: the setting, a person's
-    // accept and discard, and the system's 30-day purge of discarded drafts. Only the password
-    // reset from the Rampart computer comes after them.
+    // accept and discard, and the system's 30-day purge of discarded drafts. The password reset
+    // from the Rampart computer comes right after them.
     const actions = [
       'ops.ai_changed',
       'ssp.ai_draft_accepted',
       'ssp.ai_draft_discarded',
       'ssp.ai_drafts_purged',
     ];
-    expect(AUDIT_ACTIONS.slice(-actions.length - 1, -1)).toEqual(actions);
-    expect(AUDIT_ACTIONS.at(-1)).toBe('user.password_reset_local');
+    const aiStart = AUDIT_ACTIONS.indexOf('ops.ai_changed');
+    expect(AUDIT_ACTIONS.slice(aiStart, aiStart + actions.length)).toEqual(actions);
+    expect(AUDIT_ACTIONS[aiStart + actions.length]).toBe('user.password_reset_local');
     expect(AUDIT_ACTIONS.indexOf('ops.cui_files_changed') + 1).toBe(
       AUDIT_ACTIONS.indexOf('ops.ai_changed'),
     );
-    expect(AUDIT_ENTITY_TYPES.at(-1)).toBe('ssp_ai_draft');
+    expect(AUDIT_ENTITY_TYPES.indexOf('ssp_ai_draft') + 1).toBe(
+      AUDIT_ENTITY_TYPES.indexOf('refused_upload'),
+    );
     expect(AUDIT_ENTITY_TYPES.indexOf('ops_settings') + 1).toBe(
       AUDIT_ENTITY_TYPES.indexOf('ssp_ai_draft'),
     );
@@ -354,6 +370,57 @@ describe('contract schemas', () => {
     };
     expect(auditEventSchema.parse(purged)).toEqual(purged);
     expect(auditQuerySchema.parse({ entityType: 'ssp_ai_draft' }).entityType).toBe('ssp_ai_draft');
+  });
+
+  it('the virus check audit actions', () => {
+    // The scan sprint appends seven actions and two entities last, in this order: an upload
+    // refused for a threat or for no check, a refusal reviewed, a stored file found with a threat
+    // or cleared, the setting, and a re-check pass.
+    const actions = [
+      'upload.threat_refused',
+      'upload.unchecked_refused',
+      'upload.refusal_reviewed',
+      'file.threat_found',
+      'file.threat_cleared',
+      'ops.virus_check_changed',
+      'ops.files_checked',
+    ];
+    expect(AUDIT_ACTIONS.slice(-actions.length)).toEqual(actions);
+    expect(AUDIT_ACTIONS.at(-actions.length - 1)).toBe('user.password_reset_local');
+    expect(AUDIT_ENTITY_TYPES.slice(-2)).toEqual(['refused_upload', 'stored_file']);
+    // The setting and the pass are recorded on their ops settings key.
+    expect(AUDIT_ENTITY_TYPES).toContain('ops_settings');
+
+    // Each is a value the audit log's schema and its filter take.
+    const event = {
+      id: 1,
+      at: '2026-12-12T10:00:00.000Z',
+      actor: { id: 'u-1', displayName: 'Ada Admin' },
+      action: 'upload.threat_refused',
+      entityType: 'refused_upload',
+      entityId: '7d2f1c3e-4b5a-4c6d-8e7f-9a0b1c2d3e4f',
+      before: null,
+      after: { threat: 'Malware found' },
+      requestId: 'req-1',
+    };
+    for (const action of actions) {
+      expect(auditEventSchema.parse({ ...event, action }).action).toBe(action);
+    }
+    // A stored file is named by its fingerprint, and the night pass by no one.
+    const found = {
+      ...event,
+      actor: null,
+      action: 'file.threat_found',
+      entityType: 'stored_file',
+      entityId: 'ab'.repeat(32),
+      requestId: null,
+    };
+    expect(auditEventSchema.parse(found)).toEqual(found);
+    for (const type of ['refused_upload', 'stored_file']) {
+      expect(auditQuerySchema.parse({ entityType: type }).entityType).toBe(type);
+    }
+    expect(accepts(auditEventSchema, { ...event, action: 'upload.refused' })).toBe(false);
+    expect(accepts(auditEventSchema, { ...event, entityType: 'upload' })).toBe(false);
   });
 
   it('calendar dates', () => {

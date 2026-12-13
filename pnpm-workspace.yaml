@@ -10,6 +10,10 @@ allowBuilds:
   '@node-rs/argon2': true
   better-sqlite3: true
   esbuild: true
+  # Reviewed and refused: koffi's script only checks that its prebuilt binary loads (and would
+  # compile one from source if it didn't). The binary comes from its platform package
+  # (@koromix/koffi-win32-x64), which has no script, so nothing needs to run.
+  koffi: false
 strictDepBuilds: true
 
 # Never resolve a version published less than a day ago (minutes).

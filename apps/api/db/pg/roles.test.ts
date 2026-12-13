@@ -193,7 +193,7 @@ describe('the app role privilege matrix', () => {
     const publicTables = Object.keys(APP_ROLE_PRIVILEGES.public).sort();
     // Every table in the schema has an entry, and the matrix names no other table.
     expect(publicTables).toEqual([...TABLES.values()].sort());
-    expect(publicTables).toHaveLength(27);
+    expect(publicTables).toHaveLength(29);
     expect(Object.keys(APP_ROLE_PRIVILEGES).sort()).toEqual(['drizzle', 'public']);
     expect(APP_ROLE_PRIVILEGES.drizzle).toEqual({ __drizzle_migrations: ['SELECT'] });
     // The app reads every table, and audit_event is append-only.
@@ -272,6 +272,28 @@ describe('the app role privilege matrix', () => {
       'UPDATE',
     ]);
     expect(writes.filter((write) => write.privilege === 'DELETE')).toHaveLength(1);
+  });
+
+  it('the virus check tables are granted no delete', () => {
+    // A scan record and a refused upload are kept: the app reads, adds and updates them only.
+    expect(granted('file_scan')).toEqual(['SELECT', 'INSERT', 'UPDATE']);
+    expect(granted('refused_upload')).toEqual(['SELECT', 'INSERT', 'UPDATE']);
+    // The store is their one writer: a scan record is upserted (INSERT, then UPDATE on
+    // conflict), a refusal is added and later marked reviewed. Nothing deletes either.
+    const writes = scanApp().writes.filter(
+      (write) => write.table === 'file_scan' || write.table === 'refused_upload',
+    );
+    expect([...new Set(writes.map((write) => write.file))]).toEqual(['src/uploads/scan-store.ts']);
+    for (const table of ['file_scan', 'refused_upload']) {
+      expect(
+        [
+          ...new Set(
+            writes.filter((write) => write.table === table).map((write) => write.privilege),
+          ),
+        ].sort(),
+        table,
+      ).toEqual(['INSERT', 'UPDATE']);
+    }
   });
 
   it('the scanner sees aliases, namespaces, upserts, locking reads and raw SQL', () => {
