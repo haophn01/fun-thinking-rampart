@@ -26,7 +26,7 @@
 </head>
 <body>
 <main>
-  <p class="muted"><code>pod-docs/plans/installer-ux.md</code> · 2026-12-12 · merge target <code>main</code> · for Setup 4</p>
+  <p class="muted"><code>pod-docs/plans/installer-ux.md</code> · 2026-12-12, updated: all four set-aside items added · merge target <code>main</code> · for Setup 4</p>
   <h1>installer-ux: virus-checked uploads and a responsive UI</h1>
   <div class="goal">
     <b>Goal.</b> Every upload is checked by the antivirus the Rampart computer already has (Norton on yours, Windows Security on others) before it's saved, and the app answers every click. Tabs glide, loading shows placeholders, the SPRS score moves the moment you tick, and an upload shows <b>Upload → Virus check → Saved</b>.
@@ -48,6 +48,10 @@
     <tr><td>Scan setting</td><td><span class="tag changed">changed</span></td><td><code>apps/api/src/settings/</code></td><td>"Refuse uploads when no antivirus can check them". Off by default.</td></tr>
     <tr><td>Audit</td><td><span class="tag changed">changed</span></td><td><code>apps/api/src/audit/</code></td><td>Records each refused upload, each threat found in a stored file, and each upload marked "Not checked".</td></tr>
     <tr><td>Upload tracker</td><td><span class="tag new">new</span></td><td><code>apps/web/src/look/</code></td><td>Upload → Virus check → Saved, ending in the stamp SCANNED · CLEAN, REFUSED · THREAT FOUND or NOT CHECKED.</td></tr>
+    <tr><td>Quarantine</td><td><span class="tag new">new</span></td><td><code>uploads/</code>, <code>ops/</code>, Settings › Quarantine</td><td>A refused file is kept encrypted. An admin can see its details, then <b>release</b> it (a false positive) or <b>delete</b> it. Both are audited.</td></tr>
+    <tr><td>ClamAV engine</td><td><span class="tag new">new</span></td><td><code>installer/</code>, <code>uploads/</code>, <code>ops/</code></td><td>Opt-in and off by default. Used only when the PC's antivirus gives no answer. Definitions download only when an admin presses "Update definitions".</td></tr>
+    <tr><td>Page morphs</td><td><span class="tag new">new</span></td><td><code>shell/</code>, list and detail pages</td><td>An opened row morphs into its detail page's header, and back.</td></tr>
+    <tr><td>Back animation</td><td><span class="tag changed">changed</span></td><td><code>shell/</code></td><td>Browser Back and Forward glide like any other page change.</td></tr>
     <tr><td>Tabs and filters</td><td><span class="tag changed">changed</span></td><td><code>apps/web/src/pages/</code>, <code>shell/</code></td><td>The underline glides and the content cross-fades.</td></tr>
     <tr><td>Placeholders</td><td><span class="tag new">new</span></td><td><code>apps/web/src/look/</code> + data pages</td><td>Grey row outlines appear only when loading passes 0.2 s.</td></tr>
     <tr><td>Lists</td><td><span class="tag changed">changed</span></td><td><code>apps/web/src/look/</code></td><td>Rows fade in when added and fade and close when removed. A filtered list cross-fades as a whole.</td></tr>
@@ -70,6 +74,11 @@ flowchart LR
   AVStatus[Antivirus status] -->|tile| Status[Status page]
   Record -->|blocked files| Status
   Optimistic[Instant feedback] -->|save| API[(API)]
+  Upload -->|threat: encrypted bytes| Quarantine
+  Quarantine -->|release / delete, audited| Audit
+  Scanner -->|no AMSI answer + admin opted in| ClamAV[ClamAV engine]
+  ClamAV -->|definitions, on admin press| Internet((ClamAV mirror))
+  Rows[List rows] -->|shared name| Detail[Detail page header]
   </pre></div>
 
   <h2>Main flow: someone uploads evidence</h2>
@@ -105,15 +114,17 @@ sequenceDiagram
   <h2>Sprints</h2>
   <table>
     <tr><th>Sprint</th><th>Goal</th><th>Depends on</th></tr>
-    <tr><td><code>scan</code></td><td>Uploads checked by the PC's antivirus through AMSI. Covers the scanner, upload path, scan record, re-check, Status tile, setting, audit, docs, and the upload tracker. The demo is rebuilt afterwards.</td><td>—</td></tr>
-    <tr><td><code>responsive</code></td><td>Direction B across the app: tabs and filters, placeholders, lists, confirm box, messages and instant feedback. The demo is rebuilt for you to test.</td><td><code>scan</code></td></tr>
+    <tr><td><code>scan</code></td><td>Uploads checked by the PC's antivirus through AMSI. Covers the scanner, upload path, scan record, re-check, Status tile, setting, audit, quarantine, docs, and the upload tracker. The demo is rebuilt afterwards.</td><td>—</td></tr>
+    <tr><td><code>clamav</code></td><td>The opt-in ClamAV engine: shipped in Setup and off by default. It's used only when the PC's antivirus gives no answer, its definitions update when an admin presses the button, and its licence notices ship with it.</td><td><code>scan</code></td></tr>
+    <tr><td><code>responsive</code></td><td>Direction B across the app: tabs and filters, placeholders, lists, confirm box, messages and instant feedback.</td><td><code>clamav</code></td></tr>
+    <tr><td><code>morph</code></td><td>Page morphs and Back/Forward animation. The demo is rebuilt for you to test.</td><td><code>responsive</code></td></tr>
   </table>
 
   <h2>Data</h2>
-  <p>Each stored file gains a scan state (<code>clean</code>, <code>not_checked</code> or <code>threat</code>), the antivirus that answered, the threat name if there was one, and when it was checked. The upload path writes these. The re-check updates them. A download refuses a <code>threat</code> file. There is one new setting (<code>scan_refuse_unavailable</code>) and three new audit events. No file leaves the computer, and no antivirus setting is ever written.</p>
+  <p>Each stored file gains a scan state (<code>clean</code>, <code>not_checked</code> or <code>threat</code>), the antivirus that answered, the threat name if there was one, and when it was checked. The upload path writes these. The re-check updates them. A download refuses a <code>threat</code> file. Quarantined files are kept encrypted, with their details and whether they were released or deleted. There are new settings (<code>scan_refuse_unavailable</code>, <code>clamav_enabled</code>, <code>clamav_auto_update</code>) and new audit events. No file leaves the computer, and no antivirus setting is ever written.</p>
 
   <h2>Out of scope</h2>
-  <p class="stop" style="padding-left:12px">Building Setup 4 (it comes after your OK on the demo). ClamAV or any bundled engine. Defender's <code>MpCmdRun</code>, which fails when Norton has replaced Defender. Changing any antivirus setting. Quarantining files. Cloud hosting and FedRAMP (later). Local AI (on hold).</p>
+  <p class="stop" style="padding-left:12px">Building Setup 4 (it comes after your OK on the demo). Defender's <code>MpCmdRun</code>, which fails when Norton has replaced Defender. Changing any antivirus setting. Cloud hosting and FedRAMP (later). Local AI (on hold). <br><b>Your call before Setup 4 ships ClamAV:</b> its GPLv2 licence alongside Rampart's AGPL-3.0 (as separate programs, the usual reading, but not legal advice), and the second internet connection (definition downloads, only when an admin presses the button).</p>
 </main>
 <script type="module">
   import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs';

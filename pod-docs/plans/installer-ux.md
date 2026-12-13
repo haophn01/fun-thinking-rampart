@@ -1,6 +1,6 @@
 # Plan: installer-ux — virus-checked uploads and a responsive UI, for Setup 4
 
-_Generated: 2026-12-12 · Status: active_
+_Generated: 2026-12-12 · Updated: 2026-12-12 (the human: "do all of them" — page morphs, Back animation, ClamAV opt-in, quarantine moved in from out of scope) · Status: active_
 Merge target: main · Plan branch: installer-ux · Port base: 3600
 
 ## Goal
@@ -21,15 +21,17 @@ Every upload is checked by the antivirus the Rampart computer already has before
 - A Status tile naming the antivirus that checks uploads, with a CUI warning when Windows Security is set to send all samples to Microsoft.
 - UI direction B: gliding tabs and filters, loading placeholders after 0.2 s on every data page, list rows that ease in and out, confirm boxes on native `<dialog>` that fade and rise, inline messages plus a persistent "Recent" message area (no auto-dismissing toasts), instant (optimistic) check-off, status and switch changes with rollback and plain words on failure; C's three-step upload tracker (Upload → Virus check → Saved).
 - Docs: USER-GUIDE.md, docs/install-guide.md, SECURITY.md, the feature details.
+- **Quarantine for review:** a refused file is still refused to the person who uploaded it, but kept encrypted in a quarantine area; an admin can inspect its details, **release** it (a false positive, recorded) or **delete** it.
+- **ClamAV, opt-in:** for a PC where no antivirus answers through AMSI, an admin can turn on Rampart's own ClamAV engine, shipped in Setup but off until turned on; its virus definitions download only when an admin presses "Update definitions" (or on a schedule the admin turns on).
+- **Page morphs:** opening an item (a requirement, a POA&M item, an evidence file) morphs its row into the detail page's header, and back.
+- **Back button animation:** browser Back and Forward glide like any other page change.
 - The localhost demo rebuilt from the plan branch after each sprint, for the human to test.
 
 **Out of scope:**
 - Building Setup 4 (done after the human OKs the demo, as with Setup 3).
-- ClamAV or any bundled scanner engine (needs internet signature updates and a GPL/AGPL legal review — research).
 - Defender's `MpCmdRun` (fails when another antivirus has replaced Defender, as on the human's PC).
-- Changing any antivirus setting, or quarantining files in Rampart.
+- Changing any antivirus setting.
 - Cloud hosting, FedRAMP, hosted ideas (later, per the human); local AI (plan `gpu-first-ai`, on hold).
-- Shared-element "morph" transitions between pages; animating the browser Back button.
 
 ## How it fits together
 
@@ -52,6 +54,10 @@ Every upload is checked by the antivirus the Rampart computer already has before
 | Messages | new | `apps/web/src/look/`, `apps/web/src/shell/` | Inline message by the action, plus a "Recent" message area; no auto-dismiss |
 | Instant feedback | changed | `apps/web/src/pages/assessment/`, `apps/web/src/score/` | `useOptimistic` for check-off, status and switches; rollback + plain words on failure |
 | Upload tracker | new | `apps/web/src/look/` (FileField) | Upload → Virus check → Saved; refusal and "not checked" in plain words and the inspection stamp |
+| Quarantine | new | `apps/api/src/uploads/`, `apps/api/src/ops/` + a Settings › Quarantine screen | Refused bytes kept encrypted (never readable by the PC's antivirus as the original file); admin views details, releases (audited, re-scan skipped with reason) or deletes |
+| ClamAV engine | new | `installer/` (ships `clamscan`), `apps/api/src/uploads/` (a second scanner), `apps/api/src/ops/` (definitions) | Off by default; used only when the admin turns it on; scans as a separate process; definitions downloaded only on the admin's press or schedule |
+| Page morphs | new | `apps/web/src/shell/`, list and detail pages | Shared `<ViewTransition name>` between a row and its detail header |
+| Back animation | changed | `apps/web/src/shell/` | Back/Forward routed through a transition so they glide like links |
 | Demo | changed | ops only (no code) | Rebuilds `http://127.0.0.1:3460` (Docker project `rampart-demo`, files in `D:\Rampart-demo`) after each sprint |
 
 **How they connect:**
@@ -69,6 +75,11 @@ flowchart LR
   AVStatus[Antivirus status] -->|tile| Status[Status page]
   Record -->|blocked files| Status
   Optimistic[Instant feedback] -->|save| API[(API)]
+  Upload -->|threat: encrypted bytes| Quarantine
+  Quarantine -->|release / delete, audited| Audit
+  Scanner -->|no AMSI answer + admin opted in| ClamAV[ClamAV engine]
+  ClamAV -->|definitions, on admin press| Internet((ClamAV mirror))
+  Rows[List rows] -->|shared name| Detail[Detail page header]
 ```
 
 **Main flow:** someone uploads evidence.
@@ -102,16 +113,18 @@ sequenceDiagram
   end
 ```
 
-**Data:** each stored file gains its scan state (`clean`, `not_checked`, `threat`), the antivirus that answered, the threat name if any, and when it was checked; the upload path writes it, the re-check updates it, downloads read it (a `threat` file is not served). One ops setting (`scan_refuse_unavailable`, boolean). Audit events as above. No file contents leave the computer; no antivirus setting is written.
+**Data:** each stored file gains its scan state (`clean`, `not_checked`, `threat`), the antivirus that answered, the threat name if any, and when it was checked; the upload path writes it, the re-check updates it, downloads read it (a `threat` file is not served). Quarantined files: encrypted bytes plus name, fingerprint, threat, uploader, time, and release/delete outcome. Ops settings: `scan_refuse_unavailable`, `clamav_enabled`, `clamav_auto_update` (booleans) and the definitions' last update. Audit events as above. No file contents leave the computer; no antivirus setting is written.
 
 ## Sprint sequence
 
 | Sprint | Goal | Status | Depends on |
 |--------|------|--------|------------|
-| scan | Uploads checked by the PC's antivirus through AMSI: scanner, upload path, scan record, re-check, Status tile, setting, audit, docs; the upload tracker in the UI | planned | — |
-| responsive | Direction B across the app: tabs and filters, placeholders, lists, confirm box, messages, instant feedback; demo rebuilt for the human | planned | scan |
+| scan | Uploads checked by the PC's antivirus through AMSI: scanner, upload path, scan record, re-check, Status tile, setting, audit, quarantine with release/delete, docs; the upload tracker in the UI | planned | — |
+| clamav | The opt-in ClamAV engine: shipped in Setup, off by default, used when AMSI has no answer; admin-pressed definition updates; licence notices | planned | scan |
+| responsive | Direction B across the app: tabs and filters, placeholders, lists, confirm box, messages, instant feedback | planned | clamav |
+| morph | Page morphs between rows and detail pages, Back/Forward animation; demo rebuilt for the human | planned | responsive |
 
-`responsive` follows `scan` because both touch the upload field and the Status page; the demo is rebuilt after each sprint.
+Sprints run in this order because each later one touches what the earlier built (the scanner interface, the upload field and Status page, the lists the morphs start from); the demo is rebuilt after each sprint.
 
 ## Look
 Look C · Inspection stays exactly as it is (`apps/web/src/look/tokens.css`: Vellum `#f2f1ec` background, Sheet `#ffffff`, Ink `#111111` text, Graphite `#6b6b66`, Red `#e10600`, Blue `#1f4bff` accent; Space Grotesk display, Inter body, Space Mono labels; 1.5 px Ink rules). This plan picks the **interaction direction**:
@@ -119,6 +132,7 @@ Look C · Inspection stays exactly as it is (`apps/web/src/look/tokens.css`: Vel
 - **Timing:** the existing tokens: 120 ms press/hover, 200 ms status/list/dialog, 220 ms page and tab content, 400 ms gauge fill; ease-out `cubic-bezier(0.2, 0, 0, 1)`; reduced motion → 0 ms everywhere, `::view-transition-*` included.
 - **Patterns:** the tab underline glides and content cross-fades; grey outlines after 0.2 s, no shimmer; rows fade and rise 4 px in, fade and close out; confirm boxes fade and rise 4 px with a fading backdrop; inline message plus a persistent "Recent" area; the score moves at once, "Saved ✓" follows, failure undoes the tick with plain words.
 - **Signature detail (from C, the human's mix):** the upload tracker — three steps, **Upload → Virus check → Saved**, filling in Ink, Red on a refusal — ending in the inspection stamp `SCANNED · CLEAN` or `REFUSED · THREAT FOUND`.
+- **Page morphs and Back:** an opened row morphs into the detail header over 220 ms; Back and Forward fade like links.
 - **Rules out:** C's slides, shimmer, counting numbers, floating "+5" and auto-dismissing toasts; any animation library; any new colour or font.
 - **Draft:** `pod-docs/design-drafts/installer-ux-look.html` (direction **B**, with C's upload + live-check tracker — the human's words: "B but use the interactive of up+live check from C").
 
@@ -126,12 +140,14 @@ Look C · Inspection stays exactly as it is (`apps/web/src/look/tokens.css`: Vel
 - **AMSI, not `MpCmdRun`, not ClamAV.** On the human's PC (Norton 360 registered, Defender "Not running"), `MpCmdRun -Scan` failed with "Product/Feature disabled" (exit 2, the same code as a detection); AMSI answered through Norton's provider in 8 ms as a normal user, no admin, nothing installed (probe 2026-12-12). ClamAV needs internet signature updates and a GPL/AGPL review. — research `pod-docs/research/installer-ux.md`.
 - **Support, never replace:** Rampart reads which antivirus is registered and Windows Security's sample setting; it never starts, stops, configures or excludes anything in any antivirus (the human; Microsoft's guidance not to touch Defender's services).
 - **No antivirus answers → store and mark "Not checked"** (Q2 a), NO GO on the Status page; admin setting "Refuse uploads when no antivirus can check them", off by default.
-- **A threat → refuse** (Q3 a): never written to disk; plain words; audit with file name, SHA-256 fingerprint and threat name.
+- **A threat → refuse, and quarantine for review** (Q3 a, then the human: "do all of them"): the uploader is refused with plain words; the bytes are kept encrypted in quarantine for an admin to release (a false positive) or delete; audit with file name, SHA-256 fingerprint and threat name, and for each release or delete. This replaces Q3's "never written to disk": encrypted bytes don't carry the threat's signature for the PC's antivirus.
 - **Stored files re-checked** (Q4 a): button plus a monthly night pass; a later threat blocks download and tells admins; the file is not deleted (evidence is the admin's call).
 - **Antivirus Status tile and CUI warning** (Q5 yes): names the antivirus; warns when Windows Security sends all samples to Microsoft.
 - **Placeholders on every data page after 0.2 s** (Q6); no fetched source gives a threshold, so 0.2 s is ours, tuned on the demo.
 - **Instant feedback for check-off, status changes and switches only** (Q7); deletes, uploads and exports wait for the server.
 - **Demo before Setup 4** (Q8): the localhost:3460 demo is rebuilt after each sprint; Setup 4 is built only on the human's OK.
+- **ClamAV opt-in (the human):** supersedes the research's "skip ClamAV" for an opt-in only. Defaults: shipped in Setup as a separate program Rampart runs (`clamscan`/`clamd`, never linked), off until an admin turns it on in Settings; used only when AMSI gives no answer (the PC's own antivirus stays first); definitions download only when an admin presses "Update definitions" or turns on a daily schedule — the second time Rampart reaches the internet, said plainly on the screen and in the guide; ClamAV's GPLv2 licence and source offer ship in the licence notices. The licence fit with AGPL-3.0 (as separate programs) is recorded as a risk for the human, not assumed settled.
+- **Page morphs and Back (the human):** morphs use React's shared `<ViewTransition name>`; Back/Forward, which React skips, are routed through a transition in the shell (approach chosen in sprint `morph`).
 - **How the API calls AMSI (default):** in-process through a small FFI binding to `amsi.dll` (for example `koffi`, MIT, prebuilt for Windows x64, shipped inside the app folder by `installer/assemble.ts`), so no child process and no file on disk; fallback, if the binding can't ship, a long-lived PowerShell helper using the same calls (proven by the probe).
 - **Scan in the request (default):** AMSI answered in 8 ms; a 30 s limit per file and one scan at a time; the upload limit stays 25 MiB.
 - **Tests (default):** a fake scanner (EICAR bytes → threat) in unit and Linux CI tests; one Windows CI test runs the real AMSI with an EICAR string built at run time (GitHub's Windows runners have Windows Security on).
@@ -145,6 +161,9 @@ Look C · Inspection stays exactly as it is (`apps/web/src/look/tokens.css`: Vel
 - **Real-time antivirus racing Rampart:** scanning bytes in memory before writing avoids most of it; a stored file the PC's antivirus removes later shows as missing, in plain words.
 - **Shipping a native binding** in the installer adds a file the installer must carry and the update must replace; `installer/assemble.ts` tests cover it.
 - **EICAR in the repo:** antivirus on developer PCs (the human's Norton) would quarantine a test file; tests build the string at run time, never commit it.
+- **ClamAV's size and licence:** the engine plus definitions add roughly hundreds of MB once definitions are downloaded (Setup grows by the engine only); GPLv2 next to AGPL-3.0 as separate programs is the usual reading (FSF FAQ) but is not legal advice — the human decides before Setup 4 ships it. Definition downloads can be rate-limited (FreshClam 429): show the last update time and the error plainly.
+- **Quarantine holding malware:** encrypted at rest and never served for download; release requires an admin and is audited.
+- **Back animation:** React skips animations on popstate; the shell workaround must not break Back's scroll restore or double-animate — tests cover it, and if no clean approach exists the sprint says so before building a fragile one.
 - **Optimistic UI lying:** a save that fails after the score moved must undo visibly; tests cover the rollback.
 
 ## Open questions
@@ -158,6 +177,9 @@ Look C · Inspection stays exactly as it is (`apps/web/src/look/tokens.css`: Vel
 5. `[test]` Tabs and filters change inside `startTransition` with `<ViewTransition>`; reduced-motion rules set every `::view-transition-*` animation to none; the motion guard (no literal times) still passes.
 6. `[test]` Placeholders appear only after 0.2 s, carry `aria-busy` and a status line; confirm boxes use `<dialog>` with focus returned on close; no `window.confirm` remains.
 7. `[test]` Ticking a requirement moves the SPRS score before the server answers; a failed save restores the tick and score and shows the plain message.
+8a. `[test]` A refused file lands in quarantine encrypted; an admin can release it (stored, audited, marked released) or delete it (gone, audited); non-admins can't see quarantine.
+8b. `[test]` With ClamAV off, it is never run and nothing downloads; turned on, it scans only when AMSI has no answer; "Update definitions" is the only path that fetches them.
+8c. `[test]` Opening a row and pressing Back both run inside a view transition with matching names; reduced motion skips both.
 8. `[test]` The upload field shows Upload → Virus check → Saved, `REFUSED · THREAT FOUND` and `NOT CHECKED` states.
 9. `[manual]` On the localhost:3460 demo (the human's PC, Norton): a clean upload is SCANNED · CLEAN; the Status tile names Norton 360; tabs glide, placeholders show on a slow load, the score moves at once; with Windows Animation effects off, nothing moves.
 10. The existing unit, contrast, e2e and installer suites stay green; USER-GUIDE.md, docs/install-guide.md, SECURITY.md and the feature details describe the scan, the Status tile and the "Not checked" mark.
