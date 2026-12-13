@@ -181,6 +181,13 @@
   gap: 12px;
 }
 
+/* An instant control and its mark ("Saved ✓", or the undone words) right under it. */
+.instant {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
 /* Hidden on a wide screen, where the lists sit beside the detail. */
 .back {
   display: none;

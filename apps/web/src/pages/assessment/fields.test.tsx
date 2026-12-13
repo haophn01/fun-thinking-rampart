@@ -1,6 +1,6 @@
 import { loadCatalog, type Requirement } from '@rampart/catalog';
 import { evaluateAssessment, type ObjectiveStatus } from '@rampart/rules';
-import { configure, render, screen, waitFor } from '@testing-library/react';
+import { configure, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -276,10 +276,13 @@ describe('save failure', () => {
     await open(target);
     await userEvent.type(planned(), 'Keep me');
     await userEvent.click(savePlanned());
-    const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('That change was not saved');
-    expect(alert).toHaveTextContent('Could not save');
-    expect(alert).toHaveTextContent('r-9');
+    // By the detail, in plain words with the request ID to quote.
+    const detail = screen.getByRole('region', { name: 'Requirement detail' });
+    expect(
+      await within(detail).findByText(
+        'That change was not saved. Could not save (Request ID: r-9)',
+      ),
+    ).toBeInTheDocument();
     expect(api.writes()).toHaveLength(1);
     expect(planned()).toHaveValue('Keep me');
     expect(savePlanned()).toBeEnabled();
