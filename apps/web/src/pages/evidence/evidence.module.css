@@ -132,6 +132,21 @@
   text-underline-offset: 3px;
 }
 
+/* A file found with a threat: its BLOCKED stamp and why, in place of the Download link. */
+.blocked {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.blockedText {
+  margin: 0;
+  color: var(--rp-ink);
+  background: var(--rp-sheet);
+  overflow-wrap: anywhere;
+}
+
 .download:focus-visible {
   outline: var(--rp-focus-width) solid var(--rp-ink);
   outline-offset: var(--rp-focus-offset);

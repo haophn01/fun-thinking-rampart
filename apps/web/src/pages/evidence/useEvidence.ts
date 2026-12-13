@@ -26,8 +26,12 @@ type Load =
   | { status: 'error'; problem: Problem }
   | { status: 'ready'; items: readonly EvidenceItem[] };
 
-/** A write's outcome: the saved item, or the message to show. */
-export type Outcome = { ok: true; item: EvidenceItem } | { ok: false; message: string };
+/**
+ * A write's outcome: the saved item, or the message to show with the api's error code (an empty
+ * code when the failure isn't the api's), so an upload can tell a virus-check refusal apart.
+ */
+export type Outcome =
+  { ok: true; item: EvidenceItem } | { ok: false; message: string; code: string };
 
 export interface EvidenceState {
   load: Load;
@@ -105,7 +109,11 @@ export function useEvidence(): EvidenceState {
         adopt(item);
         return { ok: true, item };
       } catch (error) {
-        return { ok: false, message: problemOf(error).message };
+        return {
+          ok: false,
+          message: problemOf(error).message,
+          code: error instanceof ApiError ? error.code : '',
+        };
       }
     },
     [adopt],

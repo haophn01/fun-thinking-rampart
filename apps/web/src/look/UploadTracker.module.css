@@ -129,6 +129,7 @@
 /* An inspection stamp on its own Sheet face, slightly turned, in mono capitals. */
 .stamp {
   display: inline-block;
+  justify-self: start;
   max-width: 100%;
   margin: 4px 0;
   padding: 4px 10px;
