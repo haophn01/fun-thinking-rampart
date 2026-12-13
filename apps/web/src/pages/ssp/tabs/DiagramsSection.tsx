@@ -11,6 +11,9 @@ import { useState, type ReactNode, type SyntheticEvent } from 'react';
 import { Link } from 'react-router';
 import { ApiError, apiSend } from '../../../api/client';
 import { Alert, Button, Select, TextField } from '../../../look';
+import { InlineMessage } from '../../../look/InlineMessage';
+import { useInlineMessage } from '../../../look/messages';
+import { Placeholder } from '../../../look/Placeholder';
 import { formatSize } from '../../evidence/EvidenceItem';
 import {
   LoadError,
@@ -219,17 +222,18 @@ export function DiagramsSection() {
   const diagrams = useLoad('/api/ssp/diagrams', diagramsResponseSchema);
   const evidence = useLoad('/api/evidence', evidenceListSchema);
   const [editing, setEditing] = useState<DiagramLink | null>(null);
-  const [removeFailure, setRemoveFailure] = useState<string | null>(null);
+  const inline = useInlineMessage('SSP · Diagrams');
   // A new key empties the link form after each link is made.
   const [created, setCreated] = useState(0);
 
   async function remove(link: DiagramLink) {
-    setRemoveFailure(null);
+    inline.clear();
     try {
       await apiSend('DELETE', `/api/ssp/diagrams/${encodeURIComponent(link.id)}`);
       if (editing?.id === link.id) setEditing(null);
+      inline.show('done', `Removed ${link.caption}.`);
     } catch (caught) {
-      setRemoveFailure(errorText(caught, "Couldn't remove the diagram."));
+      inline.show('problem', errorText(caught, "Couldn't remove the diagram."));
     } finally {
       await diagrams.reload();
     }
@@ -276,13 +280,13 @@ export function DiagramsSection() {
           }}
         />
       ) : (
-        <p className={styles.muted}>Loading the diagrams…</p>
+        <Placeholder label="Loading the diagrams…" />
       );
   } else {
     const items = evidence.data.items;
     body = (
       <div className={styles.diagrams}>
-        {removeFailure !== null && <Alert tone="error">{removeFailure}</Alert>}
+        <InlineMessage message={inline.message} />
         <SspTable
           caption={
             <span className={styles.captionText}>

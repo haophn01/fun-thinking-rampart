@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { startTransition, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { apiGet, type ResponseSchema } from '../../../api/client';
 import { PanelVisit } from './panelVisit';
 
@@ -20,6 +20,8 @@ export function useLoad<T>(path: string, schema: ResponseSchema<T>): Loaded<T> {
   const [failed, setFailed] = useState(false);
   // Each load (and each replace) bumps this; an answer from an older load, or after unmount, is dropped.
   const latest = useRef(0);
+  // True once any data is in place, by a load or a replace.
+  const shown = useRef(false);
   const reload = useCallback(async () => {
     latest.current += 1;
     const run = latest.current;
@@ -28,11 +30,23 @@ export function useLoad<T>(path: string, schema: ResponseSchema<T>): Loaded<T> {
       () => null,
     );
     if (run !== latest.current) return;
-    if (body !== null) setData(body);
+    if (body !== null) {
+      // The first answer arrives plainly, so a list's first rows fade in nothing. A reload after
+      // that is set inside a transition, so an added row eases in and a removed one eases out.
+      if (shown.current) {
+        startTransition(() => {
+          setData(body);
+        });
+      } else {
+        setData(body);
+      }
+      shown.current = true;
+    }
     setFailed(body === null);
   }, [path, schema]);
   const replace = useCallback((value: T) => {
     latest.current += 1;
+    shown.current = true;
     setData(value);
     setFailed(false);
   }, []);

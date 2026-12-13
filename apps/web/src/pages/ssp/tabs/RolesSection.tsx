@@ -8,6 +8,9 @@ import {
 import { useState, type SyntheticEvent } from 'react';
 import { ApiError, apiSend } from '../../../api/client';
 import { Alert, Button, Checkbox, TextArea, TextField } from '../../../look';
+import { InlineMessage } from '../../../look/InlineMessage';
+import { useInlineMessage } from '../../../look/messages';
+import { Placeholder } from '../../../look/Placeholder';
 import {
   LoadError,
   RemoveButton,
@@ -221,7 +224,11 @@ function isNotFound(error: unknown): boolean {
 export function RolesSection({ number }: { number: number }) {
   const roles = useLoad('/api/ssp/roles', rolesResponseSchema);
   const [editing, setEditing] = useState<SystemRole | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const inline = useInlineMessage('SSP · Roles');
+  const setNotice = (text: string | null) => {
+    if (text === null) inline.clear();
+    else inline.show('problem', text);
+  };
   // Bumped after each save so the next add starts from a blank form.
   const [saves, setSaves] = useState(0);
 
@@ -234,6 +241,7 @@ export function RolesSection({ number }: { number: number }) {
     try {
       await apiSend('DELETE', `/api/ssp/roles/${role.id}`);
       if (editing?.id === role.id) setEditing(null);
+      inline.show('done', `Removed ${role.title}.`);
     } catch (caught) {
       setNotice(errorText(caught, REMOVE_FAILED));
       if (!isNotFound(caught)) return;
@@ -253,7 +261,7 @@ export function RolesSection({ number }: { number: number }) {
         <p className={styles.hint}>
           The SSP&apos;s privileged and admin count comes from this table.
         </p>
-        {notice !== null && <Alert tone="error">{notice}</Alert>}
+        <InlineMessage message={inline.message} />
         <div className={styles.roles}>
           <SspTable
             caption="System roles"
@@ -323,7 +331,7 @@ export function RolesSection({ number }: { number: number }) {
       />
     );
   } else {
-    body = <p className={styles.muted}>Loading the roles…</p>;
+    body = <Placeholder label="Loading the roles…" />;
   }
 
   return (

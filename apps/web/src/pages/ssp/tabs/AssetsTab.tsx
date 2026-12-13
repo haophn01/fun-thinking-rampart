@@ -8,6 +8,9 @@ import {
 import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
 import { apiSend } from '../../../api/client';
 import { Alert, Button, Select, TextArea, TextField } from '../../../look';
+import { InlineMessage } from '../../../look/InlineMessage';
+import { useInlineMessage } from '../../../look/messages';
+import { Placeholder } from '../../../look/Placeholder';
 import {
   LoadError,
   RemoveButton,
@@ -261,6 +264,7 @@ export function AssetsTab() {
   const list = useLoad('/api/ssp/assets', assetsResponseSchema);
   const [editing, setEditing] = useState<Asset | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const removal = useInlineMessage('SSP · Assets');
   // Bumped after each save so the next form starts blank.
   const [round, setRound] = useState(0);
 
@@ -270,7 +274,7 @@ export function AssetsTab() {
         {list.failed ? (
           <LoadError title="Couldn't load the assets" onRetry={() => void list.reload()} />
         ) : (
-          <p>Loading assets…</p>
+          <Placeholder label="Loading assets…" />
         )}
       </Section>
     );
@@ -280,19 +284,17 @@ export function AssetsTab() {
 
   async function remove(asset: Asset) {
     setNotice(null);
+    removal.clear();
     try {
       await apiSend('DELETE', `/api/ssp/assets/${asset.id}`);
     } catch (caught) {
-      setNotice({
-        tone: 'error',
-        text: errorText(caught, "Couldn't remove the asset. Try again."),
-      });
+      removal.show('problem', errorText(caught, "Couldn't remove the asset. Try again."));
       if (editing?.id === asset.id) setEditing(null);
       await list.reload();
       throw caught;
     }
     if (editing?.id === asset.id) setEditing(null);
-    setNotice({ tone: 'info', text: `Removed ${asset.name}.` });
+    removal.show('done', `Removed ${asset.name}.`);
     await list.reload();
   }
 
@@ -318,6 +320,7 @@ export function AssetsTab() {
             aria-label={`Edit ${a.name}`}
             onClick={() => {
               setNotice(null);
+              removal.clear();
               setEditing(a);
             }}
           >
@@ -342,6 +345,7 @@ export function AssetsTab() {
       <div className={styles.inventory}>
         <p className={styles.total}>{`${String(total)} ${total === 1 ? 'asset' : 'assets'}`}</p>
         {notice !== null && <Alert tone={notice.tone}>{notice.text}</Alert>}
+        <InlineMessage message={removal.message} />
         <div className={styles.groups}>
           {ASSET_CATEGORIES.map((category) => {
             const rows = assets.filter((a) => a.category === category);

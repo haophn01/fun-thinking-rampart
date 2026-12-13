@@ -5,6 +5,7 @@ import { useEffect } from 'react';
 import { MemoryRouter, useLocation, useNavigate, type Location } from 'react-router';
 import { vi } from 'vitest';
 import { AuthedApp } from '../../../App';
+import { clearMessages } from '../../../look/messages';
 
 export interface Call {
   method: string;
@@ -121,6 +122,7 @@ export interface RenderedSsp {
 
 /** Renders the signed-in app at `/ssp`, or `/ssp?tab=<tab>`. */
 export function renderSsp(tab?: string): RenderedSsp {
+  clearMessages();
   const probe: { location?: Location; navigate?: ReturnType<typeof useNavigate> } = {};
   function Probe() {
     const location = useLocation();

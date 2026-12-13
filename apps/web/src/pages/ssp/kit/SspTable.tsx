@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { MotionList, MotionRow } from '../../../look/ListMotion';
 import styles from './kit.module.css';
 
 export interface SspColumn<T> {
@@ -40,18 +41,22 @@ export function SspTable<T>({ caption, columns, rows, rowKey, empty }: SspTableP
           ))}
         </tr>
       </thead>
-      <tbody>
-        {rows.map((row) => (
-          <tr key={rowKey(row)}>
-            {columns.map((column) => (
-              <td key={column.header}>
-                <span className={styles.cellLabel}>{column.header}</span>
-                {column.cell(row)}
-              </td>
-            ))}
-          </tr>
-        ))}
-      </tbody>
+      <MotionList>
+        <tbody>
+          {rows.map((row) => (
+            <MotionRow key={rowKey(row)}>
+              <tr>
+                {columns.map((column) => (
+                  <td key={column.header}>
+                    <span className={styles.cellLabel}>{column.header}</span>
+                    {column.cell(row)}
+                  </td>
+                ))}
+              </tr>
+            </MotionRow>
+          ))}
+        </tbody>
+      </MotionList>
     </table>
   );
 }
