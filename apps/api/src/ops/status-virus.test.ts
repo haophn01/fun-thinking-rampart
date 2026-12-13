@@ -260,11 +260,18 @@ describe('the status virus checks', () => {
     expect(checkOf(noneOn, 'antivirus').state).toBe('nogo');
     expect(noneOn.answer).toMatchObject({ kind: 'todo', check: 'antivirus' });
 
+    for (const answer of answers) {
+      for (const text of wordsOf(answer)) expect(bannedWordsIn(text), text).toEqual([]);
+    }
+  });
+
+  it('the antivirus check in every mode, and off Windows', async () => {
+    const answers: StatusResponse[] = [];
     // Facts that reject (they never should) read as nothing read; the clean answer still counts.
-    antivirus.set(facts());
     const broken = countingAntivirus(() => Promise.reject(new Error('boom')));
     const { h: h2, admin: admin2 } = await world('win32', broken);
     const rejected = statusOf(await admin2.get(STATUS));
+    answers.push(rejected);
     expect(checkOf(rejected, 'antivirus')).toMatchObject({
       state: 'go',
       line: 'Uploads are checked by this computer’s antivirus',
