@@ -12,6 +12,10 @@
     {
       "path": "tests/repo/docs-ai.test.ts",
       "reason": "It reads pod-docs/ (the brief and the AI drafts feature details), which the snapshot leaves out, so it would fail there. It goes public only together with pod-docs/."
+    },
+    {
+      "path": "tests/repo/docs-virus-check.test.ts",
+      "reason": "It reads pod-docs/ (the brief and the virus check feature details), which the snapshot leaves out, so it would fail there. It goes public only together with pod-docs/."
     }
   ],
   "allow": [
