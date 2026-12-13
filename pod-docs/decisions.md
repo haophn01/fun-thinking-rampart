@@ -452,3 +452,15 @@ Consequences: the audit log shows that no draft vanished unrecorded; the human a
 
 ## 2026-12-12 — The AI drafts tab doesn't refresh by itself (agent default — override anytime)
 The tab reads its list when it's opened and when you return to it, not on a timer. Value in use: no auto-refresh. Override: ask for a periodic refresh while drafts are queued or running.
+
+## 2026-12-12 — koffi's install script stays off (agent default — override anytime)
+`pnpm-workspace.yaml` lists `koffi: false` under `allowBuilds`: the AMSI binding's prebuilt Windows binary (`@koromix/koffi-win32-x64`, no install script) loads without koffi's own script, which would otherwise be allowed to compile from source at install. Plan installer-ux, slice S1.
+
+## 2026-12-12 — an AMSI answer Rampart doesn't know means "not checked" (agent default — override anytime)
+AMSI results outside clean (0–1), blocked by policy (16384–20479) and malware (≥ 32768) are never read as clean: the upload is saved as Not checked, or refused when "Refuse uploads when no antivirus can check them" is on. Plan installer-ux, slice S1.
+
+## 2026-12-12 — the antivirus facts are re-read at most every 10 s (agent default — override anytime)
+The Status page's antivirus tile and the upload path read which antivirus is on through a cache that refreshes after 10 s, so turning your antivirus on shows GO almost at once; an upload more than 10 s after the last read pays one ~0.8 s read. Plan installer-ux, slice A1.
+
+## 2026-12-12 — the re-check stops asking after 3 unanswered files (agent default — override anytime)
+"Check all files now" and the monthly night pass stop asking the antivirus after 3 unanswered files in a row and count the rest "not checked" (still reading each file, so missing files are still found); a clean answer while Windows says no antivirus is on clears nothing; a failed night pass waits 24 h. Plan installer-ux, slice R1.

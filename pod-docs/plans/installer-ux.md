@@ -2,7 +2,6 @@
 
 _Generated: 2026-12-12 · Updated: 2026-12-12 (the human: "do all of them" brought in page morphs, Back animation, a review list for refused files; then "the idea of virus scan is to support, not to replace the current tool on windows" took out ClamAV and Rampart-held quarantine) · Status: active_
 Merge target: main · Plan branch: installer-ux · Port base: 3600
-<!-- autopilot-run: started=2026-12-13T00:34:13Z sprints=0 waves=0 -->
 
 ## Goal
 Every upload is checked by the antivirus the Rampart computer already has before it is saved, and the app answers every click: tabs glide, loading shows placeholders, the SPRS score moves the moment a box is ticked, lists and confirm boxes ease, and an upload shows its progress through the virus check. Everything runs on the one Rampart computer; it ships in Setup 4 once the human has tried it on the localhost demo.
@@ -118,8 +117,8 @@ sequenceDiagram
 
 | Sprint | Goal | Status | Depends on |
 |--------|------|--------|------------|
-| scan | Uploads checked by the PC's antivirus through AMSI: scanner, upload path, scan record, re-check, Status tile, setting, audit, the refused-uploads review list, docs; the upload tracker in the UI | planned | — |
-| responsive | Direction B across the app: tabs and filters, placeholders, lists, confirm box, messages, instant feedback | planned | scan |
+| scan | Uploads checked by the PC's antivirus through AMSI: scanner, upload path, scan record, re-check, Status tile, setting, audit, the refused-uploads review list, docs; the upload tracker in the UI | done | — |
+| responsive | Direction B across the app: tabs and filters, placeholders, lists, confirm box, messages, instant feedback | active | scan |
 | morph | Page morphs between rows and detail pages, Back/Forward animation; demo rebuilt for the human | planned | responsive |
 
 Sprints run in this order because each later one touches what the earlier built (the upload field and Status page, the lists the morphs start from); the demo is rebuilt after each sprint.
