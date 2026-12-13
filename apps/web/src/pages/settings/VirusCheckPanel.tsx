@@ -114,7 +114,7 @@ export function VirusCheckPanel() {
             void change(setting, { refuseUnavailable: checked });
           }}
         />
-        <p className={styles.saved} role="status">
+        <p className={styles.saved} aria-live="polite">
           {saved ? 'Saved ✓' : ''}
         </p>
       </div>
