@@ -4,7 +4,7 @@ import {
   type PoamView,
 } from '@rampart/api/contract';
 import { loadCatalog } from '@rampart/catalog';
-import { useState } from 'react';
+import { startTransition, useState } from 'react';
 import { useSession } from '../../auth/session';
 import { Alert, Button, SectionLabel } from '../../look';
 import { MotionList } from '../../look/ListMotion';
@@ -78,7 +78,10 @@ export function PoamPage() {
       users={poam.users}
       panel={panel?.id === item.id ? panel.panel : null}
       onPanel={(next) => {
-        setPanel(next === null ? null : { id: item.id, panel: next });
+        // A card eases open and shut: the toggle is set inside a transition (its OpenBox).
+        startTransition(() => {
+          setPanel(next === null ? null : { id: item.id, panel: next });
+        });
       }}
       onCreate={poam.create}
       onPatch={poam.patch}

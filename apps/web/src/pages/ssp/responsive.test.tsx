@@ -76,7 +76,9 @@ function asset(id: string, name: string): Asset {
   };
 }
 
-const rowsIn = () => seen.boundaries.filter((b) => b.enter === 'rp-row-in');
+// Rows are the rp-row-in boundaries with no update class (a MotionList enters too, as a list).
+const rowsIn = () =>
+  seen.boundaries.filter((b) => b.enter === 'rp-row-in' && b.update === undefined);
 const lists = () => seen.boundaries.filter((b) => b.update === 'rp-list');
 
 describe('SSP sections wait with placeholders', () => {

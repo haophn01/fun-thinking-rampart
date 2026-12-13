@@ -10,11 +10,12 @@ import {
 } from '@rampart/api/contract';
 import type { Requirement } from '@rampart/catalog';
 import type { ImplementationLevel, ObjectiveStatus, RequirementOutcome } from '@rampart/rules';
-import { useCallback, useId, useLayoutEffect, useState } from 'react';
+import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { ApiError, apiSend } from '../../api/client';
 import { Button, Select, TextArea } from '../../look';
 import { InlineMessage } from '../../look/InlineMessage';
+import { Morph, morphName } from '../../look/Morph';
 import { useInstantSave } from '../../look/instant';
 import { useInlineMessage } from '../../look/messages';
 import { SaveMark } from '../../look/SaveMark';
@@ -224,6 +225,18 @@ function SavedText(props: {
   );
 }
 
+/** True when the element is laid out (not `display: none`, nor inside a hidden parent). */
+export function isDisplayed(element: Element | null): boolean {
+  return element !== null && element.getClientRects().length > 0;
+}
+
+/** True when the element has a box and no part of it is inside the window. */
+export function isOutOfView(element: Element): boolean {
+  const rect = element.getBoundingClientRect();
+  if (rect.width === 0 && rect.height === 0) return false;
+  return rect.bottom <= 0 || rect.top >= window.innerHeight;
+}
+
 /**
  * One requirement: facts, objectives, implementation statement, level and owner. Statuses and
  * the level save the moment they change; text, notes and the owner wait for the server, and a
@@ -247,6 +260,19 @@ export function RequirementDetail(props: RequirementDetailProps) {
   }
 
   const id = requirement.id;
+  // Where the detail takes the list's place (phone width, where "Back to requirements" shows),
+  // a row tapped low in the list leaves the title far above the screen. Bring the detail's top
+  // (the Back link, then the title) to the top of the screen in the commit that shows it, before
+  // the browser's new snapshot, so the row's morph pairs with the title (a view transition pairs
+  // only ends that are in view).
+  const backRef = useRef<HTMLAnchorElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    const back = backRef.current;
+    const title = titleRef.current;
+    if (back === null || title === null || !isDisplayed(back)) return;
+    if (title.getBoundingClientRect().top < 0) back.scrollIntoView({ block: 'start' });
+  }, [id]);
   const sendThisLevel = useCallback(
     (next: ImplementationLevel | null) => sendLevel(id, next),
     [sendLevel, id],
@@ -282,10 +308,15 @@ export function RequirementDetail(props: RequirementDetailProps) {
 
   return (
     <section aria-label="Requirement detail" className={styles.detail}>
-      <Link to={props.backTo} className={styles.back}>
+      <Link ref={backRef} to={props.backTo} className={styles.back}>
         Back to requirements
       </Link>
-      <h2 className={styles.detailTitle}>{requirement.id}</h2>
+      {/* Shares its name with the requirement's row ID, which carries none while this shows. */}
+      <Morph name={morphName('req', requirement.id)}>
+        <h2 ref={titleRef} className={styles.detailTitle}>
+          {requirement.id}
+        </h2>
+      </Morph>
       <p className={styles.facts}>
         <span className={styles.code}>NIST {requirement.nistId}</span>
         <span>{requirement.type === 'basic' ? 'Basic' : 'Derived'}</span>

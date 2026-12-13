@@ -47,6 +47,8 @@ describe('App', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
     expect(screen.getAllByText(PRODUCT_NAME).length).toBeGreaterThan(0);
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    // It routes through the transition history, which keeps scroll positions itself.
+    expect(window.history.scrollRestoration).toBe('manual');
   });
 });
 
