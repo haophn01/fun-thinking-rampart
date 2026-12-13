@@ -11,7 +11,7 @@ import {
 import type { Requirement } from '@rampart/catalog';
 import type { ImplementationLevel, ObjectiveStatus, RequirementOutcome } from '@rampart/rules';
 import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, NavigationType, useNavigationType } from 'react-router';
 import { ApiError, apiSend } from '../../api/client';
 import { Button, Select, TextArea } from '../../look';
 import { InlineMessage } from '../../look/InlineMessage';
@@ -264,14 +264,18 @@ export function RequirementDetail(props: RequirementDetailProps) {
   // a row tapped low in the list leaves the title far above the screen. Bring the detail's top
   // (the Back link, then the title) to the top of the screen in the commit that shows it, before
   // the browser's new snapshot, so the row's morph pairs with the title (a view transition pairs
-  // only ends that are in view).
+  // only ends that are in view). A Back or Forward (POP) leaves the scroll to the shell's restore.
   const backRef = useRef<HTMLAnchorElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
+  const navigationType = useNavigationType();
   useLayoutEffect(() => {
     const back = backRef.current;
     const title = titleRef.current;
+    if (navigationType === NavigationType.Pop) return;
     if (back === null || title === null || !isDisplayed(back)) return;
     if (title.getBoundingClientRect().top < 0) back.scrollIntoView({ block: 'start' });
+    // Only a change of requirement moves the page; the navigation type is read with it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
   const sendThisLevel = useCallback(
     (next: ImplementationLevel | null) => sendLevel(id, next),

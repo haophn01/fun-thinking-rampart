@@ -313,6 +313,23 @@ describe("at phone width the morph's ends are brought into view", () => {
     expect(scrolled[0]?.text).toContain(target.id);
   });
 
+  it('a Back or Forward onto the detail leaves the scroll to the restore (no phone scroll)', async () => {
+    // A history move (POP) puts the page back where the person left it (shell/AppRouter's
+    // ScrollKeeper); bringing the detail's top into view here would undo that.
+    layout.phone = true;
+    const target = first('AC', 8);
+    render(
+      <MemoryRouter
+        initialEntries={['/assessment?family=AC', `/assessment?family=AC&req=${target.id}`]}
+        initialIndex={1}
+      >
+        <AuthedApp />
+      </MemoryRouter>,
+    );
+    await screen.findByRole('heading', { level: 2, name: target.id });
+    expect(scrolled).toEqual([]);
+  });
+
   it('moves nothing when both ends are already in view', async () => {
     layout.phone = true;
     layout.titleTop = 120;
