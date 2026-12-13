@@ -12,6 +12,7 @@ import {
 import { AppError } from '../errors';
 import { respond } from '../respond';
 import type { ApiDeps } from '../routes';
+import { uploadCheck } from '../uploads/checked-upload';
 import { readUpload, registerUploadBodyParser, sendFile } from '../uploads/upload';
 import {
   addPolicyVersion,
@@ -78,6 +79,7 @@ export function registerPolicyRoutes(api: FastifyInstance, deps: ApiDeps): void 
         id,
         upload,
         actorOf(request, deps),
+        uploadCheck(deps, request.log),
       );
       return reply.code(created ? 201 : 200).send(respond(policyResponseSchema, { item }));
     });
