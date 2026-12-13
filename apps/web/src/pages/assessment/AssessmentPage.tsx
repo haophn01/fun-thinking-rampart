@@ -4,6 +4,7 @@ import type { ImplementationLevel, ObjectiveStatus } from '@rampart/rules';
 import { useMemo, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { Alert, Button } from '../../look';
+import { Placeholder } from '../../look/Placeholder';
 import { ScorePanel, useWhatIf } from '../../score';
 import { usePageTitle } from '../usePageTitle';
 import { FamilyList } from './FamilyList';
@@ -57,7 +58,7 @@ export function AssessmentPage() {
     return (
       <section>
         <h1>Assessment</h1>
-        <p role="status">Loading assessment…</p>
+        <Placeholder label="Loading assessment…" rows={6} />
       </section>
     );
   }

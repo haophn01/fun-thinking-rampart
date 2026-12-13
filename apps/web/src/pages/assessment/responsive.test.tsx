@@ -638,3 +638,51 @@ describe('text fields wait', () => {
     expect(within(row(first.id)).getByRole('button', { name: 'Save note' })).toBeEnabled();
   });
 });
+
+describe('loading', () => {
+  it('the assessment waits with a placeholder', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const s = server();
+    fakeApi(s, { load: () => new Promise<Response>(() => undefined) });
+    mount(target);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const words = screen.getByText('Loading assessment…');
+    const box = words.closest('[aria-busy="true"]');
+    expect(box).not.toBeNull();
+    expect(box?.querySelectorAll('[data-outline]')).toHaveLength(0);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(199);
+    });
+    expect(box?.querySelectorAll('[data-outline]')).toHaveLength(0);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(box?.querySelectorAll('[data-outline]')).toHaveLength(6);
+  });
+
+  it('an error still offers Retry, and the retry waits with the placeholder again', async () => {
+    const s = server();
+    let answer: (r: Response) => void = () => undefined;
+    let calls = 0;
+    const api = fakeApi(s, {
+      load: () => {
+        calls += 1;
+        if (calls === 1) return Promise.resolve(failure(500, 'internal_error', 'Boom.'));
+        return new Promise<Response>((resolve) => (answer = resolve));
+      },
+    });
+    mount(target);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Boom.');
+    await userEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(screen.getByText('Loading assessment…').closest('[aria-busy="true"]')).not.toBeNull();
+    await act(async () => {
+      answer(json(200, api.view()));
+      await new Promise((done) => setTimeout(done, 0));
+    });
+    await ready(target);
+    expect(screen.queryByText('Loading assessment…')).not.toBeInTheDocument();
+  });
+});
