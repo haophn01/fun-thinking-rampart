@@ -68,6 +68,20 @@ jobs:
           password: rampart # gitleaks:allow
           database: rampart
           port: 5432
+      # GitHub's Windows image turns Windows Security off (actions/runner-images,
+      # Configure-WindowsDefender.ps1): real-time and script scanning off, C:\ and D:\ excluded,
+      # passive mode. Undo that on this throwaway runner only, so the real AMSI test
+      # (apps/api/src/uploads/amsi.test.ts) proves a threat is caught. Cloud and sample sending
+      # stay off. Rampart itself never changes an antivirus.
+      - name: Windows Security on (this runner only)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          Remove-MpPreference -ExclusionPath 'C:\', 'D:\' -ErrorAction SilentlyContinue
+          Set-MpPreference -DisableRealtimeMonitoring $false -DisableScriptScanning $false -DisableIOAVProtection $false -DisableBehaviorMonitoring $false -DisableArchiveScanning $false
+          $atp = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Advanced Threat Protection'
+          if (Test-Path $atp) { Remove-ItemProperty -Path $atp -Name 'ForceDefenderPassiveMode' -ErrorAction SilentlyContinue }
+          Get-MpComputerStatus | Format-List AMRunningMode, AMServiceEnabled, AntivirusEnabled, RealTimeProtectionEnabled
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: pnpm verify
