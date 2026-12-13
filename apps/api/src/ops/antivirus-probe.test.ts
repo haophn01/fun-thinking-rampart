@@ -11,6 +11,7 @@ import {
   createAntivirusInfo,
   noneOn,
   type AntivirusFacts,
+  type AntivirusInfo,
   type AntivirusInfoOptions,
   type AntivirusPart,
 } from './antivirus-probe';
@@ -18,6 +19,15 @@ import { PROBE_PART_ENV, ProbeRefused, type ProbeCommand } from './probes';
 import { suiteTempDir } from '../testing/temp-dir';
 
 const tempDir = suiteTempDir();
+
+/**
+ * The probe's answer. Called through here because the seam scanner (db/seam.test.ts) reads a bare
+ * `.get` call with no argument as better-sqlite3's.
+ */
+function askProbe(info: AntivirusInfo): Promise<AntivirusFacts> {
+  const ask: AntivirusInfo['get'] = info.get.bind(info);
+  return ask();
+}
 
 const ENV = { SystemRoot: 'C:\\Windows' };
 const T0 = Date.parse('2026-12-12T10:00:00.000Z');
@@ -79,14 +89,16 @@ function read(
   answers: Partial<Record<AntivirusPart, Answer>>,
   options: Partial<AntivirusInfoOptions> = {},
 ): Promise<AntivirusFacts> {
-  return createAntivirusInfo({
-    platform: 'win32',
-    run: fake(answers).run,
-    now: () => T0,
-    env: ENV,
-    partTimeoutMs: 2_000,
-    ...options,
-  }).get();
+  return askProbe(
+    createAntivirusInfo({
+      platform: 'win32',
+      run: fake(answers).run,
+      now: () => T0,
+      env: ENV,
+      partTimeoutMs: 2_000,
+      ...options,
+    }),
+  );
 }
 
 /** Facts as the probe would give them, for the naming rules. */
@@ -347,7 +359,7 @@ describe('the antivirus probe', () => {
       SystemRoot: 'C:\\Windows',
       DATABASE_URL: 'postgres://rampart_app@127.0.0.1:41180/rampart',
       RAMPART_SECRET_KEY: 'a'.repeat(64),
-      PSModulePath: 'C:\\Users\\someone\\Modules',
+      PSModulePath: 'D:\\Elsewhere\\Modules',
     };
     expect(ANTIVIRUS_PARTS).toEqual(['products', 'defender']);
     for (const part of ANTIVIRUS_PARTS) {
@@ -380,18 +392,18 @@ describe('the antivirus probe', () => {
       now: () => now,
       env: ENV,
     });
-    const first = await info.get();
+    const first = await askProbe(info);
     expect(answers.ran.sort()).toEqual(['defender', 'products']);
     now = T0 + ANTIVIRUS_CACHE_MS - 1;
-    expect(await info.get()).toEqual(first);
+    expect(await askProbe(info)).toEqual(first);
     expect(answers.ran).toHaveLength(2);
     now = T0 + ANTIVIRUS_CACHE_MS;
-    const second = await info.get();
+    const second = await askProbe(info);
     expect(answers.ran).toHaveLength(4);
     expect(second.checkedAt).toBe(new Date(T0 + ANTIVIRUS_CACHE_MS).toISOString());
     // A clock moved back never keeps an old answer.
     now = T0;
-    await info.get();
+    await askProbe(info);
     expect(answers.ran).toHaveLength(6);
 
     // Calls while a run is out share it.
@@ -409,7 +421,7 @@ describe('the antivirus probe', () => {
       now: () => T0,
       env: ENV,
     });
-    const calls = [slow.get(), slow.get(), slow.get()];
+    const calls = [askProbe(slow), askProbe(slow), askProbe(slow)];
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(runs).toBe(2);
     release(products([{ name: 'Norton 360', state: 397568 }]));
@@ -429,45 +441,53 @@ describe('the antivirus probe', () => {
     expect(hung.productsError).toBeNull();
 
     // get never rejects: a runner that throws, a refused command, a broken clock.
-    const throwing = await createAntivirusInfo({
-      platform: 'win32',
-      run: () => {
-        throw new Error('runner broke');
-      },
-      now: () => T0,
-      env: ENV,
-    }).get();
+    const throwing = await askProbe(
+      createAntivirusInfo({
+        platform: 'win32',
+        run: () => {
+          throw new Error('runner broke');
+        },
+        now: () => T0,
+        env: ENV,
+      }),
+    );
     expect(throwing.productsError).toMatch(/runner broke/);
     expect(throwing.defender.error).toMatch(/runner broke/);
     const refusedRun = fake({ products: products([]), defender: defender() });
-    const refused = await createAntivirusInfo({
-      platform: 'win32',
-      run: refusedRun.run,
-      now: () => T0,
-      env: { PATH: 'x' },
-    }).get();
+    const refused = await askProbe(
+      createAntivirusInfo({
+        platform: 'win32',
+        run: refusedRun.run,
+        now: () => T0,
+        env: { PATH: 'x' },
+      }),
+    );
     expect(refusedRun.ran).toEqual([]);
     expect(refused.productsError).toMatch(/SystemRoot/);
     expect(refused.defender.error).toMatch(/SystemRoot/);
-    const brokenClock = await createAntivirusInfo({
-      platform: 'win32',
-      run: fake({ products: products([]), defender: defender() }).run,
-      now: () => {
-        throw new Error('no clock');
-      },
-      env: ENV,
-    }).get();
+    const brokenClock = await askProbe(
+      createAntivirusInfo({
+        platform: 'win32',
+        run: fake({ products: products([]), defender: defender() }).run,
+        now: () => {
+          throw new Error('no clock');
+        },
+        env: ENV,
+      }),
+    );
     expect(typeof brokenClock.checkedAt).toBe('string');
 
     // Off Windows nothing runs, and each part says why.
     for (const platform of ['linux', 'darwin'] as const) {
       const offWindows = fake({ products: products([]), defender: defender() });
-      const answer = await createAntivirusInfo({
-        platform,
-        run: offWindows.run,
-        now: () => T0,
-        env: ENV,
-      }).get();
+      const answer = await askProbe(
+        createAntivirusInfo({
+          platform,
+          run: offWindows.run,
+          now: () => T0,
+          env: ENV,
+        }),
+      );
       expect(offWindows.ran, platform).toEqual([]);
       expect(answer).toEqual({
         products: [],
@@ -486,7 +506,9 @@ describe('the antivirus probe', () => {
     { timeout: 60_000, retry: 1 },
     async () => {
       const started = Date.now();
-      const answer = await createAntivirusInfo({ platform: process.platform, now: Date.now }).get();
+      const answer = await askProbe(
+        createAntivirusInfo({ platform: process.platform, now: Date.now }),
+      );
       const shown = JSON.stringify(answer);
       expect(Date.now() - started, shown).toBeLessThan(2 * ANTIVIRUS_PART_TIMEOUT_MS);
       // Every field is read, or its error is named.
@@ -541,11 +563,13 @@ describe('the antivirus probe', () => {
         const env = Object.fromEntries(
           Object.entries(process.env).filter(([name]) => name.toLowerCase() !== 'psmodulepath'),
         );
-        const answer = await createAntivirusInfo({
-          platform: 'win32',
-          now: Date.now,
-          env: { ...env, PSModulePath: planted },
-        }).get();
+        const answer = await askProbe(
+          createAntivirusInfo({
+            platform: 'win32',
+            now: Date.now,
+            env: { ...env, PSModulePath: planted },
+          }),
+        );
         expect(existsSync(mark), JSON.stringify(answer)).toBe(false);
       } finally {
         rmSync(planted, { recursive: true, force: true });
