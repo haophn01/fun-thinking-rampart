@@ -154,9 +154,7 @@ describe('no shimmer', () => {
   it('draws each outline as an empty box with a Graphite rule, one control tall', () => {
     const outline = rules(source).find((r) => /^\.outline$/.test(r.selector));
     if (!outline) throw new Error('no .outline rule');
-    expect(outline.body).toMatch(
-      /border:\s*var\(--rp-rule\)\s+solid\s+var\(--rp-graphite\)\s*;/,
-    );
+    expect(outline.body).toMatch(/border:\s*var\(--rp-rule\)\s+solid\s+var\(--rp-graphite\)\s*;/);
     expect(outline.body).toMatch(/(?<![\w-])height:\s*var\(--rp-control-min\)\s*;/);
     expect(outline.body).toMatch(/background:\s*none\s*;/);
     // Each width has its rule.
