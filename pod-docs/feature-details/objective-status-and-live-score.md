@@ -23,3 +23,4 @@ The assessment workspace. You mark each of the 320 NIST SP 800-171A objectives M
 
 ## History
 - 2026-11-25 · plan cmmc-l2-grc · built (assessment sprint, PRs #4 to #6) · [report](../reports/cmmc-l2-grc.html)
+- 2026-12-13 · plan responsive · sprint responsive: Assessment status and level save instantly: the change shows at once, then "Saved ✓"; a failure undoes it with the undo words (and the api's reason) by the control and in Recent; clicking again while one saves is allowed, the last click wins. The family list cross-fades and a 4 px Red marker glides to the chosen family; docs (X1)

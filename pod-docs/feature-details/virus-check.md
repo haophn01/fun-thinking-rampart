@@ -73,3 +73,4 @@ Plan installer-ux built it in sprint scan: the contract, the scanner, the store 
 ## History
 
 - 2026-12-12 · plan installer-ux · sprint scan: the contract (C1), the AMSI scanner (S1), the store, migration 0005 (D1) and the antivirus probe (P1) in wave 1; the upload path (U1), the setting and review api (V1), the re-check (R1) and the Status checks (A1) in wave 2; the screens (W1, W2, W3) and these docs (X1) in wave 3
+- 2026-12-13 · plan responsive · sprint responsive: the "Refuse files no antivirus can check" switch saves instantly (shows at once, then "Saved ✓", undone on failure); "Check all files now" sits inside the stored-files tile; the scan marks use InspectionStamp (ScanStamp removed); docs (X1)

@@ -26,3 +26,4 @@ flowchart TD
 
 ## History
 - 2026-11-25 · plan cmmc-l2-grc · built (poam-evidence sprint, PRs #7 to #9) · [report](../reports/cmmc-l2-grc.html)
+- 2026-12-13 · plan responsive · sprint responsive: waits show a placeholder; a new item fades into the open list and a closed one moves to the closed list; a failed save or closeout shows by its form (plain line + Request ID) and in Recent; docs (X1)
