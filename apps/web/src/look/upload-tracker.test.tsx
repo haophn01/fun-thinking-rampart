@@ -7,7 +7,7 @@ import {
   UPLOAD_STEPS,
 } from '@rampart/api/contract';
 import { render, screen, within } from '@testing-library/react';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
@@ -116,6 +116,33 @@ describe('refusals and not checked', () => {
     expect(steps()).toEqual(['Upload:on', 'Virus check:bad', 'Saved:empty']);
     expect(within(live()).getByText(UNCHECKED_REFUSED_TEXT)).toBeInTheDocument();
     expect(screen.queryByRole('img', { name: `Stamp: ${SCAN_STAMPS.clean}` })).toBeNull();
+  });
+
+  it('every stamp is the one InspectionStamp, and no ScanStamp remains', async () => {
+    const look: Record<string, unknown> = await import('./index');
+    expect(look).not.toHaveProperty('ScanStamp');
+    // Every web source file: no ScanStamp is defined, imported or used anywhere.
+    const SRC = join(dirname(fileURLToPath(import.meta.url)), '..');
+    const offenders = readdirSync(SRC, { recursive: true, encoding: 'utf8' })
+      .filter((file) => /\.(?:ts|tsx)$/.test(file) && !/\.test\.tsx?$/.test(file))
+      .filter((file) => /\bScanStamp\b/.test(readFileSync(join(SRC, file), 'utf8')));
+    expect(offenders).toEqual([]);
+
+    // The tracker's stamp is the scan form of InspectionStamp: the same words, names and tones.
+    const tones = [
+      [{ kind: 'saved', antivirus: 'Norton' }, 'clean', 'ink'],
+      [{ kind: 'not_checked' }, 'not_checked', 'graphite'],
+      [{ kind: 'threat', fileName: 'a.pdf' }, 'threat', 'red'],
+      [{ kind: 'blocked' }, 'blocked', 'red'],
+    ] as const;
+    for (const [state, scan, tone] of tones) {
+      const view = render(field(state));
+      const stamp = within(live()).getByRole('img', { name: `Stamp: ${SCAN_STAMPS[scan]}` });
+      expect(stamp.textContent).toBe(SCAN_STAMPS[scan]);
+      expect(stamp).toHaveAttribute('data-tone', tone);
+      expect(stamp).toHaveAttribute('data-scan', scan);
+      view.unmount();
+    }
   });
 
   it('saved bytes already found with a threat stamp BLOCKED · THREAT FOUND', () => {

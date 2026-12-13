@@ -263,10 +263,16 @@ describe('Status page', () => {
     expect(within(block).getByText('ALL OK')).toBeInTheDocument();
     expect(within(block).queryByRole('button')).not.toBeInTheDocument();
     const tiles = within(screen.getByRole('list', { name: 'Checks' })).getAllByRole('listitem');
-    // The tiles follow the contract's order, one GO plug and one plain line each.
+    // The tiles follow the contract's order, one GO plug and one plain line each; an admin's
+    // stored-files tile also holds "Check all files now".
     expect(tiles.map((tile) => tile.textContent)).toEqual(
-      STATUS_CHECKS.map((id) => `GO${LINES[id]}`),
+      STATUS_CHECKS.map((id) =>
+        id === 'stored-files' ? `GO${LINES[id]}Check all files now` : `GO${LINES[id]}`,
+      ),
     );
+    tiles.forEach((tile, i) => {
+      expect(tile).toHaveAccessibleName(`GO ${LINES[STATUS_CHECKS[i] ?? 'running']}`);
+    });
     // IT details stay hidden until asked for, then hold the details and each check's own.
     const itToggle = screen.getByRole('button', { name: /Details for your IT helper/ });
     expect(itToggle).toHaveAttribute('aria-expanded', 'false');

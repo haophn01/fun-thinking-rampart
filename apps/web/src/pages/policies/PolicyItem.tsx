@@ -9,7 +9,7 @@ import { ApiError } from '../../api/client';
 import {
   Alert,
   FileField,
-  ScanStamp,
+  InspectionStamp,
   trackerAfterRefusal,
   trackerAfterSave,
   type UploadTrackerState,
@@ -33,14 +33,14 @@ function VersionFile({ policy, version }: { policy: Policy; version: PolicyVersi
   if (version.scan.state === 'threat') {
     return (
       <span className={styles.blocked}>
-        <ScanStamp stamp="blocked" />
+        <InspectionStamp scan="blocked" />
         <span className={styles.blockedText}>{BLOCKED_TEXT}</span>
       </span>
     );
   }
   return (
     <>
-      {version.scan.state === 'not_checked' && <ScanStamp stamp="not_checked" />}
+      {version.scan.state === 'not_checked' && <InspectionStamp scan="not_checked" />}
       <a
         className={styles.download}
         href={downloadPath(policy, version.version)}

@@ -9,7 +9,7 @@ import {
   Alert,
   Button,
   FileField,
-  ScanStamp,
+  InspectionStamp,
   TextArea,
   TextField,
   trackerAfterRefusal,
@@ -116,14 +116,14 @@ function VersionFile({ itemId, version }: { itemId: string; version: EvidenceVer
   if (version.scan.state === 'threat') {
     return (
       <div className={styles.blocked}>
-        <ScanStamp stamp="blocked" />
+        <InspectionStamp scan="blocked" />
         <p className={styles.blockedText}>{BLOCKED_TEXT}</p>
       </div>
     );
   }
   return (
     <>
-      {version.scan.state === 'not_checked' && <ScanStamp stamp="not_checked" />}
+      {version.scan.state === 'not_checked' && <InspectionStamp scan="not_checked" />}
       <a
         className={styles.download}
         href={downloadPath(itemId, version.version)}
