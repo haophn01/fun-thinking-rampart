@@ -199,23 +199,27 @@ describe('the Backups page', () => {
     });
 
     // Busy, and not ready, each in words.
+    // The words stay by the button, one at a time.
+    const lastBackup = screen.getByRole('region', { name: 'The last backup' });
     run = refusal('backup_busy', 409);
     await user.click(screen.getByRole('button', { name: 'Back up now' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Rampart is already busy with a backup. Try again when it is done.',
-    );
+    expect(
+      await within(lastBackup).findByText(
+        'Rampart is already busy with a backup. Try again when it is done.',
+      ),
+    ).toBeInTheDocument();
     run = refusal('backups_not_ready', 409);
     await user.click(screen.getByRole('button', { name: 'Back up now' }));
-    await waitFor(() => {
-      expect(screen.getByRole('alert')).toHaveTextContent(
+    expect(
+      await within(lastBackup).findByText(
         'Choose where backups go and make a Recovery Sheet first.',
-      );
-    });
+      ),
+    ).toBeInTheDocument();
     run = refusal('internal_error', 500);
     await user.click(screen.getByRole('button', { name: 'Back up now' }));
-    await waitFor(() => {
-      expect(screen.getByRole('alert')).toHaveTextContent("Couldn't start a backup. Try again.");
-    });
+    expect(
+      await within(lastBackup).findByText("Couldn't start a backup. Try again."),
+    ).toBeInTheDocument();
 
     // Change opens the same choices as the wizard; Save keeps the new place.
     await user.click(within(where).getByRole('button', { name: 'Change' }));
