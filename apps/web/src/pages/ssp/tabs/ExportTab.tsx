@@ -9,6 +9,7 @@ import { loadCatalog } from '@rampart/catalog';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { StatusChip } from '../../../look';
+import { Placeholder } from '../../../look/Placeholder';
 import { LoadError, Section, useLoad } from '../kit';
 import styles from '../ssp.module.css';
 import { LintPanel } from './LintPanel';
@@ -64,7 +65,7 @@ export function ExportTab() {
       />
     );
   } else {
-    readiness = <p className={styles.muted}>Loading the readiness…</p>;
+    readiness = <Placeholder label="Loading the readiness…" />;
   }
 
   return (

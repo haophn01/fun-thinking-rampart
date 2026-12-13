@@ -15,6 +15,7 @@ import {
   type UploadTrackerState,
 } from '../../look';
 import styles from './policies.module.css';
+import { MotionList, MotionRow } from '../../look/ListMotion';
 import { RequirementLinks } from './RequirementLinks';
 import { failureText, formatSize, latestVersion } from './usePolicies';
 
@@ -107,17 +108,21 @@ export function PolicyItem({ policy, uploadVersion, saveLinks }: PolicyItemProps
       )}
 
       {policy.versions.length > 0 && (
-        <ul className={styles.versions} aria-label="Versions">
-          {policy.versions.map((v) => (
-            <li key={v.version} className={styles.version}>
-              <span className={styles.mono}>v{v.version}</span>
-              <span className={styles.muted}>
-                {v.createdAt.slice(0, 10)} by {v.createdBy.displayName}
-              </span>
-              <VersionFile policy={policy} version={v} />
-            </li>
-          ))}
-        </ul>
+        <MotionList>
+          <ul className={styles.versions} aria-label="Versions">
+            {policy.versions.map((v) => (
+              <MotionRow key={v.version}>
+                <li className={styles.version}>
+                  <span className={styles.mono}>v{v.version}</span>
+                  <span className={styles.muted}>
+                    {v.createdAt.slice(0, 10)} by {v.createdBy.displayName}
+                  </span>
+                  <VersionFile policy={policy} version={v} />
+                </li>
+              </MotionRow>
+            ))}
+          </ul>
+        </MotionList>
       )}
 
       <div className={styles.upload}>
@@ -132,7 +137,11 @@ export function PolicyItem({ policy, uploadVersion, saveLinks }: PolicyItemProps
         />
       </div>
 
-      <RequirementLinks linked={policy.requirementIds} onSave={(ids) => saveLinks(policy, ids)} />
+      <RequirementLinks
+        where={`Policies · ${policy.title} · Links`}
+        linked={policy.requirementIds}
+        onSave={(ids) => saveLinks(policy, ids)}
+      />
     </li>
   );
 }

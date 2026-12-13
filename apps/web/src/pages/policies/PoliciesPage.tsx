@@ -1,5 +1,7 @@
 import { useId, type ReactNode } from 'react';
 import { Alert, Button, SectionLabel } from '../../look';
+import { MotionList, MotionRow } from '../../look/ListMotion';
+import { Placeholder } from '../../look/Placeholder';
 import { usePageTitle } from '../usePageTitle';
 import styles from './policies.module.css';
 import { PolicyForm } from './PolicyForm';
@@ -44,7 +46,7 @@ export function PoliciesPage() {
         <Button
           className={styles.retry}
           onClick={() => {
-            void state.reload();
+            void state.retry();
           }}
         >
           Retry
@@ -52,21 +54,24 @@ export function PoliciesPage() {
       </Alert>
     );
   } else if (policies === null) {
-    list = <p className={styles.muted}>Loading policies…</p>;
+    list = <Placeholder label="Loading policies…" />;
   } else if (policies.length === 0) {
     list = <p className={styles.muted}>No policies yet. Add the first one below.</p>;
   } else {
     list = (
-      <ul className={styles.list}>
-        {policies.map((policy) => (
-          <PolicyItem
-            key={policy.id}
-            policy={policy}
-            uploadVersion={state.uploadVersion}
-            saveLinks={state.saveLinks}
-          />
-        ))}
-      </ul>
+      <MotionList>
+        <ul className={styles.list}>
+          {policies.map((policy) => (
+            <MotionRow key={policy.id}>
+              <PolicyItem
+                policy={policy}
+                uploadVersion={state.uploadVersion}
+                saveLinks={state.saveLinks}
+              />
+            </MotionRow>
+          ))}
+        </ul>
+      </MotionList>
     );
   }
 

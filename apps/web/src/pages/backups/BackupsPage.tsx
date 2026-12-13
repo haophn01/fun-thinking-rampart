@@ -13,6 +13,9 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import { Link, Route, Routes } from 'react-router';
 import { ApiError, apiGet, apiSend } from '../../api/client';
 import { Alert, Button } from '../../look';
+import { InlineMessage } from '../../look/InlineMessage';
+import { useInlineMessage } from '../../look/messages';
+import { Placeholder } from '../../look/Placeholder';
 import { NotFound } from '../NotFound';
 import { RestoreFlow, type RestoreTuning } from '../restore/RestoreFlow';
 import { usePageTitle } from '../usePageTitle';
@@ -222,7 +225,7 @@ export function BackupsPage({ restore }: { restore?: RestoreTuning | undefined }
   const [restoring, setRestoring] = useState<BackupListEntry | null>(null);
   const [load, setLoad] = useState<Load>({ phase: 'loading' });
   const [editing, setEditing] = useState(false);
-  const [run, setRun] = useState<{ words: string; error: boolean } | null>(null);
+  const runMessage = useInlineMessage('Backups · Back up now');
   const [starting, setStarting] = useState(false);
   const mounted = useRef(true);
 
@@ -255,16 +258,16 @@ export function BackupsPage({ restore }: { restore?: RestoreTuning | undefined }
 
   async function backUpNow() {
     setStarting(true);
-    setRun(null);
+    runMessage.clear();
     try {
       await apiSend('POST', '/api/ops/backups/run', undefined, backupRunResponseSchema);
       if (!mounted.current) return;
-      setRun({ words: RUN_WORDS.started ?? '', error: false });
+      runMessage.show('done', RUN_WORDS.started ?? '');
       void read();
     } catch (caught) {
       if (!mounted.current) return;
       const code = caught instanceof ApiError ? caught.code : 'failed';
-      setRun({ words: RUN_WORDS[code] ?? RUN_WORDS.failed ?? '', error: true });
+      runMessage.show('problem', RUN_WORDS[code] ?? RUN_WORDS.failed ?? '');
     } finally {
       if (mounted.current) setStarting(false);
     }
@@ -272,7 +275,7 @@ export function BackupsPage({ restore }: { restore?: RestoreTuning | undefined }
 
   let body: ReactNode;
   if (load.phase === 'loading') {
-    body = <p role="status">Loading…</p>;
+    body = <Placeholder label="Loading…" />;
   } else if (load.phase === 'forbidden') {
     body = <p>{ADMINS_ONLY}</p>;
   } else if (load.phase === 'failed') {
@@ -306,7 +309,8 @@ export function BackupsPage({ restore }: { restore?: RestoreTuning | undefined }
   } else {
     const { backups, sheet } = load;
     const running = backups.running === null ? null : RUNNING_WORDS[backups.running];
-    const status = running ?? (run !== null && !run.error ? run.words : null);
+    // The engine's own words and the "started" message say the same thing: say it once.
+    const status = running !== null && running !== runMessage.message?.text ? running : null;
     body = (
       <>
         <Section title="Where backups go">
@@ -357,7 +361,6 @@ export function BackupsPage({ restore }: { restore?: RestoreTuning | undefined }
         <Section title="The last backup">
           <LastOnes backups={backups} />
           {status === null ? null : <p role="status">{status}</p>}
-          {run?.error ? <Alert tone="error">{run.words}</Alert> : null}
           <div className={styles.actions}>
             <Button
               variant="primary"
@@ -366,6 +369,7 @@ export function BackupsPage({ restore }: { restore?: RestoreTuning | undefined }
             >
               Back up now
             </Button>
+            <InlineMessage message={runMessage.message} />
           </div>
         </Section>
         <Section title="Your Recovery Sheet">

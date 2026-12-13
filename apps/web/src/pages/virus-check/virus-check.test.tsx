@@ -230,7 +230,7 @@ describe('who sees Virus check', () => {
     );
   });
 
-  it('the section shows the setting as stored, and a second click while saving sends nothing', async () => {
+  it('the section shows the setting as stored, and sends one request at a time', async () => {
     const user = userEvent.setup();
     let release: (() => void) | undefined;
     const api = fakeApi(ADMIN, {
@@ -248,15 +248,18 @@ describe('who sees Virus check', () => {
     expect(box).toBeChecked();
 
     await user.click(box);
-    expect(box).toBeDisabled();
-    // The tick moves at once, before the answer.
+    // The tick moves at once, before the answer, and stays usable.
     expect(box).not.toBeChecked();
+    expect(box).toBeEnabled();
+    // A second change waits for the first: one request goes at a time.
     await user.click(box);
     expect(api.sent(`PUT ${VIRUS_CHECK_URL}`)).toHaveLength(1);
     release?.();
     await waitFor(() => {
-      expect(box).toBeEnabled();
+      expect(api.sent(`PUT ${VIRUS_CHECK_URL}`)).toHaveLength(2);
     });
+    release?.();
+    expect(await panel.findByText('Saved ✓')).toBeVisible();
     expect(box).not.toBeChecked();
   });
 
@@ -270,7 +273,9 @@ describe('who sees Virus check', () => {
     const panel = within(await screen.findByRole('region', { name: /Virus check/ }));
     const box = await panel.findByRole('checkbox', { name: /Refuse files no antivirus can check/ });
     await user.click(box);
-    expect(await panel.findByText('Only admins can change this setting.')).toBeVisible();
+    expect(
+      await panel.findByText(/Couldn't save, so your change was undone\. Try again\./),
+    ).toBeVisible();
     expect(box).not.toBeChecked();
     expect(panel.queryByText('Saved ✓')).toBeNull();
   });
@@ -563,7 +568,7 @@ describe('the virus check screens are in plain words', () => {
     });
     expect(bannedWordsIn(mainText(section))).toEqual([]);
     await user.click(box);
-    await within(section).findByText(/Couldn't change the setting/);
+    await within(section).findByText(/Couldn't save, so your change was undone/);
     expect(bannedWordsIn(mainText(section))).toEqual([]);
   });
 

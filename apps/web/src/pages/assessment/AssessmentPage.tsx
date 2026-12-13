@@ -4,6 +4,7 @@ import type { ImplementationLevel, ObjectiveStatus } from '@rampart/rules';
 import { useMemo, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { Alert, Button } from '../../look';
+import { Placeholder } from '../../look/Placeholder';
 import { ScorePanel, useWhatIf } from '../../score';
 import { usePageTitle } from '../usePageTitle';
 import { FamilyList } from './FamilyList';
@@ -57,7 +58,7 @@ export function AssessmentPage() {
     return (
       <section>
         <h1>Assessment</h1>
-        <p role="status">Loading assessment…</p>
+        <Placeholder label="Loading assessment…" rows={6} />
       </section>
     );
   }
@@ -82,23 +83,22 @@ export function AssessmentPage() {
   const shown = whatIf.active ? whatIf.evaluation : assessment.evaluation;
   const stateOf = (id: string) =>
     view.requirementStates.find((s) => s.requirementId === id) ?? null;
-  const shownStatus = (objectiveId: string): ObjectiveStatus =>
-    (whatIf.active ? whatIf.changes.objectiveStatuses?.[objectiveId] : undefined) ??
-    assessment.statusOf(objectiveId);
-  const shownLevel = (id: string): ImplementationLevel | null => {
-    const changes = whatIf.active ? whatIf.changes.implementationLevels : undefined;
+  // What-if values sit on the saved input, which already has the changes not yet confirmed.
+  const savedStatus = (objectiveId: string): ObjectiveStatus =>
+    assessment.input.objectiveResults.find((r) => r.objectiveId === objectiveId)?.status ??
+    'not_assessed';
+  const whatIfStatus = (objectiveId: string): ObjectiveStatus =>
+    whatIf.changes.objectiveStatuses?.[objectiveId] ?? savedStatus(objectiveId);
+  const whatIfLevel = (id: string): ImplementationLevel | null => {
+    const changes = whatIf.changes.implementationLevels;
     return changes && id in changes
       ? (changes[id] ?? null)
-      : (stateOf(id)?.implementationLevel ?? null);
+      : (assessment.input.implementationLevels[id] ?? null);
   };
 
   return (
     <section className={styles.page}>
       <h1>Assessment</h1>
-      {assessment.saveProblem && (
-        <ProblemAlert title="That change was not saved" problem={assessment.saveProblem} />
-      )}
-
       <div className={styles.top}>
         <ScorePanel
           saved={assessment.evaluation}
@@ -134,36 +134,35 @@ export function AssessmentPage() {
             state={stateOf(requirement.id)}
             users={assessment.users}
             whatIf={whatIf.active}
-            statusOf={shownStatus}
+            statusOf={assessment.statusOf}
+            whatIfStatusOf={whatIfStatus}
             noteOf={assessment.noteOf}
-            isSaving={assessment.isSaving}
-            level={shownLevel(requirement.id)}
+            isNoteSaving={assessment.isNoteSaving}
+            whatIfLevel={whatIfLevel(requirement.id)}
             outcome={
               assessment.evaluation.outcomes.find((o) => o.requirementId === requirement.id) ?? null
             }
             patching={assessment.isPatching(requirement.id)}
             backTo={`?family=${family}`}
-            onStatus={(objectiveId, status) => {
-              if (whatIf.active) whatIf.setObjective(objectiveId, status);
-              else void assessment.setStatus(objectiveId, status);
+            sendStatus={assessment.sendStatus}
+            sendLevel={assessment.sendLevel}
+            onShownStatus={assessment.showStatus}
+            onShownLevel={assessment.showLevel}
+            onWhatIfStatus={whatIf.setObjective}
+            onWhatIfLevel={(level) => {
+              whatIf.setLevel(requirement.id, level);
             }}
-            onSaveNote={(objectiveId, note) => void assessment.saveNote(objectiveId, note)}
-            onLevel={(level) => {
-              if (whatIf.active) whatIf.setLevel(requirement.id, level);
-              else void assessment.patchRequirement(requirement.id, { implementationLevel: level });
-            }}
+            onSaveNote={assessment.saveNote}
             onStatement={(statement) =>
-              void assessment.patchRequirement(requirement.id, {
-                implementationStatement: statement,
-              })
+              assessment.patchRequirement(requirement.id, { implementationStatement: statement })
             }
             onPlanned={(text) =>
-              void assessment.patchRequirement(requirement.id, { plannedImplementation: text })
+              assessment.patchRequirement(requirement.id, { plannedImplementation: text })
             }
             onNaRationale={(text) =>
-              void assessment.patchRequirement(requirement.id, { naRationale: text })
+              assessment.patchRequirement(requirement.id, { naRationale: text })
             }
-            onOwner={(ownerId) => void assessment.patchRequirement(requirement.id, { ownerId })}
+            onOwner={(ownerId) => assessment.patchRequirement(requirement.id, { ownerId })}
           />
         )}
       </div>

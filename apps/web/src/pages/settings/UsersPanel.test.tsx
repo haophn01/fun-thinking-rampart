@@ -278,11 +278,13 @@ describe('UsersPanel', () => {
     await screen.findByRole('listitem', { name: 'Ada Admin' });
 
     await user.selectOptions(within(row('Ada Admin')).getByLabelText('Role'), 'contributor');
-    expect(await screen.findByRole('alert')).toHaveTextContent('at least one active admin');
+    // By the form, and in Recent (its newest line and its full list).
+    expect(await screen.findAllByText(/at least one active admin/)).toHaveLength(3);
     expect(within(row('Ada Admin')).getByLabelText('Role')).toHaveValue('admin');
 
     await user.click(within(row('Ada Admin')).getByRole('button', { name: 'Deactivate' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('at least one active admin');
+    // By the form, and in Recent (its newest line and its full list).
+    expect(await screen.findAllByText(/at least one active admin/)).toHaveLength(3);
     expect(within(row('Ada Admin')).getByText('Active')).toBeInTheDocument();
   });
 
@@ -453,9 +455,8 @@ describe('UsersPanel', () => {
       await renderSettings();
       await screen.findByRole('listitem', { name: 'Kim' });
       await user.click(within(row('Kim')).getByRole('button', { name: RESET }));
-      expect(await screen.findByRole('alert')).toHaveTextContent(
-        "Couldn't save the change. Try again.",
-      );
+      // By the form, and in Recent (its newest line and its full list).
+      expect(await screen.findAllByText("Couldn't save the change. Try again.")).toHaveLength(3);
       expect(within(row('Kim')).getByText('Two-step sign-in: Set up')).toBeInTheDocument();
       expect(screen.queryByRole('status')).toBeNull();
     });

@@ -13,6 +13,9 @@ import { useCallback, useEffect, useState, type SyntheticEvent } from 'react';
 import { ApiError, apiGet, apiSend } from '../../api/client';
 import { useSession } from '../../auth/session';
 import { Alert, Button, RadioGroup, TextField } from '../../look';
+import { InlineMessage } from '../../look/InlineMessage';
+import { useInlineMessage } from '../../look/messages';
+import { Placeholder } from '../../look/Placeholder';
 import styles from './settings.module.css';
 
 const DATE_ERROR = 'Enter a real date as YYYY-MM-DD.';
@@ -52,7 +55,7 @@ export function AssessmentSettings() {
   const [type, setType] = useState<AssessmentType>('self');
   const [date, setDate] = useState('');
   const [dateError, setDateError] = useState<string | undefined>();
-  const [failure, setFailure] = useState<string | null>(null);
+  const inline = useInlineMessage('Settings · Assessment');
   const [saved, setSaved] = useState(false);
   const [pending, setPending] = useState(false);
 
@@ -79,14 +82,14 @@ export function AssessmentSettings() {
 
   async function send(body: UpdateAssessmentRequest) {
     setPending(true);
-    setFailure(null);
+    inline.clear();
     setSaved(false);
     try {
       adopt(await apiSend('PATCH', '/api/assessment', body, assessmentViewSchema));
       setDateError(undefined);
       setSaved(true);
     } catch (error) {
-      setFailure(saveFailure(error));
+      inline.show('problem', saveFailure(error));
     } finally {
       setPending(false);
     }
@@ -126,12 +129,12 @@ export function AssessmentSettings() {
       </div>
     );
   }
-  if (view === null) return <p className={styles.muted}>Loading the assessment settings…</p>;
+  if (view === null) return <Placeholder label="Loading the assessment settings…" rows={3} />;
 
   const closeout = view.closeout;
   return (
     <form className={styles.panel} noValidate onSubmit={onSubmit}>
-      {failure !== null && <Alert tone="error">{failure}</Alert>}
+      <InlineMessage message={inline.message} />
       {saved && <Alert tone="info">Saved.</Alert>}
       <RadioGroup
         legend="Assessment type"

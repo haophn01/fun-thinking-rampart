@@ -9,24 +9,6 @@
   min-width: 0;
 }
 
-/* "Saved ✓" follows the answer: it fades in, and takes no time under reduced motion. */
-.saved {
-  min-height: 1.5em;
-  margin: 0;
-  font-family: var(--rp-font-mono);
-  font-size: var(--rp-text-mono);
-}
-
-.saved:not(:empty) {
-  animation: saved-in var(--rp-dur-base) var(--rp-ease-out);
-}
-
-@keyframes saved-in {
-  from {
-    opacity: 0;
-  }
-}
-
 .link {
   display: inline-flex;
   align-items: center;

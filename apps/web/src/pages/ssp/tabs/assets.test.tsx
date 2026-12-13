@@ -315,9 +315,9 @@ describe('Assets tab', () => {
     const row = within(panel()).getByRole('row', { name: /Laptop fleet/ });
     await user.click(within(row).getByRole('button', { name: 'Remove' }));
     await user.click(within(row).getByRole('button', { name: 'Confirm remove' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'It was already removed. The list has been reloaded.',
-    );
+    expect(
+      await within(panel()).findByText('It was already removed. The list has been reloaded.'),
+    ).toBeInTheDocument();
     await stub.waitForCall(LIST, 2);
   });
 

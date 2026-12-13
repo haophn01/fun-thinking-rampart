@@ -1,7 +1,7 @@
 import { sspProfileResponseSchema, type SspProfileResponse } from '@rampart/api/contract';
 import type { ReactNode } from 'react';
+import { Placeholder } from '../../../look/Placeholder';
 import { LoadError, Section, SspProfileForm, useLoad, type Loaded } from '../kit';
-import styles from '../ssp.module.css';
 import { DiagramsSection } from './DiagramsSection';
 
 type ProfileGroups = Parameters<typeof SspProfileForm>[0]['groups'];
@@ -39,7 +39,7 @@ function ProfileSection({
       />
     );
   } else {
-    body = <p className={styles.muted}>Loading the SSP profile…</p>;
+    body = <Placeholder label="Loading the SSP profile…" />;
   }
   return (
     <Section number={number} title={title}>

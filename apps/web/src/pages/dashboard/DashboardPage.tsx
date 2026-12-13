@@ -25,6 +25,7 @@ import {
   SectionLabel,
   StatusChip,
 } from '../../look';
+import { Placeholder } from '../../look/Placeholder';
 import { blockerText } from '../../score';
 import { usePageTitle } from '../usePageTitle';
 import { needsAttention } from './attention';
@@ -305,9 +306,7 @@ export function DashboardPage() {
     return (
       <section>
         <h1>Dashboard</h1>
-        <p role="status" className={styles.muted}>
-          Loading…
-        </p>
+        <Placeholder label="Loading…" />
       </section>
     );
   }

@@ -237,7 +237,7 @@ describe('ProvidersTab', () => {
     await user.click(screen.getByRole('button', { name: 'Confirm remove' }));
     await api.waitForCall(`DELETE ${PROVIDERS}/${P1}`);
     expect(
-      await screen.findByText(
+      await within(screen.getByRole('tabpanel')).findByText(
         'Acme Cloud is named on 2 requirements: AC.L2-3.1.1, AC.L2-3.1.2. Point those rows elsewhere, then remove it.',
       ),
     ).toBeInTheDocument();
@@ -256,7 +256,7 @@ describe('ProvidersTab', () => {
     await user.click(screen.getByRole('button', { name: 'Confirm remove' }));
     await api.waitForCall(`DELETE ${PROVIDERS}/${P1}`);
     expect(
-      await screen.findByText(
+      await within(screen.getByRole('tabpanel')).findByText(
         'Acme Cloud is named on 1 requirement: SC.L2-3.13.1. Point those rows elsewhere, then remove it.',
       ),
     ).toBeInTheDocument();

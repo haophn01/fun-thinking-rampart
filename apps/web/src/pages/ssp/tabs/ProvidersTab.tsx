@@ -10,6 +10,9 @@ import {
 import { useId, useState, type ReactNode, type SyntheticEvent } from 'react';
 import { ApiError, apiSend } from '../../../api/client';
 import { Alert, Button, Select, TextArea, TextField } from '../../../look';
+import { InlineMessage } from '../../../look/InlineMessage';
+import { useInlineMessage } from '../../../look/messages';
+import { Placeholder } from '../../../look/Placeholder';
 import {
   LoadError,
   RemoveButton,
@@ -232,7 +235,11 @@ export function ProvidersTab() {
   const [editing, setEditing] = useState<ServiceProvider | null>(null);
   // A new key remounts the form, so a finished or cancelled edit starts from a clean draft.
   const [formKey, setFormKey] = useState(0);
-  const [notice, setNotice] = useState<string | null>(null);
+  const inline = useInlineMessage('SSP · Service providers');
+  const setNotice = (text: string | null) => {
+    if (text === null) inline.clear();
+    else inline.show('problem', text);
+  };
 
   function reloadBoth() {
     void providers.reload();
@@ -248,6 +255,7 @@ export function ProvidersTab() {
     setNotice(null);
     try {
       await apiSend('DELETE', `/api/ssp/providers/${encodeURIComponent(provider.id)}`);
+      inline.show('done', `Removed ${provider.name}.`);
     } catch (error) {
       if (error instanceof ApiError && error.code === 'provider_in_use') {
         setNotice(inUseText(provider.name, error));
@@ -309,7 +317,7 @@ export function ProvidersTab() {
       />
     );
   } else {
-    list = <p className={styles.muted}>Loading the service providers…</p>;
+    list = <Placeholder label="Loading the service providers…" />;
   }
 
   let rows: ReactNode;
@@ -325,14 +333,14 @@ export function ProvidersTab() {
       />
     );
   } else {
-    rows = <p className={styles.muted}>Loading the responsibility matrix…</p>;
+    rows = <Placeholder label="Loading the responsibility matrix…" rows={5} />;
   }
 
   return (
     <>
       <Section number={1} title="Service providers">
         {list}
-        {notice !== null && <Alert tone="error">{notice}</Alert>}
+        <InlineMessage message={inline.message} />
         {providers.data !== null && (
           <div className={styles.formWrap}>
             <ProviderForm

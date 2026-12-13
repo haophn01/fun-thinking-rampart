@@ -51,3 +51,4 @@ flowchart TD
 - 2026-11-29 · plan postgres-object-storage · plan complete: files in the bucket, and the human's files moved and checked by SHA-256 · [report](../reports/postgres-object-storage.html) · [PR #81](https://github.com/haophn01/fun-thinking-rampart/pull/81)
 - 2026-12-04 · plan self-hosted-foundation · sprint cui-and-open: a CUI item can hold a sealed file while CUI files are on (C1, migration 0003), with its screens (W1); docs (X1)
 - 2026-12-12 · plan installer-ux · sprint scan: every upload asked of the PC's antivirus, threats refused, blocked downloads (U1, wave 2), the upload tracker and the version marks (W1, wave 3); docs (X1). See [virus check](virus-check.md)
+- 2026-12-13 · plan responsive · sprint responsive: upload, create and link failures say so inline and in Recent; rows fade in and out; waits show a placeholder; docs (X1)

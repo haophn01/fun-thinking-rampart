@@ -15,6 +15,11 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, apiGet, apiSend } from '../../api/client';
 import { Alert, Button, ITDetails, Select } from '../../look';
+import { useInstantSave } from '../../look/instant';
+import { InlineMessage } from '../../look/InlineMessage';
+import { useInlineMessage } from '../../look/messages';
+import { Placeholder } from '../../look/Placeholder';
+import { SaveMark } from '../../look/SaveMark';
 import styles from './AiDraftsPanel.module.css';
 import settings from './settings.module.css';
 
@@ -188,12 +193,72 @@ function WhatIsSent() {
   );
 }
 
+const WHERE = 'Settings · AI drafts';
+
+/**
+ * The on/off button. It flips at once and saves behind the scenes; a refusal puts it back with
+ * the reason (and, when someone else changed the setting, reads the setting again).
+ */
+function DraftsSwitch({
+  value,
+  onAnswer,
+  onChanged,
+}: {
+  value: AiSettingResponse;
+  onAnswer: (value: AiSettingResponse) => void;
+  onChanged: () => void;
+}) {
+  const send = useCallback(
+    async (next: boolean) => {
+      try {
+        const answer = await apiSend('PUT', AI_SETTING_URL, { on: next }, aiSettingResponseSchema);
+        onAnswer(answer);
+        return answer.on;
+      } catch (caught) {
+        if (caught instanceof ApiError && caught.code === 'ai_setting_changed') onChanged();
+        // Carry the plain reason for the hook to show after its own sentence.
+        throw caught instanceof ApiError
+          ? new ApiError({
+              status: caught.status,
+              code: caught.code,
+              message: saveFailure(caught),
+              ...(caught.requestId === undefined ? {} : { requestId: caught.requestId }),
+            })
+          : caught;
+      }
+    },
+    [onAnswer, onChanged],
+  );
+  const drafts = useInstantSave(value.on, send, WHERE);
+  return (
+    <>
+      <p>
+        {drafts.value
+          ? 'AI drafts are on. A model on this computer drafts implementation statements for you to review.'
+          : 'AI drafts are off. When they are on, a model on this computer drafts implementation statements for you to review.'}
+      </p>
+      {ollamaLine(value) !== null && <p>{ollamaLine(value)}</p>}
+      <div className={settings.actions}>
+        <Button
+          variant={drafts.value ? 'secondary' : 'primary'}
+          onClick={() => {
+            drafts.change(!drafts.value);
+          }}
+        >
+          {drafts.value ? 'Turn off' : 'Turn on'}
+        </Button>
+        <SaveMark state={drafts.state} problem={drafts.problem} />
+      </div>
+    </>
+  );
+}
+
 /** Settings › AI drafts (admin): on or off, the quiet hours, and what is sent to Ollama. */
 export function AiDraftsPanel() {
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [pending, setPending] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
+  const inline = useInlineMessage(WHERE);
   const [hoursProblem, setHoursProblem] = useState<string | null>(null);
 
   useEffect(() => {
@@ -216,15 +281,23 @@ export function AiDraftsPanel() {
     setAttempt((n) => n + 1);
   }, []);
 
+  const answered = useCallback((value: AiSettingResponse) => {
+    setLoad({ status: 'ready', value });
+  }, []);
+  const readAgain = useCallback(() => {
+    setAttempt((n) => n + 1);
+  }, []);
+
+  /** The quiet hours and the model save as forms: they wait for the server. */
   async function send(body: AiSettingRequest) {
     setPending(true);
-    setFailure(null);
+    inline.clear();
     setHoursProblem(null);
     try {
       const value = await apiSend('PUT', AI_SETTING_URL, body, aiSettingResponseSchema);
       setLoad({ status: 'ready', value });
     } catch (caught) {
-      setFailure(saveFailure(caught));
+      inline.show('problem', saveFailure(caught));
       // Someone else changed it: show what it is now, keeping the sentence.
       if (caught instanceof ApiError && caught.code === 'ai_setting_changed') {
         setAttempt((n) => n + 1);
@@ -234,7 +307,7 @@ export function AiDraftsPanel() {
     }
   }
 
-  if (load.status === 'loading') return <p className={settings.muted}>Loading…</p>;
+  if (load.status === 'loading') return <Placeholder label="Loading…" rows={3} />;
   if (load.status === 'error') {
     return (
       <Alert tone="error" title="The AI drafts setting could not be loaded">
@@ -257,11 +330,10 @@ export function AiDraftsPanel() {
     );
   }
 
-  const line = ollamaLine(value);
   const { startHour, endHour } = value.quietHours;
   function changeHours(next: { startHour: number; endHour: number }) {
     if (next.startHour === next.endHour) {
-      setFailure(null);
+      inline.clear();
       setHoursProblem('Pick a start and an end that differ.');
       return;
     }
@@ -270,24 +342,8 @@ export function AiDraftsPanel() {
 
   return (
     <div className={[settings.panel, styles.body].join(' ')}>
-      {failure !== null && <Alert tone="error">{failure}</Alert>}
-      <p>
-        {value.on
-          ? 'AI drafts are on. A model on this computer drafts implementation statements for you to review.'
-          : 'AI drafts are off. When they are on, a model on this computer drafts implementation statements for you to review.'}
-      </p>
-      {line !== null && <p>{line}</p>}
-      <div className={settings.actions}>
-        <Button
-          variant={value.on ? 'secondary' : 'primary'}
-          disabled={pending}
-          onClick={() => {
-            void send({ on: !value.on });
-          }}
-        >
-          {value.on ? 'Turn off' : 'Turn on'}
-        </Button>
-      </div>
+      <InlineMessage message={inline.message} />
+      <DraftsSwitch value={value} onAnswer={answered} onChanged={readAgain} />
       <div className={styles.hours}>
         <Select
           label="Drafts start at"

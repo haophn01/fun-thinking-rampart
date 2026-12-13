@@ -1,7 +1,9 @@
 import { loadCatalog } from '@rampart/catalog';
 import type { FamilyCode } from '@rampart/catalog';
 import { useState, type SyntheticEvent } from 'react';
-import { Alert, Button, Checkbox, Select } from '../../look';
+import { Button, Checkbox, Select } from '../../look';
+import { InlineMessage } from '../../look/InlineMessage';
+import { useInlineMessage } from '../../look/messages';
 import styles from './policies.module.css';
 import { failureText } from './usePolicies';
 
@@ -12,22 +14,29 @@ export interface RequirementLinksProps {
   /** The requirements the policy links to now, as stored. */
   linked: string[];
   onSave: (requirementIds: string[]) => Promise<void>;
+  /** Where a message from this picker is said to Recent. */
+  where?: string;
 }
 
 /**
  * Pick a family, tick its requirements and save. The whole set is sent, so the links in other
  * families (saved before or ticked earlier) are kept, and unticking removes one.
  */
-export function RequirementLinks({ linked, onSave }: RequirementLinksProps) {
+export function RequirementLinks({
+  linked,
+  onSave,
+  where = 'Policies · Links',
+}: RequirementLinksProps) {
   const [family, setFamily] = useState<FamilyCode>(catalog.families[0]?.code ?? 'AC');
   const [selected, setSelected] = useState<Set<string>>(() => new Set(linked));
-  const [failure, setFailure] = useState<string | null>(null);
+  const inline = useInlineMessage(where);
   const [pending, setPending] = useState(false);
 
   const requirements = catalog.requirements.filter((r) => r.family === family);
   const dirty = selected.size !== linked.length || linked.some((id) => !selected.has(id));
 
   function toggle(id: string, checked: boolean) {
+    inline.clear();
     setSelected((current) => {
       const next = new Set(current);
       if (checked) next.add(id);
@@ -40,12 +49,13 @@ export function RequirementLinks({ linked, onSave }: RequirementLinksProps) {
     event.preventDefault();
     if (pending || !dirty) return;
     setPending(true);
-    setFailure(null);
+    inline.clear();
     const ids = [...selected].sort((a, b) => (ORDER.get(a) ?? 0) - (ORDER.get(b) ?? 0));
     try {
       await onSave(ids);
+      inline.show('done', 'Saved.');
     } catch (caught) {
-      setFailure(failureText(caught));
+      inline.show('problem', failureText(caught));
     } finally {
       setPending(false);
     }
@@ -63,7 +73,6 @@ export function RequirementLinks({ linked, onSave }: RequirementLinksProps) {
           ? '1 requirement linked'
           : `${String(linked.length)} requirements linked`}
       </p>
-      {failure !== null && <Alert tone="error">{failure}</Alert>}
       <Select
         label="Family"
         value={family}
@@ -95,6 +104,7 @@ export function RequirementLinks({ linked, onSave }: RequirementLinksProps) {
         <Button type="submit" disabled={!dirty || pending}>
           {pending ? 'Saving…' : 'Save links'}
         </Button>
+        <InlineMessage message={inline.message} />
       </div>
     </form>
   );
