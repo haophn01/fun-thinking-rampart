@@ -161,39 +161,57 @@ afterEach(() => {
 
 describe('Status page: virus check', () => {
   it('a tile shows its warning', async () => {
-    stub({ status: statusWith({ antivirus: ANTIVIRUS_SAMPLE_WARNING }) });
+    stub({ role: 'contributor', status: statusWith({ antivirus: ANTIVIRUS_SAMPLE_WARNING }) });
     const view = renderStatus();
-    const warnings = await screen.findByRole('list', { name: 'Warnings' });
-    const items = within(warnings).getAllByRole('listitem');
-    expect(items).toHaveLength(1);
-    // The warning says which tile it belongs to: that tile's line, then the warning.
-    expect(items[0]).toHaveTextContent(`${LINES.antivirus}${ANTIVIRUS_SAMPLE_WARNING}`);
-    const tiles = screen.getByRole('list', { name: 'Checks' });
-    expect(tiles.compareDocumentPosition(warnings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const tile = await screen.findByRole('listitem', { name: `GO ${LINES.antivirus}` });
+    // The warning sits inside its own tile, under the tile's line; the tile's name stays the same.
+    const warning = within(tile).getByText(ANTIVIRUS_SAMPLE_WARNING);
+    const line = within(tile).getByText(LINES.antivirus);
+    expect(line.compareDocumentPosition(warning) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(tile.textContent).toBe(`GO${LINES.antivirus}${ANTIVIRUS_SAMPLE_WARNING}`);
+    // Only that tile has it, and there is no separate list of warnings under the tiles.
+    expect(screen.getAllByText(ANTIVIRUS_SAMPLE_WARNING)).toHaveLength(1);
+    expect(screen.queryByRole('list', { name: 'Warnings' })).not.toBeInTheDocument();
+    const others = within(screen.getByRole('list', { name: 'Checks' }))
+      .getAllByRole('listitem')
+      .filter((other) => other !== tile);
+    for (const other of others) expect(other.children).toHaveLength(2);
     // It sits on the main page, not inside "Details for your IT helper".
-    expect(warnings.closest('details')).toBeNull();
+    expect(warning.closest('details')).toBeNull();
     view.unmount();
 
-    // Two warnings show in the checks' order.
+    // Two warnings: each in its own tile, the longest one whole.
+    const longest = `${ANTIVIRUS_SAMPLE_WARNING} `.repeat(6).trim();
     stub({
-      status: statusWith({ 'stored-files': 'First warning', antivirus: ANTIVIRUS_SAMPLE_WARNING }),
+      role: 'contributor',
+      status: statusWith({ 'stored-files': 'First warning', antivirus: longest }),
     });
     const two = renderStatus();
-    const both = within(await screen.findByRole('list', { name: 'Warnings' })).getAllByRole(
-      'listitem',
-    );
-    expect(both.map((item) => item.textContent)).toEqual([
-      `${LINES['stored-files']}First warning`,
-      `${LINES.antivirus}${ANTIVIRUS_SAMPLE_WARNING}`,
-    ]);
+    const stored = await screen.findByRole('listitem', { name: `GO ${LINES['stored-files']}` });
+    expect(stored.textContent).toBe(`GO${LINES['stored-files']}First warning`);
+    const antivirus = screen.getByRole('listitem', { name: `GO ${LINES.antivirus}` });
+    expect(antivirus.textContent).toBe(`GO${LINES.antivirus}${longest}`);
     two.unmount();
 
-    // Null warnings show nothing at all.
-    stub({});
+    // Null warnings show nothing at all: every tile is its plug and its line.
+    stub({ role: 'contributor' });
     renderStatus();
-    await screen.findByRole('list', { name: 'Checks' });
+    const checks = await screen.findByRole('list', { name: 'Checks' });
+    for (const each of within(checks).getAllByRole('listitem')) {
+      expect(each.children).toHaveLength(2);
+    }
     expect(screen.queryByRole('list', { name: 'Warnings' })).not.toBeInTheDocument();
     expect(screen.queryByText(ANTIVIRUS_SAMPLE_WARNING)).not.toBeInTheDocument();
+  });
+
+  it('an admin sees the stored-files warning above "Check all files now", both in that tile', async () => {
+    stub({ status: statusWith({ 'stored-files': 'One file has a threat.' }) });
+    renderStatus();
+    const tile = await screen.findByRole('listitem', { name: `GO ${LINES['stored-files']}` });
+    const warning = within(tile).getByText('One file has a threat.');
+    const area = within(tile).getByRole('group', { name: 'Check all stored files' });
+    expect(warning.compareDocumentPosition(area) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(tile).toHaveAccessibleName(`GO ${LINES['stored-files']}`);
   });
 
   it('check all files now', async () => {
@@ -207,6 +225,14 @@ describe('Status page: virus check', () => {
     });
     renderStatus();
     const area = await fileCheckArea();
+    // It sits inside the stored-files tile, under its line, and is in no other tile.
+    const tile = screen.getByRole('listitem', { name: `GO ${LINES['stored-files']}` });
+    expect(tile).toContainElement(area);
+    expect(
+      within(tile).getByText(LINES['stored-files']).compareDocumentPosition(area) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Check all files now' })).toHaveLength(1);
     const button = within(area).getByRole('button', { name: 'Check all files now' });
     expect(within(area).queryByText('Checking…')).not.toBeInTheDocument();
     const statusReads = calls.filter((call) => call.startsWith('GET /api/ops/status')).length;
@@ -265,6 +291,10 @@ describe('Status page: virus check', () => {
     await userEvent.click(button);
     const alert = await within(area).findByRole('alert');
     expect(alert).toHaveTextContent("Couldn't start the check just now. Try again in a minute.");
+    // The failure shows in the stored-files tile, with the button.
+    expect(screen.getByRole('listitem', { name: `GO ${LINES['stored-files']}` })).toContainElement(
+      alert,
+    );
     expect(button).toBeEnabled();
     expect(within(area).queryByText('Checking…')).not.toBeInTheDocument();
     expect(polls(calls)).toHaveLength(0);

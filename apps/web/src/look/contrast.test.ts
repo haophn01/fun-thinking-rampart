@@ -154,5 +154,20 @@ describe('the gauge panel keeps body-text contrast everywhere', () => {
     // The two solid blocks really are white on red and white on blue.
     expect(used).toContain('sheet on red');
     expect(used).toContain('sheet on blue');
+
+    // A Status check's warning sits inside its tile in Red on the Sheet: a body pair.
+    const statusCss = readFileSync(join(LOOK_DIR, '../pages/status/status.module.css'), 'utf8');
+    const warningRules = [
+      ...statusCss.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{[^{}]*\}/g),
+    ]
+      .map((match) => match[0])
+      .filter((rule) => /^\s*\.warning\b/.test(rule));
+    expect(warningRules.length).toBeGreaterThan(0);
+    const warning = textPairs(warningRules.join('\n'));
+    expect(warning.problems).toEqual([]);
+    expect(warning.pairs.map(key)).toEqual(['red on sheet']);
+    for (const pair of warning.pairs) {
+      expect(ratio(pair), key(pair)).toBeGreaterThanOrEqual(BODY_TEXT_MIN);
+    }
   });
 });
