@@ -339,7 +339,9 @@ describe('reduced motion', () => {
           r.selector
             .split(',')
             .map((part) => part.trim())
-            .includes(`::view-transition-${pseudo}(*)`) && /animation:\s*none/.test(r.body),
+            .includes(`::view-transition-${pseudo}(*)`) &&
+          // `(*)` is less specific than `(.rp-tab)`: only !important beats every class rule.
+          /animation:\s*none\s*!important/.test(r.body),
       );
       expect(hit, `::view-transition-${pseudo}(*) has no animation`).toBeDefined();
     }

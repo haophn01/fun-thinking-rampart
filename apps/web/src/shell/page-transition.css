@@ -82,12 +82,13 @@
 /*
  * Reduced motion (prefers-reduced-motion: reduce): no view transition moves at all, whatever
  * its class or name, on top of the 0 ms tokens. Loaded by the shell, so on every page.
+ * `(*)` is less specific than a class such as `(.rp-tab)`, so only !important beats them all.
  */
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-group(*),
   ::view-transition-image-pair(*),
   ::view-transition-old(*),
   ::view-transition-new(*) {
-    animation: none;
+    animation: none !important;
   }
 }
