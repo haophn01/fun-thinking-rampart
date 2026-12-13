@@ -26,6 +26,12 @@ import type {
 } from '../ops/runners';
 import type { OpsMachine } from '../ops/status';
 import type { DerivedKeys } from '../security/secrets';
+import {
+  createFakeScanner,
+  createSettableAntivirus,
+  type FakeScanner,
+  type SettableAntivirus,
+} from '../uploads/testing/fake-scanner';
 import { ADMIN, HARNESS_SECRET_KEY, type Clock, type SeedFileVersion } from './fixtures';
 import { HARNESS_SCHEMA } from './pg/databases';
 import { createHarnessDb, type HarnessDb } from './pg/harness-db';
@@ -105,6 +111,16 @@ export interface Harness {
    * passed its own client: the fake behind it records its requests.
    */
   ollamaCalls: string[];
+  /**
+   * The app's upload scanner: a fake (EICAR bytes are a threat, anything else clean) whose
+   * answers a suite can set and whose calls it records. Kept by `reopen`.
+   */
+  scanner: FakeScanner;
+  /**
+   * What the app reads about this PC's antivirus: a stub answering what `set` gave it, and until
+   * then that nothing was read. Kept by `reopen`.
+   */
+  antivirus: SettableAntivirus;
   /** A client with no session. */
   client(): Client;
   /**
@@ -200,6 +216,10 @@ export interface HarnessOptions {
    * suite reaches a real Ollama by accident.
    */
   ollama?: OllamaClient;
+  /** The upload scanner (kept by `reopen`). Omitted, a fresh `createFakeScanner()`. */
+  scanner?: FakeScanner;
+  /** The antivirus facts (kept by `reopen`). Omitted, a fresh `createSettableAntivirus`. */
+  antivirus?: SettableAntivirus;
 }
 
 /** How the fake engine answers one command. */
@@ -322,6 +342,8 @@ interface Shared {
   ops: FakeOps;
   ollama: OllamaClient;
   ollamaCalls: string[];
+  scanner: FakeScanner;
+  antivirus: SettableAntivirus;
   /** Harnesses on this database not yet closed. */
   open: number;
 }
@@ -381,6 +403,8 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
       ops: options.ops ?? createFakeOps(),
       ollama: options.ollama ?? unreachableOllama(ollamaCalls),
       ollamaCalls,
+      scanner: options.scanner ?? createFakeScanner(),
+      antivirus: options.antivirus ?? createSettableAntivirus(() => base.clock.now()),
     },
     base.handle,
     env,
@@ -402,6 +426,8 @@ function harnessOn(shared: Shared, handle: PgHandle, env: Record<string, string>
     machine: shared.machine,
     ops: shared.ops.runners,
     ollama: shared.ollama,
+    scanner: shared.scanner,
+    antivirus: shared.antivirus,
     now: () => clock.now(),
     secretKey: base.secretKey,
     store,
@@ -565,6 +591,8 @@ function harnessOn(shared: Shared, handle: PgHandle, env: Record<string, string>
     keys,
     ops: shared.ops,
     ollamaCalls: shared.ollamaCalls,
+    scanner: shared.scanner,
+    antivirus: shared.antivirus,
     client,
     setupAdmin,
     signIn,

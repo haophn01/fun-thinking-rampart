@@ -22,11 +22,13 @@ describe('supply chain', () => {
   it('pnpm supply-chain settings', () => {
     const settings = workspace();
     // Exactly these three may run install scripts; any other dependency with a build script
-    // fails the install (strictDepBuilds) until someone reviews it and adds it here.
+    // fails the install (strictDepBuilds) until someone reviews it and adds it here. koffi's was
+    // reviewed and refused: its prebuilt binary comes from a platform package with no script.
     expect(settings.allowBuilds).toEqual({
       '@node-rs/argon2': true,
       'better-sqlite3': true,
       esbuild: true,
+      koffi: false,
     });
     // One list only: two lists that disagree would leave which one wins to pnpm.
     expect(settings.onlyBuiltDependencies).toBeUndefined();

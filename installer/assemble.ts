@@ -292,6 +292,32 @@ interface PackageJson {
   optionalDependencies?: unknown;
   peerDependencies?: unknown;
   peerDependenciesMeta?: unknown;
+  os?: unknown;
+  cpu?: unknown;
+}
+
+/** The platform and CPU the folder runs on. */
+const FOLDER_OS = 'win32';
+const FOLDER_CPU = 'x64';
+
+/**
+ * Packages the bundles may reach only by a dynamic import, so they load when first used, never
+ * at start: koffi (AMSI, uploads/amsi.ts) loads on the first scan.
+ */
+export const LOAD_ON_USE = ['koffi'] as const;
+
+/** Whether a package.json `os` or `cpu` list lets it run on `want` (no list: anywhere). */
+function fits(list: unknown, want: string): boolean {
+  if (!Array.isArray(list)) return true;
+  const values = list.filter((value): value is string => typeof value === 'string');
+  if (values.includes(`!${want}`)) return false;
+  const allowed = values.filter((value) => !value.startsWith('!'));
+  return allowed.length === 0 || allowed.includes(want);
+}
+
+/** Whether the package runs on the folder's Windows x64 (its `os` and `cpu` say so, or say nothing). */
+export function runsInFolder(meta: { os?: unknown; cpu?: unknown }): boolean {
+  return fits(meta.os, FOLDER_OS) && fits(meta.cpu, FOLDER_CPU);
 }
 
 function readPackage(dir: string): PackageJson {
@@ -312,13 +338,22 @@ export function packageOf(specifier: string): string {
   return specifier.startsWith('@') ? parts.slice(0, 2).join('/') : (parts[0] ?? specifier);
 }
 
+const STATIC_IMPORT =
+  /(?:^|[;}\s])(?:import|export)\s*(?:[\w$*{}\s,]+?\s*from\s*)?["']([^"'\s]+)["']/g;
+const DYNAMIC_IMPORT = /\bimport\s*\(\s*["']([^"'\s]+)["']\s*\)/g;
+
 /** The packages a bundle imports by name (static and dynamic imports), Node's own left out. */
 export function bareImports(code: string): string[] {
+  return importsBy(code, [STATIC_IMPORT, DYNAMIC_IMPORT]);
+}
+
+/** The packages a bundle imports by name with a static import or export, Node's own left out. */
+export function staticImports(code: string): string[] {
+  return importsBy(code, [STATIC_IMPORT]);
+}
+
+function importsBy(code: string, patterns: RegExp[]): string[] {
   const found = new Set<string>();
-  const patterns = [
-    /(?:^|[;}\s])(?:import|export)\s*(?:[\w$*{}\s,]+?\s*from\s*)?["']([^"'\s]+)["']/g,
-    /\bimport\s*\(\s*["']([^"'\s]+)["']\s*\)/g,
-  ];
   for (const pattern of patterns) {
     for (const match of code.matchAll(pattern)) {
       const specifier = match[1] ?? '';
@@ -430,12 +465,16 @@ function productionTree(apiRoot: string, imports: string[]): Placed {
       // Type definitions never run (docx lists @types/node among its dependencies).
       if (name.startsWith('@types/')) continue;
       const realDir = resolveFrom(node.realDir, node.name, name);
+      const isOptional = optional.includes(name) || !required.includes(name);
       if (realDir === null) {
-        if (optional.includes(name) || !required.includes(name)) continue;
+        if (isOptional) continue;
         throw new AssembleError(
           `${node.name} needs ${name}, which isn't installed; run corepack pnpm install --frozen-lockfile`,
         );
       }
+      // Another platform's build (koffi's Linux one, say), even if installed here, never runs
+      // in the folder.
+      if (isOptional && !runsInFolder(readPackage(realDir))) continue;
       place(node, name, realDir);
     }
   }
@@ -569,7 +608,15 @@ async function build(
       }
       await copyOne(from, join(apiOut, 'dist', file), stats);
     }
-    code.push(readFileSync(join(api, 'dist', `${bundle}.js`), 'utf8'));
+    const bundleCode = readFileSync(join(api, 'dist', `${bundle}.js`), 'utf8');
+    for (const name of staticImports(bundleCode)) {
+      if ((LOAD_ON_USE as readonly string[]).includes(name)) {
+        throw new AssembleError(
+          `${bundle}.js imports ${name} statically; it may load ${name} only by a dynamic import`,
+        );
+      }
+    }
+    code.push(bundleCode);
   }
   for (const file of BESIDE_BUNDLES) {
     const from = join(api, 'dist', ...file.split('/'));
