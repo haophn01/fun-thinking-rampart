@@ -393,3 +393,18 @@ describe('the page title stays put on a page change', () => {
     expect(read('look/base.css')).toMatch(/scrollbar-gutter:\s*stable/);
   });
 });
+
+describe('the next page is read before it is shown', () => {
+  it("a nav link under the pointer starts its page's reads, before the click", async () => {
+    await renderAt('/status');
+    const fetchMock = vi.mocked(fetch);
+    const asked = (path: string) => fetchMock.mock.calls.some(([p]) => p === path);
+    expect(asked('/api/poam')).toBe(false);
+    const link = within(screen.getByRole('navigation', { name: 'Primary' })).getByRole('link', {
+      name: 'POA&M',
+    });
+    await userEvent.setup().hover(link);
+    expect(asked('/api/poam')).toBe(true);
+    expect(asked('/api/users')).toBe(true);
+  });
+});

@@ -1,5 +1,5 @@
 import { startTransition, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { apiGet, type ResponseSchema } from '../../../api/client';
+import { apiGet, peekGet, type ResponseSchema } from '../../../api/client';
 import { PanelVisit } from './panelVisit';
 
 export interface Loaded<T> {
@@ -16,11 +16,14 @@ export interface Loaded<T> {
  * (`PanelVisit`). A failed reload keeps the data it had; only a first load shows the error.
  */
 export function useLoad<T>(path: string, schema: ResponseSchema<T>): Loaded<T> {
-  const [data, setData] = useState<T | null>(null);
+  // An answer still in the read cache shows at once; the load below brings it up to date.
+  const [data, setData] = useState<T | null>(() => peekGet(path, schema) ?? null);
   const [failed, setFailed] = useState(false);
   // Each load (and each replace) bumps this; an answer from an older load, or after unmount, is dropped.
   const latest = useRef(0);
   // True once any data is in place, by a load or a replace.
+  // A first render from the read cache does not count: the load on arrival still lands plainly,
+  // so a page change is never followed by a second, list-level animation.
   const shown = useRef(false);
   const reload = useCallback(async () => {
     latest.current += 1;

@@ -8,7 +8,7 @@ import {
   type EvidenceItem,
 } from '@rampart/api/contract';
 import { startTransition, useCallback, useEffect, useState } from 'react';
-import { ApiError, apiGet, apiSend, apiUpload } from '../../api/client';
+import { ApiError, apiGet, apiSend, apiUpload, peekGet } from '../../api/client';
 
 /** What the page shows when a call fails: the message and the request ID to quote. */
 export interface Problem {
@@ -54,9 +54,15 @@ function byTitle(a: EvidenceItem, b: EvidenceItem): number {
 
 /** Loads the evidence list and applies each write's answer to it. */
 export function useEvidence(): EvidenceState {
-  const [load, setLoad] = useState<Load>({ status: 'loading' });
+  // A list still in the read cache shows at once; the load below brings it up to date.
+  const [load, setLoad] = useState<Load>(() => {
+    const cached = peekGet('/api/evidence', evidenceListSchema);
+    return cached === undefined ? { status: 'loading' } : { status: 'ready', items: cached.items };
+  });
   const [attempt, setAttempt] = useState(0);
-  const [cuiFiles, setCuiFiles] = useState(false);
+  const [cuiFiles, setCuiFiles] = useState(
+    () => peekGet(CUI_FILES_URL, cuiFilesResponseSchema)?.on ?? false,
+  );
 
   useEffect(() => {
     const live = { on: true };

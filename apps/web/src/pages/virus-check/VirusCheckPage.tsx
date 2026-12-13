@@ -13,7 +13,7 @@ import {
 } from '@rampart/api/contract';
 import { useCallback, useEffect, useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { ApiError, apiGet, apiSend } from '../../api/client';
+import { ApiError, apiGet, apiSend, peekGet } from '../../api/client';
 import { useSession } from '../../auth/session';
 import { Alert, Button, SectionLabel } from '../../look';
 import { InlineMessage } from '../../look/InlineMessage';
@@ -211,7 +211,14 @@ function Part({
 
 /** The two lists, read once on open; Retry reads them again. */
 function Review() {
-  const [load, setLoad] = useState<Load>({ phase: 'loading' });
+  // Answers still in the read cache show at once; the load below brings them up to date.
+  const [load, setLoad] = useState<Load>(() => {
+    const refused = peekGet(REFUSED_UPLOADS_URL, refusedUploadsResponseSchema);
+    const blocked = peekGet(BLOCKED_FILES_URL, blockedFilesResponseSchema);
+    return refused === undefined || blocked === undefined
+      ? { phase: 'loading' }
+      : { phase: 'ready', uploads: refused.uploads, files: blocked.files };
+  });
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {

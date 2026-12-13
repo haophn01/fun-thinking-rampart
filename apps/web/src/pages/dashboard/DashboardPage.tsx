@@ -12,7 +12,7 @@ import { loadCatalog } from '@rampart/catalog';
 import { REGULATION } from '@rampart/rules/poam';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
-import { ApiError, apiGet } from '../../api/client';
+import { ApiError, apiGet, peekGet } from '../../api/client';
 import { useSession } from '../../auth/session';
 import {
   Alert,
@@ -70,7 +70,17 @@ function problemOf(error: unknown): Problem {
 
 /** Loads the assessment, the POA&M and the system profile together. */
 function useDashboard(): { load: Load; retry: () => void } {
-  const [load, setLoad] = useState<Load>({ status: 'loading' });
+  // Answers still in the read cache show at once; the load below brings them up to date.
+  const [load, setLoad] = useState<Load>(() => {
+    const view = peekGet('/api/assessment', assessmentViewSchema);
+    const poam = peekGet('/api/poam', poamViewSchema);
+    const profile = peekGet('/api/system-profile', systemProfileResponseSchema);
+    if (view === undefined || poam === undefined || profile === undefined) {
+      return { status: 'loading' };
+    }
+    const control = peekGet('/api/ssp/document-control', documentControlSchema) ?? null;
+    return { status: 'ready', data: { view, poam, profile: profile.profile, control } };
+  });
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {

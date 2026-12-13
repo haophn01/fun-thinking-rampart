@@ -5,7 +5,7 @@ import {
   type PolicyVersion,
 } from '@rampart/api/contract';
 import { startTransition, useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError, apiGet, apiSend, apiUpload } from '../../api/client';
+import { ApiError, apiGet, apiSend, apiUpload, peekGet } from '../../api/client';
 
 /** The Alert text for a failed policy change or upload. */
 export function failureText(error: unknown): string {
@@ -64,7 +64,10 @@ export interface PoliciesState {
 
 /** The page's policies: the list and every write, each answering with the policy as stored. */
 export function usePolicies(): PoliciesState {
-  const [policies, setPolicies] = useState<Policy[] | null>(null);
+  // A list still in the read cache shows at once; the load below brings it up to date.
+  const [policies, setPolicies] = useState<Policy[] | null>(
+    () => peekGet('/api/policies', policyListSchema)?.items ?? null,
+  );
   const [loadFailed, setLoadFailed] = useState(false);
 
   // Each load bumps this; an answer from an older load (or after unmount) is dropped.

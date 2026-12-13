@@ -12,7 +12,7 @@ import {
 } from '@rampart/api/contract';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { apiGet, apiSend } from '../../api/client';
+import { apiGet, apiSend, peekGet } from '../../api/client';
 import { useSession } from '../../auth/session';
 import { Alert, AnswerBlock, Button, GaugeGrid, GaugeTile, ITDetails, StepsList } from '../../look';
 import { Placeholder } from '../../look/Placeholder';
@@ -196,7 +196,11 @@ export function StatusPage() {
   usePageTitle('Status');
   const navigate = useNavigate();
   const isAdmin = useSession().user?.role === 'admin';
-  const [load, setLoad] = useState<Load>({ phase: 'loading' });
+  // An answer still in the read cache shows at once; the load below brings it up to date.
+  const [load, setLoad] = useState<Load>(() => {
+    const status = peekGet('/api/ops/status', statusResponseSchema);
+    return status === undefined ? { phase: 'loading' } : { phase: 'ready', status };
+  });
   const [checking, setChecking] = useState(false);
   const [recheckFailed, setRecheckFailed] = useState(false);
   // The check whose steps are showing; an answer for any other check closes them.
