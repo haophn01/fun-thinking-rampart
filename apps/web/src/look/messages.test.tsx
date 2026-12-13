@@ -1,11 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { bannedWordsIn } from '@rampart/api/contract';
 import { act, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { RecentMessages } from '../shell/RecentMessages';
 import { InlineMessage } from './InlineMessage';
 import inlineStyles from './InlineMessage.module.css';
+import { UNDONE_TEXT } from './instant';
 import { RECENT_LIMIT, clearMessages, say, useInlineMessage, useRecentMessages } from './messages';
+import { SAVED_TEXT, SaveMark } from './SaveMark';
 
 /*
  * Messages (sprint responsive, M1): an inline message stays by the action until the next one,
@@ -168,5 +172,26 @@ describe('messages', () => {
     rerender(<InlineMessage message={null} />);
     expect(container.querySelector('[aria-live]')).toBe(region);
     expect(region).toBeEmptyDOMElement();
+  });
+
+  it('the words are plain', () => {
+    expect(bannedWordsIn(UNDONE_TEXT)).toEqual([]);
+    expect(SAVED_TEXT).toBe('Saved ✓');
+    const { container: mark } = render(<SaveMark state="saved" problem={null} />);
+    expect(mark).toHaveTextContent(SAVED_TEXT);
+    expect(bannedWordsIn(mark.textContent)).toEqual([]);
+
+    // The Recent area's own words, with a plain message in it.
+    act(() => {
+      say({ tone: 'done', text: 'Saved.', where: 'Evidence' });
+      say({ tone: 'done', text: 'Saved.', where: 'Evidence' });
+      say({ tone: 'problem', text: 'Removed.', where: 'SSP' });
+    });
+    const { container } = render(<RecentMessages userId="u-1" />);
+    const words = container.textContent;
+    expect(words).toMatch(/RECENT/);
+    expect(words).toMatch(/Show all/);
+    expect(words).toMatch(/Clear/);
+    expect(bannedWordsIn(words)).toEqual([]);
   });
 });
