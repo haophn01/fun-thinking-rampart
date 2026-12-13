@@ -27,7 +27,7 @@ h1{font-size:32px;margin-bottom:4px}
 <h1>Parked ideas</h1>
 <p class="sub">pod brings these back when a plan or task touches them.</p>
 <div class="board">
-  <section class="col"><h2>Parked <span>19</span></h2>
+  <section class="col"><h2>Parked <span>18</span></h2>
     <a class="card" href="project-website.md"><h3>Interactive project website</h3>
       <p>A public, interactive site with a live demo, the download, the install guide and help links.</p>
       <dl><dt>Why it waits</dt><dd>Plan self-hosted-foundation builds the installer and the foundation first; the website describes and links to what that plan ships.</dd>
@@ -64,10 +64,6 @@ h1{font-size:32px;margin-bottom:4px}
       <p>Sign and export the audit chain's head outside the DB, so even a full table rewrite is detectable.</p>
       <dl><dt>Why it waits</dt><dd>The in-DB hash chain comes first.</dd>
       <dt>Worth building when</dt><dd>There's an external place for anchors, or an assessor asks.</dd></dl></a>
-    <a class="card" href="upload-virus-scanning.md"><h3>Virus scanning of uploads</h3>
-      <p>Scan evidence and policy uploads with ClamAV and quarantine detections.</p>
-      <dl><dt>Why it waits</dt><dd>The byte allowlist and zip-bomb guard come first.</dd>
-      <dt>Worth building when</dt><dd>It's hosted or shared, or uploads come from outside the team.</dd></dl></a>
     <a class="card" href="sqlite-encryption.md"><h3>Encrypt the SQLite database file</h3>
       <p>Encrypt the DB file itself (SQLCipher-style) with key management.</p>
       <dl><dt>Why it waits</dt><dd>Host disk encryption is the documented answer; native builds are harder.</dd>
@@ -105,7 +101,12 @@ h1{font-size:32px;margin-bottom:4px}
       <dl><dt>Why it waits</dt><dd>local-ai is the chosen first help; this is writing work, 110 texts to keep right against the catalog.</dd>
       <dt>Worth building when</dt><dd>local-ai stops after its bench, or shops without a capable PC ask anyway.</dd></dl></a>
   </section>
-  <section class="col"><h2>Planned <span>2</span></h2>
+  <section class="col"><h2>Planned <span>3</span></h2>
+    <a class="card" href="upload-virus-scanning.md"><h3>Virus scanning of uploads</h3>
+      <p>Check every upload with the PC's own antivirus (AMSI) before it is saved; refuse threats.</p>
+      <dl><dt>Why it waits</dt><dd>The byte allowlist and zip-bomb guard come first.</dd>
+      <dt>Worth building when</dt><dd>It's hosted or shared, or uploads come from outside the team.</dd></dl></a>
+
     <a class="card" href="cui-storage-hosting.md"><h3>Encrypted CUI evidence storage and hosting</h3>
       <p>Encryption at rest, GovCloud or Azure Gov storage, backups, and a host that meets DFARS 7012, so CUI evidence can live in the tool.</p>
       <dl><dt>Planned in</dt><dd>self-hosted-foundation: opt-in, AES-256-GCM CUI files on the shop's own Windows server.</dd></dl></a>

@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rampart · installer-ux · three ways to make it feel interactive</title>
+<style>
+  :root {
+    --vellum:#f2f1ec; --sheet:#fff; --ink:#111; --graphite:#6b6b66; --red:#e10600; --blue:#1f4bff;
+    --display:'Space Grotesk',ui-sans-serif,system-ui,'Segoe UI',Arial,sans-serif;
+    --body:'Inter',ui-sans-serif,system-ui,'Segoe UI',Arial,sans-serif;
+    --mono:'Space Mono',ui-monospace,Consolas,monospace;
+    --rule:1.5px; --slow:1;
+    --ease-out:cubic-bezier(0.2,0,0,1);
+  }
+  /* Each direction has its own timing tokens. */
+  .A { --fast:0ms;   --base:0ms;   --page:0ms;   --fill:0ms; }
+  .B { --fast:120ms; --base:200ms; --page:220ms; --fill:400ms; }
+  .C { --fast:160ms; --base:280ms; --page:320ms; --fill:600ms; }
+  body.reduced .A, body.reduced .B, body.reduced .C { --fast:0ms; --base:0ms; --page:0ms; --fill:0ms; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--vellum); color:var(--ink); font:16px/1.5 var(--body); }
+  header.top { padding:28px 24px 12px; max-width:1400px; margin:auto; }
+  h1 { font:700 2.2rem/1.1 var(--display); margin:0 0 8px; }
+  h2 { font:700 1.25rem/1.2 var(--display); margin:0 0 4px; }
+  .lede { max-width:70ch; color:var(--graphite); margin:0 0 14px; }
+  .controls { display:flex; gap:18px; flex-wrap:wrap; align-items:center; font-family:var(--mono); font-size:.95rem; }
+  .controls label { display:flex; gap:8px; align-items:center; min-height:44px; cursor:pointer; }
+  .grid { display:grid; grid-template-columns:200px repeat(3,1fr); gap:0; max-width:1400px; margin:0 auto 60px; padding:0 24px; }
+  .rowhead { padding:18px 14px 18px 0; border-top:var(--rule) solid var(--ink); }
+  .rowhead b { font:700 1.05rem/1.2 var(--display); display:block; }
+  .rowhead span { color:var(--graphite); font-size:.92rem; }
+  .cell { position:relative; background:var(--sheet); border-top:var(--rule) solid var(--ink); border-left:var(--rule) solid var(--ink); padding:16px; min-height:150px; overflow:hidden; }
+  .cell:last-child, .grid > .cell:nth-child(4n) { border-right:var(--rule) solid var(--ink); }
+  .colhead { background:var(--ink); color:var(--sheet); padding:14px 16px; }
+  .colhead .tag { font:700 .8rem var(--mono); letter-spacing:.08em; }
+  .colhead h2 { color:var(--sheet); margin-top:2px; }
+  .colhead p { margin:6px 0 0; font-size:.93rem; opacity:.85; }
+  .rec { display:inline-block; background:var(--blue); color:#fff; font:700 .75rem var(--mono); padding:2px 6px; margin-left:6px; }
+  .note { font-size:.85rem; color:var(--graphite); margin-top:10px; }
+  .warn { color:var(--red); }
+  button.btn { font:600 .95rem var(--body); min-height:44px; padding:0 16px; background:var(--ink); color:var(--sheet); border:var(--rule) solid var(--ink); cursor:pointer;
+    transition:transform calc(var(--fast)*var(--slow)) var(--ease-out), background calc(var(--fast)*var(--slow)); }
+  button.btn:active { transform:translateY(1px); }
+  button.btn.ghost { background:var(--sheet); color:var(--ink); }
+  button.btn:focus-visible, .tabs button:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
+  .mono { font-family:var(--mono); }
+  /* Tabs */
+  .tabs { position:relative; display:flex; border-bottom:var(--rule) solid var(--ink); margin-bottom:12px; }
+  .tabs button { background:none; border:0; font:600 .95rem var(--body); padding:10px 12px; min-height:44px; cursor:pointer; color:var(--graphite); }
+  .tabs button[aria-selected=true] { color:var(--ink); }
+  .tabs .bar { position:absolute; bottom:-1.5px; height:3px; background:var(--blue); transition:left calc(var(--base)*var(--slow)) var(--ease-out), width calc(var(--base)*var(--slow)) var(--ease-out); }
+  .panel { transition:opacity calc(var(--page)*var(--slow)) var(--ease-out), transform calc(var(--page)*var(--slow)) var(--ease-out); }
+  .panel.out { opacity:0; }
+  .C .panel.out { transform:translateX(-14px); }
+  .C .panel.pre { transform:translateX(14px); opacity:0; transition:none; }
+  /* Rows and skeletons */
+  .row { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:9px 0; border-bottom:1px solid #d9d8d2; min-height:44px; }
+  .sk { height:14px; background:#e4e3dc; margin:15px 0; }
+  .sk.w2 { width:70%; } .sk.w3 { width:85%; }
+  .C .sk { background:linear-gradient(90deg,#e4e3dc 0%,#f2f1ec 50%,#e4e3dc 100%); background-size:200% 100%; animation:shimmer calc(1200ms*var(--slow)) linear infinite; }
+  body.reduced .C .sk { animation:none; background:#e4e3dc; }
+  @keyframes shimmer { from { background-position:200% 0; } to { background-position:-200% 0; } }
+  .fadein { animation:fadein calc(var(--base)*var(--slow)) var(--ease-out) both; }
+  @keyframes fadein { from { opacity:0; transform:translateY(4px); } }
+  /* Score */
+  .score { display:flex; align-items:baseline; gap:10px; }
+  .score .num { font:700 2.4rem/1 var(--display); font-variant-numeric:tabular-nums; }
+  .gauge { height:10px; border:var(--rule) solid var(--ink); margin:8px 0 10px; background:var(--vellum); }
+  .gauge i { display:block; height:100%; background:var(--ink); transition:width calc(var(--fill)*var(--slow)) var(--ease-out); }
+  .delta { position:absolute; font:700 .95rem var(--mono); color:var(--blue); animation:floatup calc(900ms*var(--slow)) var(--ease-out) forwards; }
+  body.reduced .delta, .A .delta, .B .delta { display:none; }
+  @keyframes floatup { from { opacity:1; transform:translateY(0); } to { opacity:0; transform:translateY(-22px); } }
+  .req { display:flex; gap:10px; align-items:center; min-height:44px; }
+  .req input { width:20px; height:20px; accent-color:var(--ink); }
+  .status { font:.85rem var(--mono); color:var(--graphite); min-height:1.4em; }
+  /* Lists */
+  .list .row { transition:opacity calc(var(--base)*var(--slow)) var(--ease-out), transform calc(var(--base)*var(--slow)) var(--ease-out), max-height calc(var(--base)*var(--slow)) var(--ease-out), padding calc(var(--base)*var(--slow)), background-color calc(1000ms*var(--slow)); max-height:60px; }
+  .A .list .row { transition:none; }
+  .list .row.enter { opacity:0; transform:translateY(4px); }
+  .C .list .row.enter { transform:translateX(-16px); background:#e6ebff; }
+  .C .list .row.hl { background:#e6ebff; }
+  .list .row.leave { opacity:0; max-height:0; padding:0; overflow:hidden; }
+  .C .list .row.leave { transform:translateX(16px); }
+  .x { background:none; border:var(--rule) solid var(--ink); width:44px; height:36px; cursor:pointer; font:700 1rem var(--mono); }
+  /* Dialogs */
+  dialog { border:var(--rule) solid var(--ink); padding:22px; max-width:420px; background:var(--sheet); color:var(--ink); font:16px/1.5 var(--body); }
+  dialog h3 { font:700 1.2rem var(--display); margin:0 0 6px; }
+  dialog .acts { display:flex; gap:10px; justify-content:flex-end; margin-top:16px; }
+  dialog.B, dialog.C { transition:opacity calc(var(--base)*var(--slow)) var(--ease-out), transform calc(var(--base)*var(--slow)) var(--ease-out), overlay calc(var(--base)*var(--slow)) allow-discrete, display calc(var(--base)*var(--slow)) allow-discrete; }
+  dialog.B[open] { opacity:1; transform:none; } dialog.B { opacity:0; transform:translateY(4px); }
+  dialog.C[open] { opacity:1; transform:none; } dialog.C { opacity:0; transform:scale(.96); }
+  @starting-style { dialog.B[open] { opacity:0; transform:translateY(4px); } dialog.C[open] { opacity:0; transform:scale(.96); } }
+  dialog::backdrop { background:rgba(17,17,17,.35); }
+  dialog.B::backdrop, dialog.C::backdrop { transition:opacity calc(var(--base)*var(--slow)), overlay calc(var(--base)*var(--slow)) allow-discrete, display calc(var(--base)*var(--slow)) allow-discrete; opacity:0; }
+  dialog.B[open]::backdrop, dialog.C[open]::backdrop { opacity:1; }
+  @starting-style { dialog.B[open]::backdrop, dialog.C[open]::backdrop { opacity:0; } }
+  dialog.C::backdrop { backdrop-filter:blur(2px); }
+  /* Messages */
+  .msg { border-left:4px solid var(--ink); padding:6px 10px; margin-top:10px; background:var(--vellum); }
+  .msg.bad { border-color:var(--red); }
+  .inbox { border:var(--rule) solid var(--ink); padding:6px 10px; font-size:.88rem; margin-bottom:10px; min-height:44px; }
+  .inbox b { font:700 .75rem var(--mono); letter-spacing:.06em; display:block; }
+  .toast { position:absolute; right:12px; bottom:12px; background:var(--ink); color:var(--sheet); padding:10px 14px; max-width:80%; animation:toastin calc(var(--base)*var(--slow)) var(--ease-out) both; }
+  @keyframes toastin { from { opacity:0; transform:translateY(10px); } }
+  /* Upload + scan */
+  .stamp { display:inline-block; border:2px solid var(--ink); padding:4px 10px; font:700 .85rem var(--mono); letter-spacing:.08em; transform:rotate(-2deg); margin-top:10px; }
+  .stamp.bad { border-color:var(--red); color:var(--red); }
+  .steps { display:flex; gap:6px; margin-top:12px; }
+  .steps div { flex:1; font:.78rem var(--mono); }
+  .steps div::before { content:''; display:block; height:6px; background:#e4e3dc; margin-bottom:4px; transition:background calc(var(--base)*var(--slow)); }
+  .steps div.on::before { background:var(--ink); }
+  .steps div.bad::before { background:var(--red); }
+  .opt { font-size:.85rem; display:flex; gap:6px; align-items:center; margin-top:8px; min-height:32px; }
+  footer { max-width:1400px; margin:0 auto 40px; padding:0 24px; color:var(--graphite); }
+  @media (max-width:900px) {
+    .grid { grid-template-columns:1fr; }
+    .rowhead { border-top:var(--rule) solid var(--ink); }
+    .cell { border-right:var(--rule) solid var(--ink); }
+    .cell::before { content:attr(data-dir); font:700 .75rem var(--mono); display:block; margin-bottom:6px; color:var(--graphite); }
+    .colhead-row { display:none; }
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>Three ways to make Rampart feel interactive</h1>
+  <p class="lede">The look stays exactly as it is (Look C · Inspection: same colours, fonts and rules). These three columns change only <b>how the screens respond</b>. Click everything. Every demo is live. <b>A</b> is roughly what Setup 3 does today.</p>
+  <div class="controls">
+    <label><input type="checkbox" id="slow"> Slow motion ×4 (to see the details)</label>
+    <label><input type="checkbox" id="reduced"> Pretend "reduce motion" is on (Windows Animation effects off)</label>
+  </div>
+</header>
+
+<div class="grid" id="grid">
+  <div class="colhead-row"></div>
+  <div class="cell colhead colhead-row"><span class="tag">A · TODAY+</span><h2>Calm</h2><p>Instant swaps, plain text while waiting. Nothing new moves. Fastest to build.</p></div>
+  <div class="cell colhead colhead-row"><span class="tag">B · RESPONSIVE</span><span class="rec">RECOMMENDED</span><h2>Responsive</h2><p>Short fades (0.12–0.22 s), placeholders, instant score. You notice that it answered, not the motion.</p></div>
+  <div class="cell colhead colhead-row"><span class="tag">C · LIVELY</span><h2>Lively</h2><p>Slides, shimmer, counting numbers, pop-up toasts. More motion; feels more like a consumer app.</p></div>
+</div>
+
+<footer>
+  <p>All three keep keyboard use and screen readers working, and with "reduce motion" on, nothing moves in any of them. Column C's pop-up message vanishes on its own: that's the weakest for accessibility (people miss it), so C pairs it with the inline message too.</p>
+  <p>The virus-scan row uses your PC's own antivirus (Norton on yours, or Windows Security on others) through Windows' scan interface. Rampart never replaces or changes it.</p>
+</footer>
+
+<template id="rows">
+  <div data-row="tabs" data-title="Tabs and filters" data-sub="Switching SSP tabs or Assessment filters. Today it snaps."></div>
+  <div data-row="load" data-title="While a page loads" data-sub="What fills the space before the data arrives (1.2 s here)."></div>
+  <div data-row="score" data-title="Check off → SPRS score" data-sub="Tick a requirement. Does the score wait for the server?"></div>
+  <div data-row="list" data-title="Lists" data-sub="Adding or removing an evidence file."></div>
+  <div data-row="dialog" data-title="Confirm boxes" data-sub="“Delete this file?”"></div>
+  <div data-row="msg" data-title="Messages" data-sub="Where “Saved” and errors appear."></div>
+  <div data-row="scan" data-title="Upload + virus check" data-sub="New: every upload is checked by the PC's antivirus first."></div>
+</template>
+
+<script>
+const S = () => (document.getElementById('slow').checked ? 4 : 1);
+const R = () => document.body.classList.contains('reduced');
+const wait = (ms) => new Promise((r) => setTimeout(r, ms * S()));
+const dur = (dir, k) => (R() ? 0 : { A: { fast: 0, base: 0, page: 0 }, B: { fast: 120, base: 200, page: 220 }, C: { fast: 160, base: 280, page: 320 } }[dir][k]);
+document.getElementById('slow').onchange = (e) => document.documentElement.style.setProperty('--slow', e.target.checked ? 4 : 1);
+document.getElementById('reduced').onchange = (e) => document.body.classList.toggle('reduced', e.target.checked);
+const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; };
+const notes = {
+  tabs: { A: 'Content swaps at once; the underline jumps.', B: 'Underline glides, content cross-fades in 0.22 s.', C: 'Underline glides, content slides sideways.' },
+  load: { A: '“Loading…” text after 0.3 s, then the rows.', B: 'Grey row outlines after 0.2 s, then rows fade in. Nothing jumps.', C: 'Shimmering outlines, rows arrive one by one.' },
+  score: { A: 'The box waits for the server (0.7 s), then the score changes.', B: 'Score changes the moment you tick; “Saved” follows. If saving fails, the tick is undone with a plain message.', C: 'Score counts up, bar fills, a “+5” floats away.' },
+  list: { A: 'Rows appear and vanish at once.', B: 'New row fades in; a removed row fades and closes its gap.', C: 'Rows slide in with a blue highlight that fades.' },
+  dialog: { A: 'Appears at once.', B: 'Fades in and rises 4 px; the background dims smoothly.', C: 'Grows in from 96 %; the background blurs.' },
+  msg: { A: 'Message right under the button; it stays.', B: 'Under the button, and kept in a “Recent” box at the top of the page.', C: 'A pop-up in the corner that goes away after 5 s (plus the inline one).' },
+  scan: { A: 'Plain words when it is done.', B: 'An inspection stamp: SCANNED · CLEAN, or REFUSED.', C: 'A three-step tracker fills: Upload → Virus check → Saved.' },
+};
+const builders = {
+  tabs(dir, el) {
+    const names = ['Overview', 'Requirements', 'AI drafts'];
+    const text = ['System name, boundary, people.', '110 requirements · 64 met · 46 not met.', '3 drafts waiting for review.'];
+    el.innerHTML = `<div class="tabs" role="tablist">${names.map((n, i) => `<button role="tab" aria-selected="${i === 0}">${n}</button>`).join('')}<span class="bar"></span></div><div class="panel" role="tabpanel">${text[0]}</div>`;
+    const btns = [...el.querySelectorAll('[role=tab]')], bar = el.querySelector('.bar'), panel = el.querySelector('.panel');
+    const place = (b) => { bar.style.left = b.offsetLeft + 'px'; bar.style.width = b.offsetWidth + 'px'; };
+    requestAnimationFrame(() => place(btns[0]));
+    btns.forEach((b, i) => (b.onclick = async () => {
+      btns.forEach((x) => x.setAttribute('aria-selected', x === b)); place(b);
+      if (dir === 'A' || R()) { panel.textContent = text[i]; return; }
+      panel.classList.add('out'); await wait(dur(dir, 'page') / 2);
+      panel.textContent = text[i];
+      if (dir === 'C') { panel.classList.remove('out'); panel.classList.add('pre'); void panel.offsetWidth; panel.classList.remove('pre'); }
+      else panel.classList.remove('out');
+    }));
+  },
+  load(dir, el) {
+    el.innerHTML = `<button class="btn ghost">Open Assessment</button><div class="out" aria-live="polite"></div>`;
+    const out = el.querySelector('.out');
+    el.querySelector('button').onclick = async () => {
+      out.innerHTML = ''; out.setAttribute('aria-busy', 'true');
+      const t = setTimeout(() => {
+        out.innerHTML = dir === 'A' ? '<p class="mono">Loading…</p>' : '<div class="sk"></div><div class="sk w2"></div><div class="sk w3"></div>';
+      }, (dir === 'A' ? 300 : 200) * S());
+      await wait(1200); clearTimeout(t); out.innerHTML = ''; out.removeAttribute('aria-busy');
+      const rows = ['AC.L2-3.1.1 · Met', 'AC.L2-3.1.2 · Met', 'AC.L2-3.1.3 · Not met'];
+      for (const [i, r] of rows.entries()) {
+        const row = h(`<div class="row ${dir === 'A' ? '' : 'fadein'}">${r}</div>`);
+        if (dir === 'C' && !R()) row.style.animationDelay = i * 60 * S() + 'ms';
+        out.append(row);
+      }
+    };
+  },
+  score(dir, el) {
+    let score = -42; const max = 110, min = -203;
+    el.innerHTML = `<div class="score"><span class="num">${score}</span><span class="mono">SPRS</span></div><div class="gauge"><i></i></div>
+      ${[['AC.L2-3.1.1', 5], ['IA.L2-3.5.3', 5], ['AU.L2-3.3.1', 3]].map(([id, p]) => `<label class="req"><input type="checkbox" data-p="${p}"> ${id} <span class="mono">(${p} pts)</span></label>`).join('')}
+      <div class="status" aria-live="polite"></div>
+      ${dir === 'B' || dir === 'C' ? '<label class="opt"><input type="checkbox" class="fail"> Make the next save fail</label>' : ''}`;
+    const num = el.querySelector('.num'), bar = el.querySelector('.gauge i'), status = el.querySelector('.status');
+    const draw = (v, animate) => {
+      bar.style.width = ((v - min) / (max - min)) * 100 + '%';
+      if (dir === 'C' && animate && !R()) {
+        const from = Number(num.textContent), t0 = performance.now(), d = 600 * S();
+        const step = (t) => { const k = Math.min(1, (t - t0) / d); num.textContent = Math.round(from + (v - from) * (1 - Math.pow(1 - k, 3))); if (k < 1) requestAnimationFrame(step); };
+        requestAnimationFrame(step);
+      } else num.textContent = v;
+    };
+    draw(score);
+    el.querySelectorAll('.req input').forEach((box) => (box.onchange = async () => {
+      const d = Number(box.dataset.p) * (box.checked ? 1 : -1);
+      const fail = el.querySelector('.fail')?.checked;
+      if (dir === 'A') {
+        box.disabled = true; status.textContent = 'Saving…'; await wait(700);
+        box.disabled = false; score += d; draw(score); status.textContent = 'Saved.'; return;
+      }
+      const shown = score + d; draw(shown, true);
+      if (dir === 'C' && !R()) { const f = h(`<span class="delta">${d > 0 ? '+' : ''}${d}</span>`); f.style.left = '150px'; f.style.top = '18px'; el.append(f); setTimeout(() => f.remove(), 900 * S()); }
+      status.textContent = 'Saving…'; await wait(700);
+      if (fail) { box.checked = !box.checked; draw(score, true); status.innerHTML = '<span class="warn">Couldn\'t save. Your tick was undone. Try again.</span>'; el.querySelector('.fail').checked = false; }
+      else { score = shown; status.textContent = 'Saved ✓'; }
+    }));
+  },
+  list(dir, el) {
+    let n = 0;
+    el.innerHTML = `<div class="list"></div><button class="btn ghost" style="margin-top:10px">Add evidence file</button>`;
+    const list = el.querySelector('.list');
+    const add = (name, animate) => {
+      const row = h(`<div class="row"><span>${name}</span><button class="x" aria-label="Remove ${name}">×</button></div>`);
+      row.querySelector('.x').onclick = async () => {
+        if (dir === 'A' || R()) return row.remove();
+        row.classList.add('leave'); await wait(dur(dir, 'base')); row.remove();
+      };
+      if (animate && dir !== 'A' && !R()) { row.classList.add('enter'); list.append(row); requestAnimationFrame(() => requestAnimationFrame(() => { row.classList.remove('enter'); if (dir === 'C') { row.classList.add('hl'); setTimeout(() => row.classList.remove('hl'), 50); } })); }
+      else list.append(row);
+    };
+    ['Firewall-rules.pdf', 'MFA-policy.docx'].forEach((f) => add(f, false));
+    el.querySelector('.btn').onclick = () => add(`Screenshot-${++n}.png`, true);
+  },
+  dialog(dir, el) {
+    el.innerHTML = `<button class="btn ghost">Delete Firewall-rules.pdf…</button><div class="status" aria-live="polite"></div>
+      <dialog class="${dir}"><h3>Delete this file?</h3><p>Firewall-rules.pdf is removed from the evidence for AC.L2-3.1.1. The Audit log keeps a record.</p>
+      <div class="acts"><button class="btn ghost" value="cancel">Keep it</button><button class="btn" value="delete">Delete</button></div></dialog>`;
+    const dlg = el.querySelector('dialog'), status = el.querySelector('.status');
+    dlg.style.setProperty('--slow', S());
+    el.querySelector('.btn').onclick = () => dlg.showModal();
+    dlg.querySelectorAll('.acts button').forEach((b) => (b.onclick = () => { dlg.close(); status.textContent = b.value === 'delete' ? 'Deleted.' : 'Kept.'; }));
+  },
+  msg(dir, el) {
+    el.innerHTML = `${dir === 'B' ? '<div class="inbox" aria-live="polite"><b>RECENT</b><span>Nothing yet.</span></div>' : ''}
+      <button class="btn">Save settings</button> <button class="btn ghost">Save with an error</button><div class="out" aria-live="polite"></div>`;
+    const out = el.querySelector('.out'), [ok, bad] = el.querySelectorAll('.btn');
+    const say = (text, isBad) => {
+      out.innerHTML = ''; out.append(h(`<div class="msg ${isBad ? 'bad' : ''} ${dir === 'A' ? '' : 'fadein'}">${text}</div>`));
+      if (dir === 'B') { const s = el.querySelector('.inbox span'); s.textContent = text; s.classList.remove('fadein'); void s.offsetWidth; s.classList.add('fadein'); }
+      if (dir === 'C') { el.querySelector('.toast')?.remove(); const t = h(`<div class="toast" role="status">${text}</div>`); el.append(t); setTimeout(() => t.remove(), 5000 * S()); }
+    };
+    ok.onclick = () => say('Settings saved.', false);
+    bad.onclick = () => say('Couldn\'t save: the backup folder isn\'t reachable. Nothing was changed.', true);
+  },
+  scan(dir, el) {
+    el.innerHTML = `<button class="btn">Upload evidence.pdf</button><label class="opt"><input type="checkbox" class="inf"> Pretend the file has a virus</label><div class="out" aria-live="polite"></div>`;
+    const out = el.querySelector('.out');
+    el.querySelector('.btn').onclick = async () => {
+      const inf = el.querySelector('.inf').checked;
+      if (dir === 'C') {
+        out.innerHTML = '<div class="steps"><div>Upload</div><div>Virus check</div><div>Saved</div></div><p class="mono status"></p>';
+        const s = out.querySelectorAll('.steps div'), p = out.querySelector('p');
+        s[0].classList.add('on'); p.textContent = 'Uploading…'; await wait(500);
+        p.textContent = 'Checking with your antivirus…'; await wait(600);
+        if (inf) { s[1].classList.add('bad'); p.innerHTML = '<span class="warn">Refused: your antivirus found a threat. The file was not saved.</span>'; return; }
+        s[1].classList.add('on'); await wait(200); s[2].classList.add('on'); p.textContent = 'Saved. No threat found.'; return;
+      }
+      out.innerHTML = '<p class="mono status">Uploading and checking…</p>'; await wait(1100);
+      if (dir === 'A') {
+        out.innerHTML = inf ? '<p class="warn">Refused: your antivirus found a threat in evidence.pdf. It was not saved, and the Audit log records it.</p>' : '<p>Saved. Checked by your antivirus: no threat found.</p>';
+      } else {
+        out.innerHTML = inf ? '<span class="stamp bad fadein">REFUSED · THREAT FOUND</span><p class="note">evidence.pdf was not saved. The Audit log records it.</p>' : '<span class="stamp fadein">SCANNED · CLEAN</span><p class="note">Checked by your antivirus (Norton) just now.</p>';
+      }
+    };
+  },
+};
+const grid = document.getElementById('grid');
+for (const r of document.getElementById('rows').content.children) {
+  const key = r.dataset.row;
+  grid.append(h(`<div class="rowhead"><b>${r.dataset.title}</b><span>${r.dataset.sub}</span></div>`));
+  for (const dir of ['A', 'B', 'C']) {
+    const cell = h(`<div class="cell ${dir}" data-dir="${{ A: 'A · Calm', B: 'B · Responsive', C: 'C · Lively' }[dir]}"><div class="demo"></div><p class="note">${notes[key][dir]}</p></div>`);
+    grid.append(cell); builders[key](dir, cell.querySelector('.demo'));
+  }
+}
+</script>
+</body>
+</html>

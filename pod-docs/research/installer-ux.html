@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Research: Rampart Setup 4 — virus scanning and interactive UI</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body{font:15px/1.5 system-ui,Segoe UI,sans-serif;margin:0;background:#f4f5f7;color:#1c2330}
+main{max-width:1050px;margin:0 auto;padding:24px}
+h1{font-size:26px;margin:0 0 4px}h2{margin:36px 0 10px;border-bottom:3px solid #2b5fab;padding-bottom:4px}h3{margin:22px 0 8px}
+.meta{color:#566;font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.card{background:#fff;border-radius:8px;padding:12px 14px;box-shadow:0 1px 3px #0002}
+.card h4{margin:0 0 4px}.small{font-size:13px;color:#445}
+.bar{height:10px;background:#dde2ea;border-radius:5px;overflow:hidden;margin:4px 0 8px}.bar i{display:block;height:100%}
+.tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:10px;color:#fff;margin-right:4px}
+.g{background:#2e8b57}.y{background:#c88a00}.r{background:#b33}.b{background:#667}
+.q{background:#fff;border-radius:8px;padding:12px 14px;margin:10px 0;box-shadow:0 1px 3px #0002}
+.q h4{margin:0 0 4px}.opts{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.opt{flex:1 1 180px;background:#eef3fb;border-left:4px solid #2b5fab;padding:6px 10px;border-radius:4px;font-size:13px}
+.own{color:#7a3fa0;font-weight:600}
+.warn{background:#fff4d6;border-left:4px solid #c88a00;padding:8px 12px;border-radius:4px;margin:10px 0}
+ul{padding-left:20px}a{color:#1d4f9c}
+</style></head><body><main>
+<h1>Rampart Setup 4: virus scanning and a more interactive UI</h1>
+<div class="meta">Generated 2026-12-12 · Depth: standard · 3 researchers · 18 searches · 36 pages read · Full report with every source: installer-ux.md</div>
+<p class="small"><b>Assumptions:</b> local-only on the shop's one PC, nothing new to install; Windows 10/11 Home or Pro with Defender; non-admin service account; Linux dev/CI uses a fake scanner; Rampart code not read; no browser data after Oct 2025.</p>
+
+<h2>Feature A: Virus scanning of uploads</h2>
+<h3>What exists (how close to the idea)</h3>
+<div class="grid">
+<div class="card"><h4><a href="https://learn.microsoft.com/en-us/defender-endpoint/command-line-arguments-microsoft-defender-antivirus">Defender MpCmdRun.exe</a></h4><div class="bar"><i class="g" style="width:85%"></i></div>
+<span class="tag g">alive: docs 2026-12-05</span><span class="tag b">ships with Windows</span>
+<p class="small">One-file custom scan with <code>-DisableRemediation</code>; exit 0 clean, 2 = malware or scan error. Nothing to install. Not proven for a non-admin account.</p></div>
+<div class="card"><h4><a href="https://learn.microsoft.com/en-us/windows/win32/api/amsi/nf-amsi-amsiscanbuffer">AMSI AmsiScanBuffer</a></h4><div class="bar"><i class="y" style="width:60%"></i></div>
+<span class="tag g">docs 2024-02</span><span class="tag y">needs native addon</span>
+<p class="small">Scans in-memory buffers through whichever AV is registered. Matches Rampart's buffers, but needs native code.</p></div>
+<div class="card"><h4><a href="https://raw.githubusercontent.com/Cisco-Talos/clamav/main/README.md">ClamAV</a></h4><div class="bar"><i class="r" style="width:25%"></i></div>
+<span class="tag g">active upstream</span><span class="tag r">GPLv2</span>
+<p class="small">Needs internet (freshclam) or a mirror host, plus an install. Poor fit. AGPL combination not verified.</p></div>
+<div class="card"><h4><a href="https://docs.nextcloud.com/server/stable/admin_manual/configuration_server/antivirus_configuration.html">Nextcloud Antivirus app</a></h4><div class="bar"><i class="y" style="width:40%"></i></div>
+<span class="tag b">pattern, not component</span>
+<p class="small">Scans during upload; deletes, refuses and logs detections; rescans every 28 days.</p></div>
+<div class="card"><h4><a href="https://www.meziantou.net/using-windows-antimalware-scan-interface-in-dotnet.htm">Meziantou AMSI wrapper</a></h4><div class="bar"><i class="y" style="width:30%"></i></div>
+<span class="tag b">reference only</span>
+<p class="small">Shows the AMSI flow. Results 16384-20479 are admin-blocked; treat as scan failed.</p></div>
+<div class="card"><h4><a href="https://www.opswat.com/blog/windows-security-center-fooling-wmi-consumers">Security Center WMI</a></h4><div class="bar"><i class="r" style="width:15%"></i></div>
+<span class="tag y">2013 article</span>
+<p class="small">Names the registered AV only. productState undocumented and spoofable.</p></div>
+</div>
+
+<h3>Gaps</h3>
+<div class="warn"><b>Biggest unknown:</b> no evidence that <code>MpCmdRun -Scan</code> works from a non-admin service account, or when Defender is passive or off. Microsoft says to run it elevated. A VM test decides the design.</div>
+<ul>
+<li>Exit 2 mixes "malware found" with "scan error". Use <code>-ReturnHR</code>. <a href="https://learn.microsoft.com/en-us/defender-endpoint/command-line-arguments-microsoft-defender-antivirus">MS Learn</a></li>
+<li>Parallel calls failed about 70% of the time in one SYSTEM-service report. Serialize scans. <a href="https://learn.microsoft.com/en-us/answers/questions/1164115/windows-defender-command-line-tool-(mpcmdrun-exe)">MS Q&amp;A</a></li>
+<li>Defender goes passive when another AV registers. <a href="https://learn.microsoft.com/defender-endpoint/microsoft-defender-passive-mode">Passive mode</a></li>
+<li>Cloud submission: executables can be auto-sent by default; Office/PDF only under "Send all samples". No Microsoft statement on CUI. <a href="https://learn.microsoft.com/en-us/defender-endpoint/cloud-protection-microsoft-antivirus-sample-submission">Sample submission</a></li>
+<li>Real-time AV can delete a file mid-scan; cloud check blocks 10 s, up to 60 s. <a href="https://learn.microsoft.com/en-us/defender-endpoint/configure-cloud-block-timeout-period-microsoft-defender-antivirus">Cloud block timeout</a></li>
+<li>Nothing found requires per-upload scanning for CMMC 3.14.2 / 3.14.5; it is defence in depth. (secondary sources) <a href="https://www.stigviewer.com/controls/nist-800-171/3.14.2">StigViewer</a>, <a href="https://releases.truyo.com/si-l1-3-14-5-cmmc-assessment-discussions">Truyo</a></li>
+</ul>
+
+<h3>Best practices</h3>
+<ul>
+<li>Scan before the file becomes visible; refuse and log detections. <a href="https://docs.nextcloud.com/server/stable/admin_manual/configuration_server/antivirus_configuration.html">Nextcloud</a></li>
+<li>Scan with <code>-DisableRemediation</code> so Rampart decides. <a href="https://learn.microsoft.com/en-us/defender-endpoint/command-line-arguments-microsoft-defender-antivirus">MS Learn</a></li>
+<li>Detect Defender state read-only with Get-MpComputerStatus; never change settings. <a href="https://learn.microsoft.com/en-us/powershell/module/defender/get-mpcomputerstatus">Docs</a></li>
+<li>Test with a runtime-built EICAR. <a href="https://www.eicar.org/download-anti-malware-testfile/">EICAR</a></li>
+<li>Run any external scanner as a child process. <a href="https://www.gnu.org/licenses/gpl-faq.en.html">GPL FAQ</a></li>
+</ul>
+
+<h3>Ideas <span class="own">(purple = my own)</span></h3>
+<ul>
+<li><span class="own">Scanner interface (clean / infected / error) with a fake for Linux/CI and a Defender CLI on Windows.</span></li>
+<li><span class="own">Four states: clean, infected, not_scanned(reason), scan_error. Never show clean without a scan.</span></li>
+<li><span class="own">Accept, mark pending, scan in a single-slot worker with timeout and size cap; quarantine folder.</span></li>
+<li><span class="own">Startup self-check with EICAR and an admin Protection status panel.</span></li>
+<li><span class="own">CUI-aware warning when sample submission is "send all" or cloud protection is on.</span></li>
+<li><span class="own">Audit each scan (hash, result, signature version) as 3.14.2 evidence.</span></li>
+<li>Skip ClamAV in v1.</li>
+</ul>
+
+<h3>Questions for the plan</h3>
+<div class="q"><h4>1. When no scanner works, fail closed or open?</h4><div class="small">Passive/off behaviour is unverified; exit 2 is ambiguous.</div>
+<div class="opts"><div class="opt">Block uploads</div><div class="opt">Accept, mark not_scanned, admin acknowledges before download</div><div class="opt">Admin setting or per policy type</div></div></div>
+<div class="q"><h4>2. Does MpCmdRun work for the non-admin service account (Defender on / passive / off)?</h4><div class="small">No evidence either way.</div>
+<div class="opts"><div class="opt">VM matrix test first</div><div class="opt">Elevated helper scheduled task</div><div class="opt">Run as LocalSystem</div><div class="opt">AMSI fallback</div></div></div>
+<div class="q"><h4>3. CLI only, or AMSI too?</h4><div class="small">AMSI needs a native addon but avoids process starts.</div>
+<div class="opts"><div class="opt">CLI only</div><div class="opt">AMSI too</div><div class="opt">CLI now, AMSI later</div></div></div>
+<div class="q"><h4>4. Synchronous with timeout, or asynchronous with pending state?</h4><div class="small">Cloud block 10 to 60 s; parallel calls fail.</div>
+<div class="opts"><div class="opt">Sync, 60 s timeout, 100 MB cap</div><div class="opt">Async with long timeout</div><div class="opt">Add archive-depth limits</div></div></div>
+<div class="q"><h4>5. CUI cloud submission</h4><div class="small">Defaults can send executables; no CUI statement from Microsoft.</div>
+<div class="opts"><div class="opt">Detect and warn</div><div class="opt">Admin acknowledgement plus SSP template</div><div class="opt">Tell customers to disable, with steps</div></div></div>
+<div class="q"><h4>6. Is per-upload scanning required or nice to have?</h4><div class="small">Nothing found requires it.</div>
+<div class="opts"><div class="opt">Ship with honest status</div><div class="opt">Skip and document</div><div class="opt">Ask a C3PAO</div></div></div>
+<div class="q"><h4>7. File vanishes mid-scan</h4>
+<div class="opts"><div class="opt">Stage and retry</div><div class="opt">Treat as infected-by-AV</div><div class="opt">Exclude staging folder</div></div></div>
+<div class="q"><h4>8. On detection: quarantine or refuse? And drop ClamAV?</h4>
+<div class="opts"><div class="opt">Quarantine with status column</div><div class="opt">Delete and refuse (Nextcloud style)</div><div class="opt">Drop ClamAV / revisit as optional child process</div></div></div>
+
+<h2>Feature B: A more interactive web UI</h2>
+<h3>What exists</h3>
+<div class="grid">
+<div class="card"><h4><a href="https://react.dev/reference/react/ViewTransition">React &lt;ViewTransition&gt;</a></h4><div class="bar"><i class="g" style="width:90%"></i></div>
+<span class="tag g">React 19.3</span><span class="tag y">stability not stated</span>
+<p class="small">Already used for page fades. Handles Transitions, Suspense and useDeferredValue.</p></div>
+<div class="card"><h4><a href="https://developer.mozilla.org/en-US/docs/Web/API/View_Transition_API">View Transition API</a></h4><div class="bar"><i class="g" style="width:80%"></i></div>
+<span class="tag g">Baseline 2025-10-14</span>
+<p class="small">The engine beneath the React component. Don't call it directly when using the component.</p></div>
+<div class="card"><h4><a href="https://react.dev/reference/react/useOptimistic">useOptimistic</a></h4><div class="bar"><i class="g" style="width:90%"></i></div>
+<span class="tag g">React 19.x</span>
+<p class="small">Temporary value during an Action; automatic rollback on throw. Fits the SPRS score.</p></div>
+<div class="card"><h4><a href="https://developer.mozilla.org/en-US/docs/Web/CSS/@starting-style">@starting-style + allow-discrete</a></h4><div class="bar"><i class="g" style="width:80%"></i></div>
+<span class="tag g">Baseline 2024</span>
+<p class="small">Enter and exit animation for dialog and popover.</p></div>
+<div class="card"><h4><a href="https://developer.chrome.com/docs/modern-web-guidance/guides/ui-components/skeleton">Chrome skeleton guide</a></h4><div class="bar"><i class="y" style="width:50%"></i></div>
+<span class="tag b">pattern</span>
+<p class="small">Skeleton with ARIA in plain HTML/CSS/JS.</p></div>
+</div>
+
+<h3>Gaps</h3>
+<ul>
+<li>React states no browser support or fallback; reduced motion is not handled for you, so the tokens must cover <code>::view-transition-*</code>. <a href="https://react.dev/reference/react/ViewTransition">React</a></li>
+<li>Back (popstate) navigations skip the animation. <a href="https://react.dev/reference/react/ViewTransition">React</a></li>
+<li>Many named elements are costly (WebKit bug, 4 pseudo-elements per name); no 110-row benchmark. <a href="https://bugs.webkit.org/show_bug.cgi?id=274739">WebKit 274739</a></li>
+<li>Skeletons: few screen readers honor aria-busy; Roselli calls them "a bit of an anti-pattern". No fetched source gives a show-after-delay threshold; Chrome's guide only shows an illustrative 100 ms.</li>
+<li>Toasts are hard to make accessible; disappearing messages risk WCAG 2.2.1. <a href="https://adrianroselli.com/2020/01/defining-toast-messages.html">Roselli</a></li>
+</ul>
+<div class="warn"><b>Angles disagree:</b> <a href="https://web.dev/blog/same-document-view-transitions-are-now-baseline-newly-available">web.dev</a> says Firefox 144 shipped view transitions without view-transition types; Chrome's same-document view transitions page lists types as supported in Firefox 144.</div>
+
+<h3>Best practices</h3>
+<ul>
+<li>Trigger tab/filter changes with <code>startTransition</code>; plain setState won't animate.</li>
+<li>For lists, stable keys, and <code>&lt;ViewTransition&gt;</code> as the direct child; use <code>default="none"</code> and opt in.</li>
+<li>Name only what needs it, with unique names such as <code>item-${id}</code>.</li>
+<li>Suspense: wrap in <code>&lt;ViewTransition&gt;</code> to cross-fade fallback to content. (<a href="https://react.dev/reference/react/ViewTransition">React</a>)</li>
+<li>Dialogs: entry state in <code>@starting-style</code>, <code>allow-discrete</code> for exit; <code>::backdrop</code> needs its own block. (<a href="https://developer.mozilla.org/en-US/docs/Web/CSS/@starting-style">MDN</a>)</li>
+<li>Skeleton: aria-busy on container, inert and aria-hidden on placeholders, a role="status" element outside; shimmer only if motion allowed. (<a href="https://developer.chrome.com/docs/modern-web-guidance/guides/ui-components/skeleton">Chrome</a>)</li>
+<li>Optimistic: use a delta reducer inside startTransition; catch errors to show a plain message. (<a href="https://react.dev/reference/react/useOptimistic">React</a>)</li>
+<li>Toasts: no focus steal, never the only place for errors, avoid auto-dismiss for important messages. (<a href="https://adrianroselli.com/2020/01/defining-toast-messages.html">Roselli</a>)</li>
+</ul>
+
+<h3>Ideas <span class="own">(purple = my own)</span></h3>
+<ul>
+<li><span class="own">Tab/filter changes via startTransition with a short cross-fade on the 120-220 ms tokens.</span></li>
+<li><span class="own">Don't name all 110 rows: cross-fade the list as one unit, name only added or removed rows.</span></li>
+<li><span class="own">Skeleton rows only after a delay (start near 200 ms and tune), keeping row heights.</span></li>
+<li>Native dialog with @starting-style and allow-discrete.</li>
+<li>Optimistic SPRS score with useOptimistic, reverting with an inline message.</li>
+<li><span class="own">Inline or persistent message area; toasts only for low-stakes confirmations.</span></li>
+<li><span class="own">Skip Framer Motion.</span></li>
+</ul>
+
+<h3>Questions for the plan</h3>
+<div class="q"><h4>1. Is &lt;ViewTransition&gt; stable in the shipped React build?</h4><div class="small">The docs state no stability level.</div>
+<div class="opts"><div class="opt">Confirm in release notes</div><div class="opt">Test a production build</div><div class="opt">Hand-rolled startViewTransition fallback</div></div></div>
+<div class="q"><h4>2. Animate rows individually?</h4><div class="small">110 rows unmeasured.</div>
+<div class="opts"><div class="opt">List as one unit</div><div class="opt">Name only added/removed rows</div><div class="opt">Measure 110 rows in Safari first</div></div></div>
+<div class="q"><h4>3. Toasts or inline messages?</h4>
+<div class="opts"><div class="opt">Inline only</div><div class="opt">Persistent message area</div><div class="opt">Short success-only toasts</div></div></div>
+<div class="q"><h4>4. Skeleton delay</h4><div class="small">No fetched source gives a threshold.</div>
+<div class="opts"><div class="opt">200 ms</div><div class="opt">300 ms</div><div class="opt">Measure</div></div></div>
+<div class="q"><h4>5. Must Back navigation animate?</h4>
+<div class="opts"><div class="opt">Accept none</div><div class="opt">Navigation API</div></div></div>
+<div class="q"><h4>6. Firefox and view-transition types</h4><div class="small">Sources disagree.</div>
+<div class="opts"><div class="opt">Avoid types</div><div class="opt">Use a transitionHelper fallback</div></div></div>
+
+<p class="small">Suspect pages: none. Sources: see installer-ux.md.</p>
+</main></body></html>

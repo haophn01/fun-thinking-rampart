@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plan installer-ux · overview</title>
+<style>
+  body { margin: 0; background: #F2F1EC; color: #111111; font: 16px/1.5 Inter, system-ui, sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font: 700 34px/1.15 "Space Grotesk", system-ui, sans-serif; margin: 0 0 8px; }
+  h2 { font: 700 22px/1.2 "Space Grotesk", system-ui, sans-serif; margin: 40px 0 12px; border-top: 2px solid #111; padding-top: 12px; }
+  .goal { background: #fff; border: 2px solid #111; padding: 16px 20px; }
+  .goal ul { margin: 8px 0 0; padding-left: 20px; }
+  table { width: 100%; border-collapse: collapse; background: #fff; border: 2px solid #111; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid #ccc; }
+  th { background: #111; color: #fff; font-weight: 600; }
+  code { font-family: "Space Mono", ui-monospace, monospace; font-size: 15px; }
+  .tag { font-family: "Space Mono", ui-monospace, monospace; font-weight: 700; padding: 0 6px; }
+  .new { background: #1F4BFF; color: #fff; }
+  .changed { background: #111; color: #fff; }
+  .diagram { background: #fff; border: 2px solid #111; padding: 16px; overflow-x: auto; }
+  .muted { color: #6B6B66; }
+  .stop { border-left: 6px solid #E10600; }
+  @media (max-width: 700px) { table { font-size: 15px; } th, td { padding: 6px; } }
+</style>
+</head>
+<body>
+<main>
+  <p class="muted"><code>pod-docs/plans/installer-ux.md</code> · 2026-12-12 · merge target <code>main</code> · for Setup 4</p>
+  <h1>installer-ux: virus-checked uploads and a responsive UI</h1>
+  <div class="goal">
+    <b>Goal.</b> Every upload is checked by the antivirus the Rampart computer already has (Norton on yours, Windows Security on others) before it's saved, and the app answers every click. Tabs glide, loading shows placeholders, the SPRS score moves the moment you tick, and an upload shows <b>Upload → Virus check → Saved</b>.
+    <ul>
+      <li><b>Support, never replace:</b> Rampart only <i>asks</i> the PC's antivirus. It never starts, stops or changes it.</li>
+      <li>Direction <b>B · Responsive</b>, with C's upload tracker. The look (Look C · Inspection) is unchanged. Draft: <code>pod-docs/design-drafts/installer-ux-look.html</code></li>
+      <li>You test each sprint on <b>http://127.0.0.1:3460</b>. Setup 4 is built only when you say so.</li>
+    </ul>
+  </div>
+
+  <h2>Parts</h2>
+  <table>
+    <tr><th>Part</th><th></th><th>Where</th><th>Does</th></tr>
+    <tr><td>Scanner</td><td><span class="tag new">new</span></td><td><code>apps/api/src/uploads/</code></td><td>Asks Windows' antimalware scan interface (AMSI) about the bytes in memory: clean, threat, or no answer. Runs one scan at a time, with a time limit. Tests use a fake.</td></tr>
+    <tr><td>Upload path</td><td><span class="tag changed">changed</span></td><td><code>apps/api/src/uploads/</code></td><td>Scans after the existing byte check. A threat is refused and audited. No answer means stored and marked "Not checked", or refused if the setting is on.</td></tr>
+    <tr><td>Scan record</td><td><span class="tag new">new</span></td><td><code>apps/api/src/db/</code></td><td>Each file's result, which antivirus checked it, and when.</td></tr>
+    <tr><td>Re-check</td><td><span class="tag new">new</span></td><td><code>apps/api/src/ops/</code></td><td>"Check all files now" plus a monthly night re-check. A file later found infected is blocked from download, never deleted.</td></tr>
+    <tr><td>Antivirus status</td><td><span class="tag new">new</span></td><td><code>apps/api/src/ops/</code></td><td>A read-only Status tile ("Norton 360 is checking uploads"), with a CUI warning when Windows Security sends all samples to Microsoft.</td></tr>
+    <tr><td>Scan setting</td><td><span class="tag changed">changed</span></td><td><code>apps/api/src/settings/</code></td><td>"Refuse uploads when no antivirus can check them". Off by default.</td></tr>
+    <tr><td>Audit</td><td><span class="tag changed">changed</span></td><td><code>apps/api/src/audit/</code></td><td>Records each refused upload, each threat found in a stored file, and each upload marked "Not checked".</td></tr>
+    <tr><td>Upload tracker</td><td><span class="tag new">new</span></td><td><code>apps/web/src/look/</code></td><td>Upload → Virus check → Saved, ending in the stamp SCANNED · CLEAN, REFUSED · THREAT FOUND or NOT CHECKED.</td></tr>
+    <tr><td>Tabs and filters</td><td><span class="tag changed">changed</span></td><td><code>apps/web/src/pages/</code>, <code>shell/</code></td><td>The underline glides and the content cross-fades.</td></tr>
+    <tr><td>Placeholders</td><td><span class="tag new">new</span></td><td><code>apps/web/src/look/</code> + data pages</td><td>Grey row outlines appear only when loading passes 0.2 s.</td></tr>
+    <tr><td>Lists</td><td><span class="tag changed">changed</span></td><td><code>apps/web/src/look/</code></td><td>Rows fade in when added and fade and close when removed. A filtered list cross-fades as a whole.</td></tr>
+    <tr><td>Confirm box</td><td><span class="tag new">new</span></td><td><code>apps/web/src/look/</code></td><td>Built on the browser's own <code>&lt;dialog&gt;</code>. It fades and rises 4 px.</td></tr>
+    <tr><td>Messages</td><td><span class="tag new">new</span></td><td><code>apps/web/src/look/</code>, <code>shell/</code></td><td>A message beside the action, plus a "Recent" message area. Nothing disappears on its own.</td></tr>
+    <tr><td>Instant feedback</td><td><span class="tag changed">changed</span></td><td><code>pages/assessment/</code>, <code>score/</code></td><td>Ticks, status changes and switches show at once. A failed save undoes them, in plain words.</td></tr>
+  </table>
+
+  <h2>How they connect</h2>
+  <div class="diagram"><pre class="mermaid">
+flowchart LR
+  Tracker[Upload tracker] -->|file bytes| Upload[Upload path]
+  Upload -->|bytes in memory| Scanner
+  Scanner -->|AmsiScanBuffer| AV[PC's antivirus: Norton / Windows Security]
+  Upload -->|result| Record[Scan record]
+  Upload -->|refused / not checked| Audit
+  Setting[Scan setting] -->|refuse when unavailable?| Upload
+  Recheck[Re-check] -->|stored bytes| Scanner
+  Recheck -->|threat found| Record
+  AVStatus[Antivirus status] -->|tile| Status[Status page]
+  Record -->|blocked files| Status
+  Optimistic[Instant feedback] -->|save| API[(API)]
+  </pre></div>
+
+  <h2>Main flow: someone uploads evidence</h2>
+  <div class="diagram"><pre class="mermaid">
+sequenceDiagram
+  actor U as User
+  participant W as Upload tracker
+  participant P as Upload path
+  participant S as Scanner
+  participant A as PC's antivirus (AMSI)
+  U->>W: picks evidence.pdf
+  W->>P: bytes (step 1: Upload)
+  P->>P: byte check (type, zip bomb)
+  W-->>U: step 2: Virus check
+  P->>S: scan bytes in memory
+  S->>A: AmsiScanBuffer
+  A-->>S: clean / threat / no answer
+  alt clean
+    P->>P: store file + scan record (clean, Norton, time)
+    P-->>W: saved
+    W-->>U: step 3: Saved · SCANNED · CLEAN
+  else threat
+    P->>P: audit upload.threat_refused (name, fingerprint, threat)
+    P-->>W: refused
+    W-->>U: REFUSED · THREAT FOUND, nothing saved
+  else no antivirus answered
+    P->>P: store + mark not checked (or refuse, per setting)
+    P-->>W: saved, not checked
+    W-->>U: Saved · NOT CHECKED, and why
+  end
+  </pre></div>
+
+  <h2>Sprints</h2>
+  <table>
+    <tr><th>Sprint</th><th>Goal</th><th>Depends on</th></tr>
+    <tr><td><code>scan</code></td><td>Uploads checked by the PC's antivirus through AMSI. Covers the scanner, upload path, scan record, re-check, Status tile, setting, audit, docs, and the upload tracker. The demo is rebuilt afterwards.</td><td>—</td></tr>
+    <tr><td><code>responsive</code></td><td>Direction B across the app: tabs and filters, placeholders, lists, confirm box, messages and instant feedback. The demo is rebuilt for you to test.</td><td><code>scan</code></td></tr>
+  </table>
+
+  <h2>Data</h2>
+  <p>Each stored file gains a scan state (<code>clean</code>, <code>not_checked</code> or <code>threat</code>), the antivirus that answered, the threat name if there was one, and when it was checked. The upload path writes these. The re-check updates them. A download refuses a <code>threat</code> file. There is one new setting (<code>scan_refuse_unavailable</code>) and three new audit events. No file leaves the computer, and no antivirus setting is ever written.</p>
+
+  <h2>Out of scope</h2>
+  <p class="stop" style="padding-left:12px">Building Setup 4 (it comes after your OK on the demo). ClamAV or any bundled engine. Defender's <code>MpCmdRun</code>, which fails when Norton has replaced Defender. Changing any antivirus setting. Quarantining files. Cloud hosting and FedRAMP (later). Local AI (on hold).</p>
+</main>
+<script type="module">
+  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs';
+  mermaid.initialize({ startOnLoad: true, theme: 'base', themeVariables: { primaryColor: '#ffffff', primaryBorderColor: '#111111', lineColor: '#111111', fontFamily: 'Inter, system-ui, sans-serif' } });
+</script>
+</body>
+</html>
