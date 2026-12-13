@@ -4,7 +4,7 @@ import {
   THREAT_REFUSED_TEXT,
   UNCHECKED_REFUSED_TEXT,
 } from '@rampart/api/contract';
-import { render, screen, within } from '@testing-library/react';
+import { configure, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -12,6 +12,8 @@ import { AuthedApp } from '../../App';
 
 // The Policies page's upload tracker and version marks (sprint scan, W1).
 
+// A full run is slow: each wait gets 5 s, well inside the test's own limit.
+configure({ asyncUtilTimeout: 5000 });
 vi.setConfig({ testTimeout: 15_000 });
 
 const AT = '2026-12-12T10:00:00.000Z';
@@ -117,7 +119,11 @@ describe('the policy upload tracker', () => {
     ).toBeInTheDocument();
     expect(within(row).getByText('Checked by Norton Antivirus just now.')).toBeVisible();
     expect(steps(row)).toEqual(['on', 'on', 'on']);
-    expect(within(row).getByRole('link', { name: 'Download version 2, ac-v2.pdf' })).toBeVisible();
+    // The tracker's answer is urgent, but the new version eases into the list in a transition,
+    // which React may commit later (under load, after the stamp): wait for it.
+    expect(
+      await within(row).findByRole('link', { name: 'Download version 2, ac-v2.pdf' }),
+    ).toBeVisible();
   });
 
   it('a threat shows the refusal in the tracker, not a second alert, and adds no version', async () => {

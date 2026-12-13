@@ -1,4 +1,4 @@
-import { startTransition, useCallback, useEffect, useOptimistic, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ApiError } from '../api/client';
 import { say } from './messages';
 
@@ -36,16 +36,37 @@ interface Job<T> {
   where: string;
 }
 
-/** One hook's requests: the one being sent (as the promise of the whole run) and the one waiting. */
+/**
+ * One control's requests: the one being sent (as the promise of the whole run), the one waiting,
+ * the latest change not answered yet, and the control on screen to tell (none once it left).
+ */
 interface Queue<T> {
   waiting: Job<T> | null;
   running: Promise<void> | null;
+  latest: { value: T } | null;
+  outcome: Outcome<T> | null;
 }
 
-/** What a finished request tells the hook. Called only while the page is still there. */
+/** What a finished request tells the control on screen. */
 interface Outcome<T> {
   saved(answer: T, more: boolean): void;
   failed(text: string): void;
+}
+
+/**
+ * The requests of each control by its `where`, while any is out or waiting. A control can leave
+ * the screen with its save out (another page opens at once) and come back before it is answered:
+ * it then shows the change still out, and its next change waits its turn behind it.
+ */
+const queues = new Map<string, Queue<unknown>>();
+
+function queueFor<T>(where: string): Queue<T> {
+  let queue = queues.get(where) as Queue<T> | undefined;
+  if (!queue) {
+    queue = { waiting: null, running: null, latest: null, outcome: null };
+    queues.set(where, queue as Queue<unknown>);
+  }
+  return queue;
 }
 
 function isWaiting<T>(queue: Queue<T>): boolean {
@@ -53,7 +74,7 @@ function isWaiting<T>(queue: Queue<T>): boolean {
 }
 
 /** Sends the waiting job, then the one that took its place meanwhile, until none waits. */
-async function drain<T>(queue: Queue<T>, outcome: () => Outcome<T> | null): Promise<void> {
+async function drain<T>(where: string, queue: Queue<T>): Promise<void> {
   try {
     while (queue.waiting !== null) {
       const job = queue.waiting;
@@ -62,18 +83,22 @@ async function drain<T>(queue: Queue<T>, outcome: () => Outcome<T> | null): Prom
         // Always at least one tick, so a `send` that throws at once is a failure like any other.
         const answer = await (async () => job.send(job.next))();
         // Another change may have come in while this one was out.
-        outcome()?.saved(answer, isWaiting(queue));
+        const more = isWaiting(queue);
+        if (!more) queue.latest = null;
+        queue.outcome?.saved(answer, more);
       } catch (error) {
         // Everything since the last confirmed value is undone, so a waiting change goes too.
         queue.waiting = null;
+        queue.latest = null;
         const text = undoneText(error);
         // Said even when the page was left: Recent is where it is still seen.
         say({ tone: 'problem', text, where: job.where });
-        outcome()?.failed(text);
+        queue.outcome?.failed(text);
       }
     }
   } finally {
     queue.running = null;
+    if (queues.get(where) === queue) queues.delete(where);
   }
 }
 
@@ -81,12 +106,17 @@ async function drain<T>(queue: Queue<T>, outcome: () => Outcome<T> | null): Prom
  * A value that saves the moment it changes. `confirmed` is the value as the server last gave it
  * (a primitive, or an object that keeps its identity until it really changes); `send` saves the
  * next value and resolves with the server's answer; `where` names the control for Recent, such as
- * "Assessment · AC.L2-3.1.1".
+ * "Assessment · AC.L2-3.1.1", and is the control's own: one request at a time goes per `where`.
  *
- * `change` shows the value at once (`useOptimistic` inside `startTransition`). On success the
- * server's answer becomes the confirmed value and `state` is `saved` until the next change. On
- * failure (a 423 or a network error included) the value returns to the last confirmed one, and
- * `problem` holds `UNDONE_TEXT` and the api's plain message, also said to Recent.
+ * `change` shows the value at once: an urgent update of plain state, the change not yet answered
+ * on top of the confirmed value. The request goes outside any transition, so nothing else waits
+ * for it: React holds every transition while an async one is open, and the router moves to
+ * another page in a transition, so a save kept open in one would hold every move until the
+ * server answered. On success the server's answer becomes the confirmed value and `state` is
+ * `saved` until the next change. On failure (a 423 or a network error included) the value
+ * returns to the last confirmed one, and `problem` holds `UNDONE_TEXT` and the api's plain
+ * message, also said to Recent. A control that comes back while its save is still out shows the
+ * change and hears the answer.
  */
 export function useInstantSave<T>(
   confirmed: T,
@@ -101,50 +131,61 @@ export function useInstantSave<T>(
     setGiven(confirmed);
     setKept(confirmed);
   }
-  const [value, setOptimistic] = useOptimistic(kept);
-  const [state, setState] = useState<SaveState>('idle');
+  // The latest change not answered yet (boxed, so any value of T, null included, can be one).
+  const [pending, setPending] = useState<{ value: T } | null>(
+    () => (queues.get(where) as Queue<T> | undefined)?.latest ?? null,
+  );
+  const [state, setState] = useState<SaveState>(() => (pending === null ? 'idle' : 'saving'));
   const [problem, setProblem] = useState<string | null>(null);
-  const queue = useRef<Queue<T>>({ waiting: null, running: null });
 
-  // Answers that land after the page was left change no state; a failure still reaches Recent.
-  const mounted = useRef(false);
+  // What this control hears of its requests while it is on screen (the setters never change).
+  const [outcome] = useState<Outcome<T>>(() => ({
+    saved(answer, more) {
+      setKept(answer);
+      // A change still waiting stays shown until it is answered too.
+      if (more) return;
+      setPending(null);
+      setState('saved');
+    },
+    failed(text) {
+      setPending(null);
+      setState('failed');
+      setProblem(text);
+    },
+  }));
+
+  // Answers that land after the control left change no state; a failure still reaches Recent.
   useEffect(() => {
-    mounted.current = true;
+    const queue = queues.get(where) as Queue<T> | undefined;
+    if (queue) {
+      queue.outcome = outcome;
+    } else {
+      // A save that was out when this control was drawn has been answered since: the page's
+      // value has its answer. Rare (only between drawing and this effect), so a second render
+      // is fine.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setPending(null);
+      setState((current) => (current === 'saving' ? 'idle' : current));
+    }
     return () => {
-      mounted.current = false;
+      const left = queues.get(where);
+      if (left?.outcome === outcome) left.outcome = null;
     };
-  }, []);
+  }, [where, outcome]);
 
   const change = useCallback(
     (next: T) => {
-      const current = queue.current;
-      current.waiting = { next, send, where };
+      const queue = queueFor<T>(where);
+      queue.outcome = outcome;
+      queue.waiting = { next, send, where };
+      queue.latest = { value: next };
+      setPending({ value: next });
       setState('saving');
       setProblem(null);
-      startTransition(async () => {
-        setOptimistic(next);
-        // The transition, and so the shown value, lasts until every waiting change is answered.
-        current.running ??= drain(current, () =>
-          mounted.current
-            ? {
-                // Urgent, not in a transition: React holds every pending transition together,
-                // so a mark set in one would wait for other controls' saves too.
-                saved(answer, more) {
-                  setKept(answer);
-                  if (!more) setState('saved');
-                },
-                failed(text) {
-                  setState('failed');
-                  setProblem(text);
-                },
-              }
-            : null,
-        );
-        await current.running;
-      });
+      queue.running ??= drain(where, queue);
     },
-    [send, where, setOptimistic],
+    [send, where, outcome],
   );
 
-  return { value, state, problem, change };
+  return { value: pending === null ? kept : pending.value, state, problem, change };
 }

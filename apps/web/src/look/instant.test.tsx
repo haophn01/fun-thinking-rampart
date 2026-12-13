@@ -1,3 +1,4 @@
+import { startTransition, useState } from 'react';
 import { act, render, renderHook, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -208,19 +209,130 @@ describe('instant saves', () => {
     expect(result.current.problem).toBeNull();
     expect(result.current.state).toBe('saving');
 
-    // React holds every pending transition together, so while this one waits another control's
-    // value moves back only when both are answered; its mark says so at once all the same.
+    // Another control's save is its own: while this one waits, the other's failure moves its
+    // value back at once, with its mark.
     const other = fakeSend<boolean>();
     const { result: second } = renderHook(() => useInstantSave(false, other.send, 'Other'));
     act(() => {
       second.current.change(true);
     });
     await refuse(other.calls[0], LOCKED);
+    expect(second.current.value).toBe(false);
+    expect(result.current.value).toBe(7);
     expect(second.current.state).toBe('failed');
     expect(second.current.problem).toBe(`${UNDONE_TEXT} ${LOCKED.message}`);
     await answer(calls[2], 7);
     expect(result.current.value).toBe(7);
     expect(second.current.value).toBe(false);
+  });
+
+  it('a save still out holds no other update made in a transition', async () => {
+    // The router runs every navigation in a transition: one must open while a save is out.
+    const { send, calls } = fakeSend<boolean>();
+    function Page() {
+      const [path, setPath] = useState('/assessment?req=1');
+      const link = (to: string) => (
+        <button
+          type="button"
+          onClick={() => {
+            startTransition(() => {
+              setPath(to);
+            });
+          }}
+        >
+          {to}
+        </button>
+      );
+      return (
+        <div>
+          <span data-testid="path">{path}</span>
+          {link('/assessment?req=2')}
+          {link('/policies')}
+          <Switch send={send} />
+        </div>
+      );
+    }
+    const user = userEvent.setup();
+    render(<Page />);
+    await user.click(screen.getByRole('switch'));
+    expect(calls).toHaveLength(1);
+
+    await user.click(screen.getByRole('button', { name: '/assessment?req=2' }));
+    await act(async () => {
+      await new Promise((done) => setTimeout(done, 0));
+    });
+    expect(screen.getByTestId('path')).toHaveTextContent('/assessment?req=2');
+    // The switch still shows the change, and still waits for its answer.
+    expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByTestId('state')).toHaveTextContent('saving');
+
+    await answer(calls[0], true);
+    expect(screen.getByTestId('state')).toHaveTextContent('saved');
+
+    // A save that never answers holds nothing either.
+    await user.click(screen.getByRole('switch'));
+    await user.click(screen.getByRole('button', { name: '/policies' }));
+    await act(async () => {
+      await new Promise((done) => setTimeout(done, 0));
+    });
+    expect(screen.getByTestId('path')).toHaveTextContent('/policies');
+    expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'false');
+    await refuse(calls[1], LOCKED);
+    expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('a control that comes back while its save is out shows it and hears the answer', async () => {
+    const { send, calls } = fakeSend<number>();
+    const where = 'Assessment · AC.L2-3.1.1';
+    const first = renderHook(() => useInstantSave(0, send, where));
+    act(() => {
+      first.result.current.change(1);
+    });
+    act(() => {
+      first.result.current.change(2);
+    });
+    first.unmount();
+
+    // Back before the answer: the change still out shows, and the new change waits its turn.
+    const back = renderHook(() => useInstantSave(0, send, where));
+    expect(back.result.current.value).toBe(2);
+    expect(back.result.current.state).toBe('saving');
+    act(() => {
+      back.result.current.change(3);
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+    await answer(calls[0], 1);
+    expect(calls.map((c) => c.next)).toEqual([1, 3]);
+    expect(back.result.current.value).toBe(3);
+    await answer(calls[1], 3);
+    expect(back.result.current.value).toBe(3);
+    expect(back.result.current.state).toBe('saved');
+
+    // Another control is not held by it.
+    const other = fakeSend<number>();
+    const elsewhere = renderHook(() => useInstantSave(0, other.send, 'Assessment · other'));
+    act(() => {
+      back.result.current.change(4);
+    });
+    act(() => {
+      elsewhere.result.current.change(5);
+    });
+    expect(other.send).toHaveBeenCalledTimes(1);
+    back.unmount();
+    await refuse(calls[2], LOCKED);
+    await answer(other.calls[0], 5);
+
+    // Back after the failure: the confirmed value, nothing out, and the failure in Recent.
+    const later = renderHook(() => useInstantSave(3, send, where));
+    expect(later.result.current.value).toBe(3);
+    expect(later.result.current.state).toBe('idle');
+    expect(recent()[0]).toMatchObject({ where, text: `${UNDONE_TEXT} ${LOCKED.message}` });
+    act(() => {
+      later.result.current.change(6);
+    });
+    expect(send).toHaveBeenCalledTimes(4);
+    await answer(calls[3], 6);
+    expect(later.result.current.state).toBe('saved');
   });
 
   it('a send that throws at once is a failure like any other', async () => {
