@@ -1,6 +1,7 @@
 /*
  * List motion (sprint responsive), for ListMotion.tsx. React tags an added row `rp-row-in`, a
- * removed one `rp-row-out`, a list whose rows changed `rp-list`, and a filtered list that was
+ * removed one `rp-row-out` (and a whole list that comes or goes the same), a list whose rows
+ * changed `rp-list`, a card's box that opened or shut `rp-open`, and a filtered list that was
  * swapped `rp-swap-out` (the old one) and `rp-swap-in` (the new one). Every time and curve is a
  * token, so under prefers-reduced-motion it all happens at once; shell/page-transition.css also
  * stops every view transition there.
@@ -51,6 +52,26 @@
 
 ::view-transition-old(.rp-list),
 ::view-transition-new(.rp-list) {
+  height: 100%;
+  object-fit: none;
+  object-position: top;
+}
+
+/*
+ * A POA&M or evidence card's inner box (sprint morph) eases to its open or shut size on the page
+ * time; its old and new faces cross-fade, each kept at its own size and pinned to the top, so the
+ * text is never stretched while the box grows or shrinks.
+ */
+::view-transition-group(.rp-open) {
+  animation-duration: var(--rp-dur-page);
+  animation-timing-function: var(--rp-ease-out);
+  overflow: clip;
+}
+
+::view-transition-old(.rp-open),
+::view-transition-new(.rp-open) {
+  animation-duration: var(--rp-dur-page);
+  animation-timing-function: var(--rp-ease-out);
   height: 100%;
   object-fit: none;
   object-position: top;

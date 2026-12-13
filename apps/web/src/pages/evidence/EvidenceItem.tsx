@@ -4,7 +4,7 @@ import {
   type EvidenceItem,
   type EvidenceVersion,
 } from '@rampart/api/contract';
-import { useId, useRef, useState, type SyntheticEvent } from 'react';
+import { startTransition, useId, useRef, useState, type SyntheticEvent } from 'react';
 import {
   Button,
   FileField,
@@ -15,7 +15,7 @@ import {
   trackerAfterSave,
   type UploadTrackerState,
 } from '../../look';
-import { MotionList, MotionRow } from '../../look/ListMotion';
+import { MotionList, MotionRow, OpenBox } from '../../look/ListMotion';
 import { InlineMessage } from '../../look/InlineMessage';
 import { useInlineMessage } from '../../look/messages';
 import { ObjectiveLinks } from './ObjectiveLinks';
@@ -213,65 +213,80 @@ export function EvidenceItemCard({ item, state }: { item: EvidenceItem; state: E
   const count = item.objectiveIds.length;
 
   return (
-    <li className={styles.card}>
-      <div className={styles.top}>
-        <h2 className={styles.title}>{item.title}</h2>
-        {item.containsCui && <span className={styles.cuiTag}>Contains CUI</span>}
-      </div>
-      {item.description !== null && <p>{item.description}</p>}
-      {latest ? <VersionFacts version={latest} /> : <p className={styles.muted}>No versions yet</p>}
-      <div className={styles.top}>
-        <span className={styles.muted}>
-          {`${String(count)} ${count === 1 ? 'objective' : 'objectives'} linked`}
-        </span>
-        <Button
-          aria-expanded={open}
-          aria-controls={panelId}
-          aria-label={`Details for ${item.title}`}
-          onClick={() => {
-            setOpen((value) => !value);
-          }}
-        >
-          {open ? 'Hide details' : 'Details'}
-        </Button>
-      </div>
-      {open && (
-        <section id={panelId} className={styles.detail} aria-label={`Details for ${item.title}`}>
-          <h3 className={styles.sectionHead}>Versions</h3>
-          {item.versions.length === 0 ? (
-            <p className={styles.muted}>Nothing recorded yet.</p>
+    <li className={styles.cardRow}>
+      <OpenBox>
+        <div className={styles.card}>
+          <div className={styles.top}>
+            <h2 className={styles.title}>{item.title}</h2>
+            {item.containsCui && <span className={styles.cuiTag}>Contains CUI</span>}
+          </div>
+          {item.description !== null && <p>{item.description}</p>}
+          {latest ? (
+            <VersionFacts version={latest} />
           ) : (
-            <MotionList>
-              <ol className={styles.versions} aria-label="Versions">
-                {item.versions.map((version) => (
-                  <MotionRow key={version.version}>
-                    <li className={styles.version}>
-                      <span
-                        className={styles.versionNo}
-                      >{`Version ${String(version.version)}`}</span>
-                      <VersionFacts version={version} />
-                      <VersionFile itemId={item.id} version={version} />
-                    </li>
-                  </MotionRow>
-                ))}
-              </ol>
-            </MotionList>
+            <p className={styles.muted}>No versions yet</p>
           )}
-          {item.containsCui ? (
-            <>
-              {state.cuiFiles && <UploadPanel item={item} state={state} label="Add file" />}
-              <ReferenceForm item={item} state={state} />
-            </>
-          ) : (
-            <UploadPanel item={item} state={state} />
+          <div className={styles.top}>
+            <span className={styles.muted}>
+              {`${String(count)} ${count === 1 ? 'objective' : 'objectives'} linked`}
+            </span>
+            <Button
+              aria-expanded={open}
+              aria-controls={panelId}
+              aria-label={`Details for ${item.title}`}
+              onClick={() => {
+                // The card eases open and shut: the toggle is set inside a transition (its OpenBox).
+                startTransition(() => {
+                  setOpen((value) => !value);
+                });
+              }}
+            >
+              {open ? 'Hide details' : 'Details'}
+            </Button>
+          </div>
+          {open && (
+            <section
+              id={panelId}
+              className={styles.detail}
+              aria-label={`Details for ${item.title}`}
+            >
+              <h3 className={styles.sectionHead}>Versions</h3>
+              {item.versions.length === 0 ? (
+                <p className={styles.muted}>Nothing recorded yet.</p>
+              ) : (
+                <MotionList>
+                  <ol className={styles.versions} aria-label="Versions">
+                    {item.versions.map((version) => (
+                      <MotionRow key={version.version}>
+                        <li className={styles.version}>
+                          <span
+                            className={styles.versionNo}
+                          >{`Version ${String(version.version)}`}</span>
+                          <VersionFacts version={version} />
+                          <VersionFile itemId={item.id} version={version} />
+                        </li>
+                      </MotionRow>
+                    ))}
+                  </ol>
+                </MotionList>
+              )}
+              {item.containsCui ? (
+                <>
+                  {state.cuiFiles && <UploadPanel item={item} state={state} label="Add file" />}
+                  <ReferenceForm item={item} state={state} />
+                </>
+              ) : (
+                <UploadPanel item={item} state={state} />
+              )}
+              <ObjectiveLinks
+                where={`Evidence · ${item.title} · Links`}
+                saved={item.objectiveIds}
+                onSave={(ids) => state.putObjectives(item.id, ids)}
+              />
+            </section>
           )}
-          <ObjectiveLinks
-            where={`Evidence · ${item.title} · Links`}
-            saved={item.objectiveIds}
-            onSave={(ids) => state.putObjectives(item.id, ids)}
-          />
-        </section>
-      )}
+        </div>
+      </OpenBox>
     </li>
   );
 }

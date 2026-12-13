@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { act, render, screen } from '@testing-library/react';
 import { startTransition, useEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FilteredList, MotionList, MotionRow } from './ListMotion';
+import { FilteredList, MotionList, MotionRow, OpenBox } from './ListMotion';
 
 /*
  * List motion (sprint responsive). These tests use React's real <ViewTransition>. jsdom has no
@@ -198,7 +198,7 @@ describe('list motion classes', () => {
     expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['beta']);
   });
 
-  it('animates nothing on a first render, nor when the whole list mounts inside a transition', async () => {
+  it('animates nothing on a first render, and no row when the whole list mounts inside a transition', async () => {
     let show: (on: boolean) => void = () => undefined;
     function Page() {
       const [on, set] = useState(false);
@@ -233,6 +233,108 @@ describe('list motion classes', () => {
     });
     const rows = captures.flatMap((c) => [...c.old, ...c.new]).filter((t) => t.tagName === 'li');
     expect(rows).toEqual([]);
+  });
+
+  it('fades a whole list in when it comes and out when it goes, inside a transition only', async () => {
+    let show: (on: boolean) => void = () => undefined;
+    function Page() {
+      const [on, set] = useState(false);
+      useEffect(() => {
+        show = set;
+      }, [set]);
+      return on ? <ListPage initial={['alpha', 'beta']} /> : <p>No roles yet.</p>;
+    }
+    render(<Page />);
+    // The same change outside a transition swaps at once.
+    await plainly(() => {
+      show(true);
+    });
+    await plainly(() => {
+      show(false);
+    });
+    expect(captures).toEqual([]);
+
+    // Inside one, the list comes in as one under rp-row-in; no row moves on its own.
+    await inTransition(() => {
+      show(true);
+    });
+    expect(captures).toHaveLength(1);
+    const [came] = captures;
+    if (!came) throw new Error('no view transition');
+    expect(only(came.new, 'rp-row-in').map((t) => t.tagName)).toEqual(['ul']);
+    expect(only(came.old, 'rp-row-in')).toEqual([]);
+    expect([...came.old, ...came.new].filter((t) => t.tagName === 'li')).toEqual([]);
+
+    // And it goes out as one under rp-row-out.
+    await inTransition(() => {
+      show(false);
+    });
+    expect(captures).toHaveLength(2);
+    const went = captures[1];
+    if (!went) throw new Error('no view transition');
+    expect(only(went.old, 'rp-row-out').map((t) => t.tagName)).toEqual(['ul']);
+    expect(only(went.new, 'rp-row-out')).toEqual([]);
+    expect([...went.old, ...went.new].filter((t) => t.tagName === 'li')).toEqual([]);
+    expect(screen.getByText('No roles yet.')).toBeInTheDocument();
+    expect(tagged()).toEqual([]);
+  });
+
+  it('eases an open box under rp-open, and only the box that changed', async () => {
+    let toggle: (id: string) => void = () => undefined;
+    function Cards() {
+      const [open, set] = useState<string | null>(null);
+      useEffect(() => {
+        toggle = (id) => {
+          set((now) => (now === id ? null : id));
+        };
+      }, [set]);
+      return (
+        <ul>
+          {['one', 'two'].map((id) => (
+            <li key={id}>
+              <OpenBox>
+                <div data-card={id}>
+                  {`card ${id}`}
+                  {open === id && <p>{`details ${id}`}</p>}
+                </div>
+              </OpenBox>
+            </li>
+          ))}
+        </ul>
+      );
+    }
+    render(<Cards />);
+    expect(captures).toEqual([]);
+
+    // Opening inside a transition snapshots that card's box, old and new, under rp-open.
+    await inTransition(() => {
+      toggle('one');
+    });
+    expect(captures).toHaveLength(1);
+    const [opened] = captures;
+    if (!opened) throw new Error('no view transition');
+    // React names every box it can't yet rule out before the change; after it, only the box
+    // that changed keeps its name, so only that one animates.
+    expect(only(opened.old, 'rp-open').map((t) => t.text)).toContain('card one');
+    expect(only(opened.new, 'rp-open').map((t) => t.text)).toEqual(['card onedetails one']);
+    expect(only(opened.new, 'rp-open')[0]?.tagName).toBe('div');
+    expect(opened.new.some((t) => t.text.includes('card two'))).toBe(false);
+    expect(screen.getByText('details one')).toBeInTheDocument();
+
+    // Shutting it inside a transition eases it back.
+    await inTransition(() => {
+      toggle('one');
+    });
+    expect(captures).toHaveLength(2);
+    expect(only(captures[1]?.new ?? [], 'rp-open').map((t) => t.text)).toEqual(['card one']);
+
+    // The same change outside a transition swaps at once.
+    await plainly(() => {
+      toggle('two');
+    });
+    expect(captures).toHaveLength(2);
+    expect(screen.getByText('details two')).toBeInTheDocument();
+    expect(tagged()).toEqual([]);
   });
 });
 
@@ -371,6 +473,17 @@ describe('list motion uses the tokens', () => {
       expect(bodyFor(css, `::view-transition-group(.${name})`), name).toMatch(
         /animation-duration:\s*var\(--rp-dur-page\)/,
       );
+    }
+  });
+
+  it('eases an open box to its new size and cross-fades it, on the page time', () => {
+    const group = bodyFor(css, '::view-transition-group(.rp-open)');
+    expect(group).toMatch(/animation-duration:\s*var\(--rp-dur-page\)/);
+    expect(group).toMatch(/animation-timing-function:\s*var\(--rp-ease-(?:out|in)\)/);
+    for (const side of ['old', 'new']) {
+      const body = bodyFor(css, `::view-transition-${side}(.rp-open)`);
+      expect(body, side).toMatch(/animation-duration:\s*var\(--rp-dur-page\)/);
+      expect(body, side).toMatch(/animation-timing-function:\s*var\(--rp-ease-(?:out|in)\)/);
     }
   });
 
