@@ -45,7 +45,7 @@ describePg('schema parity', () => {
   it('the Postgres schema matches the SQLite schema', async () => {
     const sqliteShape = migratedSqliteShape();
     const pgShape = await readPgShape(sql);
-    expect(Object.keys(pgShape.tables)).toHaveLength(27);
+    expect(Object.keys(pgShape.tables)).toHaveLength(29);
     // Every SQLite table, plus the Postgres-only tables (below).
     expect(
       Object.keys(pgShape.tables).filter((name) => !POSTGRES_ONLY_TABLES.includes(name)),
@@ -65,7 +65,9 @@ describePg('schema parity', () => {
 
     expect(compareShapes(sqliteShape, pgShape)).toEqual(PINNED_DIFFERENCES);
     expect(PINNED_DIFFERENCES).toEqual([
+      'file_scan: table only in postgres',
       'ops_settings: table only in postgres',
+      'refused_upload: table only in postgres',
       'ssp_ai_draft: table only in postgres',
       'evidence_item.evidence_item_contains_cui_check: check only in sqlite',
       'system_role.system_role_privileged_check: check only in sqlite',
@@ -109,10 +111,11 @@ describePg('schema parity', () => {
     const pgShape = await readPgShape(sql);
     const only = (from: SchemaShape, other: SchemaShape) =>
       Object.keys(from.tables).filter((name) => !(name in other.tables));
-    expect(only(pgShape, sqliteShape)).toEqual(['ops_settings', 'ssp_ai_draft']);
+    const onlyPg = ['file_scan', 'ops_settings', 'refused_upload', 'ssp_ai_draft'];
+    expect(only(pgShape, sqliteShape)).toEqual(onlyPg);
     expect(only(sqliteShape, pgShape)).toEqual([]);
     // The migration tool leaves exactly these to the app: it neither reads nor copies them.
-    expect(POSTGRES_ONLY_TABLES).toEqual(['ops_settings', 'ssp_ai_draft']);
+    expect([...POSTGRES_ONLY_TABLES].sort()).toEqual(onlyPg);
     expect(TABLE_NAMES).toEqual(Object.keys(sqliteShape.tables));
     for (const name of POSTGRES_ONLY_TABLES) expect(TABLE_NAMES).not.toContain(name);
 
@@ -194,17 +197,61 @@ describePg('schema parity', () => {
         },
       ],
     });
+    // file_scan (0005): each stored file's last answer from the PC's antivirus, by sha256.
+    expect(pgShape.tables.file_scan).toEqual({
+      name: 'file_scan',
+      columns: [
+        column('sha256', true),
+        column('state', true),
+        column('antivirus', false),
+        column('threat', false),
+        column('checked_at', true),
+      ],
+      primaryKey: ['sha256'],
+      foreignKeys: [],
+      checks: ['file_scan_sha256_check', 'file_scan_state_check', 'file_scan_threat_check'],
+      indexes: [],
+    });
+    // refused_upload (0005): each upload the antivirus refused, with no file bytes.
+    expect(pgShape.tables.refused_upload).toEqual({
+      name: 'refused_upload',
+      columns: [
+        column('id', true, 'uuid'),
+        column('file_name', true),
+        column('sha256', true),
+        column('size', true, 'integer'),
+        column('threat', true),
+        column('antivirus', false),
+        column('place', true),
+        column('item_id', true),
+        column('uploaded_by', true),
+        column('uploaded_at', true),
+        column('reviewed_by', false),
+        column('reviewed_at', false),
+      ],
+      primaryKey: ['id'],
+      foreignKeys: [
+        { columns: ['reviewed_by'], table: 'user', references: ['id'], onDelete: 'no action' },
+        { columns: ['uploaded_by'], table: 'user', references: ['id'], onDelete: 'no action' },
+      ],
+      checks: [
+        'refused_upload_place_check',
+        'refused_upload_reviewed_check',
+        'refused_upload_sha256_check',
+        'refused_upload_size_check',
+        'refused_upload_threat_check',
+      ],
+      indexes: [],
+    });
     for (const name of POSTGRES_ONLY_TABLES) {
-      expect(pgShape.triggers.filter((trigger) => trigger.table === name)).toEqual([]);
+      expect(
+        pgShape.triggers.filter((trigger) => trigger.table === name),
+        name,
+      ).toEqual([]);
     }
     // The compare names them, and the pin allows exactly that.
-    expect(compareShapes(sqliteShape, pgShape).slice(0, 2)).toEqual([
-      'ops_settings: table only in postgres',
-      'ssp_ai_draft: table only in postgres',
-    ]);
-    expect(PINNED_DIFFERENCES.slice(0, 2)).toEqual([
-      'ops_settings: table only in postgres',
-      'ssp_ai_draft: table only in postgres',
-    ]);
+    const pinned = onlyPg.map((name) => `${name}: table only in postgres`);
+    expect(compareShapes(sqliteShape, pgShape).slice(0, 4)).toEqual(pinned);
+    expect(PINNED_DIFFERENCES.slice(0, 4)).toEqual(pinned);
   });
 });

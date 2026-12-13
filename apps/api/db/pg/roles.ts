@@ -73,6 +73,9 @@ export const APP_ROLE_PRIVILEGES = {
     // The draft store (`src/ai/store.ts`) queues, moves each draft on, and deletes discarded
     // drafts 30 days after a person discards them.
     ssp_ai_draft: ['SELECT', 'INSERT', 'UPDATE', 'DELETE'],
+    // Read only until the virus check store writes them.
+    file_scan: ['SELECT'],
+    refused_upload: ['SELECT'],
   },
   drizzle: {
     __drizzle_migrations: ['SELECT'],

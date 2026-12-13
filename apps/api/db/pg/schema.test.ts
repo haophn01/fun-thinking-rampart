@@ -6,6 +6,7 @@ import { PgTable, getTableConfig as pgTableConfig } from 'drizzle-orm/pg-core';
 import { SQLiteTable, getTableConfig as sqliteTableConfig } from 'drizzle-orm/sqlite-core';
 import { describe, expect, it } from 'vitest';
 import { AI_DRAFT_STATES } from '../../src/contract/ai';
+import { REFUSED_PLACES, SCAN_STATES } from '../../src/uploads/scan-store';
 import * as sqliteSchema from '../schema';
 import * as pgSchema from './schema';
 
@@ -13,7 +14,7 @@ const apiRoot = resolve(import.meta.dirname, '..', '..');
 const migrations = join(apiRoot, 'db', 'pg', 'migrations');
 
 /** The tables only Postgres has, by export name: they came after SQLite was retired. */
-const POSTGRES_ONLY_EXPORTS = ['opsSettings', 'sspAiDraft'];
+const POSTGRES_ONLY_EXPORTS = ['fileScan', 'opsSettings', 'refusedUpload', 'sspAiDraft'];
 
 function tableExports(schema: Record<string, unknown>, kind: 'pg' | 'sqlite'): string[] {
   return Object.entries(schema)
@@ -39,8 +40,8 @@ function snapshotFolder(dir: string): Record<string, string> {
 describe('pg schema', () => {
   it('exports the same tables as the SQLite schema', () => {
     const sqliteTables = tableExports(sqliteSchema, 'sqlite');
-    // Every SQLite table, and the tables only Postgres has: `opsSettings` (installer sprint) and
-    // `sspAiDraft` (ai-drafts sprint).
+    // Every SQLite table, and the tables only Postgres has: `opsSettings` (installer sprint),
+    // `sspAiDraft` (ai-drafts sprint), and `fileScan` and `refusedUpload` (scan sprint).
     const pgTables = tableExports(pgSchema, 'pg').filter(
       (name) => !POSTGRES_ONLY_EXPORTS.includes(name),
     );
@@ -98,6 +99,34 @@ describe('pg schema', () => {
     expect(migration).not.toMatch(/\bDROP\b|\bDELETE FROM\b|\bUPDATE "|\bTRUNCATE\b/);
   });
 
+  it("0005's lists are the store's", () => {
+    const migration = readFileSync(join(migrations, '0005_virus_check.sql'), 'utf8');
+    const quoted = (values: readonly string[]) => values.map((value) => `'${value}'`).join(', ');
+    // Every scan state the store has, and no other, in its order; the same for the places.
+    expect(SCAN_STATES).toEqual(['clean', 'not_checked', 'threat']);
+    expect(migration).toContain(
+      `CONSTRAINT "file_scan_state_check" CHECK ("file_scan"."state" in (${quoted(SCAN_STATES)}))`,
+    );
+    expect(REFUSED_PLACES).toEqual(['evidence', 'policy']);
+    expect(migration).toContain(
+      `CONSTRAINT "refused_upload_place_check" CHECK ("refused_upload"."place" in (${quoted(REFUSED_PLACES)}))`,
+    );
+    // Two new tables and their keys only: nothing already there is changed or dropped.
+    const statements = migration.split('--> statement-breakpoint').map((part) => part.trim());
+    expect(statements.map((statement) => /^[A-Z]+ [A-Z]+/.exec(statement)?.[0])).toEqual([
+      'CREATE TABLE',
+      'CREATE TABLE',
+      'ALTER TABLE',
+      'ALTER TABLE',
+    ]);
+    expect(
+      statements
+        .slice(2)
+        .every((statement) => statement.startsWith('ALTER TABLE "refused_upload" ADD CONSTRAINT')),
+    ).toBe(true);
+    expect(migration).not.toMatch(/\bDROP\b|\bDELETE FROM\b|\bUPDATE "|\bTRUNCATE\b/);
+  });
+
   it('migrations match the schema', { timeout: 120_000 }, () => {
     const pkg = JSON.parse(readFileSync(join(apiRoot, 'package.json'), 'utf8')) as {
       scripts: Record<string, string>;
@@ -112,11 +141,13 @@ describe('pg schema', () => {
       '0002_ops_settings.sql',
       '0003_cui_files.sql',
       '0004_ssp_ai_draft.sql',
+      '0005_virus_check.sql',
       'meta/0000_snapshot.json',
       'meta/0001_snapshot.json',
       'meta/0002_snapshot.json',
       'meta/0003_snapshot.json',
       'meta/0004_snapshot.json',
+      'meta/0005_snapshot.json',
       'meta/_journal.json',
     ]);
     expect(before['0000_baseline.sql']?.startsWith('CREATE EXTENSION IF NOT EXISTS citext;')).toBe(
