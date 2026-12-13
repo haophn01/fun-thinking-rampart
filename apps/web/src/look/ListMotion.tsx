@@ -14,10 +14,15 @@ export interface MotionListProps {
   children: ReactNode;
 }
 
-/** A list whose box eases to its new size when a row is added or removed, so a gap closes. */
+/**
+ * A list whose box eases to its new size when a row is added or removed, so a gap closes. A whole
+ * list that comes or goes (the first item of its kind, or the last one leaving) fades in and rises
+ * 4 px, or fades out, as a row does. A list that mounts with its page animates nothing of its own:
+ * React animates only the outermost boundary that enters, here the page's.
+ */
 export function MotionList({ children }: MotionListProps) {
   return (
-    <ViewTransition update="rp-list" default="none">
+    <ViewTransition update="rp-list" enter="rp-row-in" exit="rp-row-out" default="none">
       {children}
     </ViewTransition>
   );
@@ -51,6 +56,23 @@ export interface FilteredListProps {
 export function FilteredList({ filterKey, children }: FilteredListProps) {
   return (
     <ViewTransition key={filterKey} enter="rp-swap-in" exit="rp-swap-out" default="none">
+      {children}
+    </ViewTransition>
+  );
+}
+
+export interface OpenBoxProps {
+  /** The card's inner box (one element): it eases to its new size when the card opens or shuts. */
+  children: ReactNode;
+}
+
+/**
+ * A card's inner box that eases open and shut (sprint morph). Its class acts only when the open
+ * state is set inside a transition; any other commit leaves it still.
+ */
+export function OpenBox({ children }: OpenBoxProps) {
+  return (
+    <ViewTransition update="rp-open" default="none">
       {children}
     </ViewTransition>
   );
