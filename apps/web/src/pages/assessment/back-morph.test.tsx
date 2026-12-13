@@ -258,6 +258,11 @@ describe('Back into the list at phone width', () => {
   const DOC = { back: 150, title: 216, row: 2400 };
   let scrollY = 0;
   let scrolls: string[] = [];
+  /** The history's restore (H1) is the only caller of `window.scrollTo(0, y)` on this page. */
+  const restoreTo = vi.fn((_x: number, y: number) => {
+    scrollY = y;
+    scrolls.push(`restore to ${String(y)}`);
+  });
 
   function box(top: number, height = 30): DOMRect {
     return {
@@ -291,11 +296,7 @@ describe('Back into the list at phone width', () => {
       configurable: true,
       get: () => PAGE_HEIGHT,
     });
-    vi.mocked(window.scrollTo).mockImplementation(((x: number, y: number) => {
-      void x;
-      scrollY = y;
-      scrolls.push(`restore to ${String(y)}`);
-    }) as typeof window.scrollTo);
+    vi.spyOn(window, 'scrollTo').mockImplementation(restoreTo);
     vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function (this: Element) {
       const list = displayed(this) ? [box(0)] : [];
       return Object.assign(list, { item: (i: number) => list[i] ?? null });
