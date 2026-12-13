@@ -353,6 +353,23 @@ describe('sections', () => {
 });
 
 describe('loading and error', () => {
+  it('waits with its words and busy at once, and draws outlines only after 0.2 s', async () => {
+    fakeApi({
+      assessment: () => new Promise<Response>(() => undefined) as unknown as Response,
+    });
+    mount();
+    await screen.findByRole('heading', { level: 1, name: 'Dashboard' });
+    const status = screen.getByText('Loading…');
+    expect(status).toHaveAttribute('role', 'status');
+    const wrapper = status.parentElement;
+    if (!wrapper) throw new Error('no wrapper');
+    expect(wrapper).toHaveAttribute('aria-busy', 'true');
+    expect(wrapper.querySelectorAll('[data-outline]')).toHaveLength(0);
+    await waitFor(() => {
+      expect(wrapper.querySelectorAll('[data-outline]').length).toBeGreaterThan(0);
+    });
+  });
+
   it('shows the h1 at once, then a failed call shows the error and Retry reloads', async () => {
     let failing = true;
     fakeApi({
