@@ -226,6 +226,8 @@ describe('ConfirmDialog', () => {
     const box = /\.dialog\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
     expect(box).toMatch(/transition:[^;]*opacity var\(--rp-dur-base\) var\(--rp-ease-out\)/);
     expect(box).toMatch(/transition:[^;]*translate var\(--rp-dur-base\) var\(--rp-ease-out\)/);
+    // base.css zeroes every margin: without margin auto the modal sits in the top-left corner.
+    expect(box).toMatch(/(?:^|;)\s*margin:\s*auto;/);
     const backdrop = /\.dialog::backdrop\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
     expect(backdrop).toMatch(/background:\s*var\(--rp-scrim\)/);
     expect(backdrop).toMatch(/transition:[^;]*opacity var\(--rp-dur-base\) var\(--rp-ease-out\)/);

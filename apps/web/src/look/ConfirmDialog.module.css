@@ -6,6 +6,8 @@
 .dialog {
   width: min(28rem, calc(100vw - 32px));
   max-width: none;
+  /* base.css zeroes every margin; a modal dialog centres itself only with margin: auto. */
+  margin: auto;
   padding: 20px;
   border: var(--rp-rule) solid var(--rp-ink);
   border-radius: 0;
