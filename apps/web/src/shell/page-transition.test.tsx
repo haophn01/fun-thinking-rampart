@@ -276,7 +276,7 @@ describe('the page change, in CSS and in the router', () => {
       /animation[^;]*var\(--rp-dur-page\)[^;]*var\(--rp-ease-out\)/,
     );
     // A shared element glides between positions on the page time.
-    for (const name of ['.rp-ssp-tab']) {
+    for (const name of ['.rp-ssp-tab', '.rp-family']) {
       expect(body(`::view-transition-group(${name})`), name).toMatch(
         /animation-duration:\s*var\(--rp-dur-page\)/,
       );

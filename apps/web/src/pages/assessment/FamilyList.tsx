@@ -1,6 +1,7 @@
 import type { Catalog, FamilyCode } from '@rampart/catalog';
 import type { Evaluation } from '@rampart/rules';
-import { Link } from 'react-router';
+import { startTransition, ViewTransition, type MouseEvent } from 'react';
+import { Link, useNavigate } from 'react-router';
 import { GraduatedBar } from '../../look';
 import styles from './assessment.module.css';
 
@@ -28,8 +29,18 @@ export interface FamilyListProps {
   selected: FamilyCode;
 }
 
-/** Every family: code, name, requirement counts and a bar of how much is assessed. */
+/** A plain left click, the one a link handles itself; any other is left to the browser. */
+function isPlainClick(event: MouseEvent): boolean {
+  return event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey;
+}
+
+/**
+ * Every family: code, name, requirement counts and a bar of how much is assessed. Choosing one
+ * is a transition, so the requirement list cross-fades and the selected family's marker
+ * (`rp-family`) glides to it.
+ */
 export function FamilyList({ catalog, evaluation, selected }: FamilyListProps) {
+  const navigate = useNavigate();
   return (
     <nav aria-label="Families" className={styles.families}>
       <ul className={styles.list}>
@@ -45,7 +56,19 @@ export function FamilyList({ catalog, evaluation, selected }: FamilyListProps) {
                 className={styles.item}
                 aria-current={family.code === selected ? 'true' : undefined}
                 data-family={family.code}
+                onClick={(event) => {
+                  if (!isPlainClick(event)) return;
+                  event.preventDefault();
+                  startTransition(() => {
+                    void navigate({ search: `?family=${family.code}` });
+                  });
+                }}
               >
+                {family.code === selected && (
+                  <ViewTransition name="rp-family" share="rp-family" default="none">
+                    <span className={styles.marker} aria-hidden="true" />
+                  </ViewTransition>
+                )}
                 <span className={styles.itemHead}>
                   <span className={styles.code}>{family.code}</span>
                   <span>{family.name}</span>

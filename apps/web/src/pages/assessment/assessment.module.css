@@ -49,6 +49,7 @@
 }
 
 .item {
+  position: relative;
   display: grid;
   gap: 8px;
   min-width: 0;
@@ -75,6 +76,14 @@
 .item[aria-current='true'] {
   background: var(--rp-ink);
   color: var(--rp-sheet);
+}
+
+/* The open family's marker, a Red bar on its left edge: its own element, so it can glide. */
+.marker {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 4px;
+  background: var(--rp-red);
 }
 
 .item[aria-current='true'] .counts,

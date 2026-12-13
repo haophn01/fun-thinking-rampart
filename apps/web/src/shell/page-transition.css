@@ -58,10 +58,11 @@
 }
 
 /*
- * A shared element (the selected SSP tab's underline) glides from its old place to its new
- * one: the group moves and resizes, and the two snapshots of the same mark need no fade.
+ * A shared element (the selected SSP tab's underline, the selected family's marker) glides from
+ * its old place to its new one: the group moves and resizes; both snapshots are the same mark.
  */
-::view-transition-group(.rp-ssp-tab) {
+::view-transition-group(.rp-ssp-tab),
+::view-transition-group(.rp-family) {
   animation-duration: var(--rp-dur-page);
   animation-timing-function: var(--rp-ease-out);
 }
