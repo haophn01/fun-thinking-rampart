@@ -26,6 +26,7 @@ flowchart TD
 - References (`POST .../references`) are accepted only on CUI-flagged items, whether CUI files are on or off.
 - Files: `apps/api/src/evidence/`, `apps/api/storage/`, `apps/web/src/pages/evidence/`. The web offers "Add file" on a CUI item only while CUI files are on (a failed read of the setting counts as off), and shows the 409's words as they are.
 - Example: the download is byte-identical, and the card shows the full 64-hex SHA-256.
+- **Motion (sprint morph):** each card's content sits in one `OpenBox` (`look/ListMotion.tsx`, class `rp-open`, 220 ms); **Details** and **Hide details** toggle inside `startTransition`, so the card eases open and shut, and `aria-expanded` follows. Only that card's box moves. Uploads still wait for the server.
 
 ## Why it's this way
 - CUI files are an option, off by default, because holding CUI changes what an assessor must scope (see [CUI files](cui-files.md)). The sealed store sits on the `FileStore` interface, so it works over the folder and the bucket alike.
@@ -52,3 +53,4 @@ flowchart TD
 - 2026-12-04 · plan self-hosted-foundation · sprint cui-and-open: a CUI item can hold a sealed file while CUI files are on (C1, migration 0003), with its screens (W1); docs (X1)
 - 2026-12-12 · plan installer-ux · sprint scan: every upload asked of the PC's antivirus, threats refused, blocked downloads (U1, wave 2), the upload tracker and the version marks (W1, wave 3); docs (X1). See [virus check](virus-check.md)
 - 2026-12-13 · plan responsive · sprint responsive: upload, create and link failures say so inline and in Recent; rows fade in and out; waits show a placeholder; docs (X1)
+- 2026-12-13 · plan installer-ux · sprint morph: an evidence card eases open on Details and shut on Hide details (C1); docs (X1)

@@ -14,6 +14,7 @@ flowchart TD
 - Rules (`packages/rules/src/poam/eligibility.ts`, data in `regulation.ts`): the requirement must be Not Met; not one of the six barred (3.1.20, 3.1.22, 3.12.4, 3.10.3, 3.10.4, 3.10.5); worth 1 point or less, except 3.13.11 at the partial (-3) level.
 - Closeout is due 180 days after the Conditional Status Date (32 CFR 170.21(b)); who confirms depends on the assessment type.
 - Files: `apps/api/src/poam/{repository,routes}.ts`, `apps/web/src/pages/poam/`.
+- **Motion (sprint morph):** each card's content sits in one `OpenBox` (`look/ListMotion.tsx`, class `rp-open`, 220 ms), and opening Edit or Close out, and closing a panel (Cancel or after a save), are set inside `startTransition`, so the card eases open and shut. A save or closeout still waits for the server; a failed save keeps its panel open. Closing the last open item fades the open list out and shows "No open POA&M items."; the first closed item fades the closed list in (`MotionList`, `rp-row-out` / `rp-row-in`); the first load animates nothing.
 - Example: Add on AC.L2-3.1.20 is disabled with "can never go on a POA&M, 32 CFR 170.21(a)(2)(iii)".
 
 ## Why it's this way
@@ -27,3 +28,4 @@ flowchart TD
 ## History
 - 2026-11-25 · plan cmmc-l2-grc · built (poam-evidence sprint, PRs #7 to #9) · [report](../reports/cmmc-l2-grc.html)
 - 2026-12-13 · plan responsive · sprint responsive: waits show a placeholder; a new item fades into the open list and a closed one moves to the closed list; a failed save or closeout shows by its form (plain line + Request ID) and in Recent; docs (X1)
+- 2026-12-13 · plan installer-ux · sprint morph: a card eases open to Edit or Close out and shut again; the open or closed list fades out or in when it empties or first fills (C1); docs (X1)

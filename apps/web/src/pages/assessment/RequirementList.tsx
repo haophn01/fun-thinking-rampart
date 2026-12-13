@@ -1,7 +1,7 @@
 import type { Catalog, FamilyCode, RequirementId } from '@rampart/catalog';
 import type { Evaluation } from '@rampart/rules';
 import { useLayoutEffect, useRef, ViewTransition } from 'react';
-import { Link } from 'react-router';
+import { Link, NavigationType, useNavigationType } from 'react-router';
 import { StatusChip } from '../../look';
 import { Morph, morphName } from '../../look/Morph';
 import styles from './assessment.module.css';
@@ -40,6 +40,7 @@ export function RequirementList({
   // its place in the list is kept and the title's morph pairs with it.
   const navRef = useRef<HTMLElement>(null);
   const hiddenFor = useRef<RequirementId | null>(null);
+  const navigationType = useNavigationType();
   useLayoutEffect(() => {
     const nav = navRef.current;
     if (selected !== null) {
@@ -52,7 +53,11 @@ export function RequirementList({
     const row = [...nav.querySelectorAll<HTMLElement>('[data-requirement]')].find(
       (el) => el.dataset.requirement === closed,
     );
+    // A Back or Forward (POP) leaves the scroll to the shell's restore.
+    if (navigationType === NavigationType.Pop) return;
     if (row !== undefined && isOutOfView(row)) row.scrollIntoView({ block: 'center' });
+    // Only a change of selection moves the page; the navigation type is read with it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected]);
   return (
     <ViewTransition key={family} enter="rp-tab" exit="rp-tab" default="none">
