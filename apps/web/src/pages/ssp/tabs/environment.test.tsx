@@ -1,5 +1,6 @@
 import {
   DEFAULT_CATEGORIZATION,
+  FILE_SCAN_NOT_CHECKED,
   type DiagramLink,
   type EvidenceItem,
   type SspProfile,
@@ -44,6 +45,7 @@ function fileVersion(version: number, fileName: string, size = 2048) {
     sha256: SHA,
     createdAt: AT,
     createdBy: ME,
+    scan: { ...FILE_SCAN_NOT_CHECKED },
   };
 }
 

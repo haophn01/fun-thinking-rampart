@@ -152,6 +152,7 @@ describe('CUI files', () => {
       fileName: 'bracket notes.txt',
       size: CUI_TEXT.byteLength,
       sha256: sha256(CUI_TEXT),
+      virusCheck: { state: 'clean', antivirus: null },
     });
     const repeat = await upload(admin, item.id, CUI_TEXT, 'bracket notes.txt');
     expect(repeat.statusCode, repeat.body).toBe(200);
