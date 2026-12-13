@@ -1,0 +1,18 @@
+.region {
+  min-width: 0;
+}
+
+/* The error Alert's look: Ink text on Sheet, the Red border its only mark. */
+.problem {
+  composes: alert error from './Alert.module.css';
+  margin: 0;
+}
+
+/* Done: one Ink mono line. */
+.done {
+  margin: 0;
+  color: var(--rp-ink);
+  font-family: var(--rp-font-mono);
+  font-size: var(--rp-text-mono);
+  overflow-wrap: break-word;
+}
