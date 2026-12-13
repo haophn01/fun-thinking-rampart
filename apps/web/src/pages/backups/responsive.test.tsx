@@ -39,13 +39,17 @@ const refusal = (code: string, status: number): Answer => ({
 });
 
 /** Every call waits for `gate`, then is answered by its route; a missing route is a 404. */
-function stubApi(routes: Record<string, () => Answer>, gate: Promise<void> = Promise.resolve()) {
+function stubApi(
+  routes: Record<string, () => Answer | 'hang'>,
+  gate: Promise<void> = Promise.resolve(),
+) {
   vi.stubGlobal(
     'fetch',
     vi.fn((path: string, init: RequestInit = {}) =>
       gate.then(() => {
         const route = routes[`${init.method ?? 'GET'} ${path}`];
         const answer = route?.() ?? refusal('not_found', 404);
+        if (answer === 'hang') return new Promise<Response>(() => undefined);
         return new Response(JSON.stringify(answer.body), { status: answer.status ?? 200 });
       }),
     ),
@@ -124,7 +128,7 @@ describe('backups wait and say so', () => {
 
   it('Back up now failed shows by the button and in Recent, and the next try clears it', async () => {
     const user = userEvent.setup();
-    let run: Answer = refusal('backup_busy', 409);
+    let run: Answer | 'hang' = refusal('backup_busy', 409);
     stubApi({
       'GET /api/ops/backups': () => ({ body: BACKUPS }),
       'GET /api/ops/recovery-sheet': () => ({ body: SHEET }),
@@ -138,13 +142,13 @@ describe('backups wait and say so', () => {
     const recent = screen.getByRole('list', { name: 'Recent test list' });
     expect(recent).toHaveTextContent(`problem: ${busy}`);
 
-    // A new try replaces the words by the button; Recent keeps both lines.
-    run = refusal('internal_error', 500);
+    // A new try clears the old words by the button until it answers.
+    run = 'hang';
     await user.click(within(last).getByRole('button', { name: 'Back up now' }));
-    expect(
-      await within(last).findByText("Couldn't start a backup. Try again."),
-    ).toBeInTheDocument();
-    expect(within(last).queryByText(busy)).toBeNull();
-    expect(within(recent).getAllByRole('listitem')).toHaveLength(2);
+    await waitFor(() => {
+      expect(within(last).queryByText(busy)).toBeNull();
+    });
+    // Recent keeps the first failure.
+    expect(within(recent).getAllByRole('listitem')).toHaveLength(1);
   });
 });

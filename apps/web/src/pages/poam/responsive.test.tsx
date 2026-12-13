@@ -257,6 +257,8 @@ describe('items ease in and out', () => {
     const left = captures.flatMap((c) => only(c.old, 'rp-row-out'));
     const entered = captures.flatMap((c) => only(c.new, 'rp-row-in'));
     expect(left.map((t) => t.tagName)).toEqual(['li']);
+    // The open list's box eases too, so the gap closes.
+    expect(captures.flatMap((c) => only(c.old, 'rp-list')).map((t) => t.tagName)).toContain('ul');
     expect(left[0]?.text).toContain('AC.L2-3.1.7');
     expect(entered.map((t) => t.tagName)).toEqual(['li']);
     expect(entered[0]?.text).toContain('Closed on 2026-11-24');
@@ -300,14 +302,16 @@ describe('POA&M says so by the form and in Recent', () => {
     expect(screen.getByTestId('recent-newest')).toHaveTextContent('POA&M');
   });
 
-  it('a failed closeout shows by the form and in Recent', async () => {
+  it('a failed closeout shows by the form and in Recent, and a new try clears it', async () => {
     const user = userEvent.setup();
+    let again = false;
     fakeApi({
       view: () => ({
         items: [item({ requirementStatus: 'met', readyToClose: true })],
         candidates: [],
       }),
-      write: () => json(500, FAILED),
+      write: () =>
+        again ? (new Promise<Response>(() => undefined) as unknown as Response) : json(500, FAILED),
     });
     mount();
     const list = await screen.findByRole('list', { name: 'POA&M items' });
@@ -318,9 +322,10 @@ describe('POA&M says so by the form and in Recent', () => {
     expect(await within(form).findByText('The database is down')).toBeInTheDocument();
     expect(await screen.findByTestId('recent-newest')).toHaveTextContent('The database is down');
     // A new try clears the old words by the form until it answers.
+    again = true;
     await user.click(within(form).getByRole('button', { name: 'Record closeout' }));
     await waitFor(() => {
-      expect(within(form).getAllByText('The database is down')).toHaveLength(1);
+      expect(within(form).queryByText('The database is down')).toBeNull();
     });
   });
 });
