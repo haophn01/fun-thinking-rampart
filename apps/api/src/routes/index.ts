@@ -19,6 +19,7 @@ import type { OpsRunners } from '../ops/runners';
 import type { OpsMachine } from '../ops/status';
 import { markGuardedScope } from '../security/route-table';
 import type { DerivedKeys } from '../security/secrets';
+import type { AntivirusInfo, Scanner } from '../uploads/scan';
 import { registerSettingsRoutes } from '../settings/routes';
 import { registerSspDataRoutes } from '../ssp-data/routes';
 import { registerSspRoutes } from '../ssp/routes';
@@ -48,6 +49,13 @@ export interface ApiDeps {
    * and only while AI drafts are on (or being turned on). Tests pass a fake.
    */
   ollama: OllamaClient;
+  /**
+   * Asks this PC's antivirus about an upload's bytes, through AMSI (uploads/scan.ts). Nothing
+   * loads until the first scan. Tests get the harness's fake.
+   */
+  scanner: Scanner;
+  /** What Windows says about this PC's antivirus. Never rejects. Tests get a settable stub. */
+  antivirus: AntivirusInfo;
 }
 
 /**

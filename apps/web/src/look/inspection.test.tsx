@@ -1,3 +1,4 @@
+import { SCAN_STAMPS } from '@rampart/api/contract';
 import { render, screen, within } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -226,7 +227,7 @@ describe('feature control frame', () => {
   });
 });
 
-describe("inspector's stamp", () => {
+describe('one stamp for verdicts and scans', () => {
   it.each([
     ['hold', 'HOLD', '2 BLOCKERS'],
     ['accept', 'ACCEPT', 'CONDITIONAL'],
@@ -234,8 +235,54 @@ describe("inspector's stamp", () => {
     render(<InspectionStamp verdict={verdict} detail={detail} />);
     const stamp = screen.getByRole('img', { name: `Inspector's stamp: ${word}` });
     expect(stamp).toHaveAttribute('data-variant', verdict);
+    expect(stamp).not.toHaveAttribute('data-scan');
     expect(within(stamp).getByText(word)).toBeInTheDocument();
     expect(within(stamp).getByText(detail)).toBeInTheDocument();
+  });
+
+  it('the verdict form keeps its Red ink on its own Sheet', () => {
+    const rules = cssRules(readFileSync(join(LOOK_DIR, 'InspectionStamp.module.css'), 'utf8'));
+    const rule = (selector: string) => rules.find((r) => r.selector === selector)?.decls;
+    expect(rule('.stamp')?.get('color')).toBe('var(--rp-red)');
+    expect(rule('.stamp')?.get('border')).toBe('2.5px solid var(--rp-red)');
+    expect(rule('.stamp')?.get('background')).toBe('var(--rp-sheet)');
+    expect(rule('.word')?.get('color')).toBe('var(--rp-red)');
+    expect(rule('.detail')?.get('color')).toBe('var(--rp-red)');
+  });
+
+  it.each([
+    ['clean', 'ink'],
+    ['not_checked', 'graphite'],
+    ['threat', 'red'],
+    ['blocked', 'red'],
+  ] as const)('the scan form %s gives its word in %s, labelled "Stamp: <word>"', (scan, tone) => {
+    render(<InspectionStamp scan={scan} />);
+    const word = SCAN_STAMPS[scan];
+    const stamp = screen.getByRole('img', { name: `Stamp: ${word}` });
+    expect(stamp).toHaveTextContent(word);
+    expect(stamp.textContent).toBe(word);
+    expect(stamp).toHaveAttribute('data-scan', scan);
+    expect(stamp).toHaveAttribute('data-tone', tone);
+    expect(stamp).not.toHaveAttribute('data-variant');
+    expect(screen.queryByRole('img', { name: /^Inspector's stamp/ })).toBeNull();
+  });
+
+  it('the scan form is the inline size: Ink, dashed Graphite for not checked, Red for a threat', () => {
+    const rules = cssRules(readFileSync(join(LOOK_DIR, 'InspectionStamp.module.css'), 'utf8'));
+    const rule = (selector: string) => rules.find((r) => r.selector === selector)?.decls;
+    const base = rule('.scan');
+    expect(base?.get('font-family')).toBe('var(--rp-font-mono)');
+    expect(base?.get('font-size')).toBe('var(--rp-text-mono)');
+    expect(base?.get('border')).toBe('2px solid var(--rp-ink)');
+    expect(base?.get('color')).toBe('var(--rp-ink)');
+    expect(base?.get('background')).toBe('var(--rp-sheet)');
+    const notChecked = rule(".scan[data-tone='graphite']");
+    expect(notChecked?.get('border-style')).toBe('dashed');
+    expect(notChecked?.get('border-color')).toBe('var(--rp-graphite)');
+    const red = rule(".scan[data-tone='red']");
+    expect(red?.get('border-color')).toBe('var(--rp-red)');
+    expect(red?.get('color')).toBe('var(--rp-red)');
+    expect(red?.get('background')).toBe('var(--rp-sheet)');
   });
 });
 

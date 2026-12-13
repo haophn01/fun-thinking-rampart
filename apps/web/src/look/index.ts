@@ -25,7 +25,12 @@ export {
   type FeatureControlFrameProps,
   type ToleranceStatus,
 } from './FeatureControlFrame';
-export { InspectionStamp, type InspectionStampProps, type StampVerdict } from './InspectionStamp';
+export {
+  InspectionStamp,
+  type InspectionStampProps,
+  type ScanStampKind,
+  type StampVerdict,
+} from './InspectionStamp';
 export {
   InspectionStrip,
   type InspectionEntry,
@@ -50,3 +55,9 @@ export {
 export { ChoiceList, type Choice, type ChoiceListProps } from './ChoiceList';
 export { ITDetails, IT_DETAILS_LABEL, type ITDetailsProps } from './ITDetails';
 export { StepsList, type StepsListProps } from './StepsList';
+export {
+  UploadTracker,
+  trackerAfterRefusal,
+  trackerAfterSave,
+  type UploadTrackerState,
+} from './UploadTracker';

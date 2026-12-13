@@ -1,18 +1,56 @@
-import { UPLOAD_EXTENSIONS, type Policy } from '@rampart/api/contract';
+import {
+  BLOCKED_TEXT,
+  UPLOAD_EXTENSIONS,
+  type Policy,
+  type PolicyVersion,
+} from '@rampart/api/contract';
 import { useId, useState } from 'react';
-import { Alert, FileField } from '../../look';
+import { ApiError } from '../../api/client';
+import {
+  Alert,
+  FileField,
+  InspectionStamp,
+  trackerAfterRefusal,
+  trackerAfterSave,
+  type UploadTrackerState,
+} from '../../look';
 import styles from './policies.module.css';
+import { MotionList, MotionRow } from '../../look/ListMotion';
 import { RequirementLinks } from './RequirementLinks';
 import { failureText, formatSize, latestVersion } from './usePolicies';
 
 export interface PolicyItemProps {
   policy: Policy;
-  uploadVersion: (policy: Policy, file: File) => Promise<void>;
+  uploadVersion: (policy: Policy, file: File) => Promise<Policy>;
   saveLinks: (policy: Policy, requirementIds: string[]) => Promise<void>;
 }
 
 function downloadPath(policy: Policy, version: number): string {
   return `/api/policies/${encodeURIComponent(policy.id)}/versions/${String(version)}/file`;
+}
+
+/** A version's download, or, for a file found with a threat, its BLOCKED mark instead. */
+function VersionFile({ policy, version }: { policy: Policy; version: PolicyVersion }) {
+  if (version.scan.state === 'threat') {
+    return (
+      <span className={styles.blocked}>
+        <InspectionStamp scan="blocked" />
+        <span className={styles.blockedText}>{BLOCKED_TEXT}</span>
+      </span>
+    );
+  }
+  return (
+    <>
+      {version.scan.state === 'not_checked' && <InspectionStamp scan="not_checked" />}
+      <a
+        className={styles.download}
+        href={downloadPath(policy, version.version)}
+        aria-label={`Download version ${String(version.version)}, ${version.fileName}`}
+      >
+        Download
+      </a>
+    </>
+  );
 }
 
 /** One policy: its latest file, every version with a download link, an upload and its links. */
@@ -22,16 +60,24 @@ export function PolicyItem({ policy, uploadVersion, saveLinks }: PolicyItemProps
   const [failure, setFailure] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [uploaded, setUploaded] = useState(0);
+  const [tracker, setTracker] = useState<UploadTrackerState>({ kind: 'idle' });
 
   async function upload(file: File | null) {
     if (file === null || pending) return;
     setPending(true);
     setFailure(null);
+    setTracker({ kind: 'sending' });
     try {
-      await uploadVersion(policy, file);
+      const stored = await uploadVersion(policy, file);
       setUploaded((n) => n + 1);
+      // The newest version is the one just sent, or the identical repeat it matched.
+      setTracker(trackerAfterSave(latestVersion(stored)?.scan));
     } catch (caught) {
-      setFailure(failureText(caught));
+      // A virus-check refusal shows in the tracker; any other error is today's alert.
+      const refused =
+        caught instanceof ApiError ? trackerAfterRefusal(caught.code, file.name) : null;
+      setTracker(refused ?? { kind: 'idle' });
+      if (refused === null) setFailure(failureText(caught));
     } finally {
       setPending(false);
     }
@@ -62,23 +108,21 @@ export function PolicyItem({ policy, uploadVersion, saveLinks }: PolicyItemProps
       )}
 
       {policy.versions.length > 0 && (
-        <ul className={styles.versions} aria-label="Versions">
-          {policy.versions.map((v) => (
-            <li key={v.version} className={styles.version}>
-              <span className={styles.mono}>v{v.version}</span>
-              <span className={styles.muted}>
-                {v.createdAt.slice(0, 10)} by {v.createdBy.displayName}
-              </span>
-              <a
-                className={styles.download}
-                href={downloadPath(policy, v.version)}
-                aria-label={`Download version ${String(v.version)}, ${v.fileName}`}
-              >
-                Download
-              </a>
-            </li>
-          ))}
-        </ul>
+        <MotionList>
+          <ul className={styles.versions} aria-label="Versions">
+            {policy.versions.map((v) => (
+              <MotionRow key={v.version}>
+                <li className={styles.version}>
+                  <span className={styles.mono}>v{v.version}</span>
+                  <span className={styles.muted}>
+                    {v.createdAt.slice(0, 10)} by {v.createdBy.displayName}
+                  </span>
+                  <VersionFile policy={policy} version={v} />
+                </li>
+              </MotionRow>
+            ))}
+          </ul>
+        </MotionList>
       )}
 
       <div className={styles.upload}>
@@ -88,11 +132,16 @@ export function PolicyItem({ policy, uploadVersion, saveLinks }: PolicyItemProps
           accept={UPLOAD_EXTENSIONS.join(',')}
           disabled={pending}
           reset={uploaded}
+          tracker={tracker}
           onFileChange={(file) => void upload(file)}
         />
       </div>
 
-      <RequirementLinks linked={policy.requirementIds} onSave={(ids) => saveLinks(policy, ids)} />
+      <RequirementLinks
+        where={`Policies · ${policy.title} · Links`}
+        linked={policy.requirementIds}
+        onSave={(ids) => saveLinks(policy, ids)}
+      />
     </li>
   );
 }

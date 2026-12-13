@@ -1,15 +1,18 @@
 import { PRODUCT_NAME } from '@rampart/api/contract';
 import { useRef, useState, type KeyboardEvent } from 'react';
+import { useSession } from '../auth/session';
 import { UserSlot } from '../auth/UserSlot';
 import { GetHelp } from '../help/GetHelp';
 import { Button } from '../look';
 import styles from './Masthead.module.css';
 import { NavMenu } from './NavMenu';
+import { RecentMessages } from './RecentMessages';
 import { RegistrationMarks } from './RegistrationMarks';
 
 const NAV_ID = 'primary-nav';
 
 export function Masthead() {
+  const session = useSession();
   const [open, setOpen] = useState(false);
   // The look's Button takes no ref, so focus is returned through its wrapper.
   const menuWrap = useRef<HTMLSpanElement>(null);
@@ -55,6 +58,8 @@ export function Masthead() {
       <div className={styles.user} data-open={open}>
         <UserSlot />
       </div>
+      {/* Under the masthead's bar, inside it: shown only while Recent holds a message. */}
+      <RecentMessages userId={session.user?.id ?? null} />
     </header>
   );
 }

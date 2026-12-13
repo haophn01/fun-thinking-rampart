@@ -1,5 +1,6 @@
 import { useId, useState, type ChangeEvent } from 'react';
 import styles from './FileField.module.css';
+import { UploadTracker, type UploadTrackerState } from './UploadTracker';
 
 export interface FileFieldProps {
   label: string;
@@ -15,6 +16,8 @@ export interface FileFieldProps {
    * again, without calling `onFileChange`. Bump it after an upload succeeds.
    */
   reset?: unknown;
+  /** The upload tracker under the field; leave it out for a field with no upload behind it. */
+  tracker?: UploadTrackerState | undefined;
   id?: string | undefined;
   name?: string | undefined;
   className?: string | undefined;
@@ -23,7 +26,8 @@ export interface FileFieldProps {
 /**
  * A label, a square "Choose file" face over a visually hidden native file input, and the chosen
  * name in mono. The input clears itself after each choice, so picking the same file again fires
- * again; the name shown is the field's own record of the last choice.
+ * again; the name shown is the field's own record of the last choice. With `tracker`, the upload
+ * tracker (Upload → Virus check → Saved) sits under it.
  */
 export function FileField({
   label,
@@ -32,6 +36,7 @@ export function FileField({
   disabled,
   onFileChange,
   reset,
+  tracker,
   id,
   name,
   className,
@@ -94,6 +99,7 @@ export function FileField({
           {error}
         </p>
       )}
+      {tracker !== undefined && <UploadTracker state={tracker} />}
     </div>
   );
 }

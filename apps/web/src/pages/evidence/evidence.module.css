@@ -48,6 +48,11 @@
   list-style: none;
 }
 
+/* An item's list row holds one card box, which eases open and shut (OpenBox). */
+.cardRow {
+  min-width: 0;
+}
+
 /* An evidence item as a drawing's parts card: Ink rule, Sheet face. */
 .card {
   display: grid;
@@ -130,6 +135,21 @@
   text-decoration: underline;
   text-decoration-thickness: var(--rp-rule);
   text-underline-offset: 3px;
+}
+
+/* A file found with a threat: its BLOCKED stamp and why, in place of the Download link. */
+.blocked {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.blockedText {
+  margin: 0;
+  color: var(--rp-ink);
+  background: var(--rp-sheet);
+  overflow-wrap: anywhere;
 }
 
 .download:focus-visible {

@@ -46,3 +46,4 @@ flowchart LR
 - 2026-11-25 · plan ssp-export-v2 · built (ssp-workspace sprint, PRs #17 and #18; look spec and docs in E3)
 - 2026-11-25 · plan ssp-export-v2 · Lint & export gains the pre-export check (ssp-export-lint sprint, W17 in PR #21; e2e and docs in E4)
 - 2026-11-26 · plan ssp-export-v2 · panels re-read when their tab is shown again; embeddable from bytes (review fixes, PRs #24 and #25) · [report](../reports/ssp-export-v2.html)
+- 2026-12-13 · plan responsive · sprint responsive: tabs' underline glides and the tab content cross-fades; Remove opens a confirm box ("Remove <name>?", Confirm remove / Cancel, Esc cancels) and says "Removed X." inline and in Recent; a filtered matrix swaps as one; docs (X1)

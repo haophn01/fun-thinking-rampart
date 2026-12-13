@@ -67,3 +67,24 @@
   justify-items: start;
   gap: 12px;
 }
+
+/* A check's warning, inside its own tile under the line: Red on the tile's Sheet (red body text
+   sits on the Sheet, never on Vellum). */
+.warning {
+  margin: 0;
+  color: var(--rp-red);
+  background: var(--rp-sheet);
+  font-size: var(--rp-text-body);
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: break-word;
+}
+
+/* "Check all files now" and its answer, inside the stored-files tile. */
+.fileCheck {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}

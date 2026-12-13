@@ -7,7 +7,7 @@ import {
   type CreateEvidenceRequest,
   type EvidenceItem,
 } from '@rampart/api/contract';
-import { useCallback, useEffect, useState } from 'react';
+import { startTransition, useCallback, useEffect, useState } from 'react';
 import { ApiError, apiGet, apiSend, apiUpload } from '../../api/client';
 
 /** What the page shows when a call fails: the message and the request ID to quote. */
@@ -26,8 +26,12 @@ type Load =
   | { status: 'error'; problem: Problem }
   | { status: 'ready'; items: readonly EvidenceItem[] };
 
-/** A write's outcome: the saved item, or the message to show. */
-export type Outcome = { ok: true; item: EvidenceItem } | { ok: false; message: string };
+/**
+ * A write's outcome: the saved item, or the message to show with the api's error code (an empty
+ * code when the failure isn't the api's), so an upload can tell a virus-check refusal apart.
+ */
+export type Outcome =
+  { ok: true; item: EvidenceItem } | { ok: false; message: string; code: string };
 
 export interface EvidenceState {
   load: Load;
@@ -90,22 +94,32 @@ export function useEvidence(): EvidenceState {
   }, []);
 
   /** Puts the answered item into the list (by id), keeping the list's sort order. */
-  const adopt = useCallback((item: EvidenceItem) => {
-    setLoad((current) => {
-      if (current.status !== 'ready') return current;
-      const rest = current.items.filter((i) => i.id !== item.id);
-      return { status: 'ready', items: [...rest, item].sort(byTitle) };
-    });
+  const adopt = useCallback((item: EvidenceItem, animate: boolean) => {
+    const apply = () => {
+      setLoad((current) => {
+        if (current.status !== 'ready') return current;
+        const rest = current.items.filter((i) => i.id !== item.id);
+        return { status: 'ready', items: [...rest, item].sort(byTitle) };
+      });
+    };
+    // A new item or a new version is meant to ease in, so it is set inside a transition; the
+    // same change outside one simply swaps at once.
+    if (animate) startTransition(apply);
+    else apply();
   }, []);
 
   const run = useCallback(
-    async (write: () => Promise<{ item: EvidenceItem }>): Promise<Outcome> => {
+    async (write: () => Promise<{ item: EvidenceItem }>, animate = false): Promise<Outcome> => {
       try {
         const { item } = await write();
-        adopt(item);
+        adopt(item, animate);
         return { ok: true, item };
       } catch (error) {
-        return { ok: false, message: problemOf(error).message };
+        return {
+          ok: false,
+          message: problemOf(error).message,
+          code: error instanceof ApiError ? error.code : '',
+        };
       }
     },
     [adopt],
@@ -115,15 +129,18 @@ export function useEvidence(): EvidenceState {
     load,
     cuiFiles,
     retry,
-    create: (body) => run(() => apiSend('POST', '/api/evidence', body, evidenceItemResponseSchema)),
+    create: (body) =>
+      run(() => apiSend('POST', '/api/evidence', body, evidenceItemResponseSchema), true),
     upload: (id, file) =>
-      run(() =>
-        apiUpload(
-          `/api/evidence/${encodeURIComponent(id)}/versions`,
-          file,
-          file.name,
-          evidenceItemResponseSchema,
-        ),
+      run(
+        () =>
+          apiUpload(
+            `/api/evidence/${encodeURIComponent(id)}/versions`,
+            file,
+            file.name,
+            evidenceItemResponseSchema,
+          ),
+        true,
       ),
     addReference: (id, body) =>
       run(() =>

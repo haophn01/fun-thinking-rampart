@@ -11,10 +11,18 @@ export interface GaugeTileProps {
   state: GaugeState;
   /** One plain line under the plug, such as "Rampart is running". */
   line: string;
+  /**
+   * What else belongs to this check, under its line (a warning, a button). It is not part of the
+   * tile's name, which stays plug + line. Nothing to show leaves the tile as plug and line only.
+   */
+  children?: ReactNode;
 }
 
-/** A square tile: a solid GO or NO GO plug (a dashed — for neither) over one plain line. */
-export function GaugeTile({ state, line }: GaugeTileProps) {
+/**
+ * A square tile: a solid GO or NO GO plug (a dashed — for neither) over one plain line, then
+ * anything else that belongs to the check.
+ */
+export function GaugeTile({ state, line, children }: GaugeTileProps) {
   const id = useId();
   return (
     <li className={styles.tile} data-state={state} aria-labelledby={`${id}-plug ${id}-line`}>
@@ -24,6 +32,9 @@ export function GaugeTile({ state, line }: GaugeTileProps) {
       <span id={`${id}-line`} className={styles.line}>
         {line}
       </span>
+      {children === undefined || children === null || typeof children === 'boolean' ? null : (
+        <div className={styles.slot}>{children}</div>
+      )}
     </li>
   );
 }

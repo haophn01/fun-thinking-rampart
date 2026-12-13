@@ -16,6 +16,7 @@ import {
 import { useId, useState } from 'react';
 import { ApiError, apiSend } from '../../../api/client';
 import { Alert, Button, ITDetails, TextArea } from '../../../look';
+import { Placeholder } from '../../../look/Placeholder';
 import { LoadError, Section, SspTable, errorText, useLoad, type SspColumn } from '../kit';
 import { plainFailure } from '../tabs';
 import styles from './AiDraftsTab.module.css';
@@ -461,7 +462,7 @@ export function AiDraftsTab() {
               }}
             />
           ) : (
-            <p className={styles.hint}>Loading…</p>
+            <Placeholder label="Loading…" />
           )
         ) : (
           <SspTable

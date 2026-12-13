@@ -2,12 +2,14 @@ import { sql } from 'drizzle-orm';
 import {
   boolean,
   check,
+  type AnyPgColumn,
   customType,
   index,
   integer,
   pgTable,
   primaryKey,
   uniqueIndex,
+  uuid,
 } from 'drizzle-orm/pg-core';
 import {
   ASSESSMENT_TYPES,
@@ -23,11 +25,12 @@ import {
   ROLES,
 } from '../schema';
 import type { AiDraftState } from '../../src/contract/ai';
+import type { RefusedPlace, ScanState } from '../../src/uploads/scan-store';
 
 // The Postgres twin of `db/schema.ts`: the same 25 tables, column names, order, nullability,
 // CHECK names, keys and indexes (pod-docs/sprints/pg-foundation.md, "Postgres schema"), plus
-// `ops_settings` and `ssp_ai_draft`, the tables only Postgres has (they came after SQLite was
-// retired). The comments on each column live in `db/schema.ts`; this file notes only where
+// `ops_settings`, `ssp_ai_draft`, `file_scan` and `refused_upload`, the tables only Postgres has
+// (they came after SQLite was retired). The comments on each column live in `db/schema.ts`; this file notes only where
 // Postgres differs.
 // The enum lists are the SQLite schema's own, re-exported so both modules export the same names.
 export {
@@ -707,5 +710,73 @@ export const sspAiDraft = pgTable(
     uniqueIndex('ssp_ai_draft_open_unique')
       .on(table.assessmentId, table.requirementId)
       .where(sql`state in ('queued', 'running', 'drafted')`),
+  ],
+);
+
+/** A SHA-256 in the form every file column keeps it: 64 lower-case hex characters. */
+const isSha256 = (column: AnyPgColumn) => sql`length(${column}) = 64 and ${column} !~ '[^0-9a-f]'`;
+
+/**
+ * Postgres only (scan sprint, migration 0005): each stored file's last answer from the PC's
+ * antivirus, one row per file by its plaintext SHA-256 (the same bytes in two places are one
+ * file). `state` is one of `SCAN_STATES`; a `threat` row names its threat, any other has none. A
+ * file with no row reads as `not_checked`. Written only by `src/uploads/scan-store.ts`, inside
+ * the caller's `writeTx`; the SQLite schema has no twin, so the migration tool skips it.
+ */
+export const fileScan = pgTable(
+  'file_scan',
+  {
+    sha256: text('sha256').primaryKey(),
+    state: text('state').$type<ScanState>().notNull(),
+    // The antivirus that answered, as Windows names it; null when none answered or it has no name.
+    antivirus: text('antivirus'),
+    threat: text('threat'),
+    checkedAt: text('checked_at').notNull(),
+  },
+  (table) => [
+    check('file_scan_sha256_check', isSha256(table.sha256)),
+    check('file_scan_state_check', sql`${table.state} in ('clean', 'not_checked', 'threat')`),
+    check(
+      'file_scan_threat_check',
+      sql`(${table.state} = 'threat') = (${table.threat} is not null)
+        and (${table.threat} is null or ${table.threat} <> '')`,
+    ),
+  ],
+);
+
+/**
+ * Postgres only (scan sprint, migration 0005): each upload the PC's antivirus refused, for an
+ * admin to review. It keeps the file's name, SHA-256, size and threat, never its bytes. `place`
+ * is one of `REFUSED_PLACES`, and `item_id` the evidence item or policy it was meant for (no key:
+ * either table). A review has both its person and its time, or neither. Written only by
+ * `src/uploads/scan-store.ts`, inside the caller's `writeTx`; the migration tool skips it.
+ */
+export const refusedUpload = pgTable(
+  'refused_upload',
+  {
+    id: uuid('id').primaryKey(),
+    fileName: text('file_name').notNull(),
+    sha256: text('sha256').notNull(),
+    size: integer('size').notNull(),
+    threat: text('threat').notNull(),
+    antivirus: text('antivirus'),
+    place: text('place').$type<RefusedPlace>().notNull(),
+    itemId: text('item_id').notNull(),
+    uploadedBy: text('uploaded_by')
+      .notNull()
+      .references(() => user.id),
+    uploadedAt: text('uploaded_at').notNull(),
+    reviewedBy: text('reviewed_by').references(() => user.id),
+    reviewedAt: text('reviewed_at'),
+  },
+  (table) => [
+    check('refused_upload_sha256_check', isSha256(table.sha256)),
+    check('refused_upload_size_check', sql`${table.size} >= 1`),
+    check('refused_upload_threat_check', sql`${table.threat} <> ''`),
+    check('refused_upload_place_check', sql`${table.place} in ('evidence', 'policy')`),
+    check(
+      'refused_upload_reviewed_check',
+      sql`(${table.reviewedBy} is null) = (${table.reviewedAt} is null)`,
+    ),
   ],
 );

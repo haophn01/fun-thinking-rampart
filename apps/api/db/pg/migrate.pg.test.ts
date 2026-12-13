@@ -21,13 +21,19 @@ const SQLITE_TABLES = (Object.values(sqliteSchema) as unknown[])
   .sort();
 
 /** What the migrations make: every SQLite table, plus the ones only Postgres has. */
-const MIGRATED_TABLES = [...SQLITE_TABLES, 'ops_settings', 'ssp_ai_draft'].sort();
+const MIGRATED_TABLES = [
+  ...SQLITE_TABLES,
+  'ops_settings',
+  'ssp_ai_draft',
+  'file_scan',
+  'refused_upload',
+].sort();
 
 /**
  * The migrations the journal holds: 0000_baseline, 0001_audit_triggers, 0002_ops_settings,
- * 0003_cui_files and 0004_ssp_ai_draft.
+ * 0003_cui_files, 0004_ssp_ai_draft and 0005_virus_check.
  */
-const MIGRATION_COUNT = 5;
+const MIGRATION_COUNT = 6;
 
 const scratches: ScratchDatabase[] = [];
 const dirs: string[] = [];
@@ -491,9 +497,9 @@ describePg('runPgMigrations', () => {
   it("the undo commands put 0002's check back", { timeout: 60_000 }, async () => {
     const { url } = await scratchDb('cuiundo');
     // The commands undo the newest migration, so they run on a database 0003 was the last to
-    // reach (a later one, 0004, is undone first by its own commands).
+    // reach (later ones, 0005 then 0004, are undone first by their own commands).
     await runPgMigrations(url, { migrationsFolder: folderUpTo('0003_cui_files') });
-    expect(await recorded(url)).toHaveLength(MIGRATION_COUNT - 1);
+    expect(await recorded(url)).toHaveLength(MIGRATION_COUNT - 2);
     await query(url, SEED_ROWS);
     await query(url, `${insertVersion(PLAIN_FILE)}; ${insertVersion(CUI_REFERENCE)}`);
     // The undo runs only while no CUI file is stored.
@@ -509,11 +515,11 @@ describePg('runPgMigrations', () => {
       ALTER TABLE evidence_version ADD CONSTRAINT evidence_version_kind_check CHECK (${baselineKindCheck()});
       DELETE FROM drizzle.__drizzle_migrations WHERE id = (SELECT max(id) FROM drizzle.__drizzle_migrations);`,
     );
-    expect(await recorded(url)).toHaveLength(MIGRATION_COUNT - 2);
+    expect(await recorded(url)).toHaveLength(MIGRATION_COUNT - 3);
     expect(await outcome(url, insertVersion(CUI_FILE))).toBe(`check:${KIND_CHECK}`);
     expect(await outcome(url, insertVersion({ ...PLAIN_FILE, version: 2 }))).toBe('ok');
 
-    // A later start migrates again (0003, then 0004), and CUI files are allowed once more.
+    // A later start migrates again (0003, 0004, then 0005), and CUI files are allowed once more.
     await runPgMigrations(url);
     expect(await recorded(url)).toHaveLength(MIGRATION_COUNT);
     expect(await publicTables(url)).toEqual(MIGRATED_TABLES);
@@ -709,7 +715,10 @@ describePg('0004', () => {
 
   it('the D1 undo commands take the draft store away', { timeout: 60_000 }, async () => {
     const { url } = await scratchDb('aiundo');
-    await runPgMigrations(url);
+    // The commands undo the newest migration, so they run on a database 0004 was the last to
+    // reach (a later one, 0005, is undone first by its own commands).
+    await runPgMigrations(url, { migrationsFolder: folderUpTo('0004_ssp_ai_draft') });
+    expect(await recorded(url)).toHaveLength(MIGRATION_COUNT - 1);
     await query(url, SEED_ROWS);
     await query(url, insertDraft(DRAFTED));
     await query(
@@ -720,7 +729,7 @@ describePg('0004', () => {
 
     await query(url, D1_UNDO);
     expect(await publicTables(url)).not.toContain('ssp_ai_draft');
-    expect(await recorded(url)).toHaveLength(MIGRATION_COUNT - 1);
+    expect(await recorded(url)).toHaveLength(MIGRATION_COUNT - 2);
     expect(await query(url, 'select key from ops_settings order by key')).toEqual([
       { key: 'helper' },
     ]);
@@ -730,6 +739,306 @@ describePg('0004', () => {
     expect(await recorded(url)).toHaveLength(MIGRATION_COUNT);
     expect(await publicTables(url)).toEqual(MIGRATED_TABLES);
     expect(await query(url, 'select count(*)::int as n from ssp_ai_draft')).toEqual([{ n: 0 }]);
+  });
+});
+
+/** One file_scan row; each column a SQL literal, `null` included. */
+interface ScanRow {
+  sha256: string;
+  state: string;
+  antivirus: string;
+  threat: string;
+  checkedAt: string;
+}
+
+const CLEAN_SCAN: ScanRow = {
+  sha256: lit(PLAIN_SHA),
+  state: lit('clean'),
+  antivirus: lit('Norton 360'),
+  threat: 'null',
+  checkedAt: lit(AT),
+};
+const THREAT_SCAN: ScanRow = {
+  ...CLEAN_SCAN,
+  state: lit('threat'),
+  antivirus: lit('Windows Security'),
+  threat: lit('Malware found'),
+};
+const NOT_CHECKED_SCAN: ScanRow = { ...CLEAN_SCAN, state: lit('not_checked'), antivirus: 'null' };
+
+function insertScan(row: ScanRow): string {
+  return `insert into file_scan (sha256, state, antivirus, threat, checked_at)
+    values (${row.sha256}, ${row.state}, ${row.antivirus}, ${row.threat}, ${row.checkedAt})`;
+}
+
+/** One refused_upload row; each column a SQL literal, `null` included. */
+interface RefusedRow {
+  id: string;
+  fileName: string;
+  sha256: string;
+  size: string;
+  threat: string;
+  antivirus: string;
+  place: string;
+  itemId: string;
+  uploadedBy: string;
+  reviewedBy: string;
+  reviewedAt: string;
+}
+
+const REFUSED: RefusedRow = {
+  id: lit('00000000-0000-4000-8000-000000000011'),
+  fileName: lit('invoice.pdf'),
+  sha256: lit(PLAIN_SHA),
+  size: '2048',
+  threat: lit('Malware found'),
+  antivirus: lit('Norton 360'),
+  place: lit('evidence'),
+  itemId: lit('e-plain'),
+  uploadedBy: lit('u1'),
+  reviewedBy: 'null',
+  reviewedAt: 'null',
+};
+const REVIEWED: RefusedRow = { ...REFUSED, reviewedBy: lit('u1'), reviewedAt: lit(AT) };
+
+function insertRefused(row: RefusedRow): string {
+  return `insert into refused_upload (id, file_name, sha256, size, threat, antivirus, place,
+    item_id, uploaded_by, uploaded_at, reviewed_by, reviewed_at)
+    values (${row.id}, ${row.fileName}, ${row.sha256}, ${row.size}, ${row.threat},
+      ${row.antivirus}, ${row.place}, ${row.itemId}, ${row.uploadedBy}, '${AT}',
+      ${row.reviewedBy}, ${row.reviewedAt})`;
+}
+
+/** The scan sprint's D1 undo commands, as its "Undo commands" give them. */
+const SCAN_D1_UNDO = `DROP TABLE refused_upload;
+DROP TABLE file_scan;
+DELETE FROM drizzle.__drizzle_migrations WHERE id = (SELECT max(id) FROM drizzle.__drizzle_migrations);
+DELETE FROM ops_settings WHERE key IN ('virusCheck', 'fileCheck');`;
+
+describePg('0005', () => {
+  it('0005 adds the virus check store', { timeout: 60_000 }, async () => {
+    const { url } = await scratchDb('viruscheck');
+    // A database as 0004 left it, with a user, an assessment and a stored file.
+    await runPgMigrations(url, { migrationsFolder: folderUpTo('0004_ssp_ai_draft') });
+    await query(url, SEED_ROWS);
+    await query(url, insertVersion(PLAIN_FILE));
+    expect(await publicTables(url)).not.toContain('file_scan');
+    expect(await publicTables(url)).not.toContain('refused_upload');
+
+    await runPgMigrations(url);
+    expect(await recorded(url)).toHaveLength(MIGRATION_COUNT);
+    expect(await publicTables(url)).toEqual(MIGRATED_TABLES);
+    // Nothing already there changed: the stored file is still there, and has no record yet.
+    expect(await query(url, 'select count(*)::int as n from evidence_version')).toEqual([{ n: 1 }]);
+    expect(await query(url, 'select count(*)::int as n from file_scan')).toEqual([{ n: 0 }]);
+    await query(
+      url,
+      `insert into "user" (id, email, display_name, role, password_hash)
+        values ('u2', 'b@example.com', 'B', 'contributor', 'x')`,
+    );
+
+    // file_scan: each state stores with what it needs.
+    for (const row of [CLEAN_SCAN, THREAT_SCAN, NOT_CHECKED_SCAN]) {
+      expect(await outcome(url, insertScan(row)), row.state).toBe('ok');
+    }
+    // A clean answer from an antivirus with no name, and a not-checked one that names one.
+    expect(await outcome(url, insertScan({ ...CLEAN_SCAN, antivirus: 'null' }))).toBe('ok');
+    expect(
+      await outcome(url, insertScan({ ...NOT_CHECKED_SCAN, antivirus: lit('Norton 360') })),
+    ).toBe('ok');
+    const sha = 'check:file_scan_sha256_check';
+    const threat = 'check:file_scan_threat_check';
+    const scanRefused: [string, ScanRow, string][] = [
+      [
+        'a state outside the list',
+        { ...CLEAN_SCAN, state: lit('infected') },
+        'check:file_scan_state_check',
+      ],
+      [
+        'a state in another case',
+        { ...CLEAN_SCAN, state: lit('Clean') },
+        'check:file_scan_state_check',
+      ],
+      ['a threat row without a threat', { ...THREAT_SCAN, threat: 'null' }, threat],
+      ['a threat row with an empty threat', { ...THREAT_SCAN, threat: lit('') }, threat],
+      ['a clean row with a threat', { ...CLEAN_SCAN, threat: lit('Malware found') }, threat],
+      ['a not-checked row with a threat', { ...NOT_CHECKED_SCAN, threat: lit('x') }, threat],
+      ['an upper-case sha256', { ...CLEAN_SCAN, sha256: lit('A'.repeat(64)) }, sha],
+      ['a short sha256', { ...CLEAN_SCAN, sha256: lit('a'.repeat(63)) }, sha],
+      ['a long sha256', { ...CLEAN_SCAN, sha256: lit('a'.repeat(65)) }, sha],
+      ['a sha256 that is not hex', { ...CLEAN_SCAN, sha256: lit(`${'a'.repeat(63)}g`) }, sha],
+      ['no state', { ...CLEAN_SCAN, state: 'null' }, 'not-null:state'],
+      ['no time', { ...CLEAN_SCAN, checkedAt: 'null' }, 'not-null:checked_at'],
+      ['no sha256', { ...CLEAN_SCAN, sha256: 'null' }, 'not-null:sha256'],
+    ];
+    for (const [label, row, expected] of scanRefused) {
+      expect(await outcome(url, insertScan(row)), label).toBe(expected);
+    }
+    // One record per file.
+    await query(url, insertScan(CLEAN_SCAN));
+    expect(await outcome(url, insertScan(THREAT_SCAN))).toBe('unique:file_scan_pkey');
+    await query(url, 'delete from file_scan');
+
+    // refused_upload: a new refusal, a reviewed one, one with no antivirus name, and a policy's.
+    for (const row of [
+      REFUSED,
+      REVIEWED,
+      { ...REFUSED, antivirus: 'null' },
+      { ...REFUSED, place: lit('policy'), itemId: lit('p1') },
+      { ...REFUSED, size: '1' },
+    ]) {
+      expect(await outcome(url, insertRefused(row)), row.place).toBe('ok');
+    }
+    const reviewed = 'check:refused_upload_reviewed_check';
+    const refusedRefused: [string, RefusedRow, string][] = [
+      ['a size of 0', { ...REFUSED, size: '0' }, 'check:refused_upload_size_check'],
+      ['a negative size', { ...REFUSED, size: '-1' }, 'check:refused_upload_size_check'],
+      ['an empty threat', { ...REFUSED, threat: lit('') }, 'check:refused_upload_threat_check'],
+      ['no threat', { ...REFUSED, threat: 'null' }, 'not-null:threat'],
+      [
+        'an upper-case sha256',
+        { ...REFUSED, sha256: lit('A'.repeat(64)) },
+        'check:refused_upload_sha256_check',
+      ],
+      [
+        'a short sha256',
+        { ...REFUSED, sha256: lit('a'.repeat(63)) },
+        'check:refused_upload_sha256_check',
+      ],
+      ['an unknown place', { ...REFUSED, place: lit('ssp') }, 'check:refused_upload_place_check'],
+      [
+        'a place in another case',
+        { ...REFUSED, place: lit('Evidence') },
+        'check:refused_upload_place_check',
+      ],
+      ['reviewed_at without reviewed_by', { ...REFUSED, reviewedAt: lit(AT) }, reviewed],
+      ['reviewed_by without reviewed_at', { ...REFUSED, reviewedBy: lit('u1') }, reviewed],
+      ['no file name', { ...REFUSED, fileName: 'null' }, 'not-null:file_name'],
+      ['no item', { ...REFUSED, itemId: 'null' }, 'not-null:item_id'],
+      ['no place', { ...REFUSED, place: 'null' }, 'not-null:place'],
+      ['no uploader', { ...REFUSED, uploadedBy: 'null' }, 'not-null:uploaded_by'],
+      [
+        'an unknown uploader',
+        { ...REFUSED, uploadedBy: lit('u9') },
+        'fk:refused_upload_uploaded_by_user_id_fk',
+      ],
+      [
+        'an unknown reviewer',
+        { ...REVIEWED, reviewedBy: lit('u9') },
+        'fk:refused_upload_reviewed_by_user_id_fk',
+      ],
+    ];
+    for (const [label, row, expected] of refusedRefused) {
+      expect(await outcome(url, insertRefused(row)), label).toBe(expected);
+    }
+    // The id is a UUID: anything else is refused before it is stored.
+    await expect(query(url, insertRefused({ ...REFUSED, id: lit('r1') }))).rejects.toMatchObject({
+      code: '22P02',
+    });
+
+    // Exactly the contract's columns and constraints, and no trigger.
+    const columnsOf = async (table: string) =>
+      (
+        await query<{ name: string; type: string; nullable: string }>(
+          url,
+          `select column_name as name, data_type as type, is_nullable as nullable
+            from information_schema.columns
+            where table_schema = 'public' and table_name = '${table}' order by ordinal_position`,
+        )
+      ).map((c) => `${c.name} ${c.type} ${c.nullable === 'YES' ? 'null' : 'not null'}`);
+    expect(await columnsOf('file_scan')).toEqual([
+      'sha256 text not null',
+      'state text not null',
+      'antivirus text null',
+      'threat text null',
+      'checked_at text not null',
+    ]);
+    expect(await columnsOf('refused_upload')).toEqual([
+      'id uuid not null',
+      'file_name text not null',
+      'sha256 text not null',
+      'size integer not null',
+      'threat text not null',
+      'antivirus text null',
+      'place text not null',
+      'item_id text not null',
+      'uploaded_by text not null',
+      'uploaded_at text not null',
+      'reviewed_by text null',
+      'reviewed_at text null',
+    ]);
+    const constraints = await query<{ name: string; kind: string }>(
+      url,
+      `select conname as name, contype as kind from pg_constraint
+        where conrelid in ('public.file_scan'::regclass, 'public.refused_upload'::regclass)
+          and contype in ('p', 'f', 'c', 'u')
+        order by 1`,
+    );
+    expect(constraints).toEqual([
+      { name: 'file_scan_pkey', kind: 'p' },
+      { name: 'file_scan_sha256_check', kind: 'c' },
+      { name: 'file_scan_state_check', kind: 'c' },
+      { name: 'file_scan_threat_check', kind: 'c' },
+      { name: 'refused_upload_pkey', kind: 'p' },
+      { name: 'refused_upload_place_check', kind: 'c' },
+      { name: 'refused_upload_reviewed_by_user_id_fk', kind: 'f' },
+      { name: 'refused_upload_reviewed_check', kind: 'c' },
+      { name: 'refused_upload_sha256_check', kind: 'c' },
+      { name: 'refused_upload_size_check', kind: 'c' },
+      { name: 'refused_upload_threat_check', kind: 'c' },
+      { name: 'refused_upload_uploaded_by_user_id_fk', kind: 'f' },
+    ]);
+    expect(
+      await query(
+        url,
+        `select tgname from pg_trigger
+          where tgrelid in ('public.file_scan'::regclass, 'public.refused_upload'::regclass)
+          and not tgisinternal`,
+      ),
+    ).toEqual([]);
+  });
+
+  it('the scan D1 undo commands take the virus check store away', { timeout: 60_000 }, async () => {
+    const { url } = await scratchDb('virusundo');
+    await runPgMigrations(url);
+    await query(url, SEED_ROWS);
+    await query(url, `${insertScan(THREAT_SCAN)}; ${insertRefused(REVIEWED)}`);
+    await query(
+      url,
+      `insert into ops_settings (key, value, updated_by, updated_at)
+        values ('virusCheck', '{}', 'u1', '${AT}'), ('fileCheck', '{}', 'u1', '${AT}'),
+          ('helper', 'null', 'u1', '${AT}')`,
+    );
+    await query(
+      url,
+      `insert into audit_event (at, actor_user_id, action, entity_type, entity_id)
+        values ('${AT}', 'u1', 'upload.threat_refused', 'refused_upload',
+          '00000000-0000-4000-8000-000000000011')`,
+    );
+
+    await query(url, SCAN_D1_UNDO);
+    expect(await publicTables(url)).not.toContain('file_scan');
+    expect(await publicTables(url)).not.toContain('refused_upload');
+    expect(await recorded(url)).toHaveLength(MIGRATION_COUNT - 1);
+    expect(await query(url, 'select key from ops_settings order by key')).toEqual([
+      { key: 'helper' },
+    ]);
+    // Audit events stay: the chain keeps them.
+    expect(
+      await query(
+        url,
+        "select count(*)::int as n from audit_event where entity_type = 'refused_upload'",
+      ),
+    ).toEqual([{ n: 1 }]);
+    // Everything 0004 made is still there.
+    expect(await publicTables(url)).toContain('ssp_ai_draft');
+
+    // A later start migrates again, to an empty store.
+    await runPgMigrations(url);
+    expect(await recorded(url)).toHaveLength(MIGRATION_COUNT);
+    expect(await publicTables(url)).toEqual(MIGRATED_TABLES);
+    expect(await query(url, 'select count(*)::int as n from file_scan')).toEqual([{ n: 0 }]);
+    expect(await query(url, 'select count(*)::int as n from refused_upload')).toEqual([{ n: 0 }]);
   });
 });
 

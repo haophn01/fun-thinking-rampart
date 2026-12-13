@@ -1,5 +1,7 @@
 import { useId, useState, type SyntheticEvent } from 'react';
-import { Alert, Button, TextArea, TextField } from '../../look';
+import { Button, TextArea, TextField } from '../../look';
+import { InlineMessage } from '../../look/InlineMessage';
+import { useInlineMessage } from '../../look/messages';
 import styles from './policies.module.css';
 import { failureText } from './usePolicies';
 
@@ -13,7 +15,7 @@ export function PolicyForm({ onCreate }: PolicyFormProps) {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [error, setError] = useState<string | undefined>();
-  const [failure, setFailure] = useState<string | null>(null);
+  const inline = useInlineMessage('Policies · New policy');
   const [pending, setPending] = useState(false);
 
   async function onSubmit(event: SyntheticEvent<HTMLFormElement>) {
@@ -24,14 +26,14 @@ export function PolicyForm({ onCreate }: PolicyFormProps) {
       return;
     }
     setError(undefined);
-    setFailure(null);
+    inline.clear();
     setPending(true);
     try {
       await onCreate({ title: title.trim(), description: description.trim() });
       setTitle('');
       setDescription('');
     } catch (caught) {
-      setFailure(failureText(caught));
+      inline.show('problem', failureText(caught));
     } finally {
       setPending(false);
     }
@@ -47,7 +49,6 @@ export function PolicyForm({ onCreate }: PolicyFormProps) {
       <h3 id={headingId} className={styles.formHead}>
         Add a policy
       </h3>
-      {failure !== null && <Alert tone="error">{failure}</Alert>}
       <TextField
         label="Title"
         autoComplete="off"
@@ -70,6 +71,7 @@ export function PolicyForm({ onCreate }: PolicyFormProps) {
         <Button type="submit" variant="primary" disabled={pending}>
           {pending ? 'Adding…' : 'Add policy'}
         </Button>
+        <InlineMessage message={inline.message} />
       </div>
     </form>
   );

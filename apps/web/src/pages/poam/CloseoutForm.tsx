@@ -6,7 +6,9 @@ import {
 } from '@rampart/api/contract';
 import { useRef, useState, type SyntheticEvent } from 'react';
 import type { ApiError } from '../../api/client';
-import { Alert, Button, TextArea, TextField } from '../../look';
+import { Button, TextArea, TextField } from '../../look';
+import { InlineMessage } from '../../look/InlineMessage';
+import { useInlineMessage } from '../../look/messages';
 import { DATE_ERROR } from './MilestonesEditor';
 import styles from './poam.module.css';
 
@@ -27,6 +29,7 @@ export function CloseoutForm({ requirementId, confirmer, onSubmit, onClose }: Cl
   const [failure, setFailure] = useState<ApiError | null>(null);
   const [pending, setPending] = useState(false);
   const sending = useRef(false);
+  const message = useInlineMessage('POA&M · Close out');
   const needsName = confirmer === 'c3pao';
 
   async function submit(event: SyntheticEvent<HTMLFormElement>) {
@@ -46,11 +49,15 @@ export function CloseoutForm({ requirementId, confirmer, onSubmit, onClose }: Cl
     sending.current = true;
     setPending(true);
     setFailure(null);
+    message.clear();
     const result = await onSubmit(body);
     sending.current = false;
     setPending(false);
     if (result === null) onClose();
-    else setFailure(result);
+    else {
+      setFailure(result);
+      message.show('problem', result.message);
+    }
   }
 
   return (
@@ -63,13 +70,9 @@ export function CloseoutForm({ requirementId, confirmer, onSubmit, onClose }: Cl
       }}
     >
       <p>{`Confirmed by: ${CLOSEOUT_CONFIRMER_LABELS[confirmer]}`}</p>
-      {failure !== null && (
-        <Alert tone="error" title="The closeout was not recorded">
-          <p>{failure.message}</p>
-          {failure.requestId !== undefined && (
-            <p className={styles.mono}>{`Request ID: ${failure.requestId}`}</p>
-          )}
-        </Alert>
+      <InlineMessage message={message.message} />
+      {failure?.requestId !== undefined && (
+        <p className={styles.mono}>{`Request ID: ${failure.requestId}`}</p>
       )}
       <TextField
         label="Closed on"

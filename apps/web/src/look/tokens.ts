@@ -15,6 +15,9 @@ export const COLORS = {
 
 export type ColorToken = keyof typeof COLORS;
 
+/** The confirm box's backdrop: Ink at 35 %, not a new colour. tokens.css states it as `--rp-scrim`. */
+export const SCRIM = 'rgb(17 17 17 / 0.35)';
+
 export const FONT_FAMILIES = {
   display: "'Space Grotesk', ui-sans-serif, system-ui, 'Segoe UI', Arial, sans-serif",
   body: "'Inter', ui-sans-serif, system-ui, 'Segoe UI', Arial, sans-serif",

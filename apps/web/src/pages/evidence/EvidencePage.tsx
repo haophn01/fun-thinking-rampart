@@ -1,4 +1,6 @@
 import { Alert, Button } from '../../look';
+import { MotionList, MotionRow } from '../../look/ListMotion';
+import { Placeholder } from '../../look/Placeholder';
 import { usePageTitle } from '../usePageTitle';
 import { EvidenceForm } from './EvidenceForm';
 import { EvidenceItemCard } from './EvidenceItem';
@@ -23,7 +25,7 @@ export function EvidencePage() {
     <section className={styles.page}>
       <h1>Evidence</h1>
       <Alert tone="info">{state.cuiFiles ? CUI_FILES_ON_BANNER : CUI_BANNER}</Alert>
-      {load.status === 'loading' && <p className={styles.muted}>Loading…</p>}
+      {load.status === 'loading' && <Placeholder label="Loading…" />}
       {load.status === 'error' && (
         <Alert tone="error" title="The evidence could not be loaded">
           <p>{load.problem.message}</p>
@@ -46,11 +48,15 @@ export function EvidencePage() {
           {load.items.length === 0 ? (
             <p className={styles.muted}>No evidence yet.</p>
           ) : (
-            <ul className={styles.list}>
-              {load.items.map((item) => (
-                <EvidenceItemCard key={item.id} item={item} state={state} />
-              ))}
-            </ul>
+            <MotionList>
+              <ul className={styles.list}>
+                {load.items.map((item) => (
+                  <MotionRow key={item.id}>
+                    <EvidenceItemCard item={item} state={state} />
+                  </MotionRow>
+                ))}
+              </ul>
+            </MotionList>
           )}
         </>
       )}

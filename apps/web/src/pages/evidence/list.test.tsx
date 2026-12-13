@@ -239,7 +239,9 @@ describe('create', () => {
     open();
     await user.type(await screen.findByLabelText('Title'), 'X');
     await user.click(screen.getByRole('button', { name: 'Create evidence item' }));
-    expect(await screen.findByText('The title is not accepted')).toBeVisible();
+    // By its form, and also in Recent under the masthead.
+    const form = screen.getByRole('form', { name: 'New evidence item' });
+    expect(await within(form).findByText('The title is not accepted')).toBeVisible();
     expect(screen.getByLabelText('Title')).toHaveValue('X');
   });
 });

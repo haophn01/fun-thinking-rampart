@@ -1,7 +1,11 @@
 import {
+  FILE_CHECK_URL,
+  fileCheckStateSchema,
   statusResponseSchema,
   updateCheckResponseSchema,
   updateDismissResponseSchema,
+  type FileCheckLastPass,
+  type FileCheckState,
   type RestoreNotice,
   type StatusResponse,
   type UpdateCheckResponse,
@@ -11,6 +15,7 @@ import { Link, useNavigate } from 'react-router';
 import { apiGet, apiSend } from '../../api/client';
 import { useSession } from '../../auth/session';
 import { Alert, AnswerBlock, Button, GaugeGrid, GaugeTile, ITDetails, StepsList } from '../../look';
+import { Placeholder } from '../../look/Placeholder';
 import { usePageTitle } from '../usePageTitle';
 import { CHECK_AGAIN_LABEL, DISMISS_LABEL, SHOW_ME_HOW } from './show-me-how';
 import styles from './status.module.css';
@@ -29,6 +34,120 @@ const UPDATE_WORDS: Record<UpdateCheckResponse['state'], string> = {
     "Couldn't reach the place that shares updates. Check this computer's internet and try again.",
   unavailable: "Rampart can't check for updates yet. Ask the person who helps you.",
 };
+
+/** How often the page asks whether "Check all files now" has finished. */
+const FILE_CHECK_POLL_MS = 1_000;
+const FILE_CHECK_START_FAILED = "Couldn't start the check just now. Try again in a minute.";
+const FILE_CHECK_LOST =
+  "Couldn't tell whether the check finished. Open this page again in a minute to see.";
+const FILE_CHECK_STOPPED = 'The check stopped before it finished. Try again.';
+
+/** "1 stored file", "2 stored files". */
+function storedFiles(count: number): string {
+  return `${String(count)} stored file${count === 1 ? '' : 's'}`;
+}
+
+/** What a finished pass found, in plain words: only the counts that aren't 0. */
+function passWords(pass: FileCheckLastPass): string {
+  if (pass.checked === 0) return 'There were no stored files to check.';
+  const parts = (
+    [
+      [pass.clean, 'clean'],
+      [pass.threats, 'with a threat'],
+      [pass.notChecked, 'not checked because no antivirus answered'],
+      [pass.missing, 'missing'],
+    ] as const
+  )
+    .filter(([count]) => count > 0)
+    .map(([count, words]) => `${String(count)} ${words}`);
+  return parts.length === 0
+    ? `Checked ${storedFiles(pass.checked)}.`
+    : `Checked ${storedFiles(pass.checked)}: ${parts.join(', ')}.`;
+}
+
+type FileCheckView =
+  | { phase: 'idle' }
+  | { phase: 'checking' }
+  | { phase: 'done'; pass: FileCheckLastPass }
+  | { phase: 'failed'; words: string };
+
+/**
+ * "Check all files now" (admins): posts once, shows Checking… while the pass runs (asking every
+ * second), then the pass's counts. A pass that ends with no new last pass was stopped (the app
+ * closed). `onDone` re-reads the tiles, so the stored-files tile shows the new pass.
+ */
+function FileCheck({ onDone }: { onDone: () => void }) {
+  const [view, setView] = useState<FileCheckView>({ phase: 'idle' });
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      if (timer.current !== null) clearTimeout(timer.current);
+    };
+  }, []);
+
+  /** The pass is over: `before` is when the last pass started as the press was answered. */
+  function finish(state: FileCheckState, before: string | null) {
+    const { lastPass } = state;
+    if (lastPass === null || lastPass.startedAt === before) {
+      setView({ phase: 'failed', words: FILE_CHECK_STOPPED });
+    } else {
+      setView({ phase: 'done', pass: lastPass });
+    }
+    onDone();
+  }
+
+  function ask(before: string | null) {
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      void (async () => {
+        let state: FileCheckState;
+        try {
+          state = await apiGet(FILE_CHECK_URL, fileCheckStateSchema);
+        } catch {
+          if (mounted.current) setView({ phase: 'failed', words: FILE_CHECK_LOST });
+          return;
+        }
+        if (!mounted.current) return;
+        if (state.running) ask(before);
+        else finish(state, before);
+      })();
+    }, FILE_CHECK_POLL_MS);
+  }
+
+  async function start() {
+    setView({ phase: 'checking' });
+    let state: FileCheckState;
+    try {
+      state = await apiSend('POST', FILE_CHECK_URL, undefined, fileCheckStateSchema);
+    } catch {
+      if (mounted.current) setView({ phase: 'failed', words: FILE_CHECK_START_FAILED });
+      return;
+    }
+    if (!mounted.current) return;
+    // Running: the last pass is the one before this press. Not running: it already finished.
+    if (state.running) ask(state.lastPass?.startedAt ?? null);
+    else finish(state, null);
+  }
+
+  return (
+    <div className={styles.fileCheck} role="group" aria-label="Check all stored files">
+      <Button disabled={view.phase === 'checking'} onClick={() => void start()}>
+        Check all files now
+      </Button>
+      {view.phase === 'checking' ? <p role="status">Checking…</p> : null}
+      {view.phase === 'failed' ? <Alert tone="error">{view.words}</Alert> : null}
+      {view.phase === 'done' ? (
+        <Alert tone={view.pass.threats > 0 ? 'error' : 'info'}>
+          <p>{passWords(view.pass)}</p>
+        </Alert>
+      ) : null}
+    </div>
+  );
+}
 
 type Load = { phase: 'loading' } | { phase: 'failed' } | { phase: 'ready'; status: StatusResponse };
 
@@ -155,7 +274,7 @@ export function StatusPage() {
       <section className={styles.page}>
         <h1>Status</h1>
         {load.phase === 'loading' ? (
-          <p role="status">Loading…</p>
+          <Placeholder label="Loading…" />
         ) : (
           <Alert tone="error">
             <p>{LOAD_FAILED}</p>
@@ -235,9 +354,23 @@ export function StatusPage() {
         </Alert>
       ) : null}
       <GaugeGrid label="Checks">
-        {status.checks.map((check) => (
-          <GaugeTile key={check.id} state={check.state} line={check.line} />
-        ))}
+        {status.checks.map((check) => {
+          // "Check all files now" belongs to the stored-files check, so it sits in that tile.
+          const fileCheckHere = isAdmin && check.id === 'stored-files';
+          return (
+            <GaugeTile key={check.id} state={check.state} line={check.line}>
+              {check.warning !== null || fileCheckHere ? (
+                <>
+                  {check.warning !== null ? (
+                    // The warning under its own tile's line, in Red on the Sheet.
+                    <p className={styles.warning}>{check.warning}</p>
+                  ) : null}
+                  {fileCheckHere ? <FileCheck onDone={() => void read(false)} /> : null}
+                </>
+              ) : null}
+            </GaugeTile>
+          );
+        })}
       </GaugeGrid>
       <p className={styles.more}>
         <span>Want to use Rampart on another computer?</span>

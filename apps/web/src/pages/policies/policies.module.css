@@ -113,6 +113,21 @@
   border-top: var(--rp-rule) solid var(--rp-ink);
 }
 
+/* A file found with a threat: its BLOCKED stamp and why, in place of the Download link. */
+.blocked {
+  display: grid;
+  flex-basis: 100%;
+  justify-items: start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.blockedText {
+  color: var(--rp-ink);
+  background: var(--rp-sheet);
+  overflow-wrap: anywhere;
+}
+
 .download {
   color: var(--rp-ink);
   font-family: var(--rp-font-mono);

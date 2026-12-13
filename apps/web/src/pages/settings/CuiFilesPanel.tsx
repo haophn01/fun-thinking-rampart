@@ -9,6 +9,9 @@ import {
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError, apiGet, apiSend } from '../../api/client';
 import { Alert, Button, Checkbox } from '../../look';
+import { InlineMessage } from '../../look/InlineMessage';
+import { useInlineMessage } from '../../look/messages';
+import { Placeholder } from '../../look/Placeholder';
 import styles from './CuiFilesPanel.module.css';
 import settings from './settings.module.css';
 
@@ -48,7 +51,7 @@ export function CuiFilesPanel() {
   const [asking, setAsking] = useState(false);
   const [understood, setUnderstood] = useState(false);
   const [pending, setPending] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
+  const inline = useInlineMessage('Settings · CUI files');
 
   useEffect(() => {
     const live = { on: true };
@@ -73,20 +76,20 @@ export function CuiFilesPanel() {
   async function send(body: CuiFilesRequest) {
     if (pending) return;
     setPending(true);
-    setFailure(null);
+    inline.clear();
     try {
       const setting = await apiSend('PUT', CUI_FILES_URL, body, cuiFilesResponseSchema);
       setLoad({ status: 'ready', setting });
       setAsking(false);
       setUnderstood(false);
     } catch (caught) {
-      setFailure(saveFailure(caught));
+      inline.show('problem', saveFailure(caught));
     } finally {
       setPending(false);
     }
   }
 
-  if (load.status === 'loading') return <p className={settings.muted}>Loading…</p>;
+  if (load.status === 'loading') return <Placeholder label="Loading…" rows={3} />;
   if (load.status === 'error') {
     return (
       <Alert tone="error" title="The CUI files setting could not be loaded">
@@ -111,7 +114,7 @@ export function CuiFilesPanel() {
 
   return (
     <div className={[settings.panel, styles.body].join(' ')}>
-      {failure !== null && <Alert tone="error">{failure}</Alert>}
+      <InlineMessage message={inline.message} />
       {setting.on ? (
         <>
           <p>
@@ -160,7 +163,7 @@ export function CuiFilesPanel() {
               onClick={() => {
                 setAsking(false);
                 setUnderstood(false);
-                setFailure(null);
+                inline.clear();
               }}
             >
               Cancel

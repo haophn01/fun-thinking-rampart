@@ -32,17 +32,20 @@ function fakeApi(routes: Record<string, Handler>) {
             ? () => json(200, { required: false, steps: [], finishedAt: null })
             : call.path === '/api/ops/cui-files'
               ? () => json(200, { available: true, on: false, changedAt: null })
-              : call.path === '/api/ops/ai'
-                ? () =>
-                    json(200, {
-                      available: false,
-                      on: false,
-                      quietHours: { startHour: 19, endHour: 6 },
-                      model: 'qwen3:4b-instruct',
-                      changedAt: null,
-                      ollama: { state: 'not_checked' },
-                    })
-                : () => json(404, { error: { code: 'not_found', message: 'nf', requestId: 'r' } }));
+              : call.path === '/api/ops/virus-check'
+                ? () => json(200, { refuseUnavailable: false, changedAt: null })
+                : call.path === '/api/ops/ai'
+                  ? () =>
+                      json(200, {
+                        available: false,
+                        on: false,
+                        quietHours: { startHour: 19, endHour: 6 },
+                        model: 'qwen3:4b-instruct',
+                        changedAt: null,
+                        ollama: { state: 'not_checked' },
+                      })
+                  : () =>
+                      json(404, { error: { code: 'not_found', message: 'nf', requestId: 'r' } }));
       return Promise.resolve(handler(call));
     }),
   );
@@ -468,7 +471,9 @@ describe('AuditLog', () => {
 
   it("a password reset on the Rampart computer reads as the system's, with nothing in it", async () => {
     const actions: Record<string, string | undefined> = ACTION_LABELS;
-    expect(AUDIT_ACTIONS.at(-1)).toBe('user.password_reset_local');
+    expect(AUDIT_ACTIONS.indexOf('ssp.ai_drafts_purged') + 1).toBe(
+      AUDIT_ACTIONS.indexOf('user.password_reset_local'),
+    );
     expect(actions['user.password_reset_local']).toBe('Password reset on the Rampart computer');
     const events = [
       event(1, {
@@ -488,18 +493,69 @@ describe('AuditLog', () => {
     expect(shown.getByText(/System/)).toBeInTheDocument();
   });
 
+  it('every virus check action has a label', async () => {
+    // The scan sprint appends seven actions and two entities last, each with its own label.
+    const scan = {
+      'upload.threat_refused': 'Upload refused: the antivirus found a threat',
+      'upload.unchecked_refused': 'Upload refused: no antivirus could check it',
+      'upload.refusal_reviewed': 'Refused upload reviewed',
+      'file.threat_found': 'Threat found in a stored file',
+      'file.threat_cleared': 'Stored file no longer has a threat',
+      'ops.virus_check_changed': 'Virus check setting changed',
+      'ops.files_checked': 'Stored files checked for viruses',
+    };
+    const scanEntities = { refused_upload: 'Refused upload', stored_file: 'Stored file' };
+    const actions: Record<string, string | undefined> = ACTION_LABELS;
+    const entities: Record<string, string | undefined> = ENTITY_LABELS;
+    expect(AUDIT_ACTIONS.slice(-Object.keys(scan).length)).toEqual(Object.keys(scan));
+    expect(AUDIT_ENTITY_TYPES.slice(-2)).toEqual(Object.keys(scanEntities));
+    for (const [action, label] of Object.entries(scan)) expect(actions[action], action).toBe(label);
+    for (const [type, label] of Object.entries(scanEntities)) {
+      expect(entities[type], type).toBe(label);
+    }
+
+    // The log shows each one by its label, on what it was about.
+    const sha = 'ab'.repeat(32);
+    const on: Record<string, [string, string]> = {
+      'upload.threat_refused': ['refused_upload', '7d2f1c3e-4b5a-4c6d-8e7f-9a0b1c2d3e4f'],
+      'upload.unchecked_refused': ['evidence_item', 'e-1'],
+      'upload.refusal_reviewed': ['refused_upload', '7d2f1c3e-4b5a-4c6d-8e7f-9a0b1c2d3e4f'],
+      'file.threat_found': ['stored_file', sha],
+      'file.threat_cleared': ['stored_file', sha],
+      'ops.virus_check_changed': ['ops_settings', 'virusCheck'],
+      'ops.files_checked': ['ops_settings', 'fileCheck'],
+    };
+    const events = Object.keys(scan).map((action, index) => {
+      const [entityType, entityId] = on[action] ?? ['user', 'u-1'];
+      return event(index + 1, { action, entityType, entityId, before: null, after: null });
+    });
+    fakeApi({ ...BASE, 'GET /api/audit': () => json(200, { events, nextBefore: null }) });
+    await renderSettings();
+    const rows = await screen.findAllByRole('listitem', EVENT_ROW);
+    expect(rows).toHaveLength(events.length);
+    Object.values(scan).forEach((label, index) => {
+      expect(within(rows[index] as HTMLElement).getByText(label)).toBeInTheDocument();
+    });
+    // The entity filter offers both new entities by their labels.
+    const options = within(screen.getByLabelText('Entity type')).getAllByRole('option');
+    for (const label of Object.values(scanEntities)) {
+      expect(options.map((option) => option.textContent)).toContain(label);
+    }
+  });
+
   it('section order', async () => {
     fakeApi({ ...BASE, 'GET /api/audit': () => json(200, { events: [], nextBefore: null }) });
     await renderSettings();
     await screen.findByText('No audit events yet.');
     const headings = screen.getAllByRole('heading', { level: 2 });
-    expect(headings).toHaveLength(6);
+    expect(headings).toHaveLength(7);
     expect(headings[0]).toHaveTextContent(/Assessment/);
     expect(headings[1]).toHaveTextContent(/Users/);
     expect(headings[2]).toHaveTextContent(/Sign-in notice/);
     expect(headings[3]).toHaveTextContent(/CUI files/);
-    expect(headings[4]).toHaveTextContent(/AI drafts/);
-    expect(headings[5]).toHaveTextContent(/Audit log/);
+    expect(headings[4]).toHaveTextContent(/Virus check/);
+    expect(headings[5]).toHaveTextContent(/AI drafts/);
+    expect(headings[6]).toHaveTextContent(/Audit log/);
     expect(headings.map((h) => h.querySelector('[data-balloon]')?.textContent)).toEqual([
       '1',
       '2',
@@ -507,6 +563,7 @@ describe('AuditLog', () => {
       '4',
       '5',
       '6',
+      '7',
     ]);
   });
 

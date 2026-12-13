@@ -202,7 +202,15 @@ describe('the ops contract', () => {
       line: 'Other computers can reach Rampart',
       details: ['Profile: Public'],
     };
-    expect(statusCheckSchema.parse(network)).toEqual(network);
+    // A check without `warning` (an older api, or a fake) reads it as null.
+    expect(statusCheckSchema.parse(network)).toEqual({ ...network, warning: null });
+    const warned = { ...network, warning: 'Windows Security sends every sample.' };
+    expect(statusCheckSchema.parse(warned)).toEqual(warned);
+    expect(statusCheckSchema.parse({ ...network, warning: null })).toEqual({
+      ...network,
+      warning: null,
+    });
+    expect(statusCheckSchema.safeParse({ ...network, warning: '' }).success).toBe(false);
     expect(statusCheckSchema.safeParse({ ...network, state: 'maybe' }).success).toBe(false);
     expect(statusCheckSchema.safeParse({ ...network, id: 'printer' }).success).toBe(false);
     const todo = {
@@ -228,7 +236,12 @@ describe('the ops contract', () => {
       details: ['Version 1.0.0', 'Mode: installed', 'Data folder: C:\\ProgramData\\Rampart'],
     };
     // A status without `restoreNotice` (an older api, or a fake) reads it as null.
-    expect(statusResponseSchema.parse(status)).toEqual({ ...status, restoreNotice: null });
+    const parsedChecks = status.checks.map((one) => ({ ...one, warning: null }));
+    expect(statusResponseSchema.parse(status)).toEqual({
+      ...status,
+      checks: parsedChecks,
+      restoreNotice: null,
+    });
     const notice = {
       outcome: 'rolled-back',
       at: AT,
@@ -237,10 +250,14 @@ describe('the ops contract', () => {
     };
     for (const outcome of ['restored', 'rolled-back', 'refused']) {
       const withNotice = { ...status, restoreNotice: { ...notice, outcome } };
-      expect(statusResponseSchema.parse(withNotice), outcome).toEqual(withNotice);
+      expect(statusResponseSchema.parse(withNotice), outcome).toEqual({
+        ...withNotice,
+        checks: parsedChecks,
+      });
     }
     expect(statusResponseSchema.parse({ ...status, restoreNotice: null })).toEqual({
       ...status,
+      checks: parsedChecks,
       restoreNotice: null,
     });
     for (const bad of [
@@ -795,11 +812,14 @@ describe('the ops contract', () => {
   });
 
   it('the status checks and actions for backups and updates', () => {
+    // The two virus checks (sprint scan) sit after the Recovery Sheet: stored files first.
     expect(STATUS_CHECKS).toEqual([
       'running',
       'backup',
       'backup-test',
       'recovery-sheet',
+      'stored-files',
+      'antivirus',
       'network',
       'disk-encrypted',
       'updates',
@@ -810,8 +830,14 @@ describe('the ops contract', () => {
       'backup-drive',
       'update-install',
       'update-failed',
+      'antivirus-on',
     ]);
-    expect(STATUS_LINKS).toEqual(['/backups', '/backups/recovery-sheet', '/backups/check']);
+    expect(STATUS_LINKS).toEqual([
+      '/backups',
+      '/backups/recovery-sheet',
+      '/backups/check',
+      '/settings/virus-check',
+    ]);
     // The wizard has a screen for every step now, so it shows all six.
     expect(WIZARD_STEPS).toEqual(WIZARD_STEP_IDS);
     expect(WIZARD_STEPS).toHaveLength(6);
@@ -953,6 +979,64 @@ describe('the ops contract', () => {
       ...setting,
       quietHours: AI_DEFAULT_QUIET_HOURS,
     });
+  });
+
+  it('the virus check settings are ops settings', () => {
+    // Two JSON values: the setting an admin changes, and the last re-check of stored files.
+    expect(Object.keys(opsSettingSchemas)).toEqual(
+      expect.arrayContaining(['virusCheck', 'fileCheck']),
+    );
+
+    const setting = { refuseUnavailable: true, changedAt: AT, changedBy: USER_ID };
+    expect(opsSettingSchemas.virusCheck.parse(setting)).toEqual(setting);
+    expect(opsSettingSchemas.virusCheck.parse({ ...setting, refuseUnavailable: false })).toEqual({
+      ...setting,
+      refuseUnavailable: false,
+    });
+    const withoutChangedBy: Partial<typeof setting> = { ...setting };
+    delete withoutChangedBy.changedBy;
+    for (const bad of [
+      withoutChangedBy,
+      { ...setting, changedBy: '' },
+      { ...setting, changedBy: 'x'.repeat(65) },
+      { ...setting, changedAt: null },
+      { ...setting, refuseUnavailable: 'true' },
+      { refuseUnavailable: true },
+      null,
+    ]) {
+      expect(opsSettingSchemas.virusCheck.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+    }
+    expect(
+      opsSettingSchemas.virusCheck.parse({ ...setting, changedBy: 'x'.repeat(64) }).changedBy,
+    ).toBe('x'.repeat(64));
+
+    // The last pass: its counts, and who started it (null for the night pass). Who is never left
+    // out: the night pass names no one as null.
+    const lastPass = {
+      startedAt: AT,
+      finishedAt: AT,
+      checked: 3,
+      clean: 2,
+      threats: 1,
+      notChecked: 0,
+      missing: 0,
+      by: USER_ID,
+    };
+    for (const stored of [{ lastPass }, { lastPass: { ...lastPass, by: null } }]) {
+      expect(opsSettingSchemas.fileCheck.parse(stored)).toEqual(stored);
+    }
+    const withoutBy: Partial<typeof lastPass> = { ...lastPass };
+    delete withoutBy.by;
+    for (const bad of [
+      { lastPass: withoutBy },
+      { lastPass: { ...lastPass, by: '' } },
+      { lastPass: { ...lastPass, missing: -1 } },
+      { lastPass: null },
+      {},
+      null,
+    ]) {
+      expect(opsSettingSchemas.fileCheck.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+    }
   });
 
   it('banned words are found as whole words, in any case', () => {

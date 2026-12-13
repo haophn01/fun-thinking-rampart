@@ -1,0 +1,58 @@
+/*
+ * The confirm box: a Sheet card with an Ink rule over a dimmed page (--rp-scrim). On open the box
+ * and its backdrop fade in and the box rises 4 px, through @starting-style; the times are tokens,
+ * so reduced motion makes it appear at once.
+ */
+.dialog {
+  width: min(28rem, calc(100vw - 32px));
+  max-width: none;
+  /* base.css zeroes every margin; a modal dialog centres itself only with margin: auto. */
+  margin: auto;
+  padding: 20px;
+  border: var(--rp-rule) solid var(--rp-ink);
+  border-radius: 0;
+  background: var(--rp-sheet);
+  color: var(--rp-ink);
+  opacity: 1;
+  translate: none;
+  transition:
+    opacity var(--rp-dur-base) var(--rp-ease-out),
+    translate var(--rp-dur-base) var(--rp-ease-out);
+}
+
+.dialog::backdrop {
+  background: var(--rp-scrim);
+  opacity: 1;
+  transition: opacity var(--rp-dur-base) var(--rp-ease-out);
+}
+
+@starting-style {
+  .dialog[open] {
+    opacity: 0;
+    translate: 0 4px;
+  }
+
+  .dialog[open]::backdrop {
+    opacity: 0;
+  }
+}
+
+.title {
+  font-family: var(--rp-font-mono);
+  font-size: var(--rp-text-mono);
+  font-weight: 700;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.body {
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  margin-top: 20px;
+}

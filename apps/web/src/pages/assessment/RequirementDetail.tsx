@@ -10,14 +10,20 @@ import {
 } from '@rampart/api/contract';
 import type { Requirement } from '@rampart/catalog';
 import type { ImplementationLevel, ObjectiveStatus, RequirementOutcome } from '@rampart/rules';
-import { useId, useState } from 'react';
-import { Link } from 'react-router';
+import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Link, NavigationType, useNavigationType } from 'react-router';
 import { ApiError, apiSend } from '../../api/client';
 import { Button, Select, TextArea } from '../../look';
+import { InlineMessage } from '../../look/InlineMessage';
+import { Morph, morphName } from '../../look/Morph';
+import { useInstantSave } from '../../look/instant';
+import { useInlineMessage } from '../../look/messages';
+import { SaveMark } from '../../look/SaveMark';
 import { useLoad } from '../ssp/kit';
 import { plainFailure } from '../ssp/tabs';
 import { ObjectiveRow } from './ObjectiveRow';
 import styles from './assessment.module.css';
+import { problemOf } from './useAssessment';
 
 /** Only these two have partial credit, so only these get a level control. */
 function partialCredit(requirement: Requirement) {
@@ -43,23 +49,48 @@ export interface RequirementDetailProps {
   users: readonly OwnerChoice[];
   /** What-if mode: status and level go to the what-if; everything else is off. */
   whatIf: boolean;
-  /** Objective status as shown (what-if, then unconfirmed click, then stored). */
+  /** The stored status of an objective. */
   statusOf: (objectiveId: string) => ObjectiveStatus;
+  /** An objective's what-if status, only while what-if is on. */
+  whatIfStatusOf: (objectiveId: string) => ObjectiveStatus;
   noteOf: (objectiveId: string) => string | null;
-  isSaving: (objectiveId: string) => boolean;
-  /** The level as shown (what-if, then stored). */
-  level: ImplementationLevel | null;
+  isNoteSaving: (objectiveId: string) => boolean;
+  /** The level as the what-if has it, only while what-if is on. */
+  whatIfLevel: ImplementationLevel | null;
   /** The saved outcome (never the what-if's); null when there is none. */
   outcome: Pick<RequirementOutcome, 'status' | 'allNa'> | null;
+  /** True while a text or owner save for this requirement is out. */
   patching: boolean;
   backTo: string;
-  onStatus: (objectiveId: string, status: ObjectiveStatus) => void;
-  onSaveNote: (objectiveId: string, note: string | null) => void;
-  onLevel: (level: ImplementationLevel | null) => void;
-  onStatement: (statement: string | null) => void;
-  onOwner: (ownerId: string | null) => void;
-  onPlanned: (text: string | null) => void;
-  onNaRationale: (text: string | null) => void;
+  /** Instant saves: they resolve with the stored value, or reject when nothing was saved. */
+  sendStatus: (
+    objectiveId: string,
+    status: ObjectiveStatus,
+    note: string | null,
+  ) => Promise<ObjectiveStatus>;
+  sendLevel: (
+    requirementId: string,
+    level: ImplementationLevel | null,
+  ) => Promise<ImplementationLevel | null>;
+  /** What the controls on screen show, for the score. */
+  onShownStatus: (objectiveId: string, status: ObjectiveStatus | undefined) => void;
+  onShownLevel: (requirementId: string, level: ImplementationLevel | null | undefined) => void;
+  /** What-if changes: nothing is saved. */
+  onWhatIfStatus: (objectiveId: string, status: ObjectiveStatus) => void;
+  onWhatIfLevel: (level: ImplementationLevel | null) => void;
+  /** Saves that wait for the server; each rejects when nothing was saved. */
+  onSaveNote: (objectiveId: string, note: string | null) => Promise<void>;
+  onStatement: (statement: string | null) => Promise<void>;
+  onOwner: (ownerId: string | null) => Promise<void>;
+  onPlanned: (text: string | null) => Promise<void>;
+  onNaRationale: (text: string | null) => Promise<void>;
+}
+
+/** What a text, note or owner save that failed says by the detail and in Recent. */
+export function notSavedText(error: unknown): string {
+  const problem = problemOf(error);
+  const id = problem.requestId === undefined ? '' : ` (Request ID: ${problem.requestId})`;
+  return `That change was not saved. ${problem.message}${id}`;
 }
 
 const PLANNED_HINT = 'What will be done, and when. The SSP prints it for Not Met requirements.';
@@ -194,11 +225,83 @@ function SavedText(props: {
   );
 }
 
-/** One requirement: facts, objectives, implementation statement, level and owner. */
+/** True when the element is laid out (not `display: none`, nor inside a hidden parent). */
+export function isDisplayed(element: Element | null): boolean {
+  return element !== null && element.getClientRects().length > 0;
+}
+
+/** True when the element has a box and no part of it is inside the window. */
+export function isOutOfView(element: Element): boolean {
+  const rect = element.getBoundingClientRect();
+  if (rect.width === 0 && rect.height === 0) return false;
+  return rect.bottom <= 0 || rect.top >= window.innerHeight;
+}
+
+/**
+ * One requirement: facts, objectives, implementation statement, level and owner. Statuses and
+ * the level save the moment they change; text, notes and the owner wait for the server, and a
+ * failure of theirs is said by the detail.
+ */
 export function RequirementDetail(props: RequirementDetailProps) {
-  const { requirement, state, users, whatIf, patching, outcome } = props;
+  const { requirement, state, users, whatIf, patching, outcome, sendLevel, onShownLevel } = props;
   const hintBase = useId();
   const credit = partialCredit(requirement);
+  const where = `Assessment · ${requirement.id}`;
+  const inline = useInlineMessage(where);
+
+  /** Runs a save that waits: clears the last message, and says a failure by the detail. */
+  async function saveAndSay(save: Promise<void>) {
+    inline.clear();
+    try {
+      await save;
+    } catch (error) {
+      inline.show('problem', notSavedText(error));
+    }
+  }
+
+  const id = requirement.id;
+  // A row chosen low in the list was reached by scrolling the page, so the title can sit far
+  // above the screen: at phone width the detail takes the list's place, and at desktop width the
+  // detail starts at the top of its column. Bring the detail's top to the top of the screen in the
+  // commit that shows it, before the browser's new snapshot, so the row's morph pairs with the
+  // title (a view transition pairs only ends that are in view): the Back link where it shows
+  // (phone width), else the detail itself. A Back or Forward (POP) leaves the scroll to the
+  // shell's restore.
+  const sectionRef = useRef<HTMLElement>(null);
+  const backRef = useRef<HTMLAnchorElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const navigationType = useNavigationType();
+  useLayoutEffect(() => {
+    const section = sectionRef.current;
+    const back = backRef.current;
+    const title = titleRef.current;
+    if (navigationType === NavigationType.Pop) return;
+    if (section === null || title === null) return;
+    if (title.getBoundingClientRect().top >= 0) return;
+    (back !== null && isDisplayed(back) ? back : section).scrollIntoView({ block: 'start' });
+    // Only a change of requirement moves the page; the navigation type is read with it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+  const sendThisLevel = useCallback(
+    (next: ImplementationLevel | null) => sendLevel(id, next),
+    [sendLevel, id],
+  );
+  const level = useInstantSave(state?.implementationLevel ?? null, sendThisLevel, where);
+  const levelSaving = level.state === 'saving';
+  // The score counts what the control shows, in the same frame. Only a requirement with partial
+  // credit has a level to count.
+  const counted = credit !== null;
+  useLayoutEffect(() => {
+    if (counted) onShownLevel(id, level.value);
+  }, [counted, onShownLevel, id, level.value]);
+  useLayoutEffect(
+    () => () => {
+      onShownLevel(id, undefined);
+    },
+    [onShownLevel, id],
+  );
+  // Text and the owner wait while the level is out, so no answer overwrites a newer one.
+  const waiting = whatIf || patching || levelSaving;
   const stored = state?.implementationStatement ?? '';
   const [draft, setDraft] = useState(stored);
   const [seen, setSeen] = useState(stored);
@@ -213,11 +316,16 @@ export function RequirementDetail(props: RequirementDetailProps) {
   const ownerChoices = ownerMissing ? [owner, ...choices] : choices;
 
   return (
-    <section aria-label="Requirement detail" className={styles.detail}>
-      <Link to={props.backTo} className={styles.back}>
+    <section ref={sectionRef} aria-label="Requirement detail" className={styles.detail}>
+      <Link ref={backRef} to={props.backTo} className={styles.back}>
         Back to requirements
       </Link>
-      <h2 className={styles.detailTitle}>{requirement.id}</h2>
+      {/* Shares its name with the requirement's row ID, which carries none while this shows. */}
+      <Morph name={morphName('req', requirement.id)}>
+        <h2 ref={titleRef} className={styles.detailTitle}>
+          {requirement.id}
+        </h2>
+      </Morph>
       <p className={styles.facts}>
         <span className={styles.code}>NIST {requirement.nistId}</span>
         <span>{requirement.type === 'basic' ? 'Basic' : 'Derived'}</span>
@@ -226,20 +334,24 @@ export function RequirementDetail(props: RequirementDetailProps) {
       </p>
       <p>{requirement.text}</p>
 
+      <InlineMessage message={inline.message} />
+
       <ul className={styles.objectives} aria-label="Objectives">
         {requirement.objectives.map((objective) => (
           <ObjectiveRow
             key={objective.id}
             objective={objective}
             status={props.statusOf(objective.id)}
+            whatIfStatus={whatIf ? props.whatIfStatusOf(objective.id) : null}
             note={props.noteOf(objective.id)}
-            saving={props.isSaving(objective.id)}
-            noteDisabled={whatIf}
-            onStatus={(status) => {
-              props.onStatus(objective.id, status);
+            noteSaving={props.isNoteSaving(objective.id)}
+            send={props.sendStatus}
+            onShown={props.onShownStatus}
+            onWhatIf={(status) => {
+              props.onWhatIfStatus(objective.id, status);
             }}
             onSaveNote={(note) => {
-              props.onSaveNote(objective.id, note);
+              void saveAndSay(props.onSaveNote(objective.id, note));
             }}
           />
         ))}
@@ -251,16 +363,16 @@ export function RequirementDetail(props: RequirementDetailProps) {
           value={draft}
           maxLength={20000}
           rows={6}
-          disabled={whatIf || patching}
+          disabled={waiting}
           onChange={(event) => {
             setDraft(event.target.value);
           }}
         />
         <div>
           <Button
-            disabled={whatIf || patching || draft.trim() === stored.trim()}
+            disabled={waiting || draft.trim() === stored.trim()}
             onClick={() => {
-              props.onStatement(draft.trim() === '' ? null : draft);
+              void saveAndSay(props.onStatement(draft.trim() === '' ? null : draft));
             }}
           >
             Save statement
@@ -284,8 +396,10 @@ export function RequirementDetail(props: RequirementDetailProps) {
         hintId={`${hintBase}-planned`}
         maxLength={20000}
         stored={state?.plannedImplementation ?? ''}
-        disabled={whatIf || patching}
-        onSave={props.onPlanned}
+        disabled={waiting}
+        onSave={(text) => {
+          void saveAndSay(props.onPlanned(text));
+        }}
       />
 
       <SavedText
@@ -295,32 +409,39 @@ export function RequirementDetail(props: RequirementDetailProps) {
         hintId={`${hintBase}-na`}
         maxLength={4000}
         stored={state?.naRationale ?? ''}
-        disabled={whatIf || patching}
-        onSave={props.onNaRationale}
+        disabled={waiting}
+        onSave={(text) => {
+          void saveAndSay(props.onNaRationale(text));
+        }}
       />
 
       {credit && (
-        <Select
-          label="Implementation level"
-          value={props.level ?? ''}
-          disabled={patching}
-          onChange={(event) => {
-            const value = event.target.value;
-            props.onLevel(value === '' ? null : (value as ImplementationLevel));
-          }}
-        >
-          <option value="">Not set (worst case)</option>
-          <option value="none">Not implemented</option>
-          <option value="partial">{credit.label}</option>
-        </Select>
+        <div className={styles.instant} data-instant="">
+          <Select
+            label="Implementation level"
+            value={(whatIf ? props.whatIfLevel : level.value) ?? ''}
+            disabled={patching}
+            onChange={(event) => {
+              const value = event.target.value;
+              const next = value === '' ? null : (value as ImplementationLevel);
+              if (whatIf) props.onWhatIfLevel(next);
+              else level.change(next);
+            }}
+          >
+            <option value="">Not set (worst case)</option>
+            <option value="none">Not implemented</option>
+            <option value="partial">{credit.label}</option>
+          </Select>
+          {!whatIf && <SaveMark state={level.state} problem={level.problem} />}
+        </div>
       )}
 
       <Select
         label="Owner"
         value={owner?.id ?? ''}
-        disabled={whatIf || patching}
+        disabled={waiting}
         onChange={(event) => {
-          props.onOwner(event.target.value === '' ? null : event.target.value);
+          void saveAndSay(props.onOwner(event.target.value === '' ? null : event.target.value));
         }}
       >
         <option value="">Unassigned</option>

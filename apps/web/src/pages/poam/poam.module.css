@@ -47,6 +47,11 @@
   list-style: none;
 }
 
+/* An item's list row holds one card box, which eases open and shut (OpenBox). */
+.cardRow {
+  min-width: 0;
+}
+
 /* One part card, as on an inspection drawing: Sheet, a 1.5 px Ink border, a mono ID on top. */
 .card {
   display: grid;

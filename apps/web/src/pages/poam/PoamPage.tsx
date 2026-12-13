@@ -4,9 +4,11 @@ import {
   type PoamView,
 } from '@rampart/api/contract';
 import { loadCatalog } from '@rampart/catalog';
-import { useState } from 'react';
+import { startTransition, useState } from 'react';
 import { useSession } from '../../auth/session';
 import { Alert, Button, SectionLabel } from '../../look';
+import { MotionList } from '../../look/ListMotion';
+import { Placeholder } from '../../look/Placeholder';
 import { usePageTitle } from '../usePageTitle';
 import { PoamForm } from './PoamForm';
 import { PoamItem, dayCount, type ItemPanel } from './PoamItem';
@@ -38,9 +40,7 @@ export function PoamPage() {
     return (
       <section>
         <h1>POA&amp;M</h1>
-        <p role="status" className={styles.muted}>
-          Loading…
-        </p>
+        <Placeholder label="Loading…" />
       </section>
     );
   }
@@ -78,7 +78,10 @@ export function PoamPage() {
       users={poam.users}
       panel={panel?.id === item.id ? panel.panel : null}
       onPanel={(next) => {
-        setPanel(next === null ? null : { id: item.id, panel: next });
+        // A card eases open and shut: the toggle is set inside a transition (its OpenBox).
+        startTransition(() => {
+          setPanel(next === null ? null : { id: item.id, panel: next });
+        });
       }}
       onCreate={poam.create}
       onPatch={poam.patch}
@@ -124,16 +127,20 @@ export function PoamPage() {
         {open.length === 0 ? (
           <p className={styles.muted}>No open POA&amp;M items.</p>
         ) : (
-          <ul className={styles.list} aria-label="POA&M items">
-            {open.map(renderItem)}
-          </ul>
+          <MotionList>
+            <ul className={styles.list} aria-label="POA&M items">
+              {open.map(renderItem)}
+            </ul>
+          </MotionList>
         )}
         {closed.length > 0 && (
           <>
             <h3 className={styles.subHead}>{`Closed · ${String(closed.length)}`}</h3>
-            <ul className={styles.list} aria-label="Closed POA&M items">
-              {closed.map(renderItem)}
-            </ul>
+            <MotionList>
+              <ul className={styles.list} aria-label="Closed POA&M items">
+                {closed.map(renderItem)}
+              </ul>
+            </MotionList>
           </>
         )}
       </section>

@@ -49,6 +49,7 @@
 }
 
 .item {
+  position: relative;
   display: grid;
   gap: 8px;
   min-width: 0;
@@ -77,6 +78,14 @@
   color: var(--rp-sheet);
 }
 
+/* The open family's marker, a Red bar on its left edge: its own element, so it can glide. */
+.marker {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 4px;
+  background: var(--rp-red);
+}
+
 .item[aria-current='true'] .counts,
 .item[aria-current='true'] .owner {
   color: var(--rp-sheet);
@@ -100,6 +109,11 @@
   font-family: var(--rp-font-mono);
   font-size: var(--rp-text-mono);
   overflow-wrap: anywhere;
+}
+
+/* A row's ID box hugs its text, so it morphs into the detail title (sprint morph). */
+.rowId {
+  justify-self: start;
 }
 
 .counts {
@@ -134,6 +148,9 @@
 }
 
 .detailTitle {
+  /* Only as wide as the ID, so the morph from a row's ID scales the text, not empty space. */
+  inline-size: fit-content;
+  max-inline-size: 100%;
   font-family: var(--rp-font-mono);
   font-size: var(--rp-text-display-3);
   font-weight: 700;
@@ -170,6 +187,13 @@
 .block {
   display: grid;
   gap: 12px;
+}
+
+/* An instant control and its mark ("Saved ✓", or the undone words) right under it. */
+.instant {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
 }
 
 /* Hidden on a wide screen, where the lists sit beside the detail. */

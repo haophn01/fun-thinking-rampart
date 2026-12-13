@@ -1,6 +1,23 @@
-import { UPLOAD_EXTENSIONS, type EvidenceItem, type EvidenceVersion } from '@rampart/api/contract';
-import { useId, useRef, useState, type SyntheticEvent } from 'react';
-import { Alert, Button, FileField, TextArea, TextField } from '../../look';
+import {
+  BLOCKED_TEXT,
+  UPLOAD_EXTENSIONS,
+  type EvidenceItem,
+  type EvidenceVersion,
+} from '@rampart/api/contract';
+import { startTransition, useId, useRef, useState, type SyntheticEvent } from 'react';
+import {
+  Button,
+  FileField,
+  InspectionStamp,
+  TextArea,
+  TextField,
+  trackerAfterRefusal,
+  trackerAfterSave,
+  type UploadTrackerState,
+} from '../../look';
+import { MotionList, MotionRow, OpenBox } from '../../look/ListMotion';
+import { InlineMessage } from '../../look/InlineMessage';
+import { useInlineMessage } from '../../look/messages';
 import { ObjectiveLinks } from './ObjectiveLinks';
 import styles from './evidence.module.css';
 import type { EvidenceState } from './useEvidence';
@@ -53,6 +70,7 @@ function UploadPanel({
   const [error, setError] = useState<string | undefined>();
   const [pending, setPending] = useState(false);
   const [uploaded, setUploaded] = useState(0);
+  const [tracker, setTracker] = useState<UploadTrackerState>({ kind: 'idle' });
   const sending = useRef(false);
 
   async function choose(file: File | null) {
@@ -60,11 +78,19 @@ function UploadPanel({
     sending.current = true;
     setPending(true);
     setError(undefined);
+    setTracker({ kind: 'sending' });
     const outcome = await state.upload(item.id, file);
     sending.current = false;
     setPending(false);
-    if (outcome.ok) setUploaded((n) => n + 1);
-    else setError(outcome.message);
+    if (outcome.ok) {
+      setUploaded((n) => n + 1);
+      setTracker(uploadedTracker(outcome.item));
+      return;
+    }
+    // A virus-check refusal shows in the tracker; any other error is today's message.
+    const refused = trackerAfterRefusal(outcome.code, file.name);
+    setTracker(refused ?? { kind: 'idle' });
+    if (refused === null) setError(outcome.message);
   }
 
   return (
@@ -74,16 +100,48 @@ function UploadPanel({
       error={error}
       disabled={pending}
       reset={uploaded}
+      tracker={tracker}
       onFileChange={(file) => void choose(file)}
     />
   );
 }
 
+/** The tracker after a saved upload: the newest version is the one just sent (or its repeat). */
+function uploadedTracker(item: EvidenceItem): UploadTrackerState {
+  const latest = item.versions[0];
+  return trackerAfterSave(latest?.kind === 'file' ? latest.scan : undefined);
+}
+
+/** A file version's download, or, for a file found with a threat, its BLOCKED mark instead. */
+function VersionFile({ itemId, version }: { itemId: string; version: EvidenceVersion }) {
+  if (version.kind !== 'file') return null;
+  if (version.scan.state === 'threat') {
+    return (
+      <div className={styles.blocked}>
+        <InspectionStamp scan="blocked" />
+        <p className={styles.blockedText}>{BLOCKED_TEXT}</p>
+      </div>
+    );
+  }
+  return (
+    <>
+      {version.scan.state === 'not_checked' && <InspectionStamp scan="not_checked" />}
+      <a
+        className={styles.download}
+        href={downloadPath(itemId, version.version)}
+        aria-label={`Download version ${String(version.version)}`}
+      >
+        Download
+      </a>
+    </>
+  );
+}
+
 function ReferenceForm({ item, state }: { item: EvidenceItem; state: EvidenceState }) {
+  const inline = useInlineMessage(`Evidence · ${item.title} · Where it lives`);
   const [location, setLocation] = useState('');
   const [note, setNote] = useState('');
   const [locationError, setLocationError] = useState<string | undefined>();
-  const [failure, setFailure] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const sending = useRef(false);
 
@@ -95,7 +153,7 @@ function ReferenceForm({ item, state }: { item: EvidenceItem; state: EvidenceSta
       return;
     }
     setLocationError(undefined);
-    setFailure(null);
+    inline.clear();
     sending.current = true;
     setPending(true);
     const outcome = await state.addReference(item.id, {
@@ -108,13 +166,12 @@ function ReferenceForm({ item, state }: { item: EvidenceItem; state: EvidenceSta
       setLocation('');
       setNote('');
     } else {
-      setFailure(outcome.message);
+      inline.show('problem', outcome.message);
     }
   }
 
   return (
     <form className={styles.form} noValidate onSubmit={(event) => void onSubmit(event)}>
-      {failure !== null && <Alert tone="error">{failure}</Alert>}
       <p className={styles.muted}>
         {state.cuiFiles
           ? 'This item contains CUI. Add a file above, or record where the file lives.'
@@ -142,6 +199,7 @@ function ReferenceForm({ item, state }: { item: EvidenceItem; state: EvidenceSta
         <Button type="submit" disabled={pending}>
           {pending ? 'Recording…' : 'Record where it lives'}
         </Button>
+        <InlineMessage message={inline.message} />
       </div>
     </form>
   );
@@ -155,66 +213,80 @@ export function EvidenceItemCard({ item, state }: { item: EvidenceItem; state: E
   const count = item.objectiveIds.length;
 
   return (
-    <li className={styles.card}>
-      <div className={styles.top}>
-        <h2 className={styles.title}>{item.title}</h2>
-        {item.containsCui && <span className={styles.cuiTag}>Contains CUI</span>}
-      </div>
-      {item.description !== null && <p>{item.description}</p>}
-      {latest ? <VersionFacts version={latest} /> : <p className={styles.muted}>No versions yet</p>}
-      <div className={styles.top}>
-        <span className={styles.muted}>
-          {`${String(count)} ${count === 1 ? 'objective' : 'objectives'} linked`}
-        </span>
-        <Button
-          aria-expanded={open}
-          aria-controls={panelId}
-          aria-label={`Details for ${item.title}`}
-          onClick={() => {
-            setOpen((value) => !value);
-          }}
-        >
-          {open ? 'Hide details' : 'Details'}
-        </Button>
-      </div>
-      {open && (
-        <section id={panelId} className={styles.detail} aria-label={`Details for ${item.title}`}>
-          <h3 className={styles.sectionHead}>Versions</h3>
-          {item.versions.length === 0 ? (
-            <p className={styles.muted}>Nothing recorded yet.</p>
+    <li className={styles.cardRow}>
+      <OpenBox>
+        <div className={styles.card}>
+          <div className={styles.top}>
+            <h2 className={styles.title}>{item.title}</h2>
+            {item.containsCui && <span className={styles.cuiTag}>Contains CUI</span>}
+          </div>
+          {item.description !== null && <p>{item.description}</p>}
+          {latest ? (
+            <VersionFacts version={latest} />
           ) : (
-            <ol className={styles.versions}>
-              {item.versions.map((version) => (
-                <li key={version.version} className={styles.version}>
-                  <span className={styles.versionNo}>{`Version ${String(version.version)}`}</span>
-                  <VersionFacts version={version} />
-                  {version.kind === 'file' && (
-                    <a
-                      className={styles.download}
-                      href={downloadPath(item.id, version.version)}
-                      aria-label={`Download version ${String(version.version)}`}
-                    >
-                      Download
-                    </a>
-                  )}
-                </li>
-              ))}
-            </ol>
+            <p className={styles.muted}>No versions yet</p>
           )}
-          {item.containsCui ? (
-            <>
-              {state.cuiFiles && <UploadPanel item={item} state={state} label="Add file" />}
-              <ReferenceForm item={item} state={state} />
-            </>
-          ) : (
-            <UploadPanel item={item} state={state} />
+          <div className={styles.top}>
+            <span className={styles.muted}>
+              {`${String(count)} ${count === 1 ? 'objective' : 'objectives'} linked`}
+            </span>
+            <Button
+              aria-expanded={open}
+              aria-controls={panelId}
+              aria-label={`Details for ${item.title}`}
+              onClick={() => {
+                // The card eases open and shut: the toggle is set inside a transition (its OpenBox).
+                startTransition(() => {
+                  setOpen((value) => !value);
+                });
+              }}
+            >
+              {open ? 'Hide details' : 'Details'}
+            </Button>
+          </div>
+          {open && (
+            <section
+              id={panelId}
+              className={styles.detail}
+              aria-label={`Details for ${item.title}`}
+            >
+              <h3 className={styles.sectionHead}>Versions</h3>
+              {item.versions.length === 0 ? (
+                <p className={styles.muted}>Nothing recorded yet.</p>
+              ) : (
+                <MotionList>
+                  <ol className={styles.versions} aria-label="Versions">
+                    {item.versions.map((version) => (
+                      <MotionRow key={version.version}>
+                        <li className={styles.version}>
+                          <span
+                            className={styles.versionNo}
+                          >{`Version ${String(version.version)}`}</span>
+                          <VersionFacts version={version} />
+                          <VersionFile itemId={item.id} version={version} />
+                        </li>
+                      </MotionRow>
+                    ))}
+                  </ol>
+                </MotionList>
+              )}
+              {item.containsCui ? (
+                <>
+                  {state.cuiFiles && <UploadPanel item={item} state={state} label="Add file" />}
+                  <ReferenceForm item={item} state={state} />
+                </>
+              ) : (
+                <UploadPanel item={item} state={state} />
+              )}
+              <ObjectiveLinks
+                where={`Evidence · ${item.title} · Links`}
+                saved={item.objectiveIds}
+                onSave={(ids) => state.putObjectives(item.id, ids)}
+              />
+            </section>
           )}
-          <ObjectiveLinks
-            saved={item.objectiveIds}
-            onSave={(ids) => state.putObjectives(item.id, ids)}
-          />
-        </section>
-      )}
+        </div>
+      </OpenBox>
     </li>
   );
 }

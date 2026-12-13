@@ -5,9 +5,9 @@ import {
 } from '@rampart/api/contract';
 import { useCallback, type ReactNode } from 'react';
 import { apiSend } from '../../../api/client';
+import { Placeholder } from '../../../look/Placeholder';
 import { LoadError, Section, SspProfileForm, useLoad } from '../kit';
 import { ProfileForm, type ProfilePatch } from '../ProfileForm';
-import styles from '../ssp.module.css';
 import { RolesSection } from './RolesSection';
 
 /** Identification & roles: the V1 system profile, the SSP identification fields, and roles. */
@@ -38,7 +38,7 @@ export function IdentificationTab() {
       />
     );
   } else {
-    form = <p className={styles.muted}>Loading the system profile…</p>;
+    form = <Placeholder label="Loading the system profile…" />;
   }
 
   let details: ReactNode;
@@ -63,7 +63,7 @@ export function IdentificationTab() {
       />
     );
   } else {
-    details = <p className={styles.muted}>Loading the identification details…</p>;
+    details = <Placeholder label="Loading the identification details…" />;
   }
 
   return (

@@ -1,5 +1,6 @@
 import {
   DEFAULT_CATEGORIZATION,
+  FILE_SCAN_NOT_CHECKED,
   type DiagramLink,
   type EvidenceItem,
   type SspProfile,
@@ -44,6 +45,7 @@ function fileVersion(version: number, fileName: string, size = 2048) {
     sha256: SHA,
     createdAt: AT,
     createdBy: ME,
+    scan: { ...FILE_SCAN_NOT_CHECKED },
   };
 }
 
@@ -442,7 +444,9 @@ describe('Environment tab', () => {
     await user.click(row.getByRole('button', { name: 'Remove' }));
     await user.click(row.getByRole('button', { name: 'Confirm remove' }));
     await api.waitForCall('DELETE /api/ssp/diagrams/d1');
-    expect(await screen.findByText("Couldn't remove the diagram.")).toBeInTheDocument();
+    expect(
+      await within(screen.getByRole('tabpanel')).findByText("Couldn't remove the diagram."),
+    ).toBeInTheDocument();
     expect(screen.getByText('Office network')).toBeInTheDocument();
   });
 });

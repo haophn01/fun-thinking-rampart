@@ -78,7 +78,9 @@ function fakeApi(user: unknown, routes: Record<string, Handler>) {
                 ? () => json(200, { events: [], nextBefore: null })
                 : call.path === '/api/users'
                   ? () => json(200, { users: [] })
-                  : () => failure(404, 'not_found'));
+                  : call.path === '/api/ops/virus-check'
+                    ? () => json(200, { refuseUnavailable: false, changedAt: null })
+                    : () => failure(404, 'not_found'));
       return Promise.resolve(handler(call));
     }),
   );
@@ -101,14 +103,15 @@ afterEach(() => {
 });
 
 describe('who sees AI drafts in Settings', () => {
-  it('an admin sees the section, after CUI files and before the audit log', async () => {
+  it('an admin sees the section, after Virus check and before the audit log', async () => {
     fakeApi(ADMIN, { [`GET ${SETTING_URL}`]: () => json(200, offSetting) });
     await renderSettings();
     const panel = await panelOf();
     await panel.findByText(/AI drafts are off/);
     const names = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
     const at = (needle: string) => names.findIndex((n) => n.includes(needle));
-    expect(at('AI drafts')).toBe(at('CUI files') + 1);
+    expect(at('Virus check')).toBe(at('CUI files') + 1);
+    expect(at('AI drafts')).toBe(at('Virus check') + 1);
     expect(at('Audit log')).toBe(at('AI drafts') + 1);
   });
 
@@ -185,11 +188,12 @@ describe('turning AI drafts on and choosing the hours', () => {
       await renderSettings();
       const panel = await panelOf();
       await user.click(await panel.findByRole('button', { name: 'Turn on' }));
-      const alert = await panel.findByRole('alert');
-      expect(alert).toHaveTextContent(sentence);
+      const alert = await panel.findByText(sentence);
+      expect(alert).toHaveTextContent(/Couldn't save, so your change was undone/);
       expect(bannedWordsIn(alert.textContent)).toEqual([]);
-      // The setting stays as it was.
+      // The switch is undone: the setting stays as it was.
       expect(panel.getByText(/AI drafts are off/)).toBeVisible();
+      expect(panel.getByRole('button', { name: 'Turn on' })).toBeVisible();
       // Only the changed-by-someone-else error is not "Ollama isn't running".
       if (code === 'ai_setting_changed') expect(alert).not.toHaveTextContent(/isn't running/);
     },
@@ -211,7 +215,7 @@ describe('turning AI drafts on and choosing the hours', () => {
     await user.click(await panel.findByRole('button', { name: 'Turn on' }));
     await panel.findByRole('button', { name: 'Turn off' });
     expect(api.sent(`GET ${SETTING_URL}`)).toHaveLength(2);
-    expect(panel.getByRole('alert')).toHaveTextContent(/changed while Rampart was checking/);
+    expect(panel.getByText(/changed while Rampart was checking/)).toBeVisible();
   }, 20_000);
 
   it('says in plain words when Ollama is not running, or the model is not there', async () => {
@@ -306,7 +310,7 @@ describe('turning AI drafts on and choosing the hours', () => {
     await renderSettings();
     const panel = await panelOf();
     await user.selectOptions(await panel.findByRole('combobox', { name: 'Drafts start at' }), '20');
-    expect(await panel.findByRole('alert')).toHaveTextContent(/Couldn't change the setting/);
+    expect(await panel.findByText(/Couldn't change the setting/)).toBeVisible();
     expect(panel.getByRole('combobox', { name: 'Drafts start at' })).toHaveValue('19');
   }, 20_000);
 });
@@ -380,8 +384,7 @@ describe('choosing the model', () => {
         panel.getByRole('combobox', { name: MODEL_LABEL }),
         AI_FALLBACK_MODEL,
       );
-      const alert = await panel.findByRole('alert');
-      expect(alert).toHaveTextContent(sentence);
+      const alert = await panel.findByText(sentence);
       expect(bannedWordsIn(alert.textContent)).toEqual([]);
       expect(panel.getByRole('combobox', { name: MODEL_LABEL })).toHaveValue(AI_DEFAULT_MODEL);
     },
@@ -413,7 +416,7 @@ describe('choosing the model', () => {
 });
 
 describe('one change at a time', () => {
-  it('Turn on is disabled while the change is sent, so a second click sends nothing more', async () => {
+  it('Turn on sends one request at a time: a second click waits for the first and the latest wins', async () => {
     const user = userEvent.setup();
     let release: (r: Response) => void = () => undefined;
     const api = fakeApi(ADMIN, {
@@ -425,16 +428,19 @@ describe('one change at a time', () => {
     });
     await renderSettings();
     const panel = await panelOf();
-    const button = await panel.findByRole('button', { name: 'Turn on' });
-    await user.click(button);
-    await waitFor(() => {
-      expect(button).toBeDisabled();
-    });
-    expect(panel.getByRole('combobox', { name: 'Drafts start at' })).toBeDisabled();
-    await user.click(button);
-    release(json(200, onSetting));
-    await panel.findByText(/AI drafts are on/);
+    await user.click(await panel.findByRole('button', { name: 'Turn on' }));
+    // The button flips at once and stays usable; a second click changes it back.
+    await user.click(await panel.findByRole('button', { name: 'Turn off' }));
+    expect(panel.getByRole('button', { name: 'Turn on' })).toBeEnabled();
     expect(api.sent(`PUT ${SETTING_URL}`)).toHaveLength(1);
+    release(json(200, onSetting));
+    await waitFor(() => {
+      expect(api.sent(`PUT ${SETTING_URL}`)).toHaveLength(2);
+    });
+    expect(api.sent(`PUT ${SETTING_URL}`)[1]?.body).toEqual({ on: false });
+    release(json(200, offSetting));
+    expect(await panel.findByText('Saved ✓')).toBeVisible();
+    expect(panel.getByRole('button', { name: 'Turn on' })).toBeVisible();
   }, 20_000);
 });
 

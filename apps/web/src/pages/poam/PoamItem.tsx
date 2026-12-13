@@ -9,6 +9,7 @@ import {
 } from '@rampart/api/contract';
 import type { ApiError } from '../../api/client';
 import { Button } from '../../look';
+import { MotionRow, OpenBox } from '../../look/ListMotion';
 import { CloseoutForm } from './CloseoutForm';
 import { PoamForm } from './PoamForm';
 import styles from './poam.module.css';
@@ -50,106 +51,120 @@ export function PoamItem(props: PoamItemProps) {
   if (open && item.readyToClose) flags.push('Ready for closeout');
 
   return (
-    <li className={styles.card} data-state={item.status} data-overdue={item.overdue || undefined}>
-      <div className={styles.top}>
-        <span className={styles.mono}>{item.requirementId}</span>
-        {open ? (
-          <span className={styles.countdown} data-overdue={item.overdue || undefined}>
-            {dueText(item.daysToDue)}
-          </span>
-        ) : (
-          <span className={styles.countdown}>Closed</span>
-        )}
-      </div>
-      <p>{props.requirementText}</p>
-      <p className={styles.plan}>{item.plan}</p>
-      <p className={styles.muted}>
-        {`Due ${item.due} · Owner ${
-          item.owner === null
-            ? 'unassigned'
-            : item.owner.active
-              ? item.owner.displayName
-              : `${item.owner.displayName} (inactive)`
-        }`}
-      </p>
-      {flags.length > 0 && (
-        <div className={styles.flags}>
-          {flags.map((flag) => (
-            <p key={flag} className={styles.flag}>
-              {flag}
+    <MotionRow>
+      <li
+        className={styles.cardRow}
+        data-state={item.status}
+        data-overdue={item.overdue || undefined}
+      >
+        <OpenBox>
+          <div className={styles.card}>
+            <div className={styles.top}>
+              <span className={styles.mono}>{item.requirementId}</span>
+              {open ? (
+                <span className={styles.countdown} data-overdue={item.overdue || undefined}>
+                  {dueText(item.daysToDue)}
+                </span>
+              ) : (
+                <span className={styles.countdown}>Closed</span>
+              )}
+            </div>
+            <p>{props.requirementText}</p>
+            <p className={styles.plan}>{item.plan}</p>
+            <p className={styles.muted}>
+              {`Due ${item.due} · Owner ${
+                item.owner === null
+                  ? 'unassigned'
+                  : item.owner.active
+                    ? item.owner.displayName
+                    : `${item.owner.displayName} (inactive)`
+              }`}
             </p>
-          ))}
-        </div>
-      )}
-      {item.milestones.length > 0 && (
-        <div className={styles.milestoneList}>
-          {item.milestones.map((m, i) => (
-            <p key={`${String(i)}-${m.title}`}>
-              {m.title} <span className={styles.muted}>{`due ${m.due}`}</span>{' '}
-              <span className={styles.muted}>
-                {m.doneOn === null ? 'not done' : `done ${m.doneOn}`}
-              </span>
-            </p>
-          ))}
-        </div>
-      )}
+            {flags.length > 0 && (
+              <div className={styles.flags}>
+                {flags.map((flag) => (
+                  <p key={flag} className={styles.flag}>
+                    {flag}
+                  </p>
+                ))}
+              </div>
+            )}
+            {item.milestones.length > 0 && (
+              <div className={styles.milestoneList}>
+                {item.milestones.map((m, i) => (
+                  <p key={`${String(i)}-${m.title}`}>
+                    {m.title} <span className={styles.muted}>{`due ${m.due}`}</span>{' '}
+                    <span className={styles.muted}>
+                      {m.doneOn === null ? 'not done' : `done ${m.doneOn}`}
+                    </span>
+                  </p>
+                ))}
+              </div>
+            )}
 
-      {item.closeout !== null && (
-        <div className={styles.closeout}>
-          <p>{`Closed on ${item.closeout.closedOn}`}</p>
-          <p>{`Confirmed by ${CLOSEOUT_CONFIRMER_LABELS[item.closeout.confirmedBy]}`}</p>
-          {item.closeout.c3paoName !== null && <p>{`C3PAO: ${item.closeout.c3paoName}`}</p>}
-          {item.closeout.note !== null && <p>{item.closeout.note}</p>}
-          <p className={styles.muted}>{`Recorded by ${item.closeout.recordedBy.displayName}`}</p>
-          {item.closeout.late && <p className={styles.flag}>Closed after the closeout deadline</p>}
-        </div>
-      )}
+            {item.closeout !== null && (
+              <div className={styles.closeout}>
+                <p>{`Closed on ${item.closeout.closedOn}`}</p>
+                <p>{`Confirmed by ${CLOSEOUT_CONFIRMER_LABELS[item.closeout.confirmedBy]}`}</p>
+                {item.closeout.c3paoName !== null && <p>{`C3PAO: ${item.closeout.c3paoName}`}</p>}
+                {item.closeout.note !== null && <p>{item.closeout.note}</p>}
+                <p
+                  className={styles.muted}
+                >{`Recorded by ${item.closeout.recordedBy.displayName}`}</p>
+                {item.closeout.late && (
+                  <p className={styles.flag}>Closed after the closeout deadline</p>
+                )}
+              </div>
+            )}
 
-      {open && panel === null && (
-        <div className={styles.actions}>
-          <Button
-            onClick={() => {
-              props.onPanel('edit');
-            }}
-          >
-            Edit
-          </Button>
-          {props.isAdmin && (
-            <Button
-              disabled={!item.readyToClose}
-              onClick={() => {
-                props.onPanel('closeout');
-              }}
-            >
-              Close out
-            </Button>
-          )}
-        </div>
-      )}
-      {open && props.isAdmin && !item.readyToClose && panel === null && (
-        <p className={styles.muted}>Mark the requirement Met to close this item out.</p>
-      )}
-      {open && panel === 'edit' && (
-        <PoamForm
-          mode={{ kind: 'edit', item, requirementText: props.requirementText }}
-          users={props.users}
-          onCreate={props.onCreate}
-          onPatch={props.onPatch}
-          onClose={() => {
-            props.onPanel(null);
-          }}
-        />
-      )}
-      {open && props.isAdmin && panel === 'closeout' && (
-        <CloseoutForm
-          requirementId={item.requirementId}
-          confirmer={props.confirmer}
-          onSubmit={(body) => props.onCloseout(item.id, body)}
-          onClose={() => {
-            props.onPanel(null);
-          }}
-        />
-      )}
-    </li>
+            {open && panel === null && (
+              <div className={styles.actions}>
+                <Button
+                  onClick={() => {
+                    props.onPanel('edit');
+                  }}
+                >
+                  Edit
+                </Button>
+                {props.isAdmin && (
+                  <Button
+                    disabled={!item.readyToClose}
+                    onClick={() => {
+                      props.onPanel('closeout');
+                    }}
+                  >
+                    Close out
+                  </Button>
+                )}
+              </div>
+            )}
+            {open && props.isAdmin && !item.readyToClose && panel === null && (
+              <p className={styles.muted}>Mark the requirement Met to close this item out.</p>
+            )}
+            {open && panel === 'edit' && (
+              <PoamForm
+                mode={{ kind: 'edit', item, requirementText: props.requirementText }}
+                users={props.users}
+                onCreate={props.onCreate}
+                onPatch={props.onPatch}
+                onClose={() => {
+                  props.onPanel(null);
+                }}
+              />
+            )}
+            {open && props.isAdmin && panel === 'closeout' && (
+              <CloseoutForm
+                requirementId={item.requirementId}
+                confirmer={props.confirmer}
+                onSubmit={(body) => props.onCloseout(item.id, body)}
+                onClose={() => {
+                  props.onPanel(null);
+                }}
+              />
+            )}
+          </div>
+        </OpenBox>
+      </li>
+    </MotionRow>
   );
 }

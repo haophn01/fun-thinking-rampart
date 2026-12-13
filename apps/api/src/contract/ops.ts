@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { aiStoredSettingSchema } from './ai';
 import { sha256Schema } from './files';
+import { fileCheckSettingSchema, virusCheckSettingSchema } from './virus-check';
 
 // The ops api (`/api/ops/*`): Get help, the shop's helper, the first-run wizard's progress, the
 // status page and the trust downloads. Every shape both sides share lives here; the api answers
@@ -561,18 +562,30 @@ export const opsSettingSchemas = {
    * as `AI_SETTING_DEFAULT` (off); effective on also needs an installed Rampart.
    */
   ai: aiStoredSettingSchema,
+  /**
+   * "Refuse uploads when no antivirus can check them". No row, or an unreadable one, reads as off
+   * (`virusCheckFromStored`).
+   */
+  virusCheck: virusCheckSettingSchema,
+  /** The last re-check of every stored file ("Check all files now" or the night pass). */
+  fileCheck: fileCheckSettingSchema,
 } as const;
 export type OpsSettingKey = keyof typeof opsSettingSchemas;
 export type OpsSettingValue<K extends OpsSettingKey> = z.infer<(typeof opsSettingSchemas)[K]>;
 
 // ---------- the status page ----------
 
-/** The checks, in the order they are shown and the answer is chosen. */
+/**
+ * The checks, in the order they are shown and the answer is chosen. The two virus checks (sprint
+ * scan) come after the Recovery Sheet: a stored file with a threat before no antivirus.
+ */
 export const STATUS_CHECKS = [
   'running',
   'backup',
   'backup-test',
   'recovery-sheet',
+  'stored-files',
+  'antivirus',
   'network',
   'disk-encrypted',
   'updates',
@@ -586,11 +599,17 @@ export const STEPS_IDS = [
   'backup-drive',
   'update-install',
   'update-failed',
+  'antivirus-on',
 ] as const;
 export type StepsId = (typeof STEPS_IDS)[number];
 
 /** The pages a todo can link to. */
-export const STATUS_LINKS = ['/backups', '/backups/recovery-sheet', '/backups/check'] as const;
+export const STATUS_LINKS = [
+  '/backups',
+  '/backups/recovery-sheet',
+  '/backups/check',
+  '/settings/virus-check',
+] as const;
 export type StatusLink = (typeof STATUS_LINKS)[number];
 
 /** What a todo's button does: show "Show me how" steps, or open one of Rampart's pages. */
@@ -604,14 +623,20 @@ export type StatusAction = z.infer<typeof statusActionSchema>;
 export const checkStateSchema = z.enum(['go', 'nogo', 'na']);
 export type CheckState = z.infer<typeof checkStateSchema>;
 
-/** One check. `line` is plain words; `details` are for the IT helper. */
+/**
+ * One check. `line` is plain words; `details` are for the IT helper. `warning` is plain words
+ * shown under the line whatever the state (the antivirus check's `ANTIVIRUS_SAMPLE_WARNING`), or
+ * null; a check without one (an older api, or a fake) reads it as null.
+ */
 export const statusCheckSchema = z.object({
   id: z.enum(STATUS_CHECKS),
   state: checkStateSchema,
   line: z.string().min(1),
   details: z.array(z.string()),
+  warning: z.string().min(1).nullable().default(null),
 });
-export type StatusCheck = z.infer<typeof statusCheckSchema>;
+/** A check as the api builds it: `warning` may be left out (null). Parsed, it is always there. */
+export type StatusCheck = z.input<typeof statusCheckSchema>;
 
 /** The one answer on top: All OK, or the first NO GO in check order (never an `na` check). */
 export const statusAnswerSchema = z.discriminatedUnion('kind', [

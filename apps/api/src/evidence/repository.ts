@@ -1,13 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { loadCatalog, type ObjectiveId } from '@rampart/catalog';
 import { and, desc, eq, inArray, max } from 'drizzle-orm';
-import { alias, first, writeTx, type AppDb } from '../db';
+import { alias, first, writeTx, type AppDb, type Queryable } from '../db';
 import { evidenceItem, evidenceLink, evidenceVersion, user } from '../db/tables';
-import { getSealed, putSealed, StorageError, sha256Hex, type FileStore } from '../../storage';
+import { getSealed, putSealed, StorageError, type FileStore } from '../../storage';
 import { findActiveAssessment, type Actor } from '../assessment/repository';
 import { recordAudit } from '../audit/record';
 import {
   FILE_INTEGRITY_MESSAGE,
+  FILE_SCAN_NOT_CHECKED,
+  type FileScanView,
   type AddReferenceRequest,
   type CreateEvidenceRequest,
   type EvidenceItem,
@@ -17,10 +19,12 @@ import {
 import { AppError } from '../errors';
 import { readCuiFiles } from '../ops/cui-files';
 import type { SettingsLog } from '../ops/settings';
+import { assertNotBlocked, recordUploadScan, type UploadCheck } from '../uploads/checked-upload';
+import { scanStates, type ScanRecord } from '../uploads/scan-store';
 import type { Upload } from '../uploads/upload';
 
 /** The app's database or a transaction inside it, for reads. */
-type Reader = Pick<AppDb, 'select'>;
+type Reader = Queryable;
 type ItemRow = typeof evidenceItem.$inferSelect;
 
 /** A write's result: `created` is false for an identical repeat that changed nothing. */
@@ -101,6 +105,17 @@ async function linkedObjectives(db: Reader, id: string): Promise<ObjectiveId[]> 
 
 const versionAuthor = alias(user, 'version_author');
 
+/** A file's scan as a version shows it: no record reads as not checked, every field null. */
+function scanOf(record: ScanRecord | undefined): FileScanView {
+  if (record === undefined) return { ...FILE_SCAN_NOT_CHECKED };
+  return {
+    state: record.state,
+    antivirus: record.antivirus,
+    threat: record.threat,
+    checkedAt: record.checkedAt,
+  };
+}
+
 async function versionsOf(
   db: Reader,
   ids: readonly string[],
@@ -113,6 +128,10 @@ async function versionsOf(
     .innerJoin(versionAuthor, eq(versionAuthor.id, evidenceVersion.createdBy))
     .where(inArray(evidenceVersion.evidenceId, [...ids]))
     .orderBy(desc(evidenceVersion.version));
+  const scans = await scanStates(
+    db,
+    rows.flatMap(({ row }) => (row.sha256 === null ? [] : [row.sha256])),
+  );
   for (const { row, authorName } of rows) {
     const common = {
       version: row.version,
@@ -134,6 +153,7 @@ async function versionsOf(
             fileName: row.fileName,
             size: row.size ?? 0,
             sha256: row.sha256 ?? '',
+            scan: scanOf(scans.get(row.sha256 ?? '')),
           };
     const list = byItem.get(row.evidenceId) ?? [];
     list.push(version);
@@ -390,8 +410,10 @@ async function fileTarget(db: Reader, id: string, log: SettingsLog): Promise<Ite
 const isRepeatFile = (newest: VersionRow | undefined, fileName: string, sha256: string) =>
   newest !== undefined && newest.fileName === fileName && newest.sha256 === sha256;
 
-/** How a file upload is stored: CUI files sealed with `cuiKey`, the rest as they are. */
+/** How a file upload is checked and stored: CUI files sealed with `cuiKey`, the rest as they are. */
 export interface FileUploadOptions {
+  /** Asks the PC's antivirus about the upload (`uploadCheck`); it refuses by throwing. */
+  check: UploadCheck;
   /** `deriveKeys(master).cuiFile`. */
   cuiKey: Buffer;
   /** Where an unreadable CUI files setting is reported. */
@@ -412,9 +434,11 @@ async function storeUpload(
 
 /**
  * `POST /api/evidence/:id/versions`. Checks the item (and, for a CUI item, that CUI files are
- * on) before anything is stored, so a refused upload leaves the store untouched. A CUI item's
- * file is sealed with the master key; any other is stored as it is. Bytes and a name identical
- * to the newest version change nothing.
+ * on), then asks the PC's antivirus about the plaintext (`options.check`, which refuses by
+ * throwing), before anything is stored, so a refused upload leaves the store untouched. A CUI
+ * item's file is sealed with the master key; any other is stored as it is. The antivirus's answer
+ * is recorded with the version, in its `writeTx`. Bytes and a name identical to the newest
+ * version add no version, but their answer is recorded too.
  */
 export async function addFileVersion(
   db: AppDb,
@@ -425,9 +449,22 @@ export async function addFileVersion(
   options: FileUploadOptions,
 ): Promise<VersionResult> {
   const target = await fileTarget(db, id, options.log);
-  const sha256 = sha256Hex(upload.bytes);
-  if (isRepeatFile(await newestVersion(db, id), upload.fileName, sha256)) {
-    return { item: await readItem(db, id), created: false };
+  const scan = await options.check(
+    upload,
+    {
+      place: 'evidence',
+      entityType: 'evidence_item',
+      itemId: id,
+      assessmentId: target.assessmentId,
+    },
+    actor,
+  );
+  if (isRepeatFile(await newestVersion(db, id), upload.fileName, scan.sha256)) {
+    // The bytes are stored already (by an earlier version): only the answer is new.
+    return writeTx(db, async (tx) => {
+      await recordUploadScan(tx, scan, actor);
+      return { item: await readItem(tx, id), created: false };
+    });
   }
   const stored = await storeUpload(store, target, upload.bytes, options.cuiKey);
 
@@ -436,9 +473,11 @@ export async function addFileVersion(
   return writeTx(db, async (tx) => {
     const item = await fileTarget(tx, id, options.log);
     if (isRepeatFile(await newestVersion(tx, id), upload.fileName, stored.sha256)) {
+      await recordUploadScan(tx, scan, actor);
       return { item: await readItem(tx, id), created: false };
     }
     const version = await nextVersion(tx, id);
+    const virusCheck = await recordUploadScan(tx, scan, actor);
     await tx.insert(evidenceVersion).values({
       evidenceId: id,
       version,
@@ -461,6 +500,7 @@ export async function addFileVersion(
         fileName: upload.fileName,
         size: stored.size,
         sha256: stored.sha256,
+        virusCheck,
       },
     });
     return { item: await readItem(tx, id), created: true };
@@ -515,7 +555,8 @@ export function addReference(
  * `GET /api/evidence/:id/versions/:version/file`: the stored bytes, checked against the recorded
  * SHA-256. A CUI file is opened with `cuiKey` whether CUI files are on or off now; without a key
  * it is a 404, and its stored bytes are never read. A reference version or an unknown one is a
- * 404; a missing or altered file is a 500 `file_integrity_failed` that names no path.
+ * 404; a file the PC's antivirus found a threat in is 409 `file_threat_blocked` before any byte is
+ * read; a missing or altered file is a 500 `file_integrity_failed` that names no path.
  */
 export async function readFileVersion(
   db: Reader,
@@ -541,6 +582,7 @@ export async function readFileVersion(
   ) {
     throw new AppError('not_found', 'No such file version.');
   }
+  await assertNotBlocked(db, row.sha256);
   try {
     const bytes =
       row.containsCui && cuiKey !== null

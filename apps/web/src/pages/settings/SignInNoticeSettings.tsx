@@ -7,6 +7,8 @@ import { useState, type SyntheticEvent } from 'react';
 import { ApiError, apiSend } from '../../api/client';
 import { useSession } from '../../auth/session';
 import { Alert, Button, TextArea } from '../../look';
+import { InlineMessage } from '../../look/InlineMessage';
+import { useInlineMessage } from '../../look/messages';
 import styles from './SignInNoticeSettings.module.css';
 import settings from './settings.module.css';
 
@@ -34,13 +36,13 @@ export function SignInNoticeSettings() {
   const saved = session.signInNotice?.text ?? '';
   const [text, setText] = useState(saved);
   const [error, setError] = useState<string | undefined>(undefined);
-  const [failure, setFailure] = useState<string | null>(null);
+  const inline = useInlineMessage('Settings · Sign-in notice');
   const [done, setDone] = useState(false);
   const [pending, setPending] = useState(false);
 
   async function send(body: UpdateSignInNoticeRequest) {
     setPending(true);
-    setFailure(null);
+    inline.clear();
     setDone(false);
     try {
       const result = await apiSend(
@@ -53,7 +55,7 @@ export function SignInNoticeSettings() {
       setDone(true);
       await session.refresh();
     } catch (caught) {
-      setFailure(saveFailure(caught));
+      inline.show('problem', saveFailure(caught));
     } finally {
       setPending(false);
     }
@@ -77,7 +79,7 @@ export function SignInNoticeSettings() {
           ? 'Off. Sign-in shows no notice.'
           : 'On. Everyone acknowledges this notice before signing in.'}
       </p>
-      {failure !== null && <Alert tone="error">{failure}</Alert>}
+      <InlineMessage message={inline.message} />
       {done && <Alert tone="info">Saved.</Alert>}
       <TextArea
         label="Notice text"

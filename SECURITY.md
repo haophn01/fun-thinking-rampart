@@ -49,7 +49,7 @@ and trust** (Caddy's own root, and how a PC comes to trust it), the **ops api** 
 first-run wizard, the status page and the trust downloads), **backups and the Recovery Sheet** (the
 engine that makes encrypted backups and the sheet that opens them), **the restore task** (the
 Windows task that swaps a backup in as SYSTEM), **updates** (the update check and Setup's update
-with its rollback), **CUI files** (evidence files sealed with the install's master key, and the setting that turns them on), and **CI**. Each cell gives the threat, the mitigation and the code that holds it. **AI drafts**, an optional local model, has its own section after the table.
+with its rollback), **CUI files** (evidence files sealed with the install's master key, and the setting that turns them on), and **CI**. Each cell gives the threat, the mitigation and the code that holds it. **AI drafts**, an optional local model, has its own section after the table, and so does **the virus check**, which asks the PC's own antivirus about every uploaded file.
 
 | Component                      | S (spoofing)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | T (tampering)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | R (repudiation)                                                                                                                                                                                                                                                                                                                                                                                    | I (information disclosure)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | D (denial of service)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | E (elevation of privilege)                                                                                                                                                                                                                                                                                                                                                                                                             |
 | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -176,6 +176,76 @@ Tests:
 - `apps/api/src/ssp-data/ai-drafts/ai-drafts.test.ts` › accept
 - `apps/api/src/ssp-data/ai-drafts/export.test.ts` › a waiting draft's text is in neither the export nor the pre-export check
 - `apps/api/src/ai/rubric.test.ts` › matches statuses
+
+### The virus check: Rampart only asks the PC's antivirus
+
+The virus check (plan installer-ux, sprint scan) asks the antivirus already on the PC about every
+uploaded evidence and policy file before it is stored, and about every stored file again in the
+re-check. The antivirus is a **component Rampart only asks**: Rampart supports it and never
+replaces it. Rampart has no engine of its own, and never starts, stops, configures or excludes
+anything in any antivirus. It asks through Windows' Antimalware Scan Interface (AMSI), so whichever
+antivirus is registered with Windows answers (`apps/api/src/uploads/scan.ts`,
+`apps/api/src/uploads/amsi.ts`).
+
+- **What a threat does.** An upload the antivirus calls a threat is refused (422
+  `upload_threat_found`) and listed for an admin with its name, SHA-256, size, uploader and time,
+  never its bytes: Rampart keeps no copy and has no "release", and the antivirus decides what
+  happens to the file (`apps/api/src/uploads/checked-upload.ts`, `apps/api/src/uploads/scan-store.ts`).
+  A stored file later found with a threat can't be downloaded (409 `file_threat_blocked`, before a
+  byte is read) and is left out of the SSP export, but is never deleted.
+- **No answer is not a clean answer.** No antivirus, one that is busy past 30 s, one that fails, or
+  a clean answer while Windows reports no antivirus on, all record the file as not checked. By
+  default it is stored and marked; an admin can refuse such uploads instead (409
+  `upload_not_checked`). A not-checked answer never replaces an earlier clean or threat answer.
+- **AMSI gives no threat name.** Rampart records "Malware found" or "Blocked by your antivirus's
+  policy" and never invents a name; the antivirus's own history has the rest.
+- **AMSI's depth is unknown.** AMSI is built for script content, and how deeply each antivirus
+  looks into a 25 MiB PDF or a zip through it is unknown. Measured on Windows Security on GitHub's
+  Windows runner: the EICAR test file was caught plain and inside a stored zip, and answered clean
+  inside a PDF. So a clean answer is a finding of nothing, not proof that a file is safe, and **the
+  PC's own real-time protection still covers the stored files**, as before. A sealed CUI file is
+  ciphertext at rest, which real-time protection can't read; Rampart's own checks read its
+  plaintext in memory, before sealing and in each re-check.
+- **Files go to the antivirus as they are.** An antivirus set to send samples to its maker could
+  send a CUI file. Rampart can't stop that without changing the antivirus, which it never does, so
+  the Status page reads Windows Security's `SubmitSamplesConsent` (read only) and, when it is 3
+  (send all samples), shows: "Windows Security is set to send every sample file to Microsoft. If you keep CUI on this computer, set it to send none automatically."
+- **The checks only read.** The Status page's antivirus check reads Security Center's registered
+  antivirus and Defender's status and preferences through one fixed PowerShell script that writes
+  nothing (`apps/api/src/ops/antivirus-probe.ts`), and asks AMSI about a harmless buffer, never a
+  user's file. It re-reads at most every 10 s, so the page can't be used to hammer the antivirus.
+- **A slow or absent antivirus can't hold the app.** Scans run one at a time with a 30 s limit, no
+  write transaction is held while the antivirus reads, and the re-check ("Check all files now" and
+  a monthly night pass between 1 and 4 am, inside Rampart, with no Windows task) stops asking after
+  3 unanswered files in a row (`apps/api/src/ops/recheck.ts`).
+- **Who did what is recorded.** Refusals (`upload.threat_refused`, `upload.unchecked_refused`), an
+  admin's review (`upload.refusal_reviewed`), the re-check's findings (`file.threat_found`,
+  `file.threat_cleared`, `ops.files_checked`) and the setting (`ops.virus_check_changed`) are audit
+  events, each written with its change.
+- **The test file never reaches a developer's PC.** The EICAR string is never committed; tests
+  build it at run time, and the real AMSI runs only on the Windows CI runner.
+
+Tests:
+
+- `apps/api/src/uploads/scan.test.ts` › clean, the policy range and malware
+- `apps/api/src/uploads/scan.test.ts` › the bytes go as they are, named as a Rampart upload
+- `apps/api/src/uploads/scan.test.ts` › only amsi.ts imports koffi
+- `apps/api/src/uploads/checked-upload.test.ts` › a threat is refused on every upload route
+- `apps/api/src/uploads/checked-upload.test.ts` › no answer is saved as not checked, or refused by the setting
+- `apps/api/src/uploads/checked-upload.test.ts` › a clean answer with no antivirus on isn't trusted
+- `apps/api/src/uploads/checked-upload.test.ts` › a scan holds no write lock
+- `apps/api/src/uploads/scan-store.test.ts` › insertRefused stores the record, never the bytes, and answers it
+- `apps/api/src/uploads/blocked-download.test.ts` › a file found with a threat can't be downloaded
+- `apps/api/src/uploads/blocked-download.test.ts` › the export never embeds a blocked diagram
+- `apps/api/src/ops/recheck.test.ts` › a pass deletes nothing
+- `apps/api/src/ops/recheck.test.ts` › a pass holds no write lock
+- `apps/api/src/ops/recheck.test.ts` › runs installed, at night, when none ran in 30 days
+- `apps/api/src/ops/virus-check.test.ts` › a contributor gets 403 on all five routes, and nothing changes
+- `apps/api/src/ops/antivirus-probe.test.ts` › the probe only reads
+- `apps/api/src/ops/status-virus.test.ts` › the antivirus check
+- `apps/api/src/ops/status-virus.test.ts` › the sample warning
+- `apps/api/src/uploads/amsi.test.ts` › EICAR inside a PDF and a zip is logged as whatever it answers
+- `tests/repo/no-eicar.test.ts` › no tracked file holds the EICAR string
 
 ## NIST SP 800-171 self-mapping
 

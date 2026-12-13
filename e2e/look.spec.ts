@@ -711,6 +711,18 @@ const STATUS_TODO = statusResponseSchema.parse({
   checks: [
     { id: 'running', state: 'go', line: 'Rampart is running', details: ['Started 10:02'] },
     {
+      id: 'stored-files',
+      state: 'na',
+      line: 'Stored files haven’t been re-checked yet',
+      details: ['Last re-check: never'],
+    },
+    {
+      id: 'antivirus',
+      state: 'go',
+      line: 'Uploads are checked by Norton 360',
+      details: ['Norton 360: on', 'Status check scan: answered clean'],
+    },
+    {
       id: 'network',
       state: 'nogo',
       line: 'Other computers can’t reach Rampart',

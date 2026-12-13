@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plan report: installer-ux</title>
+<!--
+  pod plan report skeleton. /pod:code copies it at plan end to pod-docs/reports/<plan-slug>.html; the reporter fills it.
+  Keep: the <style> block, the section ids and their order, the classes below. Replace every UPPER_CASE placeholder
+  and every "fill:" note. Remove a block's example rows; never remove a section (empty → say so in one line).
+  The plan has a Look → set --accent and --display in :root to its palette and display font; change no other CSS.
+  At most 2,000 words.
+  No scripts but the Mermaid loader at the end, nothing else from the web. Images are JPEG files in the PLAN_SLUG/ folder
+  next to this page. No hand-drawn SVG: the one diagram is the Mermaid flowchart below; offline it shows as its text.
+  Scannable: every section opens with one <p class="lead"> takeaway. Anything a reader can skip goes in <details>.
+  No paragraph over three lines; prefer a table row, a list item, or a pill.
+-->
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #fff; --fg: #1b1b1f; --muted: #5d5d66; --line: #d9d9e0; --soft: #f4f4f7;
+  --accent: #1f4bff; --ok: #1d7a3e; --bad: #b42318; --warn: #a15c07;
+  --display: "Space Grotesk", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #131316; --fg: #ececf1; --muted: #a2a2ad; --line: #34343c; --soft: #1d1d22;
+          --accent: #8da2ff; --ok: #5cc98a; --bad: #ff8a80; --warn: #f0b45c; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.55 system-ui, sans-serif; }
+main { max-width: 980px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+h1, h2, h3 { font-family: var(--display); line-height: 1.25; }
+h1 { font-size: 1.9rem; margin: 0 0 .25rem; }
+h2 { font-size: 1.4rem; margin: 2.5rem 0 .75rem; padding-top: .5rem; border-top: 1px solid var(--line); }
+h3 { font-size: 1.1rem; margin: 1.25rem 0 .5rem; }
+a { color: var(--accent); }
+code, pre { font: 15px/1.45 ui-monospace, Consolas, monospace; }
+pre { background: var(--soft); padding: .75rem; overflow-x: auto; border-radius: 6px; }
+.meta { color: var(--muted); margin: 0 0 1rem; }
+nav.toc { background: var(--soft); border-radius: 8px; padding: .75rem 1rem; }
+nav.toc ol { margin: 0; padding-left: 1.25rem; columns: 2 14rem; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; margin: .5rem 0; }
+th, td { border: 1px solid var(--line); padding: .4rem .6rem; text-align: left; vertical-align: top; }
+th { background: var(--soft); }
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; margin: 1rem 0 .25rem; }
+.stat { background: var(--soft); border-radius: 8px; padding: .5rem .75rem; }
+.stat b { display: block; font-size: 1.3rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stat span { color: var(--muted); font-size: .9rem; }
+.note { color: var(--muted); font-size: .9rem; margin: 0 0 1rem; }
+.pill { display: inline-block; padding: 0 .5rem; border-radius: 99px; font-size: .9rem; border: 1px solid currentColor; white-space: nowrap; }
+.ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); } .muted { color: var(--muted); }
+.lead { font-size: 1.1rem; font-weight: 600; margin: 0 0 .75rem; }
+details { border: 1px solid var(--line); border-radius: 8px; padding: .5rem .9rem; margin: .5rem 0; }
+details > summary { cursor: pointer; font-weight: 600; }
+details[open] > summary { margin-bottom: .5rem; }
+table.decisions td:first-child { font-weight: 600; min-width: 12rem; }
+.shots { display: grid; grid-template-columns: 3fr 1fr; gap: .75rem; align-items: start; }
+.shots figure { margin: 0; } .shots img { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; }
+figcaption { color: var(--muted); font-size: .9rem; }
+.small { display: block; color: var(--muted); font-size: .9rem; }
+table.risks td:first-child { font-weight: 600; }
+pre.mermaid { background: var(--soft); text-align: center; }
+@media (max-width: 520px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { body { font-size: 16px; } .shots { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Virus-checked uploads and a responsive UI (installer-ux)</h1>
+<p class="meta">Plan <code>installer-ux</code> · final PR <a href="https://github.com/haophn01/fun-thinking-rampart/pull/133">#133</a> (verdict: pass on round 2, after five round-1 findings were fixed) · written 2026-12-13 by pod:reporter</p>
+
+<nav class="toc" aria-label="Contents"><ol>
+  <li><a href="#glance">At a glance</a></li>
+  <li><a href="#features">Key features</a></li>
+  <li><a href="#proof">Proof</a></li>
+  <li><a href="#risks">Risks and undo</a></li>
+  <li><a href="#fit">How it fits together, as built</a></li>
+  <li><a href="#decisions">Key decisions</a></li>
+  <li><a href="#left">What's left</a></li>
+</ol></nav>
+
+<section id="glance">
+<h2>At a glance</h2>
+<p><b>Goal:</b> every upload is checked by the antivirus the Rampart PC already has before it is saved, and the app answers every click, for Setup 4.</p>
+<p><b>Shipped:</b></p>
+<ul>
+  <li>Uploads are handed to the PC's antivirus (through Windows' AMSI) before they are stored; a threat is refused and audited.</li>
+  <li>No answer from an antivirus: saved as "Not checked", or refused if an admin turns that switch on.</li>
+  <li>Stored files are re-checked ("Check all files now", and monthly at night); a file later found bad can't be downloaded.</li>
+  <li>Status page tiles for the antivirus and the stored files; Settings › Virus check lists refused uploads.</li>
+  <li>Instant saves with "Saved ✓" and undo on failure, a Recent message list, loading outlines, gliding tabs, a Remove dialog.</li>
+  <li>A requirement's ID glides into its detail title; Back and Forward animate and restore scroll.</li>
+</ul>
+<div class="stats">
+  <div class="stat"><b>3 · 8 · 27</b><span>sprints · waves · slices</span></div>
+  <div class="stat"><b>4</b><span>PRs</span></div>
+  <div class="stat"><b>258 · +29,550 −1,178</b><span>files · lines changed</span></div>
+  <div class="stat"><b>~11 h</b><span>wall time</span></div>
+  <div class="stat"><b>not recorded</b><span>agent context</span></div>
+  <div class="stat"><b>fix</b><span>review, 1 round done</span></div>
+</div>
+<p class="note">Wall time estimated from commit times. No sprint doc has a Sprint summary, so agent context is unknown. Lines include docs.</p>
+<h3>Look here first</h3>
+<ol>
+  <li><code>apps/api/src/uploads/checked-upload.ts</code>: the one gate every upload passes. Riskiest; a clean answer with no antivirus on is deliberately not trusted.</li>
+  <li><code>apps/api/src/uploads/amsi.ts</code> (with <code>scan.ts</code>): a native binding to <code>amsi.dll</code>. Surprising: in CI the antivirus caught the test virus plain and in a zip but not inside a PDF.</li>
+  <li><code>apps/web/src/shell/transition-history.ts</code> and <code>AppRouter.tsx</code>: the Back and Forward workaround, because React skips animation on Back. Least checked: built and merged on the local gate only.</li>
+  <li><code>apps/web/src/look/instant.ts</code>: instant saves. Reworked mid-plan after it held every navigation while a save was out.</li>
+  <li><code>apps/api/db/pg/migrations/0005_virus_check.sql</code>: the one-way door; two new tables on every database.</li>
+</ol>
+</section>
+
+<section id="features">
+<h2>Key features</h2>
+<p class="lead">A shop owner now sees each upload checked by their own antivirus, and every click answers at once.</p>
+<div class="scroll"><table>
+  <tr><th>Feature</th><th>What changed</th><th>Shown by</th></tr>
+  <tr><td>Virus check on upload</td><td>Upload → Virus check → Saved, ending in SCANNED · CLEAN, NOT CHECKED or REFUSED</td><td>screenshot 1</td></tr>
+  <tr><td>Status tiles and re-check</td><td>Antivirus tile; stored-files tile with "Check all files now"</td><td>screenshot 2</td></tr>
+  <tr><td>Instant saves and Recent</td><td>A change shows at once, then "Saved ✓"; a failure undoes it in words</td><td>screenshot 3</td></tr>
+  <tr><td>Refused uploads and blocked files</td><td>Admin page <code>/settings/virus-check</code> plus the refuse switch</td><td>lists refusals and blocked files; both empty here, as nothing was refused</td></tr>
+  <tr><td>Calm motion</td><td>Tabs glide, outlines after 0.2 s, rows fade, Remove dialog, ID morph, Back and Forward</td><td>motion doesn't show in stills; the reviewer drove it in a browser</td></tr>
+</table></div>
+<div class="shots">
+  <figure><img alt="Evidence version with the three-step tracker filled and a SCANNED CLEAN stamp" src="installer-ux/upload-1200.jpg"><figcaption>1. Upload tracker, desktop. The antivirus's name is replaced by "the PC's antivirus" in this picture.</figcaption></figure>
+  <figure><img alt="The same tracker at phone width" src="installer-ux/upload-375.jpg"><figcaption>375 px</figcaption></figure>
+</div>
+<div class="shots">
+  <figure><img alt="Status page with the stored-files tile showing GO and a Check all files now button, and the antivirus tile" src="installer-ux/status-1200.jpg"><figcaption>2. Status page, desktop (a local-mode run, so the Setup-only tiles read "—")</figcaption></figure>
+  <figure><img alt="Status tiles at phone width" src="installer-ux/status-375.jpg"><figcaption>375 px</figcaption></figure>
+</div>
+<div class="shots">
+  <figure><img alt="Assessment requirement with Not Met selected and Saved shown below it" src="installer-ux/instant-1200.jpg"><figcaption>3. Instant save, desktop: Not Met chosen, the family card already updated, "Saved ✓" below</figcaption></figure>
+  <figure><img alt="The same objective at phone width" src="installer-ux/instant-375.jpg"><figcaption>375 px</figcaption></figure>
+</div>
+</section>
+
+<section id="proof">
+<h2>Proof</h2>
+<p class="lead">Most criteria are met, but one that matters is not: a threat hidden inside a PDF can pass, and the human has not tried the demo.</p>
+<div class="scroll"><table>
+  <tr><th>Criterion or feature</th><th>Result</th><th>Checked by</th><th>How</th></tr>
+  <tr><td>9. Human tries the demo on their PC (clean upload, Status tile, motion, animations off)</td><td><span class="pill warn">not checked</span></td><td>nobody</td><td>The human's trial is still to come; the reviewer's own run used a scratch server</td></tr>
+  <tr><td>A threat inside a PDF is caught (a queue finding, not a plan criterion)</td><td><span class="pill bad">not met</span></td><td>engineer's tests</td><td>CI run 49054099441: caught plain and in a zip, answered clean in a PDF</td></tr>
+  <tr><td>8c. A row morphs into the detail title, and Back, at desktop width</td><td><span class="pill warn">not checked</span></td><td>nobody</td><td>Reviewer found rows low in the list didn't pair; fix ff76388 came after that check</td></tr>
+  <tr><td>1. A threat is refused on every upload route, nothing stored, one audit event</td><td><span class="pill ok">met</span></td><td>reviewer</td><td>Tests, and removing the refusal made 3 tests fail</td></tr>
+  <tr><td>7. Ticking moves the score first; a failed save undoes it in words</td><td><span class="pill ok">met</span></td><td>reviewer</td><td>Browser run with writes delayed 3 s, and a forced failure</td></tr>
+  <tr><td>10. Existing suites stay green</td><td><span class="pill ok">met</span></td><td>engineer's tests</td><td>CI all passed on head cdc1a37, before the fixes; reviewer's verify passed, 6 files crashed the worker and passed alone</td></tr>
+</table></div>
+<p class="note">Not listed: criteria 2 to 6, 8 and 8a: met by the engineer's tests, and partly seen by the reviewer in a browser.</p>
+<h3>Not checked by this report</h3>
+<ul>
+  <li>Round 2 passed on the fixed head (1396cbc), each round-1 finding re-run in the browser.</li>
+  <li>A real threat refusal: never run on this PC by rule; only tests with a fake scanner, and CI, cover it.</li>
+  <li>Agent token use: no Sprint summary sections exist to total.</li>
+</ul>
+</section>
+
+<section id="risks">
+<h2>Risks and undo</h2>
+<p class="lead">One one-way door (two new tables); everything else is code you can revert.</p>
+<div class="scroll"><table class="risks">
+  <tr><th>Risk</th><th>Undo</th></tr>
+  <tr><td>Migration 0005 adds <code>file_scan</code> and <code>refused_upload</code> to every database<span class="small"><code>apps/api/db/pg/migrations/0005_virus_check.sql</code></span></td><td>Revert this PR's merge into main, then run the SQL in the PR's Door line on each database (drop both tables, remove the migration row and two settings). The human accepted it on #130.</td></tr>
+  <tr><td>Every upload, CUI included, goes to the PC's antivirus unsealed<span class="small"><code>apps/api/src/uploads/checked-upload.ts</code></span></td><td>Revert the PR; there is no off switch. The Status tile warns if Windows Security sends samples to Microsoft.</td></tr>
+  <tr><td>New public routes and errors (<code>/api/ops/virus-check</code>, <code>refused-uploads</code>, <code>blocked-files</code>, <code>files/check</code>; 422 and 409 answers)<span class="small"><code>apps/api/src/contract/virus-check.ts</code></span></td><td>Revert the PR; the routes are admin-only and nothing outside Rampart calls them.</td></tr>
+  <tr><td>A threat found later blocks a file's download (never deleted)<span class="small"><code>apps/api/src/ops/recheck.ts</code></span></td><td>A later clean answer unblocks it; else revert the PR.</td></tr>
+  <tr><td>New native dependency <code>koffi</code>, install script refused<span class="small"><code>pnpm-workspace.yaml</code></span></td><td>Revert the PR and the lockfile.</td></tr>
+</table></div>
+</section>
+
+<section id="fit">
+<h2>How it fits together, as built</h2>
+<p class="lead">Uploads reach the antivirus only through <code>checked-upload.ts</code>; the re-check and Status reuse the same scanner and store.</p>
+<pre class="mermaid">
+flowchart LR
+  T["UploadTracker.tsx"] -- "words, steps" --> C["contract/virus-check.ts"]
+  R["evidence + policies routes"] -- "checked upload" --> U["checked-upload.ts"]
+  U -- "scan(bytes)" --> S["scan.ts"]
+  S -- "AmsiScanBuffer" --> A["amsi.ts"]
+  U -- "recordScan, insertRefused" --> D["scan-store.ts"]
+  U -- "antivirusName, noneOn" --> P["antivirus-probe.ts"]
+  K["recheck.ts"] -- "scan, recordScan" --> S
+  K -- "storedFiles" --> D
+  X["status.ts"] -- "scan, threatFiles" --> S
+  X -- "antivirusName" --> P
+  Q["transition-history.ts"] -- "Back and Forward" --> N["AppRouter.tsx"]
+  I["look/instant.ts"] -- "save, undo" --> V["pages/assessment, settings"]
+</pre>
+<h3>Differences from the plan</h3>
+<ul>
+  <li>Scan records are two tables (<code>file_scan</code>, <code>refused_upload</code>), as the plan allowed. The setting is <code>virusCheck</code> in <code>ops_settings</code>, not <code>scan_refuse_unavailable</code>.</li>
+  <li>Audit names differ: <code>upload.unchecked_refused</code> (not <code>upload.not_checked</code>), plus <code>file.threat_cleared</code>.</li>
+  <li>AMSI returns no threat name, so screens say "Malware found" or "Blocked by your antivirus's policy"; the plan expected the name.</li>
+  <li>The night re-check is a timer inside Rampart, not a task in <code>ops/</code>; it registers no Windows task.</li>
+  <li>Instant saves use <code>look/instant.ts</code> with plain state, not <code>useOptimistic</code>: the first design held navigation while a save was out.</li>
+  <li>Refused uploads share one page, <code>/settings/virus-check</code>, with the blocked files. <code>ScanStamp</code> was folded into <code>InspectionStamp</code>.</li>
+  <li>POA&amp;M and evidence cards ease open in place; they have no detail pages, so only requirements morph into a header.</li>
+</ul>
+</section>
+
+<section id="decisions">
+<h2>Key decisions</h2>
+<p class="lead">The human set the direction (support the PC's antivirus, never replace it); agents chose defaults the human can override.</p>
+<div class="scroll"><table class="decisions">
+  <tr><th>Decision</th><th>By</th><th>Why</th><th>Instead of</th><th>Consequence</th></tr>
+  <tr><td>Support, never replace the PC's antivirus</td><td>human</td><td>"The idea of virus scan is to support, not to replace the current tool on windows"</td><td>Bundling ClamAV, a Rampart quarantine and "release"</td><td>No engine of our own; a missing antivirus is told plainly; nothing is kept of a refused file</td></tr>
+  <tr><td>Ask through AMSI</td><td>agent</td><td>Answered in 8 ms on the human's PC; Defender's tool failed there</td><td>Defender's <code>MpCmdRun</code>, ClamAV</td><td>No threat name; weak on some file types</td></tr>
+  <tr><td>No answer: save as "Not checked", with an admin switch to refuse</td><td>human</td><td>An updating antivirus shouldn't stop a shop's work</td><td>Always refuse</td><td>Status shows NO GO until fixed</td></tr>
+  <tr><td>Turn Windows Security on in CI</td><td>human</td><td>The runner image turns it off, so AMSI answered "not ready"</td><td>Accept that CI can't check real detection</td><td>CI catches the test virus plain and zipped, which showed the PDF gap</td></tr>
+  <tr><td>Keep going with the PDF gap and say so in the guide</td><td>agent</td><td>An antivirus can't be fixed from here; the PC's own scan can't read a sealed file either</td><td>Scan an unsealed temporary copy</td><td>Open question under Fix next</td></tr>
+  <tr><td><a href="../decisions.md#2026-12-12--koffis-install-script-stays-off-agent-default--override-anytime">koffi's install script stays off</a></td><td>agent</td><td>The prebuilt Windows binary loads without it</td><td><code>koffi: true</code> (could build from source)</td><td>Safer install</td></tr>
+  <tr><td><a href="../decisions.md#2026-12-12--an-amsi-answer-rampart-doesnt-know-means-not-checked-agent-default--override-anytime">An unknown AMSI answer means "not checked"</a></td><td>agent</td><td>Never count an unknown answer as clean</td><td>Treat it as clean or as an error</td><td>Saved as Not checked, or refused by the switch</td></tr>
+  <tr><td><a href="../decisions.md#2026-12-12--the-antivirus-facts-are-re-read-at-most-every-10-s-agent-default--override-anytime">Antivirus facts re-read every 10 s</a></td><td>agent</td><td>Turning your antivirus on shows GO soon</td><td>A 10-minute cache</td><td>One ~0.8 s read after an idle upload</td></tr>
+  <tr><td><a href="../decisions.md#2026-12-12--the-re-check-stops-asking-after-3-unanswered-files-agent-default--override-anytime">Re-check stops after 3 unanswered files</a></td><td>agent</td><td>Each unanswered file costs ~0.5 s</td><td>Ask for every file</td><td>The rest count as not checked</td></tr>
+  <tr><td>Screen-only sprints merge on the local gate, no CI</td><td>human</td><td>The standing rule: CI only for meaningful changes</td><td>A PR and CI per sprint</td><td>#133's CI is their first CI run</td></tr>
+</table></div>
+</section>
+
+<section id="left">
+<h2>What's left</h2>
+<p class="lead">Your demo trial comes first; the rest can wait.</p>
+<h3>Fix next</h3>
+<ul>
+  <li>The PR body's undo line, once the merge ID exists.</li>
+  <li>The human tries the demo on their PC (criterion 9) before Setup 4 is built.</li>
+  <li>Decide on the PDF gap: also scan an unsealed copy, or keep the guide's plain warning.</li>
+  <li>Keep or change the red family marker, and the phone-width scroll into a requirement (commit d12b18d).</li>
+</ul>
+<h3>Before hosting</h3>
+<ul>
+  <li>Verify AMSI answers under the service account on a Setup install.</li>
+  <li>CUI goes to the antivirus unsealed; the Windows Security sample warning is the only guard.</li>
+</ul>
+<h3>Someday</h3>
+<ul>
+  <li>One shared <code>trusted()</code> and one "settle to none" boundary component (the reviewer's two duplicates).</li>
+  <li>Reword the CUI checklist's "can't be scanned"; make <code>refusedUpload.itemTitle</code> nullable; add <code>uses</code> to <code>file.threat_cleared</code>.</li>
+  <li>Rename <code>AntivirusInfo.get()</code> (it trips the seam test); let system writes carry no user.</li>
+  <li>Wording nits on failed-save messages; "Check all files now" wraps at 375 px; real detail pages for POA&amp;M and evidence.</li>
+</ul>
+</section>
+</main>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs";
+const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+mermaid.initialize({ startOnLoad: true, theme: dark ? "dark" : "neutral", securityLevel: "strict" });
+</script>
+</body>
+</html>

@@ -10,7 +10,8 @@ import { AppError, registerEarlyNotFound, registerErrorHandling } from './errors
 import { createLogger } from './logger';
 import { respond } from './respond';
 import { realOpsRunners, type OpsRunners } from './ops/runners';
-import { REAL_MACHINE, type OpsMachine } from './ops/status';
+import { createAntivirusInfo } from './ops/antivirus-probe';
+import { FRESH_EVERY_MS, REAL_MACHINE, type OpsMachine } from './ops/status';
 import { registerApiRoutes } from './routes';
 import type { SecurityContext } from './security/context';
 import { registerSecurityHeaders } from './security/headers';
@@ -21,6 +22,7 @@ import { registerRouteTable } from './security/route-table';
 import { resolveMasterKey } from './security/secret-key';
 import { deriveKeys } from './security/secrets';
 import { registerWebApp } from './security/web-app';
+import { createScanner, type AntivirusInfo, type Scanner } from './uploads/scan';
 
 /** JSON bodies over 1 MiB are refused with 413. */
 export const BODY_LIMIT_BYTES = 1024 * 1024;
@@ -60,6 +62,17 @@ export interface BuildAppOptions {
    * until a route calls it (and none does while AI drafts are off). Tests pass one for a fake.
    */
   ollama?: OllamaClient;
+  /**
+   * The upload scanner. Omitted, this PC's antivirus through AMSI (`createScanner()`), which loads
+   * nothing until the first scan. Tests pass the harness's fake.
+   */
+  scanner?: Scanner;
+  /**
+   * What Windows says about this PC's antivirus. Omitted, the real probe on `machine`'s OS
+   * (`createAntivirusInfo`), each read serving 10 s, so the status page's "Check again" and each
+   * upload see a change within 10 s. Tests pass a settable stub.
+   */
+  antivirus?: AntivirusInfo;
 }
 
 /** Reuses a well-formed incoming `x-request-id`; anything else gets a fresh UUID. */
@@ -82,6 +95,12 @@ export function buildApp({
   machine = REAL_MACHINE,
   ops = realOpsRunners(config.installed ? config.dataDir : null, config.installed),
   ollama = createOllamaClient(),
+  scanner = createScanner(),
+  antivirus = createAntivirusInfo({
+    platform: machine.platform,
+    now: () => now().getTime(),
+    cacheMs: FRESH_EVERY_MS,
+  }),
 }: BuildAppOptions): FastifyInstance {
   const keys = deriveKeys(resolveMasterKey(secretKey, config));
   const app = Fastify({
@@ -128,7 +147,18 @@ export function buildApp({
   });
 
   // Everything else under /api needs a session unless the route says it is public.
-  registerApiRoutes(app, { config, db, keys, now, store, machine, ops, ollama });
+  registerApiRoutes(app, {
+    config,
+    db,
+    keys,
+    now,
+    store,
+    machine,
+    ops,
+    ollama,
+    scanner,
+    antivirus,
+  });
 
   // Last, so the api routes always win over the web app's fallback.
   registerWebApp(app, ctx);

@@ -164,9 +164,8 @@ describe('Policies requirement links', () => {
     await user.selectOptions(within(editor).getByLabelText('Family'), 'AC');
     await user.click(within(editor).getByLabelText('AC.L2-3.1.1'));
     await user.click(within(editor).getByRole('button', { name: 'Save links' }));
-    expect(await within(editor).findByRole('alert')).toHaveTextContent(
-      'The change was not accepted.',
-    );
+    // A message by the button (not an alert: its live region is polite) and in Recent.
+    expect(await within(editor).findByText('The change was not accepted.')).toBeVisible();
     expect(within(editor).getByLabelText('AC.L2-3.1.1')).toBeChecked();
   });
 });

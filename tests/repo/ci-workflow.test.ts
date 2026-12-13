@@ -144,6 +144,16 @@ function job(name: string): Job {
 }
 
 /** Each step reduced to what it does: the action it uses or the command it runs. */
+// The verify job's Windows step that undoes the runner image's Windows Security switch-off, so
+// the real AMSI test can prove a threat is caught (plan installer-ux).
+const WINDOWS_SECURITY_ON = [
+  "Remove-MpPreference -ExclusionPath 'C:\\', 'D:\\' -ErrorAction SilentlyContinue",
+  'Set-MpPreference -DisableRealtimeMonitoring $false -DisableScriptScanning $false -DisableIOAVProtection $false -DisableBehaviorMonitoring $false -DisableArchiveScanning $false',
+  "$atp = 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows Advanced Threat Protection'",
+  "if (Test-Path $atp) { Remove-ItemProperty -Path $atp -Name 'ForceDefenderPassiveMode' -ErrorAction SilentlyContinue }",
+  'Get-MpComputerStatus | Format-List AMRunningMode, AMServiceEnabled, AntivirusEnabled, RealTimeProtectionEnabled',
+].join('\n');
+
 function actions(steps: Step[] | undefined): string[] {
   return (steps ?? []).map((step) => step.uses?.replace(/@.*$/, '') ?? step.run?.trim() ?? '');
 }
@@ -333,6 +343,27 @@ describe('pod-ci workflow', () => {
     expect(upload?.with?.name).toBe('rampart-setup-release');
   });
 
+  it('the Windows Security step only turns protection on, on the throwaway runner', () => {
+    const step = (job('verify').steps ?? []).find((s) => s.run?.includes('Set-MpPreference'));
+    expect(step?.if).toBe("matrix.os == 'windows-latest'");
+    // The package job (windows-only, no matrix) has the same step, word for word, with no
+    // condition: `matrix.os` would be empty there and skip it.
+    const pkgStep = (job('package').steps ?? []).find((s) => s.run?.includes('Set-MpPreference'));
+    expect(job('package')['runs-on']).toBe('windows-latest');
+    expect(pkgStep?.if).toBeUndefined();
+    expect(pkgStep?.name).toBe(step?.name);
+    expect(pkgStep?.run).toBe(step?.run);
+    for (const one of [step, pkgStep]) {
+      expect(one?.shell).toBe('pwsh');
+      // Cloud reporting and sample sending stay as the image left them (off): no file leaves CI.
+      expect(one?.run).not.toMatch(/MAPSReporting|SubmitSamplesConsent|Add-MpPreference/);
+      // Every Set-MpPreference switch here turns a protection back on.
+      const flags = [...(one?.run ?? '').matchAll(/-(Disable\w+) (\$\w+)/g)];
+      expect(flags.length).toBeGreaterThan(0);
+      expect(flags.every(([, , value]) => value === '$false')).toBe(true);
+    }
+  });
+
   it('verify job runs frozen install and pnpm verify on both OSes', () => {
     const verify = job('verify');
     expect(verify.strategy?.matrix?.os).toEqual(['ubuntu-latest', 'windows-latest']);
@@ -347,6 +378,9 @@ describe('pod-ci workflow', () => {
       'corepack enable',
       'pnpm install --frozen-lockfile',
       'pnpm verify',
+      // Windows Security on only after verify, then the real AMSI test alone (sprint scan).
+      WINDOWS_SECURITY_ON,
+      'pnpm exec vitest run apps/api/src/uploads/amsi.test.ts',
     ]);
     const steps = verify.steps ?? [];
     const setupNode = steps.find((step) => step.uses?.startsWith('actions/setup-node@'));
@@ -363,7 +397,11 @@ describe('pod-ci workflow', () => {
       undefined,
       undefined,
       undefined,
+      "matrix.os == 'windows-latest'",
+      "matrix.os == 'windows-latest'",
     ]);
+    // The real AMSI test runs only with its switch, which `pnpm verify` never sets.
+    expect(steps.at(-1)?.env?.RAMPART_REAL_AMSI).toBe('1');
     const setupPostgres = steps[4];
     const inputs = Object.fromEntries(
       Object.entries(setupPostgres?.with ?? {}).map(([key, value]) => [key, String(value)]),
@@ -600,6 +638,9 @@ describe('pod-ci workflow', () => {
       'node installer/build-setup.ts --version 2 --test-fail-at health',
       'node installer/build-setup.ts --version 2 --test-fail-at acl',
       'pnpm exec vitest run --project repo tests/repo/installer-setup.test.ts',
+      // Windows Security back on (the verify job's step), so the browser run's antivirus tile is
+      // read with an antivirus answering (sprint scan).
+      WINDOWS_SECURITY_ON,
       // Then the shop's first run in a browser on a fresh install, and the trust downloads it
       // saved, checked on a fresh trust store.
       'pnpm exec playwright install chromium',
@@ -649,17 +690,17 @@ describe('pod-ci workflow', () => {
     expect(env(14)).toEqual(['RAMPART_SETUP_DIR']);
     expect(String(steps[14]?.env?.RAMPART_SETUP_DIR)).toMatch(/installer\\out\\setup$/);
     for (const [index, step] of steps.entries()) {
-      if (![8, 14, 16, 17].includes(index)) expect(step.env, actions([step])[0]).toBeUndefined();
+      if (![8, 14, 17, 18].includes(index)) expect(step.env, actions([step])[0]).toBeUndefined();
     }
     // The browser run installs again from the same Setup.exe files, and hands the trust test the
     // downloads it saved, in the runner's own temp folder.
-    expect(env(16)).toEqual(['RAMPART_SETUP_DIR', 'RAMPART_TRUST_DOWNLOADS']);
-    expect(steps[16]?.env?.RAMPART_SETUP_DIR).toBe(steps[14]?.env?.RAMPART_SETUP_DIR);
-    expect(String(steps[16]?.env?.RAMPART_TRUST_DOWNLOADS)).toMatch(
+    expect(env(17)).toEqual(['RAMPART_SETUP_DIR', 'RAMPART_TRUST_DOWNLOADS']);
+    expect(steps[17]?.env?.RAMPART_SETUP_DIR).toBe(steps[14]?.env?.RAMPART_SETUP_DIR);
+    expect(String(steps[17]?.env?.RAMPART_TRUST_DOWNLOADS)).toMatch(
       /^\$\{\{\s*runner\.temp\s*\}\}\\rampart-trust$/,
     );
-    expect(env(17)).toEqual(['RAMPART_TRUST_DOWNLOADS']);
-    expect(steps[17]?.env?.RAMPART_TRUST_DOWNLOADS).toBe(steps[16]?.env?.RAMPART_TRUST_DOWNLOADS);
+    expect(env(18)).toEqual(['RAMPART_TRUST_DOWNLOADS']);
+    expect(steps[18]?.env?.RAMPART_TRUST_DOWNLOADS).toBe(steps[17]?.env?.RAMPART_TRUST_DOWNLOADS);
     expect(pkg.env).toBeUndefined();
     expect(pkg.services).toBeUndefined();
 

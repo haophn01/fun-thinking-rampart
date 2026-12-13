@@ -5,6 +5,8 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AuthedApp } from '../../App';
+import { UNDONE_TEXT } from '../../look/instant';
+import { SAVED_TEXT } from '../../look/SaveMark';
 
 // Each wait for the app may take up to 5 s, for a full-app render on a loaded CI runner. The
 // test timeout sits above that (the 5 s default would equal it), so a wait that never succeeds
@@ -200,7 +202,8 @@ describe('live save', () => {
     const group = status(first.id);
     await userEvent.click(within(group).getByRole('radio', { name: 'Not Met' }));
 
-    // The score is already local-new while the request is held; the control is disabled.
+    // The score is already local-new while the request is held; the control stays on, so the
+    // next change can be made at once (it waits its turn behind this one).
     const expected = evaluateAssessment(catalog, {
       objectiveResults: [...state.results].map(([objectiveId, row]) => ({
         objectiveId,
@@ -211,7 +214,7 @@ describe('live save', () => {
     const expectedScore = expected.score.kind === 'scored' ? String(expected.score.score) : '—';
     expect(expectedScore).not.toBe('110');
     expect(score()).toHaveTextContent(expectedScore);
-    expect(status(first.id)).toBeDisabled();
+    expect(status(first.id)).toBeEnabled();
     expect(api.writes()).toHaveLength(1);
     expect(api.writes()[0]).toMatchObject({
       method: 'PUT',
@@ -221,14 +224,13 @@ describe('live save', () => {
     expect(api.writes()[0]?.path).toContain('%5Ba%5D');
 
     release();
-    await waitFor(() => {
-      expect(status(first.id)).not.toBeDisabled();
-    });
+    const row = screen.getByRole('listitem', { name: first.id });
+    expect(await within(row).findByText(SAVED_TEXT)).toBeInTheDocument();
     expect(score()).toHaveTextContent(expectedScore);
     expect(within(status(first.id)).getByRole('radio', { name: 'Not Met' })).toBeChecked();
   });
 
-  it('reverts on failure and shows the request ID', async () => {
+  it('reverts on failure and says why by the objective', async () => {
     const state = allMet();
     fakeApi(state, {
       put: () =>
@@ -241,8 +243,8 @@ describe('live save', () => {
       expect(score()).toHaveTextContent('110');
     });
     await userEvent.click(within(status(first.id)).getByRole('radio', { name: 'Not Met' }));
-    const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('req-42');
+    const row = screen.getByRole('listitem', { name: first.id });
+    expect(await within(row).findByText(`${UNDONE_TEXT} Could not save`)).toBeInTheDocument();
     expect(score()).toHaveTextContent('110');
     expect(within(status(first.id)).getByRole('radio', { name: 'Met' })).toBeChecked();
     expect(status(first.id)).not.toBeDisabled();

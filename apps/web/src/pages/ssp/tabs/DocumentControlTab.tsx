@@ -12,6 +12,9 @@ import { useState, type ReactNode, type SyntheticEvent } from 'react';
 import { ApiError, apiSend } from '../../../api/client';
 import { useSession } from '../../../auth/session';
 import { Alert, Button, TextArea, TextField } from '../../../look';
+import { InlineMessage } from '../../../look/InlineMessage';
+import { useInlineMessage } from '../../../look/messages';
+import { Placeholder } from '../../../look/Placeholder';
 import {
   DATE_MESSAGE,
   LoadError,
@@ -93,7 +96,7 @@ function WhenLoaded({
       />
     );
   }
-  return <p className={styles.note}>{`Loading ${what}…`}</p>;
+  return <Placeholder label={`Loading ${what}…`} />;
 }
 
 function ReviewSection({ control }: { control: Loaded<DocumentControl> }) {
@@ -367,13 +370,18 @@ function ApprovalsSection({
   isAdmin: boolean;
 }) {
   const [editing, setEditing] = useState<SspApproval | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const inline = useInlineMessage('SSP · Approvals');
+  const setNotice = (text: string | null) => {
+    if (text === null) inline.clear();
+    else inline.show('problem', text);
+  };
 
   async function remove(approval: SspApproval) {
     setNotice(null);
     try {
       await apiSend('DELETE', `/api/ssp/approvals/${approval.id}`);
       if (editing?.id === approval.id) setEditing(null);
+      inline.show('done', `Removed ${approval.name}.`);
     } catch (caught) {
       setNotice(errorText(caught, "Couldn't remove. Try again."));
       if (!isNotFound(caught)) return;
@@ -418,7 +426,7 @@ function ApprovalsSection({
         <WhenLoaded load={control} what="the approvals">
           {control.data !== null && (
             <>
-              {notice !== null && <Alert tone="error">{notice}</Alert>}
+              <InlineMessage message={inline.message} />
               <SspTable
                 caption="Approvals"
                 columns={columns}
