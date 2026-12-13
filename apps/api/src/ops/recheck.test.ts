@@ -301,7 +301,8 @@ describe('the re-check of stored files', () => {
       entityId: sha256(CUI),
       actorUserId: adminId,
       requestId: 'req-1',
-      before: null,
+      // The upload recorded a clean scan, so the threat is found over that.
+      before: { state: 'clean' },
       after: {
         state: 'threat',
         threat: 'Malware found',
@@ -404,10 +405,20 @@ describe('the re-check of stored files', () => {
     expect(missingLogged).toEqual(expect.arrayContaining([sha256(lost), sha256(changed)]));
     expect(await everything(h)).toEqual(before);
     const scansAfter = await h.db.select().from(fileScan).orderBy(asc(fileScan.sha256));
-    // The unanswered file's threat, unchanged; only the fine file's answer is new.
-    expect(scansAfter.filter((row) => row.sha256 !== sha256(PLAIN))).toEqual(scansBefore);
-    expect(await scanRow(h, sha256(lost))).toBeUndefined();
-    expect(await scanRow(h, sha256(changed))).toBeUndefined();
+    // Every upload recorded its scan: one row a file, and the pass removed none.
+    expect(scansBefore.map((row) => row.sha256).sort()).toEqual(
+      [sha256(unanswered), sha256(lost), sha256(changed), sha256(PLAIN)].sort(),
+    );
+    expect(scansAfter.map((row) => row.sha256)).toEqual(scansBefore.map((row) => row.sha256));
+    // The unanswered file's threat and the missing and changed files' upload answers, unchanged;
+    // only the fine file's answer is new.
+    const notPlain = (row: { sha256: string }) => row.sha256 !== sha256(PLAIN);
+    expect(scansAfter.filter(notPlain)).toEqual(scansBefore.filter(notPlain));
+    expect(await scanRow(h, sha256(unanswered))).toMatchObject({ state: 'threat' });
+    expect(await scanRow(h, sha256(PLAIN))).toMatchObject({
+      state: 'clean',
+      antivirus: 'Norton Antivirus',
+    });
     expect(await events(h, 'file.threat_cleared')).toHaveLength(0);
   });
 
