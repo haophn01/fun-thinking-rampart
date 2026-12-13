@@ -96,6 +96,12 @@ describe('file versions', () => {
         sha256: sha256(two),
         createdAt: h.clock.now().toISOString(),
         createdBy: { id: admin.user?.id, displayName: 'Ada Admin' },
+        scan: {
+          state: 'clean',
+          antivirus: null,
+          threat: null,
+          checkedAt: h.clock.now().toISOString(),
+        },
       },
       expect.objectContaining({ kind: 'file', version: 1, sha256: sha256(one), size: one.length }),
     ]);
@@ -350,6 +356,7 @@ describe('audit', () => {
       fileName: 'Política 1.pdf',
       size: bytes.length,
       sha256: sha256(bytes),
+      virusCheck: { state: 'clean', antivirus: null },
     });
 
     const rows = await h.db.select().from(auditEvent);

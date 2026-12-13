@@ -10,6 +10,7 @@ import {
   ERROR_MESSAGES,
   ERROR_STATUS,
   FILE_INTEGRITY_MESSAGE,
+  FILE_SCAN_NOT_CHECKED,
   FILE_NAME_HEADER,
   INELIGIBLE_REASON_LABELS,
   SESSION_COOKIE,
@@ -916,6 +917,12 @@ describe('contract schemas', () => {
   it('evidence and policy responses', () => {
     const ada = { id: 'u-1', displayName: 'Ada' };
     const sha = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
+    const scan = {
+      state: 'clean',
+      antivirus: 'Norton 360',
+      threat: null,
+      checkedAt: '2026-11-24T10:00:00.000Z',
+    };
     const fileVersion = {
       kind: 'file',
       version: 2,
@@ -924,6 +931,7 @@ describe('contract schemas', () => {
       sha256: sha,
       createdAt: '2026-11-24T10:00:00.000Z',
       createdBy: ada,
+      scan,
     };
     const referenceVersion = {
       kind: 'reference',
@@ -934,6 +942,13 @@ describe('contract schemas', () => {
       createdBy: ada,
     };
     expect(evidenceVersionSchema.parse(fileVersion)).toEqual(fileVersion);
+    // A version without a scan reads as not checked.
+    const unscanned: Partial<typeof fileVersion> = { ...fileVersion };
+    delete unscanned.scan;
+    expect(evidenceVersionSchema.parse(unscanned)).toEqual({
+      ...unscanned,
+      scan: FILE_SCAN_NOT_CHECKED,
+    });
     expect(evidenceVersionSchema.parse(referenceVersion)).toEqual(referenceVersion);
     // The version kind is a closed union, and each kind has its own fields.
     expect(accepts(evidenceVersionSchema, { ...fileVersion, kind: 'link' })).toBe(false);
@@ -974,6 +989,7 @@ describe('contract schemas', () => {
       sha256: sha,
       createdAt: '2026-11-24T10:00:00.000Z',
       createdBy: ada,
+      scan,
     };
     const policy = {
       id: 'p-1',

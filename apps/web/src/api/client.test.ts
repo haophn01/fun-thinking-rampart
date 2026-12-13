@@ -233,6 +233,12 @@ const EVIDENCE = {
       sha256: 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
       createdAt: '2026-11-24T10:00:00.000Z',
       createdBy: { id: 'u-1', displayName: 'Ada' },
+      scan: {
+        state: 'clean',
+        antivirus: 'Norton 360',
+        threat: null,
+        checkedAt: '2026-11-24T10:00:00.000Z',
+      },
     },
   ],
   createdAt: '2026-11-24T09:00:00.000Z',

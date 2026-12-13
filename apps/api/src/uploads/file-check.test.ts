@@ -181,6 +181,36 @@ describe('checkFileContent', () => {
     }
   });
 
+  it('text starting with any tag is refused', () => {
+    for (const extension of ['.txt', '.csv']) {
+      const tags = [
+        '<body><script>alert(1)</script></body>',
+        '<b>bold</b>',
+        '<a href="x">',
+        '<x-widget/>',
+        '<P>',
+        '</p>',
+        '<!-- a comment --><p>',
+        '<!x>',
+        '<?php echo 1; ?>',
+        '\n\t <iframe src="x">',
+      ];
+      for (const value of tags) {
+        expect(checkFileContent(extension, text(value)), value).toEqual({
+          reason: 'markup_in_text',
+        });
+      }
+      expect(checkFileContent(extension, withBom('<body>'))).toEqual({
+        reason: 'markup_in_text',
+      });
+
+      // A `<` that opens no tag is plain text.
+      const notTags = ['<5 apples', '< b', '<= 10', '<<', '<', '<1>', '<ß>', '<-- arrow', '<>'];
+      for (const value of notTags)
+        expect(checkFileContent(extension, text(value)), value).toBeNull();
+    }
+  });
+
   it('refuses macro-enabled office files', () => {
     const macroFiles = [
       zipOf([...docxEntries(), { name: 'word/vbaProject.bin', data: 'macro' }]),
