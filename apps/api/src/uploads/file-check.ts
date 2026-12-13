@@ -75,7 +75,12 @@ const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 // C0 controls but tab, LF, FF and CR; and DEL.
 // eslint-disable-next-line no-control-regex
 const DISALLOWED_CONTROL = /[\u0000-\u0008\u000b\u000e-\u001f\u007f]/;
-const MARKUP_START = /^(?:<!doctype|<html|<svg|<\?xml|<script)/i;
+/**
+ * Text that a browser could read as markup: `<` then a tag name (an ASCII letter), a closing tag,
+ * a declaration or comment (`<!`) or a processing instruction (`<?`). A `<` that opens none of
+ * them (`<5`, `< b`, `<=`) is plain text.
+ */
+const MARKUP_START = /^<(?:\/?[a-z]|[!?])/i;
 
 /** The upload as text (without a UTF-8 BOM), or null when it isn't plain UTF-8 text. */
 function plainText(bytes: Uint8Array): string | null {
