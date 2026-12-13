@@ -634,7 +634,7 @@ describePg('the SQLite-to-Postgres copy', () => {
 
   it('the tool leaves the AI draft store to the app', async () => {
     const install = await fixture();
-    expect(POSTGRES_ONLY_TABLES).toEqual(['ops_settings', 'ssp_ai_draft']);
+    expect(POSTGRES_ONLY_TABLES).toContain('ssp_ai_draft');
     expect(TABLE_NAMES).not.toContain('ssp_ai_draft');
 
     // A full install copies, and the draft store is there, empty, and in no line.
@@ -666,6 +666,54 @@ describePg('the SQLite-to-Postgres copy', () => {
       NOTHING_WRITTEN,
     ]);
     expect(await rowsOf(drafted, 'ssp_ai_draft')).toBe(1);
+    noWorkFolder(refused);
+  });
+
+  it('the tool leaves the virus check store to the app', async () => {
+    const install = await fixture();
+    expect(POSTGRES_ONLY_TABLES).toEqual([
+      'ops_settings',
+      'ssp_ai_draft',
+      'file_scan',
+      'refused_upload',
+    ]);
+    expect(TABLE_NAMES).toHaveLength(25);
+    for (const table of ['file_scan', 'refused_upload']) expect(TABLE_NAMES).not.toContain(table);
+
+    // A full install copies, and both tables are there, empty, and in no line.
+    const db = await target('m1scan');
+    const copied = await run(install, db);
+    expect(copied.lines.at(-1)).toBe('RESULT: OK');
+    for (const table of ['file_scan', 'refused_upload']) {
+      expect(await rowsOf(db, table), table).toBe(0);
+      expect(copied.lines.filter((line) => line.includes(table))).toEqual([]);
+    }
+
+    // A target holding a scan record and a refused upload isn't empty: refused, naming both.
+    const scanned = await target('m1scanrow');
+    await runPgMigrations(scanned.url);
+    await onTarget(scanned, (sql) =>
+      sql.unsafe(`
+        insert into "user" (id, email, display_name, role, password_hash)
+          values ('u1', 'a@example.com', 'A', 'admin', 'x');
+        insert into file_scan (sha256, state, antivirus, threat, checked_at)
+          values ('${'a'.repeat(64)}', 'clean', 'Norton 360', null, '2026-12-12T00:00:00.000Z');
+        insert into refused_upload (id, file_name, sha256, size, threat, antivirus, place,
+          item_id, uploaded_by, uploaded_at)
+          values ('00000000-0000-4000-8000-000000000001', 'invoice.pdf', '${'b'.repeat(64)}', 10,
+            'Malware found', null, 'evidence', 'e1', 'u1', '2026-12-12T00:00:00.000Z');`),
+    );
+    const refused = await run(install, scanned);
+    expect(refused.ok).toBe(false);
+    expect(refused.lines.slice(-5)).toEqual([
+      '  table file_scan holds 1 row',
+      '  table refused_upload holds 1 row',
+      '  table user holds 1 row',
+      notEmpty(scanned),
+      NOTHING_WRITTEN,
+    ]);
+    expect(await rowsOf(scanned, 'file_scan')).toBe(1);
+    expect(await rowsOf(scanned, 'refused_upload')).toBe(1);
     noWorkFolder(refused);
   });
 
