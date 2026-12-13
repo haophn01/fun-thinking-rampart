@@ -48,6 +48,11 @@
   list-style: none;
 }
 
+/* An item's list row holds one card box, which eases open and shut (OpenBox). */
+.cardRow {
+  min-width: 0;
+}
+
 /* An evidence item as a drawing's parts card: Ink rule, Sheet face. */
 .card {
   display: grid;
