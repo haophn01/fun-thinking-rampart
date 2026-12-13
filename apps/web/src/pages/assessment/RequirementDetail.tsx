@@ -15,6 +15,7 @@ import { Link } from 'react-router';
 import { ApiError, apiSend } from '../../api/client';
 import { Button, Select, TextArea } from '../../look';
 import { InlineMessage } from '../../look/InlineMessage';
+import { Morph, morphName } from '../../look/Morph';
 import { useInstantSave } from '../../look/instant';
 import { useInlineMessage } from '../../look/messages';
 import { SaveMark } from '../../look/SaveMark';
@@ -285,7 +286,10 @@ export function RequirementDetail(props: RequirementDetailProps) {
       <Link to={props.backTo} className={styles.back}>
         Back to requirements
       </Link>
-      <h2 className={styles.detailTitle}>{requirement.id}</h2>
+      {/* Shares its name with the requirement's row ID, which carries none while this shows. */}
+      <Morph name={morphName('req', requirement.id)}>
+        <h2 className={styles.detailTitle}>{requirement.id}</h2>
+      </Morph>
       <p className={styles.facts}>
         <span className={styles.code}>NIST {requirement.nistId}</span>
         <span>{requirement.type === 'basic' ? 'Basic' : 'Derived'}</span>

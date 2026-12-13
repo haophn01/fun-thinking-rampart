@@ -162,8 +162,16 @@ describe('Assessment family motion', () => {
     expect(markers()[0]).toHaveAttribute('data-share', 'rp-family');
     expect(markers()[0]).toHaveAttribute('data-default', 'none');
 
-    // No requirement row has a boundary, so no name, of its own.
-    expect(within(requirementsNav()).queryAllByTestId('view-transition')).toHaveLength(0);
+    // No requirement row has a list-motion boundary of its own: a row's only boundary is its
+    // ID's morph (sprint morph), which shares a name and never enters, exits or updates.
+    const rowBoundaries = within(requirementsNav()).queryAllByTestId('view-transition');
+    expect(rowBoundaries).toHaveLength(ids('SC').length);
+    for (const boundary of rowBoundaries) {
+      expect(boundary).toHaveAttribute('data-share', 'rp-morph');
+      expect(boundary).toHaveAttribute('data-default', 'none');
+      for (const prop of ['data-enter', 'data-exit', 'data-update'])
+        expect(boundary).not.toHaveAttribute(prop);
+    }
   });
 
   it('a requirement or the same family chosen keeps the list, so nothing cross-fades', async () => {

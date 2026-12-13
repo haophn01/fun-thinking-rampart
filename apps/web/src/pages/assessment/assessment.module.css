@@ -111,6 +111,11 @@
   overflow-wrap: anywhere;
 }
 
+/* A row's ID box hugs its text, so it morphs into the detail title (sprint morph). */
+.rowId {
+  justify-self: start;
+}
+
 .counts {
   display: flex;
   flex-wrap: wrap;
@@ -143,6 +148,9 @@
 }
 
 .detailTitle {
+  /* Only as wide as the ID, so the morph from a row's ID scales the text, not empty space. */
+  inline-size: fit-content;
+  max-inline-size: 100%;
   font-family: var(--rp-font-mono);
   font-size: var(--rp-text-display-3);
   font-weight: 700;

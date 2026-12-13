@@ -3,6 +3,7 @@ import type { Evaluation } from '@rampart/rules';
 import { ViewTransition } from 'react';
 import { Link } from 'react-router';
 import { StatusChip } from '../../look';
+import { Morph, morphName } from '../../look/Morph';
 import styles from './assessment.module.css';
 
 export interface RequirementListProps {
@@ -18,8 +19,10 @@ export interface RequirementListProps {
 /**
  * A family's requirements in catalog order: ID, derived status and owner. The list sits in a
  * ViewTransition keyed by family, so a family change (a transition) fades the old list out and
- * the new one in, as one; rows have no boundary of their own, and a requirement chosen in the
- * same family keeps the list still.
+ * the new one in, as one; rows have no list-motion boundary of their own, and a requirement
+ * chosen in the same family keeps the list still. Each row's ID shares its morph name with the
+ * detail's title, except the selected one's (the title has it then), so opening a requirement
+ * glides its ID into the title and closing it glides it back.
  */
 export function RequirementList({
   catalog,
@@ -45,7 +48,9 @@ export function RequirementList({
                   aria-current={id === selected ? 'true' : undefined}
                   data-requirement={id}
                 >
-                  <span className={styles.code}>{id}</span>
+                  <Morph name={id === selected ? null : morphName('req', id)}>
+                    <span className={[styles.code, styles.rowId].join(' ')}>{id}</span>
+                  </Morph>
                   <span className={styles.itemMeta}>
                     <StatusChip status={statuses.get(id) ?? 'not_assessed'} />
                     {whatIfChanged.has(id) && <span className={styles.tag}>what-if</span>}
