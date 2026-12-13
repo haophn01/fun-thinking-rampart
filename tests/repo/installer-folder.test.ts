@@ -285,6 +285,29 @@ describe.skipIf(!runs)('the assembled app folder', () => {
     expect(winsw.out).toBe(`WinSW ${version('winsw')}.0`);
   });
 
+  it("koffi loads in the folder's node.exe and binds amsi.dll", { timeout: 120_000 }, () => {
+    // The upload scanner reaches koffi only by a dynamic import on its first scan, so nothing
+    // else in the folder's runs proves it loads: import it as the api's bundles would (from
+    // app\api), load amsi.dll from System32 by absolute path and call AmsiInitialize. No file is
+    // scanned.
+    const before = filesUnder(packageDir);
+    const script = [
+      "const koffi = (await import('koffi')).default;",
+      "const dll = koffi.load(process.env.SYSTEMROOT + '\\\\System32\\\\amsi.dll');",
+      'const init = dll.func(' +
+        "'long __stdcall AmsiInitialize(const char16_t *appName, _Out_ void **amsiContext)');",
+      'const context = [null];',
+      "const hr = init('Rampart folder check', context);",
+      "console.log('koffi ' + koffi.version + ' AmsiInitialize ' + String(hr));",
+    ].join('\n');
+    const result = run(folder('node', 'node.exe'), ['--input-type=module', '-e', script], {
+      cwd: folder('app', 'api'),
+    });
+    expect(result.status, result.out).toBe(0);
+    expect(result.out).toMatch(/^koffi \d+\.\d+\.\d+ AmsiInitialize -?\d+$/);
+    expect(filesUnder(packageDir)).toEqual(before);
+  });
+
   it(
     'the folder runs Rampart in local mode on its own Postgres',
     { timeout: 240_000 },
