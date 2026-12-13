@@ -26,5 +26,6 @@ export * from './ssp';
 export * from './ssp-data';
 export * from './ssp-lint';
 export * from './ai';
+export * from './virus-check';
 export * from './ops';
 export * from './about';
