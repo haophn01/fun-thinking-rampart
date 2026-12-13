@@ -67,3 +67,36 @@
   justify-items: start;
   gap: 12px;
 }
+
+/* A tile's warning, under the tiles: the tile's line in Graphite, then the warning in Red on the
+   Sheet (red body text sits on the Sheet, never on Vellum). */
+.warnings {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.warning {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 12px 16px;
+  border: var(--rp-rule) solid var(--rp-ink);
+  background: var(--rp-sheet);
+}
+
+.warningFor {
+  color: var(--rp-graphite);
+  font-family: var(--rp-font-mono);
+  font-size: var(--rp-text-mono);
+  overflow-wrap: anywhere;
+}
+
+.warningText {
+  color: var(--rp-red);
+  font-size: var(--rp-text-body);
+  font-weight: 600;
+  overflow-wrap: break-word;
+}
