@@ -1,6 +1,6 @@
 # Sprint: responsive — direction B across the app: tabs and filters, placeholders, lists, confirm box, messages, instant feedback
 
-_From plan: pod-docs/plans/installer-ux.md · Slug: responsive · Status: active · Generated: 2026-12-12_
+_From plan: pod-docs/plans/installer-ux.md · Slug: responsive · Status: done · Generated: 2026-12-12_
 
 Built on sprint `scan` as merged (PR #132, read from `origin/scan-wave3`). The plan's interaction direction is **B · Responsive**: you notice that it answered, not the motion. Its Look section and Key decisions (placeholders after 0.2 s, instant feedback for check-off, status and switches only, inline messages plus a persistent "Recent" area, a filtered list cross-fades as one) are the spec. Nothing here touches the api, the database or the installer.
 
@@ -12,17 +12,17 @@ Built on sprint `scan` as merged (PR #132, read from `origin/scan-wave3`). The p
 
 | Wave | Slice | Title | Branch | PR | Status | Confidence | Depends on |
 |------|-------|-------|--------|----|--------|------------|------------|
-| 1 | T1 | Tabs and filters glide; the page fades only on a path change; reduced motion stops every view transition | responsive-T1 | — | pushed | medium | — |
-| 1 | P1 | Placeholders and list motion in the look | responsive-P1 | — | pushed | medium | — |
-| 1 | D1 | Confirm box on native `<dialog>`, used by Remove | responsive-D1 | — | building | — | — |
-| 1 | M1 | Messages (inline and Recent) and instant saves | responsive-M1 | — | building | — | — |
-| 1 | G1 | GaugeTile slot (Status warnings and "Check all files now" in their tiles) and one stamp | responsive-G1 | — | pushed | medium | — |
-| 2 | I1 | Assessment: instant check-off and level, with rollback | responsive-I1 | — | pending | — | T1, P1, M1 |
-| 2 | E1 | Evidence and Policies: placeholders, rows, messages | responsive-E1 | — | pending | — | T1, P1, M1, G1 |
-| 2 | S1 | SSP workspace: placeholders, rows, matrix filter, removals said | responsive-S1 | — | pending | — | T1, P1, D1, M1 |
-| 2 | U1 | Settings and the Virus check page: switches, placeholders, lists | responsive-U1 | — | pending | — | T1, P1, M1 |
-| 2 | O1 | Dashboard, POA&M, Status, Backups: placeholders, rows, messages | responsive-O1 | — | pending | — | T1, P1, M1, G1 |
-| 3 | X1 | Docs: user guide, feature details, the brief's motion line | responsive-X1 | — | pending | — | I1, E1, S1, U1, O1 |
+| 1 | T1 | Tabs and filters glide; the page fades only on a path change; reduced motion stops every view transition | responsive-T1 | merged (local gate) | done | medium | — |
+| 1 | P1 | Placeholders and list motion in the look | responsive-P1 | merged (local gate) | done | medium | — |
+| 1 | D1 | Confirm box on native `<dialog>`, used by Remove | responsive-D1 | merged (local gate) | done | medium | — |
+| 1 | M1 | Messages (inline and Recent) and instant saves | responsive-M1 | merged (local gate) | done | medium | — |
+| 1 | G1 | GaugeTile slot (Status warnings and "Check all files now" in their tiles) and one stamp | responsive-G1 | merged (local gate) | done | medium | — |
+| 2 | I1 | Assessment: instant check-off and level, with rollback | responsive-I1 | merged (local gate) | done | medium | T1, P1, M1 |
+| 2 | E1 | Evidence and Policies: placeholders, rows, messages | responsive-E1 | merged (local gate) | done | medium | T1, P1, M1, G1 |
+| 2 | S1 | SSP workspace: placeholders, rows, matrix filter, removals said | responsive-S1 | merged (local gate) | done | medium | T1, P1, D1, M1 |
+| 2 | U1 | Settings and the Virus check page: switches, placeholders, lists | responsive-U1 | merged (local gate) | done | medium | T1, P1, M1 |
+| 2 | O1 | Dashboard, POA&M, Status, Backups: placeholders, rows, messages | responsive-O1 | merged (local gate) | done | medium | T1, P1, M1, G1 |
+| 3 | X1 | Docs: user guide, feature details, the brief's motion line | responsive-X1 | merged (local gate) | done | high | I1, E1, S1, U1, O1 |
 
 Wave heads are `responsive-w1`, `responsive-w2`, `responsive-w3`; no slice code starts with W, so no branch differs from a wave head only by case.
 
@@ -110,8 +110,8 @@ export function useInstantSave<T>(confirmed: T, send: (next: T) => Promise<T>, w
   { value: T; state: SaveState; problem: string | null; change(next: T): void };
 export function SaveMark(props: { state: SaveState; problem: string | null }): JSX.Element; // aria-live polite
 ```
-- `change` shows the value at once (`useOptimistic` inside `startTransition`).
-- **One request at a time** per hook. A change while one is in flight replaces any queued change and is sent after it: the latest wins.
+- `change` shows the value at once from plain state, and sends outside any transition, so no navigation waits on a save (wave 2 fix; it replaced `useOptimistic` inside `startTransition`, which held every router transition until the save answered).
+- **One request at a time** per control (the queue is keyed by `where`, so a control that leaves and comes back while its save is out picks it up). A change while one is in flight replaces any queued change and is sent after it: the latest wins.
 - **Success** → `confirmed` becomes the server's answer; `SaveMark` shows "Saved ✓" until the next change. While saving it shows nothing.
 - **Failure** → the value returns to the last confirmed value. `problem` = `UNDONE_TEXT`, then the api's plain message when there is one, shown by `SaveMark` and said to Recent as a `problem` with `where`.
 - **Edges:** a failure that lands after the page was left still reaches Recent, with no state update on the unmounted page. A 423 (locked session) or a network error is a failure like any other.
@@ -202,7 +202,7 @@ export function SaveMark(props: { state: SaveState; problem: string | null }): J
 
 ### I1: Assessment: instant check-off and level, with rollback
 - **Scope:**
-  - **Instant:** an objective's status and a requirement's implementation level follow the **Instant saves** rules: `useOptimistic` per objective or requirement, one request at a time each, and the latest wins. The score moves at once, "Saved ✓" sits by that control, and a failure undoes the change with `UNDONE_TEXT` and the reason by that control and in Recent (where "Assessment · <id>").
+  - **Instant:** an objective's status and a requirement's implementation level follow the **Instant saves** rules: per objective or requirement, one request at a time each, and the latest wins. The score moves at once, "Saved ✓" sits by that control, and a failure undoes the change with `UNDONE_TEXT` and the reason by that control and in Recent (where "Assessment · <id>").
   - **Text fields and owner** still wait for the server, and their failure becomes an inline message by the detail.
   - **What-if** sends nothing, as today.
   - **Loading:** the page waits with `Placeholder` ("Loading assessment…", 6 rows).

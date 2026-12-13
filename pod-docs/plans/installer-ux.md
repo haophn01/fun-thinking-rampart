@@ -118,7 +118,7 @@ sequenceDiagram
 | Sprint | Goal | Status | Depends on |
 |--------|------|--------|------------|
 | scan | Uploads checked by the PC's antivirus through AMSI: scanner, upload path, scan record, re-check, Status tile, setting, audit, the refused-uploads review list, docs; the upload tracker in the UI | done | — |
-| responsive | Direction B across the app: tabs and filters, placeholders, lists, confirm box, messages, instant feedback | active | scan |
+| responsive | Direction B across the app: tabs and filters, placeholders, lists, confirm box, messages, instant feedback | done | scan |
 | morph | Page morphs between rows and detail pages, Back/Forward animation; demo rebuilt for the human | planned | responsive |
 
 Sprints run in this order because each later one touches what the earlier built (the upload field and Status page, the lists the morphs start from); the demo is rebuilt after each sprint.
