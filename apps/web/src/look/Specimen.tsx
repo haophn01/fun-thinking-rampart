@@ -13,7 +13,7 @@ import { BODY_TEXT_PAIRS, contrastRatio, LARGE_TEXT_PAIRS, type TextPair } from 
 import { FileField } from './FileField';
 import { GaugeGrid, GaugeTile, type GaugeState } from './GaugeTile';
 import { GraduatedBar } from './GraduatedBar';
-import { InspectionStamp, type StampVerdict } from './InspectionStamp';
+import { InspectionStamp, type ScanStampKind, type StampVerdict } from './InspectionStamp';
 import { InspectionStrip } from './InspectionStrip';
 import { ITDetails } from './ITDetails';
 import { RadioGroup, type RadioOption } from './RadioGroup';
@@ -66,6 +66,8 @@ const READINGS: readonly {
   { title: 'ACCEPT at 107', value: 107, verdict: 'accept', detail: 'CONDITIONAL' },
   { title: 'Incomplete (no SSP)', value: null, verdict: 'hold', detail: '1 BLOCKER' },
 ];
+/** The scan form of the same stamp, as uploads and file versions show it. */
+const SCANS: readonly ScanStampKind[] = ['clean', 'not_checked', 'threat', 'blocked'];
 const STRIP = [
   { label: 'IR', value: 'IR-3F9A0C21' },
   { label: 'Part', value: 'Engineering enclave' },
@@ -96,6 +98,12 @@ function Inspection() {
           </div>
         </div>
       ))}
+      <p className={styles.meta}>The same stamp for a file&apos;s virus check</p>
+      <div className={styles.row}>
+        {SCANS.map((scan) => (
+          <InspectionStamp key={scan} scan={scan} />
+        ))}
+      </div>
       <InspectionStrip entries={STRIP} />
     </div>
   );
@@ -221,6 +229,16 @@ function GaugePanel() {
         {TODAY_CHECKS.map((check) => (
           <GaugeTile key={check.line} state={check.state} line={check.line} />
         ))}
+      </GaugeGrid>
+      <p className={styles.meta}>Gauge tiles · a warning and a button inside a tile</p>
+      <GaugeGrid label="Checks with more">
+        <GaugeTile state="go" line="Uploads are checked by your antivirus">
+          <p className={styles.meta}>Set it to send no sample files automatically.</p>
+        </GaugeTile>
+        <GaugeTile state="go" line="Stored files were re-checked">
+          <Button>Check all files now</Button>
+        </GaugeTile>
+        <GaugeTile state="na" line="Couldn't check the disk" />
       </GaugeGrid>
       <p className={styles.meta}>Gauge tiles · draft B&apos;s six</p>
       <GaugeGrid label="Draft checks">

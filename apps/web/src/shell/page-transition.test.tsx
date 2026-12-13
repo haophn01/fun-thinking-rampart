@@ -1,9 +1,9 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ReactNode } from 'react';
+import { startTransition, useState, type ReactNode } from 'react';
 import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthedApp } from '../App';
@@ -87,8 +87,11 @@ describe('the page change', () => {
     expect(page).not.toContainElement(screen.getByRole('navigation', { name: 'Primary' }));
     expect(page).not.toContainElement(screen.getByRole('contentinfo'));
 
-    // The page fades through the class the stylesheet styles.
-    expect(seen.props.at(-1)).toMatchObject({ default: 'rp-page' });
+    // The page first appears through the class the stylesheet styles, then settles to none.
+    expect(seen.props.map((p) => p.default)).toContain('rp-page');
+    await waitFor(() => {
+      expect(seen.props.at(-1)).toMatchObject({ default: 'none' });
+    });
   });
 
   it('keeps the same ViewTransition across a navigation, so the change animates', async () => {
@@ -105,15 +108,30 @@ describe('the page change', () => {
   });
 });
 
-/** A page with a link that changes only the search and one that changes the path. */
+/**
+ * A page with a link that changes only the search, one that changes the path, and a button
+ * that updates the page inside a transition (as adding a row or saving does).
+ */
 function TestPage({ name }: { name: string }) {
   const { search } = useLocation();
+  const [count, setCount] = useState(0);
   return (
     <section>
       <h1>
         {name}
         {search}
       </h1>
+      <p>Count {count}</p>
+      <button
+        type="button"
+        onClick={() => {
+          startTransition(() => {
+            setCount((c) => c + 1);
+          });
+        }}
+      >
+        Add one
+      </button>
       <Link to={`/${name}?tab=two`}>Same page, other tab</Link>
       <Link to={name === 'one' ? '/two' : '/one'}>Other page</Link>
     </section>
@@ -137,24 +155,50 @@ describe('which navigations fade', () => {
     await screen.findByRole('heading', { level: 1, name: 'one' });
   }
 
-  it('fades a path change, and swaps a search-only change at once', async () => {
+  /** The page boundary's class on each render since `from`. */
+  const classesSince = (from: number) => seen.props.slice(from).map((p) => p.default);
+
+  it('the page fades only when the path changes', async () => {
     const user = userEvent.setup();
     await renderShellAt('/one');
+    // Once the first page is up, the boundary is back to still.
+    await waitFor(() => {
+      expect(seen.props.at(-1)).toMatchObject({ default: 'none' });
+    });
 
+    // A path change: the render that changes the path is `rp-page`, then it settles to none.
+    let from = seen.props.length;
     await user.click(screen.getByRole('link', { name: 'Other page' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'two' })).toBeInTheDocument();
-    expect(seen.props.at(-1)).toMatchObject({ default: 'rp-page' });
+    expect(classesSince(from)).toContain('rp-page');
+    await waitFor(() => {
+      expect(seen.props.at(-1)).toMatchObject({ default: 'none' });
+    });
 
+    // A later update inside a transition on the same page (a row added, a save): still none.
+    from = seen.props.length;
+    await user.click(screen.getByRole('button', { name: 'Add one' }));
+    expect(await screen.findByText('Count 1')).toBeInTheDocument();
+    expect(classesSince(from)).not.toContain('rp-page');
+    expect(seen.props.at(-1)).toMatchObject({ default: 'none' });
+
+    // A search-only change (an SSP tab, an Assessment requirement): none on every render.
+    from = seen.props.length;
     await user.click(screen.getByRole('link', { name: 'Same page, other tab' }));
     expect(
       await screen.findByRole('heading', { level: 1, name: 'two?tab=two' }),
     ).toBeInTheDocument();
+    expect(classesSince(from)).not.toContain('rp-page');
     expect(seen.props.at(-1)).toMatchObject({ default: 'none' });
 
     // And a path change after it fades again.
+    from = seen.props.length;
     await user.click(screen.getByRole('link', { name: 'Other page' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'one' })).toBeInTheDocument();
-    expect(seen.props.at(-1)).toMatchObject({ default: 'rp-page' });
+    expect(classesSince(from)).toContain('rp-page');
+    await waitFor(() => {
+      expect(seen.props.at(-1)).toMatchObject({ default: 'none' });
+    });
     expect(screen.getAllByTestId('view-transition')).toHaveLength(1);
   });
 });
@@ -212,6 +256,36 @@ describe('the page change, in CSS and in the router', () => {
     expect(read('shell/Shell.tsx')).toMatch(/import\s+'\.\/page-transition\.css'/);
   });
 
+  it('cross-fades rp-tab and glides the shared names on the page tokens', () => {
+    const css = rules(read('shell/page-transition.css'));
+    const body = (selector: string) =>
+      css
+        .filter((r) =>
+          r.selector
+            .split(',')
+            .map((part) => part.trim())
+            .includes(selector),
+        )
+        .map((r) => r.body)
+        .join(';');
+    // The content cross-fades as one: the old fades out, the new fades in, on the page time.
+    expect(body('::view-transition-old(.rp-tab)')).toMatch(
+      /animation[^;]*var\(--rp-dur-page\)[^;]*var\(--rp-ease-in\)/,
+    );
+    expect(body('::view-transition-new(.rp-tab)')).toMatch(
+      /animation[^;]*var\(--rp-dur-page\)[^;]*var\(--rp-ease-out\)/,
+    );
+    // A shared element glides between positions on the page time.
+    for (const name of ['.rp-ssp-tab', '.rp-family']) {
+      expect(body(`::view-transition-group(${name})`), name).toMatch(
+        /animation-duration:\s*var\(--rp-dur-page\)/,
+      );
+      expect(body(`::view-transition-group(${name})`), name).toMatch(
+        /animation-timing-function:\s*var\(--rp-ease-out\)/,
+      );
+    }
+  });
+
   it('keeps the masthead and the nav still, under names of their own', () => {
     expect(read('shell/Masthead.module.css')).toMatch(/view-transition-name:\s*rp-masthead/);
     expect(read('shell/NavMenu.module.css')).toMatch(/view-transition-name:\s*rp-nav/);
@@ -235,5 +309,44 @@ describe('the page change, in CSS and in the router', () => {
     expect(offenders).toEqual([]);
     const off = files.filter((file) => /useTransitions\s*=\s*\{\s*false\s*\}/.test(read(file)));
     expect(off).toEqual([]);
+  });
+});
+
+/** The body of the `@media (prefers-reduced-motion: reduce)` block, braces matched. */
+function reducedMotionBlock(css: string): string {
+  const text = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const at = text.search(/@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)\s*\{/);
+  if (at < 0) return '';
+  const open = text.indexOf('{', at);
+  let depth = 0;
+  for (let i = open; i < text.length; i += 1) {
+    if (text[i] === '{') depth += 1;
+    else if (text[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return text.slice(open + 1, i);
+    }
+  }
+  return '';
+}
+
+describe('reduced motion', () => {
+  it('reduced motion stops every view transition', () => {
+    const file = read('shell/page-transition.css');
+    const block = reducedMotionBlock(file);
+    for (const pseudo of ['group', 'image-pair', 'old', 'new']) {
+      const hit = rules(block).find(
+        (r) =>
+          r.selector
+            .split(',')
+            .map((part) => part.trim())
+            .includes(`::view-transition-${pseudo}(*)`) &&
+          // `(*)` is less specific than `(.rp-tab)`: only !important beats every class rule.
+          /animation:\s*none\s*!important/.test(r.body),
+      );
+      expect(hit, `::view-transition-${pseudo}(*) has no animation`).toBeDefined();
+    }
+    // Every time is a token: the file writes no literal time anywhere.
+    const code = file.replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(code).not.toMatch(/(?<![\w.-])(?:\d+\.?\d*|\.\d+)m?s(?![\w-])/i);
   });
 });

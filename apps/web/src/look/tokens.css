@@ -6,6 +6,8 @@
   --rp-graphite: #6b6b66;
   --rp-red: #e10600;
   --rp-blue: #1f4bff;
+  /* The confirm box's backdrop: Ink at 35 %, not a new colour. */
+  --rp-scrim: rgb(17 17 17 / 0.35);
 
   --rp-font-display: 'Space Grotesk', ui-sans-serif, system-ui, 'Segoe UI', Arial, sans-serif;
   --rp-font-body: 'Inter', ui-sans-serif, system-ui, 'Segoe UI', Arial, sans-serif;

@@ -1,0 +1,98 @@
+/* The Recent area: a ruled strip across the bottom of the masthead, inside it. */
+.recent {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  min-width: 0;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: var(--rp-rule) solid var(--rp-ink);
+}
+
+.label {
+  color: var(--rp-graphite);
+  font-family: var(--rp-font-mono);
+  font-size: var(--rp-text-label);
+  letter-spacing: 0.08em;
+}
+
+.newest {
+  flex: 1 1 280px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  min-width: 0;
+  margin: 0;
+}
+
+.text {
+  min-width: 0;
+  color: var(--rp-ink);
+  overflow-wrap: break-word;
+}
+
+/* A problem keeps Ink words; a Red rule before them is its only mark. */
+.text[data-tone='problem'] {
+  padding-left: 8px;
+  border-left: var(--rp-rule) solid var(--rp-red);
+}
+
+.meta {
+  color: var(--rp-graphite);
+  font-family: var(--rp-font-mono);
+  font-size: var(--rp-text-mono);
+  overflow-wrap: anywhere;
+}
+
+.all {
+  min-width: 0;
+}
+
+/* A plain underlined line, still a 44 px target. */
+.summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--rp-control-min);
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-thickness: var(--rp-rule);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.list {
+  display: grid;
+  gap: 8px;
+  margin: 4px 0 0;
+  padding: 12px 16px;
+  border: var(--rp-rule) solid var(--rp-ink);
+  background: var(--rp-sheet);
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  min-width: 0;
+}
+
+.clear {
+  margin-left: auto;
+}
+
+/* Open, the list takes the strip's whole width, under the newest. */
+.all[open] {
+  flex: 1 0 100%;
+  order: 1;
+}
+
+@media (max-width: 767px) {
+  .clear {
+    margin-left: 0;
+  }
+}

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { COLORS, DURATIONS_MS, EASINGS, FONT_FAMILIES, TEXT_SIZES_PX } from './tokens';
+import { COLORS, DURATIONS_MS, EASINGS, FONT_FAMILIES, SCRIM, TEXT_SIZES_PX } from './tokens';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const tokensCss = readFileSync(join(here, 'tokens.css'), 'utf8');
@@ -34,13 +34,30 @@ describe('token values', () => {
       blue: '#1F4BFF',
     });
 
-    const cssColours = [...props].filter(([, value]) => COLOUR_VALUE.test(value));
+    // The six, plus the confirm box's backdrop (Ink at 35 %, checked below): not a new colour.
+    const cssColours = [...props].filter(
+      ([name, value]) => name !== '--rp-scrim' && COLOUR_VALUE.test(value),
+    );
     expect(cssColours).toHaveLength(6);
     for (const [name, hex] of Object.entries(COLORS)) {
       const value = props.get(`--rp-${name}`);
       expect(value, `--rp-${name}`).toMatch(HEX);
       expect(value?.toUpperCase()).toBe(hex);
     }
+  });
+
+  it('the scrim is Ink at 35 %', () => {
+    const ink = COLORS.ink.slice(1);
+    const rgb = [0, 2, 4].map((at) => Number.parseInt(ink.slice(at, at + 2), 16));
+    const expected = `rgb(${rgb.join(' ')} / 0.35)`;
+    expect(expected).toBe('rgb(17 17 17 / 0.35)');
+    expect(SCRIM).toBe(expected);
+    expect(props.get('--rp-scrim')).toBe(expected);
+    // The only colour value beyond the six.
+    const extra = [...props].filter(
+      ([name, value]) => COLOUR_VALUE.test(value) && !(name.slice(5) in COLORS),
+    );
+    expect(extra).toEqual([['--rp-scrim', expected]]);
   });
 
   it('sets every text size at 16 px or more, with the plan scale, mirrored in tokens.css', () => {

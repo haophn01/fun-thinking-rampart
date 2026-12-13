@@ -1,4 +1,4 @@
-import { useState, ViewTransition } from 'react';
+import { useEffect, useState, ViewTransition, type ReactNode } from 'react';
 import { Outlet, useLocation } from 'react-router';
 import { ApiStatus } from './ApiStatus';
 import { BackupWarning } from './BackupWarning';
@@ -11,27 +11,33 @@ import './page-transition.css';
 export type PageTransitionClass = 'rp-page' | 'none';
 
 /**
- * The class for the navigation that is showing: `rp-page` when it changed the path, `none`
- * when it changed only the search or hash (an SSP tab, an Assessment requirement), which then
- * swaps at once. Kept per location key, set while rendering, so the commit carries it.
+ * The page boundary. It is `rp-page` only on the render that changes the path (and on the
+ * first one), set while rendering so that commit carries it; once that commit is in, it goes
+ * back to `none`, so a later transition on the same page (a row added, a save, an SSP tab, an
+ * Assessment family) never fades the whole page. The children come from the parent, so the
+ * settle render touches nothing but the boundary.
  */
-function usePageTransitionClass(): PageTransitionClass {
-  const { key, pathname } = useLocation();
-  const [shown, setShown] = useState<{ key: string; pathname: string; cls: PageTransitionClass }>({
-    key,
+function PageBoundary({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation();
+  const [shown, setShown] = useState<{ pathname: string; cls: PageTransitionClass }>({
     pathname,
     cls: 'rp-page',
   });
-  if (shown.key !== key) {
-    const cls = shown.pathname === pathname ? 'none' : 'rp-page';
-    setShown({ key, pathname, cls });
-    return cls;
+  let cls = shown.cls;
+  if (shown.pathname !== pathname) {
+    cls = 'rp-page';
+    setShown({ pathname, cls });
   }
-  return shown.cls;
+  useEffect(() => {
+    if (shown.cls === 'none') return;
+    // Settling after the commit is the point: the fade belongs to that commit alone.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setShown((now) => ({ ...now, cls: 'none' }));
+  }, [shown]);
+  return <ViewTransition default={cls}>{children}</ViewTransition>;
 }
 
 export function Shell() {
-  const pageClass = usePageTransitionClass();
   return (
     <>
       <Masthead />
@@ -40,9 +46,9 @@ export function Shell() {
       <main className={styles.main}>
         {/* One persistent ViewTransition: a navigation to another path (a React transition in
             the router) cross-fades the page. No box of its own, so `.main > section` applies. */}
-        <ViewTransition default={pageClass}>
+        <PageBoundary>
           <Outlet />
-        </ViewTransition>
+        </PageBoundary>
       </main>
       <Footer />
     </>

@@ -1,5 +1,14 @@
 import { AI_SETTING_URL, aiSettingResponseSchema } from '@rampart/api/contract';
-import { useEffect, useId, useState, type ComponentType, type KeyboardEvent } from 'react';
+import {
+  startTransition,
+  useEffect,
+  useId,
+  useState,
+  ViewTransition,
+  type ComponentType,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { useSearchParams } from 'react-router';
 import { usePageTitle } from '../usePageTitle';
 import { PanelVisit, useLoad } from './kit';
@@ -40,9 +49,36 @@ function keyTarget(key: string, from: SspTabId, tabs: readonly SspTab[]): SspTab
 }
 
 /**
+ * The panels' one view-transition boundary. It is `rp-tab` only on the render that changes the
+ * tab, so that commit cross-fades the content as one; after it, it settles to `none`, so a save
+ * inside a panel never cross-fades it. The panels come from the parent, so settling re-renders
+ * nothing but the boundary.
+ */
+function TabPanels({ tab, children }: { tab: SspTabId; children: ReactNode }) {
+  const [shown, setShown] = useState<{ tab: SspTabId; cls: 'rp-tab' | 'none' }>({
+    tab,
+    cls: 'none',
+  });
+  let cls = shown.cls;
+  if (shown.tab !== tab) {
+    cls = 'rp-tab';
+    setShown({ tab, cls });
+  }
+  useEffect(() => {
+    if (shown.cls === 'none') return;
+    // Settling after the commit is the point: the cross-fade belongs to that commit alone.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setShown((now) => ({ ...now, cls: 'none' }));
+  }, [shown]);
+  return <ViewTransition default={cls}>{children}</ViewTransition>;
+}
+
+/**
  * The SSP workspace: one tab per SSP section, chosen by `?tab=`. A panel mounts on its first
  * visit and stays mounted while hidden, so a draft survives a tab switch. Each later visit,
  * and the browser tab coming back, bumps the panel's `PanelVisit`, so its reads run again.
+ * A tab change is a transition: the selected tab's underline glides (`rp-ssp-tab`) and the
+ * panels cross-fade as one (`rp-tab`).
  */
 export function SspPage() {
   usePageTitle('SSP');
@@ -78,11 +114,15 @@ export function SspPage() {
 
   function select(id: SspTabId, replace: boolean) {
     if (id === selected) return;
-    setParams({ tab: id }, { replace });
+    startTransition(() => {
+      setParams({ tab: id }, { replace });
+    });
   }
 
-  function onKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
-    const target = keyTarget(event.key, selected, tabs);
+  // From the tab that has the key, which a key pressed before the last change landed has
+  // already moved focus to, while `selected` still names the one before.
+  function onKeyDown(event: KeyboardEvent<HTMLButtonElement>, from: SspTabId) {
+    const target = keyTarget(event.key, from, tabs);
     if (target === null) return;
     event.preventDefault();
     // Arrow keys replace the entry, so Back doesn't step through every tab the keys passed.
@@ -109,32 +149,41 @@ export function SspPage() {
               onClick={() => {
                 select(tab.id, false);
               }}
-              onKeyDown={onKeyDown}
+              onKeyDown={(event) => {
+                onKeyDown(event, tab.id);
+              }}
             >
               {tab.label}
+              {isSelected && (
+                <ViewTransition name="rp-ssp-tab" share="rp-ssp-tab" default="none">
+                  <span className={styles.underline} aria-hidden="true" />
+                </ViewTransition>
+              )}
             </button>
           );
         })}
       </div>
-      {tabs
-        .filter((tab) => visited.has(tab.id))
-        .map((tab) => {
-          const Panel = PANELS[tab.id];
-          return (
-            <div
-              key={tab.id}
-              id={panelId(tab.id)}
-              role="tabpanel"
-              aria-labelledby={tabId(tab.id)}
-              className={styles.panel}
-              hidden={tab.id !== selected}
-            >
-              <PanelVisit value={visits[tab.id] ?? 0}>
-                <Panel />
-              </PanelVisit>
-            </div>
-          );
-        })}
+      <TabPanels tab={selected}>
+        {tabs
+          .filter((tab) => visited.has(tab.id))
+          .map((tab) => {
+            const Panel = PANELS[tab.id];
+            return (
+              <div
+                key={tab.id}
+                id={panelId(tab.id)}
+                role="tabpanel"
+                aria-labelledby={tabId(tab.id)}
+                className={styles.panel}
+                hidden={tab.id !== selected}
+              >
+                <PanelVisit value={visits[tab.id] ?? 0}>
+                  <Panel />
+                </PanelVisit>
+              </div>
+            );
+          })}
+      </TabPanels>
     </section>
   );
 }

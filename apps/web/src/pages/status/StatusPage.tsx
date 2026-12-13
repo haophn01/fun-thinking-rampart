@@ -133,7 +133,7 @@ function FileCheck({ onDone }: { onDone: () => void }) {
   }
 
   return (
-    <div className={styles.updates} role="group" aria-label="Check all stored files">
+    <div className={styles.fileCheck} role="group" aria-label="Check all stored files">
       <Button disabled={view.phase === 'checking'} onClick={() => void start()}>
         Check all files now
       </Button>
@@ -296,7 +296,6 @@ export function StatusPage() {
   const { answer } = status;
   const action = answer.kind === 'todo' ? answer.action : null;
   const stepsShown = answer.kind === 'todo' && showing === answer.check;
-  const warned = status.checks.filter((check) => check.warning !== null);
 
   return (
     <section className={styles.page}>
@@ -354,24 +353,24 @@ export function StatusPage() {
         </Alert>
       ) : null}
       <GaugeGrid label="Checks">
-        {status.checks.map((check) => (
-          <GaugeTile key={check.id} state={check.state} line={check.line} />
-        ))}
+        {status.checks.map((check) => {
+          // "Check all files now" belongs to the stored-files check, so it sits in that tile.
+          const fileCheckHere = isAdmin && check.id === 'stored-files';
+          return (
+            <GaugeTile key={check.id} state={check.state} line={check.line}>
+              {check.warning !== null || fileCheckHere ? (
+                <>
+                  {check.warning !== null ? (
+                    // The warning under its own tile's line, in Red on the Sheet.
+                    <p className={styles.warning}>{check.warning}</p>
+                  ) : null}
+                  {fileCheckHere ? <FileCheck onDone={() => void read(false)} /> : null}
+                </>
+              ) : null}
+            </GaugeTile>
+          );
+        })}
       </GaugeGrid>
-      {warned.length > 0 ? (
-        // Each warning under the line of the tile it belongs to, in Red on the Sheet.
-        <ul className={styles.warnings} aria-label="Warnings" role="list">
-          {warned.map((check) => (
-            <li key={check.id} className={styles.warning}>
-              <span className={styles.warningFor}>{check.line}</span>
-              <span className={styles.warningText}>{check.warning}</span>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {isAdmin && status.checks.some((check) => check.id === 'stored-files') ? (
-        <FileCheck onDone={() => void read(false)} />
-      ) : null}
       <p className={styles.more}>
         <span>Want to use Rampart on another computer?</span>
         <Link className={styles.link} to="/trust">

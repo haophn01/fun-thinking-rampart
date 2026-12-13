@@ -164,6 +164,8 @@ describe('statuses and alerts', () => {
       ['color', 'border-color'],
       'base',
     );
+    // The scan form of the one stamp (clean, not checked, threat, blocked) eases its colours too.
+    expectTransition('look/InspectionStamp.module.css', '.scan', ['color', 'border-color'], 'base');
     expectTransition(
       'look/AnswerBlock.module.css',
       '.block',
