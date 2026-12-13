@@ -10,6 +10,8 @@ import {
 import { useRef, useState, type SyntheticEvent } from 'react';
 import type { ApiError } from '../../api/client';
 import { Alert, Button, Select, TextArea, TextField } from '../../look';
+import { InlineMessage } from '../../look/InlineMessage';
+import { say, useInlineMessage } from '../../look/messages';
 import {
   DATE_ERROR,
   MilestonesEditor,
@@ -58,31 +60,24 @@ function reasonsOf(error: ApiError): Reason[] {
   return reasons;
 }
 
-function failureAlert(error: ApiError) {
-  if (error.code === 'poam_ineligible') {
-    const reasons = reasonsOf(error);
-    return (
-      <Alert tone="error" title="This requirement can't go on a POA&M">
-        {reasons.length > 0 ? (
-          <div className={styles.reasons}>
-            {reasons.map((reason) => (
-              <p key={reason.code}>
-                {INELIGIBLE_REASON_LABELS[reason.code]}{' '}
-                <span className={styles.citation}>{reason.citation}</span>
-              </p>
-            ))}
-          </div>
-        ) : (
-          <p>{error.message}</p>
-        )}
-      </Alert>
-    );
-  }
+const INELIGIBLE_WORDS = "This requirement can't go on a POA&M";
+
+/** The reasons a requirement can't go on a POA&M, in their own box. */
+function ineligibleAlert(error: ApiError) {
+  const reasons = reasonsOf(error);
   return (
-    <Alert tone="error" title="The item was not saved">
-      <p>{error.message}</p>
-      {error.requestId !== undefined && (
-        <p className={styles.mono}>{`Request ID: ${error.requestId}`}</p>
+    <Alert tone="error" title={INELIGIBLE_WORDS}>
+      {reasons.length > 0 ? (
+        <div className={styles.reasons}>
+          {reasons.map((reason) => (
+            <p key={reason.code}>
+              {INELIGIBLE_REASON_LABELS[reason.code]}{' '}
+              <span className={styles.citation}>{reason.citation}</span>
+            </p>
+          ))}
+        </div>
+      ) : (
+        <p>{error.message}</p>
       )}
     </Alert>
   );
@@ -118,6 +113,8 @@ export function PoamForm({ mode, users, onCreate, onPatch, onClose }: PoamFormPr
   const [failure, setFailure] = useState<ApiError | null>(null);
   const [pending, setPending] = useState(false);
   const sending = useRef(false);
+  const where = `POA&M · ${item === null ? 'New item' : 'Edit item'}`;
+  const message = useInlineMessage(where);
 
   const current = item?.owner ?? null;
   const choices = users.filter((u) => u.active);
@@ -139,6 +136,7 @@ export function PoamForm({ mode, users, onCreate, onPatch, onClose }: PoamFormPr
     sending.current = true;
     setPending(true);
     setFailure(null);
+    message.clear();
     let result: ApiError | null;
     if (item === null) {
       const body: CreatePoamItemRequest = {
@@ -162,7 +160,14 @@ export function PoamForm({ mode, users, onCreate, onPatch, onClose }: PoamFormPr
     sending.current = false;
     setPending(false);
     if (result === null) onClose();
-    else setFailure(result);
+    else if (result.code === 'poam_ineligible') {
+      // The reasons stay in their own box by the form; Recent gets the one line.
+      setFailure(result);
+      say({ tone: 'problem', text: INELIGIBLE_WORDS, where });
+    } else {
+      setFailure(result);
+      message.show('problem', result.message);
+    }
   }
 
   const title = mode.kind === 'create' ? 'New POA&M item' : 'Edit POA&M item';
@@ -180,7 +185,13 @@ export function PoamForm({ mode, users, onCreate, onPatch, onClose }: PoamFormPr
       <p>
         <span className={styles.mono}>{requirementId}</span> {mode.requirementText}
       </p>
-      {failure !== null && failureAlert(failure)}
+      {failure?.code === 'poam_ineligible' && ineligibleAlert(failure)}
+      <InlineMessage message={message.message} />
+      {failure !== null &&
+        failure.code !== 'poam_ineligible' &&
+        failure.requestId !== undefined && (
+          <p className={styles.mono}>{`Request ID: ${failure.requestId}`}</p>
+        )}
       <TextArea
         label="Plan"
         rows={4}

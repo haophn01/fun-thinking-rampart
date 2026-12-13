@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { ApiError, apiGet, apiSend } from '../../api/client';
 import { Alert, Button, TextField, WizardFrame } from '../../look';
+import { Placeholder } from '../../look/Placeholder';
 import { usePageTitle } from '../usePageTitle';
 import { formatDate } from './RecoverySheet';
 import styles from './backups.module.css';
@@ -94,7 +95,7 @@ export function CheckPage() {
       <section className={styles.page}>
         <h1>{CHECK_TITLE}</h1>
         {load.phase === 'loading' ? (
-          <p role="status">Loading…</p>
+          <Placeholder label="Loading…" />
         ) : (
           <Alert tone="error">
             <p>{LOAD_FAILED}</p>

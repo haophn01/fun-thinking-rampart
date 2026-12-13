@@ -8,7 +8,7 @@ import {
   type PoamView,
   type User,
 } from '@rampart/api/contract';
-import { useCallback, useEffect, useState } from 'react';
+import { startTransition, useCallback, useEffect, useState } from 'react';
 import { ApiError, apiGet, apiSend } from '../../api/client';
 
 /** What the page shows when a load fails: the message and the request ID to quote. */
@@ -70,7 +70,11 @@ export function usePoam(): PoamState {
   /** Re-reads the view after a write, keeping the page up if the re-read fails. */
   const reread = useCallback(async () => {
     try {
-      setLoad({ status: 'ready', view: await apiGet('/api/poam', poamViewSchema) });
+      const view = await apiGet('/api/poam', poamViewSchema);
+      // A row that comes or goes after a save eases only inside a transition.
+      startTransition(() => {
+        setLoad({ status: 'ready', view });
+      });
     } catch {
       // The write went through; the next load shows the saved state.
     }
