@@ -35,7 +35,7 @@ function sectionOf(text: string, heading: string): string {
   const level = /^#+/.exec(heading)?.[0].length ?? 1;
   let end = lines.length;
   for (let i = start + 1; i < lines.length; i += 1) {
-    const hashes = /^(#+) /.exec(lines[i] ?? '')?.[1].length;
+    const hashes = /^(#+) /.exec(lines[i] ?? '')?.[1]?.length;
     if (hashes !== undefined && hashes <= level) {
       end = i;
       break;
