@@ -40,6 +40,13 @@ export const SHOW_ME_HOW: Readonly<Record<StepsId, readonly string[]>> = {
     'Ask the person who helps you with Rampart to look at what happened. The notes they need are under “Details for your IT helper” at the bottom of this page.',
     'When you have read this, press “OK, got it”.',
   ],
+  'antivirus-on': [
+    'On the computer Rampart is on, click Start, type “Windows Security”, and open it. Choose “Virus & threat protection”.',
+    'If it names another antivirus, such as Norton, open that one from the Start menu and turn its protection on (Norton calls it “Auto-Protect”). If its subscription has run out, renew it, or ask the person who helps you.',
+    'If Windows Security is your antivirus, choose “Manage settings” under “Virus & threat protection settings”, and turn on “Real-time protection”.',
+    'Rampart only asks your antivirus about each file. It never changes your antivirus or its settings.',
+    'Come back here and press “I did it. Check again”.',
+  ],
 };
 
 /** What the answer block's one button says once the steps are showing. */

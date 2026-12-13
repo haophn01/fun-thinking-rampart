@@ -1,5 +1,6 @@
 import {
   STATUS_CHECKS,
+  STEPS_IDS,
   bannedWordsIn,
   statusResponseSchema,
   type RestoreNotice,
@@ -13,6 +14,7 @@ import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AuthedApp } from '../../App';
 import { SessionProvider } from '../../auth/session';
+import { SHOW_ME_HOW } from './show-me-how';
 import { StatusPage } from './StatusPage';
 
 vi.setConfig({ testTimeout: 15_000 });
@@ -29,6 +31,8 @@ const LINES: Record<StatusCheckId, string> = {
   backup: 'Backed up in the last two days',
   'backup-test': 'A backup was tested this week',
   'recovery-sheet': 'Your Recovery Sheet is in use',
+  'stored-files': 'No stored file has a threat (checked 3 hours ago)',
+  antivirus: 'Uploads are checked by Norton 360',
   network: 'Other computers can reach Rampart',
   'disk-encrypted': 'Disk is encrypted',
   updates: 'Rampart is up to date',
@@ -43,6 +47,7 @@ function checksWith(
     state: overrides[id]?.state ?? ('go' as const),
     line: overrides[id]?.line ?? LINES[id],
     details: id === 'running' ? ['Started 10:02'] : id === 'network' ? ['Profile: Private'] : [],
+    warning: null,
   }));
 }
 
@@ -78,6 +83,11 @@ const TODO_FOR: Record<StepsId, { check: StatusCheckId; title: string; text: str
     check: 'updates',
     title: 'The last update did not finish',
     text: 'Rampart went back to the version you had.',
+  },
+  'antivirus-on': {
+    check: 'antivirus',
+    title: 'Turn on your antivirus',
+    text: 'No antivirus on this computer is checking the files people upload.',
   },
 };
 
@@ -317,6 +327,28 @@ describe('Status page', () => {
     }
   });
 
+  it('every steps id has its words', async () => {
+    // Each id the api can name has numbered steps here, more than a pointer to the helper, and
+    // none of them holds a technical word.
+    for (const id of STEPS_IDS) {
+      const steps = SHOW_ME_HOW[id] as readonly string[] | undefined;
+      expect(steps, id).toBeDefined();
+      expect(steps?.length, id).toBeGreaterThanOrEqual(3);
+      for (const step of steps ?? []) expect(bannedWordsIn(step), `${id}: ${step}`).toEqual([]);
+    }
+    // The antivirus steps show from its todo, numbered, and end by checking again.
+    stubStatus(todo('antivirus-on'));
+    renderStatus();
+    const block = await screen.findByRole('region', { name: /1 THING TO DO/ });
+    await userEvent.click(within(block).getByRole('button', { name: 'Show me how' }));
+    const list = screen.getByRole('list', { name: 'How to turn on your antivirus' });
+    const items = within(list).getAllByRole('listitem');
+    expect(items.length).toBeGreaterThanOrEqual(3);
+    expect(items.at(-1)).toHaveTextContent('I did it. Check again');
+    expect(list).toHaveTextContent(/Windows Security/);
+    expect(list).toHaveTextContent(/Norton/);
+  });
+
   it('keeps the steps open when the check still fails, and keeps the page when a check cannot run', async () => {
     const asked = stubStatus(todo('bitlocker-on'), todo('bitlocker-on'), 'fail');
     renderStatus();
@@ -506,6 +538,7 @@ describe('Status page', () => {
       todo('backup-drive'),
       todo('update-install'),
       todo('update-failed'),
+      todo('antivirus-on'),
       linkTodo('/backups'),
     ];
     for (const answer of answers) {
