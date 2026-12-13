@@ -4,7 +4,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0 24px;
-  padding: 8px 48px;
+  /* Room under the credit for Get help, held in the bottom right corner. */
+  padding: 8px 48px calc(var(--rp-control-min) + 40px);
   border-top: var(--rp-rule) solid var(--rp-ink);
   font-size: var(--rp-text-body);
 }
@@ -24,6 +25,6 @@
 
 @media (max-width: 767px) {
   .footer {
-    padding: 8px 16px;
+    padding: 8px 16px calc(var(--rp-control-min) + 32px);
   }
 }

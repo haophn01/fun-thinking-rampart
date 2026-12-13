@@ -1,4 +1,5 @@
 import { NavLink } from 'react-router';
+import { prefetchGet } from '../api/client';
 import { useSession } from '../auth/session';
 import styles from './NavMenu.module.css';
 import { navRoutesFor } from './routes';
@@ -22,6 +23,16 @@ export function NavMenu({ id, open, onNavigate }: NavMenuProps) {
               end={route.path === '/'}
               className={styles.link ?? ''}
               onClick={onNavigate}
+              // The page's reads start as the pointer or the focus reaches its link.
+              onPointerEnter={() => {
+                prefetchGet(route.reads ?? []);
+              }}
+              onPointerDown={() => {
+                prefetchGet(route.reads ?? []);
+              }}
+              onFocus={() => {
+                prefetchGet(route.reads ?? []);
+              }}
             >
               {route.label}
             </NavLink>

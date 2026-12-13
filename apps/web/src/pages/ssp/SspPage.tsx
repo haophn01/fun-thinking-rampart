@@ -21,6 +21,7 @@ import { EnvironmentTab } from './tabs/EnvironmentTab';
 import { ExportTab } from './tabs/ExportTab';
 import { IdentificationTab } from './tabs/IdentificationTab';
 import { ProvidersTab } from './tabs/ProvidersTab';
+import { PageTitle } from '../../look/PageTitle';
 
 const PANELS: Record<SspTabId, ComponentType> = {
   identification: IdentificationTab,
@@ -132,7 +133,7 @@ export function SspPage() {
 
   return (
     <section className={styles.page}>
-      <h1>SSP</h1>
+      <PageTitle>SSP</PageTitle>
       <div className={styles.tabs} role="tablist" aria-label="SSP sections">
         {tabs.map((tab) => {
           const isSelected = tab.id === selected;

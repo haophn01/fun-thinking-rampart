@@ -12,7 +12,7 @@ import { loadCatalog } from '@rampart/catalog';
 import { REGULATION } from '@rampart/rules/poam';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
-import { ApiError, apiGet } from '../../api/client';
+import { ApiError, apiGet, peekGet } from '../../api/client';
 import { useSession } from '../../auth/session';
 import {
   Alert,
@@ -31,6 +31,7 @@ import { usePageTitle } from '../usePageTitle';
 import { needsAttention } from './attention';
 import styles from './dashboard.module.css';
 import { familyRows, objectiveCounts } from './summary';
+import { PageTitle } from '../../look/PageTitle';
 
 const catalog = loadCatalog();
 const OBJECTIVE_TOTAL = catalog.requirements.reduce((n, r) => n + r.objectives.length, 0);
@@ -69,7 +70,17 @@ function problemOf(error: unknown): Problem {
 
 /** Loads the assessment, the POA&M and the system profile together. */
 function useDashboard(): { load: Load; retry: () => void } {
-  const [load, setLoad] = useState<Load>({ status: 'loading' });
+  // Answers still in the read cache show at once; the load below brings them up to date.
+  const [load, setLoad] = useState<Load>(() => {
+    const view = peekGet('/api/assessment', assessmentViewSchema);
+    const poam = peekGet('/api/poam', poamViewSchema);
+    const profile = peekGet('/api/system-profile', systemProfileResponseSchema);
+    if (view === undefined || poam === undefined || profile === undefined) {
+      return { status: 'loading' };
+    }
+    const control = peekGet('/api/ssp/document-control', documentControlSchema) ?? null;
+    return { status: 'ready', data: { view, poam, profile: profile.profile, control } };
+  });
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -305,7 +316,7 @@ export function DashboardPage() {
   if (load.status === 'loading') {
     return (
       <section>
-        <h1>Dashboard</h1>
+        <PageTitle>Dashboard</PageTitle>
         <Placeholder label="Loading…" />
       </section>
     );
@@ -314,7 +325,7 @@ export function DashboardPage() {
     const { problem } = load;
     return (
       <section>
-        <h1>Dashboard</h1>
+        <PageTitle>Dashboard</PageTitle>
         <Alert tone="error" title="The dashboard could not be loaded">
           <p>{problem.message}</p>
           {problem.requestId !== undefined && (
@@ -331,7 +342,7 @@ export function DashboardPage() {
   const { view, poam, profile, control } = load.data;
   return (
     <div className={styles.page}>
-      <h1>Dashboard</h1>
+      <PageTitle>Dashboard</PageTitle>
       <div className={styles.grid}>
         <ScoreSection view={view} />
         <ConditionalSection view={view} poam={poam} />

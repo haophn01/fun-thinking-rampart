@@ -1,7 +1,8 @@
 /*
  * The morph (sprint morph), for Morph.tsx. A list row's mark and its open view's title share a
  * name under the class `rp-morph`: the group glides and resizes from the one's box to the
- * other's while the old snapshot fades out and the new one fades in. Every time and curve is a
+ * other's while the old snapshot fades out in the first half and the new one fades in in the second, so
+ * the two titles are never read on top of each other. Every time and curve is a
  * token, so under prefers-reduced-motion it happens at once; shell/page-transition.css also stops
  * every view transition there.
  */
@@ -20,13 +21,15 @@
 }
 
 @keyframes rp-morph-out {
+  50%,
   to {
     opacity: 0;
   }
 }
 
 @keyframes rp-morph-in {
-  from {
+  from,
+  50% {
     opacity: 0;
   }
 }

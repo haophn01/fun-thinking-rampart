@@ -9,7 +9,7 @@ import {
   type User,
 } from '@rampart/api/contract';
 import { startTransition, useCallback, useEffect, useState } from 'react';
-import { ApiError, apiGet, apiSend } from '../../api/client';
+import { ApiError, apiGet, apiSend, peekGet } from '../../api/client';
 
 /** What the page shows when a load fails: the message and the request ID to quote. */
 export interface Problem {
@@ -39,8 +39,14 @@ function asApiError(error: unknown): ApiError {
 
 /** Loads the POA&M view and the users (for the owner Select), and writes items. */
 export function usePoam(): PoamState {
-  const [load, setLoad] = useState<Load>({ status: 'loading' });
-  const [users, setUsers] = useState<readonly User[]>([]);
+  // A view still in the read cache shows at once; the load below brings it up to date.
+  const [load, setLoad] = useState<Load>(() => {
+    const cached = peekGet('/api/poam', poamViewSchema);
+    return cached === undefined ? { status: 'loading' } : { status: 'ready', view: cached };
+  });
+  const [users, setUsers] = useState<readonly User[]>(
+    () => peekGet('/api/users', usersResponseSchema)?.users ?? [],
+  );
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {

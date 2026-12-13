@@ -17,7 +17,7 @@ import {
   type ObjectiveStatus,
 } from '@rampart/rules';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ApiError, apiGet, apiSend } from '../../api/client';
+import { ApiError, apiGet, apiSend, peekGet } from '../../api/client';
 import { toAssessmentInput } from '../../score';
 
 /** What the page shows when a call fails: the message and the request ID to quote. */
@@ -123,8 +123,14 @@ export interface AssessmentState {
 
 /** Loads the assessment view and users, and writes objective and requirement changes. */
 export function useAssessment(): AssessmentState {
-  const [load, setLoad] = useState<Load>({ status: 'loading' });
-  const [users, setUsers] = useState<readonly User[]>([]);
+  // A view still in the read cache shows at once; the load below brings it up to date.
+  const [load, setLoad] = useState<Load>(() => {
+    const cached = peekGet('/api/assessment', assessmentViewSchema);
+    return cached === undefined ? { status: 'loading' } : { status: 'ready', view: cached };
+  });
+  const [users, setUsers] = useState<readonly User[]>(
+    () => peekGet('/api/users', usersResponseSchema)?.users ?? [],
+  );
   const [attempt, setAttempt] = useState(0);
   // What the instant controls on screen show.
   const [shown, setShown] = useState<Unconfirmed>(NOTHING);

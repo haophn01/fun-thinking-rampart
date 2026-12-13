@@ -11,7 +11,7 @@ import {
 } from '@rampart/api/contract';
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Link, Route, Routes } from 'react-router';
-import { ApiError, apiGet, apiSend } from '../../api/client';
+import { ApiError, apiGet, apiSend, peekGet } from '../../api/client';
 import { Alert, Button } from '../../look';
 import { InlineMessage } from '../../look/InlineMessage';
 import { useInlineMessage } from '../../look/messages';
@@ -25,6 +25,7 @@ import { HelperCopy, formatDate, formatWhen } from './RecoverySheet';
 import { RecoverySheetPage } from './RecoverySheetPage';
 import restoreStyles from '../restore/restore.module.css';
 import styles from './backups.module.css';
+import { PageTitle } from '../../look/PageTitle';
 
 const LOAD_FAILED = "Couldn't load your backups.";
 const ADMINS_ONLY = 'Only an admin can see backups.';
@@ -223,7 +224,13 @@ function SheetPart({
 export function BackupsPage({ restore }: { restore?: RestoreTuning | undefined }) {
   usePageTitle('Backups');
   const [restoring, setRestoring] = useState<BackupListEntry | null>(null);
-  const [load, setLoad] = useState<Load>({ phase: 'loading' });
+  // Answers still in the read cache show at once; the load below brings them up to date.
+  const [load, setLoad] = useState<Load>(() => {
+    const backups = peekGet('/api/ops/backups', backupsResponseSchema);
+    if (backups === undefined) return { phase: 'loading' };
+    const sheet = peekGet('/api/ops/recovery-sheet', recoverySheetStateSchema) ?? null;
+    return { phase: 'ready', backups, sheet };
+  });
   const [editing, setEditing] = useState(false);
   const runMessage = useInlineMessage('Backups · Back up now');
   const [starting, setStarting] = useState(false);
@@ -394,7 +401,7 @@ export function BackupsPage({ restore }: { restore?: RestoreTuning | undefined }
 
   return (
     <div className={styles.page}>
-      <h1>Backups</h1>
+      <PageTitle>Backups</PageTitle>
       {body}
     </div>
   );

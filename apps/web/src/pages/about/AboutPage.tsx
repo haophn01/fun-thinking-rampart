@@ -1,6 +1,7 @@
 import { AUTHOR_CREDIT, LICENSE_NAME, LICENSE_SPDX, PRODUCT_NAME } from '@rampart/api/contract';
 import { usePageTitle } from '../usePageTitle';
 import styles from './about.module.css';
+import { PageTitle } from '../../look/PageTitle';
 
 /**
  * About: the product, the author credit LICENSE's section 7(b) term keeps, the licence, and where
@@ -10,7 +11,7 @@ export function AboutPage() {
   usePageTitle('About');
   return (
     <section className={styles.page}>
-      <h1>About {PRODUCT_NAME}</h1>
+      <PageTitle>About {PRODUCT_NAME}</PageTitle>
       <div className={styles.sheet}>
         <p className={styles.credit}>{AUTHOR_CREDIT}</p>
         <p>

@@ -7,6 +7,7 @@ import styles from './policies.module.css';
 import { PolicyForm } from './PolicyForm';
 import { PolicyItem } from './PolicyItem';
 import { usePolicies } from './usePolicies';
+import { PageTitle } from '../../look/PageTitle';
 
 /** The same text as the Evidence page's banner. */
 const CUI_BANNER =
@@ -77,7 +78,7 @@ export function PoliciesPage() {
 
   return (
     <section className={styles.page}>
-      <h1>Policies</h1>
+      <PageTitle>Policies</PageTitle>
       <Alert tone="info">{CUI_BANNER}</Alert>
       <Section number={1} title="Policies">
         {list}

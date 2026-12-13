@@ -61,7 +61,7 @@ function navPages(): { path: string; heading: string }[] {
     'utf8',
   );
   const body = /APP_ROUTES: readonly AppRoute\[\] = \[([^]*?)\];/.exec(table)?.[1] ?? '';
-  return [...body.matchAll(/\{ path: '([^']+)', label: '([^']+)'/g)].map((match) => ({
+  return [...body.matchAll(/\{\s*path: '([^']+)',\s*label: '([^']+)'/g)].map((match) => ({
     path: match[1] ?? '',
     heading: match[2] ?? '',
   }));

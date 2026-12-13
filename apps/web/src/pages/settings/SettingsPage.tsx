@@ -10,6 +10,7 @@ import { CuiFilesPanel } from './CuiFilesPanel';
 import { SignInNoticeSettings } from './SignInNoticeSettings';
 import { UsersPanel } from './UsersPanel';
 import { VirusCheckPanel } from './VirusCheckPanel';
+import { PageTitle } from '../../look/PageTitle';
 
 interface SettingsSection {
   key: string;
@@ -63,7 +64,7 @@ export function SettingsPage() {
 
   return (
     <section className={styles.page}>
-      <h1>Settings</h1>
+      <PageTitle>Settings</PageTitle>
       {sections.map((section, index) => (
         <Section key={section.key} number={index + 1} title={section.title}>
           {section.body}

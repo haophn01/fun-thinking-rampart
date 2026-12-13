@@ -6,6 +6,7 @@ import { EvidenceForm } from './EvidenceForm';
 import { EvidenceItemCard } from './EvidenceItem';
 import styles from './evidence.module.css';
 import { useEvidence } from './useEvidence';
+import { PageTitle } from '../../look/PageTitle';
 
 /** Shown on every state of the page while CUI files are off. */
 const CUI_BANNER =
@@ -23,7 +24,7 @@ export function EvidencePage() {
 
   return (
     <section className={styles.page}>
-      <h1>Evidence</h1>
+      <PageTitle>Evidence</PageTitle>
       <Alert tone="info">{state.cuiFiles ? CUI_FILES_ON_BANNER : CUI_BANNER}</Alert>
       {load.status === 'loading' && <Placeholder label="Loading…" />}
       {load.status === 'error' && (

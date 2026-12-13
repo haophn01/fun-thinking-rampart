@@ -350,3 +350,61 @@ describe('reduced motion', () => {
     expect(code).not.toMatch(/(?<![\w.-])(?:\d+\.?\d*|\.\d+)m?s(?![\w-])/i);
   });
 });
+
+describe('the page title stays put on a page change', () => {
+  it('every page heading is the one PageTitle, named apart from the page', () => {
+    expect(read('look/PageTitle.module.css')).toMatch(/view-transition-name:\s*rp-page-title/);
+    expect(read('look/PageTitle.tsx')).toMatch(/<h1 className=\{styles\.title\}>/);
+    const pagesDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'pages');
+    const files = (readdirSync(pagesDir, { recursive: true }) as string[]).filter(
+      (f) => f.endsWith('.tsx') && !f.includes('.test.'),
+    );
+    for (const f of files) {
+      expect(readFileSync(join(pagesDir, f), 'utf8'), f).not.toMatch(/<h1[\s>]/);
+    }
+  });
+
+  it('does not fade or slide the title, and never shows the old one under the new', () => {
+    const css = rules(read('shell/page-transition.css'));
+    const has = (selector: string, decl: RegExp) =>
+      css.some(
+        (r) =>
+          r.selector
+            .split(',')
+            .map((part) => part.trim())
+            .includes(selector) && decl.test(r.body),
+      );
+    expect(has('::view-transition-group(rp-page-title)', /animation:\s*none/)).toBe(true);
+    expect(has('::view-transition-new(rp-page-title)', /animation:\s*none/)).toBe(true);
+    expect(has('::view-transition-old(rp-page-title)', /display:\s*none/)).toBe(true);
+  });
+
+  it('fades the page through (old out, then new in) at its own size, never stretched', () => {
+    const file = read('shell/page-transition.css');
+    expect(file).toMatch(/@keyframes rp-page-out\s*\{\s*40%,\s*to\s*\{\s*opacity:\s*0;/);
+    expect(file).toMatch(/@keyframes rp-page-in\s*\{\s*from,\s*40%\s*\{\s*opacity:\s*0;/);
+    const css = rules(file);
+    const sized = css.find(
+      (r) =>
+        r.selector.includes('::view-transition-old(.rp-page)') &&
+        /inline-size:\s*auto/.test(r.body),
+    );
+    expect(sized?.body).toMatch(/block-size:\s*auto/);
+    expect(read('look/base.css')).toMatch(/scrollbar-gutter:\s*stable/);
+  });
+});
+
+describe('the next page is read before it is shown', () => {
+  it("a nav link under the pointer starts its page's reads, before the click", async () => {
+    await renderAt('/status');
+    const fetchMock = vi.mocked(fetch);
+    const asked = (path: string) => fetchMock.mock.calls.some(([p]) => p === path);
+    expect(asked('/api/poam')).toBe(false);
+    const link = within(screen.getByRole('navigation', { name: 'Primary' })).getByRole('link', {
+      name: 'POA&M',
+    });
+    await userEvent.setup().hover(link);
+    expect(asked('/api/poam')).toBe(true);
+    expect(asked('/api/users')).toBe(true);
+  });
+});

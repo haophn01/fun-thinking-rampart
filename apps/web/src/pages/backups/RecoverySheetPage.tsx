@@ -6,6 +6,7 @@ import { WizardFrame } from '../../look';
 import { usePageTitle } from '../usePageTitle';
 import { HelperCopy, RecoverySheetFlow } from './RecoverySheet';
 import styles from './backups.module.css';
+import { PageTitle } from '../../look/PageTitle';
 
 export const NEW_SHEET_TITLE = 'Make a new Recovery Sheet';
 const REPLACES_OLD =
@@ -75,7 +76,7 @@ export function RecoverySheetPage() {
   } else {
     screen = (
       <section className={styles.page}>
-        <h1>Your new Recovery Sheet is ready</h1>
+        <PageTitle>Your new Recovery Sheet is ready</PageTitle>
         <p className={styles.note}>
           The old sheet no longer opens your backups. Destroy every copy of it, and keep the new one
           where you keep important papers.

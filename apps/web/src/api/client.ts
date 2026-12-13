@@ -59,6 +59,7 @@ let sessionHooks: ApiSessionHooks | null = null;
 /** Registers (or, with `null`, removes) the session store's hooks. */
 export function setApiSessionHooks(hooks: ApiSessionHooks | null): void {
   sessionHooks = hooks;
+  clearGetCache();
 }
 
 /** A 401 from these means the credentials were wrong, not that a session ended. */
@@ -69,10 +70,14 @@ const REFUSAL_CODES = new Set(['invalid_credentials', 'invalid_mfa_code']);
 
 /** Tells the session store that a call found its session ended, locked or awaiting MFA. */
 function runSessionHooks(status: number, code: string | undefined, call: string): void {
+  // A session that ended, locked or needs two-step sign-in shows nothing read before it.
+  if (status === 423 && code === 'session_locked') clearGetCache();
+  if (status === 403 && code === 'mfa_required') clearGetCache();
   if (status === 423 && code === 'session_locked') sessionHooks?.onLocked();
   if (status === 403 && code === 'mfa_required') sessionHooks?.onMfaRequired();
   const refusal = code !== undefined && REFUSAL_CODES.has(code);
   if (status === 401 && !refusal && !CREDENTIAL_CALLS.has(call)) {
+    clearGetCache();
     sessionHooks?.onUnauthenticated();
   }
 }
@@ -129,9 +134,101 @@ async function request<T>(
   return parsed.data;
 }
 
+/*
+ * The read cache, so a page change shows the new page whole instead of "Loading…" first.
+ * - A GET's JSON is kept in memory by path. `peekGet` reads it at once (a page's first render);
+ *   the page still asks the api again on arrival, and shows the answer in place.
+ * - `prefetchGet` starts a GET early (a nav link under the pointer or the focus); the page's own
+ *   first GET of that path takes that answer instead of asking twice. Any later GET asks afresh.
+ * - Any write (apiSend, apiUpload) and any change of session empties it, and a GET that set off
+ *   before a write never fills it: nothing from before your own change is ever shown.
+ * Only in this tab's memory; nothing is written to disk.
+ */
+const CACHE_MAX_AGE_MS = 5 * 60_000;
+const PREFETCH_FRESH_MS = 10_000;
+const cache = new Map<string, { value: unknown; at: number }>();
+const inflight = new Map<string, Promise<unknown>>();
+let generation = 0;
+
+/** Empties the read cache: after a write, on a change of session, and between tests. */
+export function clearGetCache(): void {
+  generation += 1;
+  cache.clear();
+  inflight.clear();
+}
+
+/** One GET, its answer kept in the cache unless a write or a new session came in meanwhile. */
+function fetchRaw(path: string): Promise<unknown> {
+  const started = generation;
+  return request('GET', path, { headers: { accept: 'application/json' } }, rawSchema).then(
+    (value) => {
+      if (generation === started) cache.set(path, { value, at: Date.now() });
+      return value;
+    },
+  );
+}
+
+/**
+ * A page's GET. An early read of the same path on its way is taken, once: the next GET of that
+ * path (a retry, a "check now") always asks the api afresh.
+ */
+function getRaw(path: string): Promise<unknown> {
+  const early = inflight.get(path);
+  if (early !== undefined) {
+    inflight.delete(path);
+    return early;
+  }
+  return fetchRaw(path);
+}
+
+const rawSchema: ResponseSchema<unknown> = {
+  safeParse: (data) => ({ success: true, data }),
+};
+
+function parse<T>(schema: ResponseSchema<T>, value: unknown, status: number): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) {
+    throw new ApiError({
+      status,
+      code: 'invalid_response',
+      message: 'The API response did not match its contract.',
+    });
+  }
+  return parsed.data;
+}
+
 /** GET a path from the api and parse the body with its contract schema. Throws `ApiError`. */
 export async function apiGet<T>(path: string, schema: ResponseSchema<T>): Promise<T> {
-  return (await request('GET', path, { headers: { accept: 'application/json' } }, schema)) as T;
+  return parse(schema, await getRaw(path), 200);
+}
+
+/** The last answer to a GET of `path`, if one is in the cache and fits the schema; no request. */
+export function peekGet<T>(path: string, schema: ResponseSchema<T>): T | undefined {
+  const hit = cache.get(path);
+  if (hit === undefined || Date.now() - hit.at > CACHE_MAX_AGE_MS) return undefined;
+  const parsed = schema.safeParse(hit.value);
+  return parsed.success ? parsed.data : undefined;
+}
+
+/** Starts a GET of each path now, unless a fresh answer is cached or one is on its way. */
+export function prefetchGet(paths: readonly string[]): void {
+  for (const path of paths) {
+    const hit = cache.get(path);
+    if (hit !== undefined && Date.now() - hit.at < PREFETCH_FRESH_MS) continue;
+    if (inflight.has(path)) continue;
+    const early = fetchRaw(path);
+    inflight.set(path, early);
+    // A failed early read is shown nowhere: the page that takes it shows its error, and one
+    // never taken is dropped once it settles.
+    early.catch(() => undefined);
+    void early
+      .finally(() => {
+        setTimeout(() => {
+          if (inflight.get(path) === early) inflight.delete(path);
+        }, PREFETCH_FRESH_MS);
+      })
+      .catch(() => undefined);
+  }
 }
 
 /**
@@ -160,7 +257,8 @@ export async function apiSend<T>(
     headers.set('content-type', 'application/json');
     init.body = JSON.stringify(body);
   }
-  return request(method, path, init, schema);
+  clearGetCache();
+  return request(method, path, init, schema).finally(clearGetCache);
 }
 
 const UPLOAD_PROBLEMS: Record<UploadProblem, { code: string; message: string }> = {
@@ -210,5 +308,10 @@ export async function apiUpload<T>(
   });
   const token = sessionHooks?.csrfToken() ?? null;
   if (token !== null) headers.set(CSRF_HEADER, token);
-  return (await request('POST', path, { method: 'POST', headers, body: file }, schema)) as T;
+  clearGetCache();
+  try {
+    return (await request('POST', path, { method: 'POST', headers, body: file }, schema)) as T;
+  } finally {
+    clearGetCache();
+  }
 }
