@@ -6,7 +6,6 @@ import {
 } from '@rampart/api/contract';
 import { useId, useRef, useState, type SyntheticEvent } from 'react';
 import {
-  Alert,
   Button,
   FileField,
   InspectionStamp,
@@ -16,6 +15,9 @@ import {
   trackerAfterSave,
   type UploadTrackerState,
 } from '../../look';
+import { MotionList, MotionRow } from '../../look/ListMotion';
+import { InlineMessage } from '../../look/InlineMessage';
+import { useInlineMessage } from '../../look/messages';
 import { ObjectiveLinks } from './ObjectiveLinks';
 import styles from './evidence.module.css';
 import type { EvidenceState } from './useEvidence';
@@ -136,10 +138,10 @@ function VersionFile({ itemId, version }: { itemId: string; version: EvidenceVer
 }
 
 function ReferenceForm({ item, state }: { item: EvidenceItem; state: EvidenceState }) {
+  const inline = useInlineMessage(`Evidence · ${item.title} · Where it lives`);
   const [location, setLocation] = useState('');
   const [note, setNote] = useState('');
   const [locationError, setLocationError] = useState<string | undefined>();
-  const [failure, setFailure] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const sending = useRef(false);
 
@@ -151,7 +153,7 @@ function ReferenceForm({ item, state }: { item: EvidenceItem; state: EvidenceSta
       return;
     }
     setLocationError(undefined);
-    setFailure(null);
+    inline.clear();
     sending.current = true;
     setPending(true);
     const outcome = await state.addReference(item.id, {
@@ -164,13 +166,12 @@ function ReferenceForm({ item, state }: { item: EvidenceItem; state: EvidenceSta
       setLocation('');
       setNote('');
     } else {
-      setFailure(outcome.message);
+      inline.show('problem', outcome.message);
     }
   }
 
   return (
     <form className={styles.form} noValidate onSubmit={(event) => void onSubmit(event)}>
-      {failure !== null && <Alert tone="error">{failure}</Alert>}
       <p className={styles.muted}>
         {state.cuiFiles
           ? 'This item contains CUI. Add a file above, or record where the file lives.'
@@ -198,6 +199,7 @@ function ReferenceForm({ item, state }: { item: EvidenceItem; state: EvidenceSta
         <Button type="submit" disabled={pending}>
           {pending ? 'Recording…' : 'Record where it lives'}
         </Button>
+        <InlineMessage message={inline.message} />
       </div>
     </form>
   );
@@ -239,15 +241,21 @@ export function EvidenceItemCard({ item, state }: { item: EvidenceItem; state: E
           {item.versions.length === 0 ? (
             <p className={styles.muted}>Nothing recorded yet.</p>
           ) : (
-            <ol className={styles.versions} aria-label="Versions">
-              {item.versions.map((version) => (
-                <li key={version.version} className={styles.version}>
-                  <span className={styles.versionNo}>{`Version ${String(version.version)}`}</span>
-                  <VersionFacts version={version} />
-                  <VersionFile itemId={item.id} version={version} />
-                </li>
-              ))}
-            </ol>
+            <MotionList>
+              <ol className={styles.versions} aria-label="Versions">
+                {item.versions.map((version) => (
+                  <MotionRow key={version.version}>
+                    <li className={styles.version}>
+                      <span
+                        className={styles.versionNo}
+                      >{`Version ${String(version.version)}`}</span>
+                      <VersionFacts version={version} />
+                      <VersionFile itemId={item.id} version={version} />
+                    </li>
+                  </MotionRow>
+                ))}
+              </ol>
+            </MotionList>
           )}
           {item.containsCui ? (
             <>
@@ -258,6 +266,7 @@ export function EvidenceItemCard({ item, state }: { item: EvidenceItem; state: E
             <UploadPanel item={item} state={state} />
           )}
           <ObjectiveLinks
+            where={`Evidence · ${item.title} · Links`}
             saved={item.objectiveIds}
             onSave={(ids) => state.putObjectives(item.id, ids)}
           />

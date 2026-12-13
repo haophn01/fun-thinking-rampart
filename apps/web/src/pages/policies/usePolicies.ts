@@ -4,7 +4,7 @@ import {
   type Policy,
   type PolicyVersion,
 } from '@rampart/api/contract';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { startTransition, useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, apiGet, apiSend, apiUpload } from '../../api/client';
 
 /** The Alert text for a failed policy change or upload. */
@@ -54,6 +54,8 @@ export interface PoliciesState {
   policies: Policy[] | null;
   loadFailed: boolean;
   reload: () => Promise<void>;
+  /** Reads the list again after a failed first load, showing the placeholder meanwhile. */
+  retry: () => Promise<void>;
   create: (body: { title: string; description: string }) => Promise<void>;
   /** Answers with the policy as stored, so the caller can read the new version's scan. */
   uploadVersion: (policy: Policy, file: File) => Promise<Policy>;
@@ -67,7 +69,7 @@ export function usePolicies(): PoliciesState {
 
   // Each load bumps this; an answer from an older load (or after unmount) is dropped.
   const latest = useRef(0);
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (animate = false) => {
     latest.current += 1;
     const run = latest.current;
     const list = await apiGet('/api/policies', policyListSchema).then(
@@ -76,9 +78,21 @@ export function usePolicies(): PoliciesState {
     );
     if (run !== latest.current) return;
     // The list stays as it was when a reload fails; only a first load shows the error.
-    if (list !== null) setPolicies(list);
+    if (list !== null) {
+      // A new policy eases in, so its list is set inside a transition; a plain load is not.
+      if (animate) {
+        startTransition(() => {
+          setPolicies(list);
+        });
+      } else setPolicies(list);
+    }
     setLoadFailed(list === null);
   }, []);
+
+  const retry = useCallback(async () => {
+    setLoadFailed(false);
+    await reload();
+  }, [reload]);
 
   useEffect(() => {
     // reload() sets state only after its request answers, never synchronously.
@@ -89,15 +103,20 @@ export function usePolicies(): PoliciesState {
     };
   }, [reload]);
 
-  const replace = useCallback((policy: Policy) => {
-    setPolicies((list) => list?.map((p) => (p.id === policy.id ? policy : p)) ?? null);
+  const replace = useCallback((policy: Policy, animate = false) => {
+    const apply = () => {
+      setPolicies((list) => list?.map((p) => (p.id === policy.id ? policy : p)) ?? null);
+    };
+    // A new version eases in, so it is set inside a transition; a link save just swaps.
+    if (animate) startTransition(apply);
+    else apply();
   }, []);
 
   const create = useCallback(
     async (body: { title: string; description: string }) => {
       await apiSend('POST', '/api/policies', { ...body, requirementIds: [] }, policyResponseSchema);
       // The api sorts by title, so ask it for the list instead of placing the new one.
-      await reload();
+      await reload(true);
     },
     [reload],
   );
@@ -111,7 +130,7 @@ export function usePolicies(): PoliciesState {
         file.name,
         policyResponseSchema,
       );
-      replace(item);
+      replace(item, true);
       return item;
     },
     [replace],
@@ -130,5 +149,5 @@ export function usePolicies(): PoliciesState {
     [replace],
   );
 
-  return { policies, loadFailed, reload, create, uploadVersion, saveLinks };
+  return { policies, loadFailed, reload, retry, create, uploadVersion, saveLinks };
 }

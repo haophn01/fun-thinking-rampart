@@ -1,5 +1,7 @@
 import { useRef, useState, type SyntheticEvent } from 'react';
-import { Alert, Button, Checkbox, TextArea, TextField } from '../../look';
+import { Button, Checkbox, TextArea, TextField } from '../../look';
+import { InlineMessage } from '../../look/InlineMessage';
+import { useInlineMessage } from '../../look/messages';
 import styles from './evidence.module.css';
 import type { Outcome } from './useEvidence';
 
@@ -20,7 +22,7 @@ export function EvidenceForm({ onCreate, cuiFiles = false }: EvidenceFormProps) 
   const [description, setDescription] = useState('');
   const [containsCui, setContainsCui] = useState(false);
   const [titleError, setTitleError] = useState<string | undefined>();
-  const [failure, setFailure] = useState<string | null>(null);
+  const inline = useInlineMessage('Evidence · New item');
   const [pending, setPending] = useState(false);
   // A double click lands before React re-renders the disabled button, so a ref guards it.
   const sending = useRef(false);
@@ -34,7 +36,7 @@ export function EvidenceForm({ onCreate, cuiFiles = false }: EvidenceFormProps) 
       return;
     }
     setTitleError(undefined);
-    setFailure(null);
+    inline.clear();
     sending.current = true;
     setPending(true);
     const outcome = await onCreate({
@@ -50,7 +52,7 @@ export function EvidenceForm({ onCreate, cuiFiles = false }: EvidenceFormProps) 
       setDescription('');
       setContainsCui(false);
     } else {
-      setFailure(outcome.message);
+      inline.show('problem', outcome.message);
     }
   }
 
@@ -61,7 +63,6 @@ export function EvidenceForm({ onCreate, cuiFiles = false }: EvidenceFormProps) 
       aria-label="New evidence item"
       onSubmit={(event) => void onSubmit(event)}
     >
-      {failure !== null && <Alert tone="error">{failure}</Alert>}
       <TextField
         label="Title"
         autoComplete="off"
@@ -94,6 +95,7 @@ export function EvidenceForm({ onCreate, cuiFiles = false }: EvidenceFormProps) 
         <Button type="submit" variant="primary" disabled={pending}>
           {pending ? 'Creating…' : 'Create evidence item'}
         </Button>
+        <InlineMessage message={inline.message} />
       </div>
     </form>
   );
