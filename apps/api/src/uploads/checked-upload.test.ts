@@ -612,7 +612,12 @@ describe('edges of the upload check', () => {
     const found = await eventsOf(h, 'file.threat_found');
     expect(found).toHaveLength(1);
     expect(found[0]).toMatchObject({ entityType: 'stored_file', entityId: hash });
-    expect(JSON.parse(found[0]?.after ?? 'null')).toMatchObject({
+    // The same shapes as the re-check records (R1): before is the file's earlier scan state.
+    expect(JSON.parse(found[0]?.before ?? 'null')).toEqual({ state: 'clean' });
+    const foundAfter = JSON.parse(found[0]?.after ?? 'null') as Record<string, unknown>;
+    expect(Object.keys(foundAfter).sort()).toEqual(['antivirus', 'state', 'threat', 'uses']);
+    expect(foundAfter).toMatchObject({
+      state: 'threat',
       threat: 'Malware found',
       antivirus: 'Norton 360',
       uses: [{ place: 'evidence', itemId: id, version: 1, fileName: 'a.txt' }],
@@ -639,6 +644,15 @@ describe('edges of the upload check', () => {
     const events = await eventsOf(h, 'file.threat_cleared');
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({ entityType: 'stored_file', entityId: hash });
+    expect(JSON.parse(events[0]?.before ?? 'null')).toEqual({
+      state: 'threat',
+      threat: 'Malware found',
+      antivirus: 'Norton 360',
+    });
+    expect(JSON.parse(events[0]?.after ?? 'null')).toEqual({
+      state: 'clean',
+      antivirus: 'Norton 360',
+    });
     expect((await admin.get(`/api/evidence/${id}/versions/1/file`)).statusCode).toBe(200);
     expect(await verified(admin)).toBe(true);
   });

@@ -185,7 +185,7 @@ async function refuseThreat(
     entityType: 'stored_file',
     entityId: sha256,
     before: before === null ? null : { state: before },
-    after: { threat, antivirus, uses },
+    after: { state: 'threat', threat, antivirus, uses },
     requestId: actor.requestId,
   });
 }
