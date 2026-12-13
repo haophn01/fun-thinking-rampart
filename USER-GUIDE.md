@@ -296,7 +296,7 @@ To see whether a newer version exists, an admin presses **Check for updates** on
 
 **While a file uploads,** you see three steps, **Upload**, **Virus check** and **Saved**, with the words "Uploading, then checking with your antivirus…". When the answer comes, the steps fill in, and a stamp says how it went:
 
-- **SCANNED · CLEAN:** your antivirus checked the file and found nothing, and Rampart saved it. It says which antivirus checked it, for example "Checked by Norton just now".
+- **SCANNED · CLEAN:** your antivirus checked the file and found nothing, and Rampart saved it. It says which antivirus checked it and when, for example "Checked by Norton just now". If you upload a file your antivirus already found clean before, and no antivirus answers this time, it gives the date of that earlier check instead, for example "Checked by Norton on December 1, 2026 at 9:30 AM".
 - **NOT CHECKED:** "Saved, but no antivirus on this computer answered, so it wasn't checked for viruses." The file's version keeps a **NOT CHECKED** mark. This happens when no antivirus is on, or when it is too busy to answer. The next re-check asks about it again (below).
 - **REFUSED · THREAT FOUND:** for example, "Your antivirus found a threat in report.pdf, so Rampart didn't save it. The Audit log records it." The **Saved** step stays empty.
 

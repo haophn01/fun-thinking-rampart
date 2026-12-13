@@ -17,7 +17,7 @@ import styles from './UploadTracker.module.css';
 export type UploadTrackerState =
   | { kind: 'idle' }
   | { kind: 'sending' }
-  | { kind: 'saved'; antivirus: string | null }
+  | { kind: 'saved'; antivirus: string | null; checkedAt?: string | null }
   | { kind: 'not_checked' }
   | { kind: 'blocked' }
   | { kind: 'threat'; fileName: string }
@@ -27,7 +27,7 @@ export type UploadTrackerState =
 export function trackerAfterSave(scan: FileScanView | undefined): UploadTrackerState {
   switch (scan?.state) {
     case 'clean':
-      return { kind: 'saved', antivirus: scan.antivirus };
+      return { kind: 'saved', antivirus: scan.antivirus, checkedAt: scan.checkedAt };
     case 'threat':
       return { kind: 'blocked' };
     default:
@@ -43,6 +43,29 @@ export function trackerAfterRefusal(code: string, fileName: string): UploadTrack
   if (code === 'upload_threat_found') return { kind: 'threat', fileName };
   if (code === 'upload_not_checked') return { kind: 'unchecked_refused' };
   return null;
+}
+
+/** How far a check's time may sit from this browser's clock and still be this upload's own. */
+const JUST_NOW_MS = 2 * 60_000;
+
+/**
+ * "just now" for a check this upload's own answer made; "on <date and time>" for an older record
+ * (bytes an earlier upload proved clean keep that record when no antivirus answers now); nothing
+ * when the time is missing or unreadable, so the line claims no time it can't back.
+ */
+function whenChecked(checkedAt: string | null | undefined): string {
+  if (checkedAt === null || checkedAt === undefined) return '';
+  const at = new Date(checkedAt);
+  if (Number.isNaN(at.getTime())) return '';
+  if (Math.abs(Date.now() - at.getTime()) < JUST_NOW_MS) return ' just now';
+  const words = at.toLocaleString(undefined, {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+  return ` on ${words}`;
 }
 
 type StepFill = 'empty' | 'on' | 'bad' | 'skipped';
@@ -61,7 +84,7 @@ function viewOf(state: Exclude<UploadTrackerState, { kind: 'idle' }>): View {
       return {
         fills: ['on', 'on', 'on'],
         stamp: 'clean',
-        text: `Checked by ${state.antivirus ?? 'your antivirus'} just now.`,
+        text: `Checked by ${state.antivirus ?? 'your antivirus'}${whenChecked(state.checkedAt)}.`,
       };
     case 'not_checked':
       return { fills: ['on', 'skipped', 'on'], stamp: 'not_checked', text: NOT_CHECKED_TEXT };

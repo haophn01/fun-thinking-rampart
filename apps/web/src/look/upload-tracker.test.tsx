@@ -10,7 +10,7 @@ import { render, screen, within } from '@testing-library/react';
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FileField, trackerAfterRefusal, trackerAfterSave, type UploadTrackerState } from './index';
 
 /*
@@ -38,6 +38,67 @@ function live(): HTMLElement {
   return region;
 }
 
+/** A check time the tracker reads as this upload's own. */
+function justNow(): string {
+  return new Date().toISOString();
+}
+
+/** The tracker's words for a check at `checkedAt`, read at `now`. */
+function wordsAt(now: string, checkedAt: string | null | undefined): string {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(now));
+  const tracker: UploadTrackerState =
+    checkedAt === undefined
+      ? { kind: 'saved', antivirus: 'Norton' }
+      : { kind: 'saved', antivirus: 'Norton', checkedAt };
+  const view = render(field(tracker));
+  const words = within(live()).getByText(/^Checked by Norton/).textContent;
+  view.unmount();
+  return words;
+}
+
+/*
+ * Bytes an earlier upload proved clean, uploaded again while no antivirus answers, keep that
+ * earlier clean record: the tracker says when that check was, and never "just now" for it.
+ */
+describe('the clean line says when the check was', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const NOW = '2026-12-13T10:00:00.000Z';
+
+  it('a record from an earlier upload says its own date, not "just now"', () => {
+    const words = wordsAt(NOW, '2026-12-01T09:30:00.000Z');
+    expect(words).not.toMatch(/just now/);
+    const date = new Date('2026-12-01T09:30:00.000Z').toLocaleString(undefined, {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+    expect(words).toBe(`Checked by Norton on ${date}.`);
+  });
+
+  it('a check under two minutes old is "just now"; two minutes or more is its date', () => {
+    expect(wordsAt(NOW, '2026-12-13T09:58:01.000Z')).toBe('Checked by Norton just now.');
+    expect(wordsAt(NOW, '2026-12-13T09:58:00.000Z')).toMatch(/^Checked by Norton on .+\.$/);
+    expect(wordsAt(NOW, '2026-12-13T09:50:00.000Z')).toMatch(/^Checked by Norton on .+\.$/);
+  });
+
+  it("a server clock a little ahead still reads as this upload's own check", () => {
+    expect(wordsAt(NOW, '2026-12-13T10:00:30.000Z')).toBe('Checked by Norton just now.');
+    // Far ahead is no time this browser can vouch for: the date, as stored.
+    expect(wordsAt(NOW, '2026-12-13T10:05:00.000Z')).toMatch(/^Checked by Norton on .+\.$/);
+  });
+
+  it('with no time or an unreadable one, claims no time at all', () => {
+    expect(wordsAt(NOW, undefined)).toBe('Checked by Norton.');
+    expect(wordsAt(NOW, null)).toBe('Checked by Norton.');
+    expect(wordsAt(NOW, 'not a date')).toBe('Checked by Norton.');
+  });
+});
+
 describe('a clean upload fills Upload, Virus check, Saved', () => {
   it('in flight, only Upload is on, with the status line in a polite live region', () => {
     render(field({ kind: 'sending' }));
@@ -48,7 +109,7 @@ describe('a clean upload fills Upload, Virus check, Saved', () => {
 
   it('a clean answer fills all three and stamps SCANNED · CLEAN naming the antivirus', () => {
     const { rerender } = render(field({ kind: 'sending' }));
-    rerender(field({ kind: 'saved', antivirus: 'Norton Antivirus' }));
+    rerender(field({ kind: 'saved', antivirus: 'Norton Antivirus', checkedAt: justNow() }));
     expect(steps()).toEqual(['Upload:on', 'Virus check:on', 'Saved:on']);
     const stamp = within(live()).getByRole('img', { name: `Stamp: ${SCAN_STAMPS.clean}` });
     expect(stamp).toHaveTextContent(SCAN_STAMPS.clean);
@@ -58,13 +119,13 @@ describe('a clean upload fills Upload, Virus check, Saved', () => {
   });
 
   it('with no antivirus name, says "your antivirus"', () => {
-    render(field({ kind: 'saved', antivirus: null }));
+    render(field({ kind: 'saved', antivirus: null, checkedAt: justNow() }));
     expect(screen.getByText('Checked by your antivirus just now.')).toBeInTheDocument();
   });
 
   it('a very long antivirus name stays in the line', () => {
     const name = `${'Norton 360 Deluxe, '.repeat(25)}Windows Security`;
-    render(field({ kind: 'saved', antivirus: name }));
+    render(field({ kind: 'saved', antivirus: name, checkedAt: justNow() }));
     expect(screen.getByText(`Checked by ${name} just now.`)).toBeInTheDocument();
   });
 
@@ -165,7 +226,7 @@ describe('refusals and not checked', () => {
     const at = '2026-12-12T10:00:00.000Z';
     expect(
       trackerAfterSave({ state: 'clean', antivirus: 'Norton', threat: null, checkedAt: at }),
-    ).toEqual({ kind: 'saved', antivirus: 'Norton' });
+    ).toEqual({ kind: 'saved', antivirus: 'Norton', checkedAt: at });
     expect(
       trackerAfterSave({ state: 'not_checked', antivirus: null, threat: null, checkedAt: null }),
     ).toEqual({ kind: 'not_checked' });

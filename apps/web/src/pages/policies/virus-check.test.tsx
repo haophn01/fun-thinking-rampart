@@ -117,7 +117,7 @@ describe('the policy upload tracker', () => {
     expect(
       await within(row).findByRole('img', { name: `Stamp: ${SCAN_STAMPS.clean}` }),
     ).toBeInTheDocument();
-    expect(within(row).getByText('Checked by Norton Antivirus just now.')).toBeVisible();
+    expect(within(row).getByText(/^Checked by Norton Antivirus on .+\.$/)).toBeVisible();
     expect(steps(row)).toEqual(['on', 'on', 'on']);
     // The tracker's answer is urgent, but the new version eases into the list in a transition,
     // which React may commit later (under load, after the stamp): wait for it.
