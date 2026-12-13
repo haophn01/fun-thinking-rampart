@@ -183,7 +183,7 @@ export function createRecheck({
         ...event,
         action: 'file.threat_found',
         before: previous === null ? null : { state: previous },
-        after: { threat, antivirus: name, uses: file.uses },
+        after: { state: 'threat', threat, antivirus: name, uses: file.uses },
       });
     } else if (answer.kind === 'clean' && previous === 'threat') {
       await recordAudit(tx, {
@@ -194,7 +194,7 @@ export function createRecheck({
           threat: before?.threat ?? null,
           antivirus: before?.antivirus ?? null,
         },
-        after: { state: 'clean', antivirus: name, uses: file.uses },
+        after: { state: 'clean', antivirus: name },
       });
     }
   }

@@ -303,6 +303,7 @@ describe('the re-check of stored files', () => {
       requestId: 'req-1',
       before: null,
       after: {
+        state: 'threat',
         threat: 'Malware found',
         antivirus: 'Norton Antivirus',
         uses: [
@@ -337,8 +338,15 @@ describe('the re-check of stored files', () => {
       entityId: sha256(CUI),
       actorUserId: adminId,
       before: { state: 'threat', threat: 'Malware found', antivirus: 'Norton Antivirus' },
-      after: { state: 'clean', antivirus: 'Norton Antivirus' },
     });
+    // The same shapes as the upload path records (U1).
+    expect(Object.keys(found[0]?.after as object).sort()).toEqual([
+      'antivirus',
+      'state',
+      'threat',
+      'uses',
+    ]);
+    expect(cleared[0]?.after).toEqual({ state: 'clean', antivirus: 'Norton Antivirus' });
     expect(await events(h, 'file.threat_found')).toHaveLength(1);
 
     // Found again later: a new event, as the file was clean in between.
