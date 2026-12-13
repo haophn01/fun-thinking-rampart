@@ -268,14 +268,59 @@ describe('items ease in and out', () => {
       within(screen.getByRole('list', { name: 'Closed POA&M items' })).getAllByRole('listitem'),
     ).toHaveLength(2);
   });
+});
 
-  it('the last open item closing swaps its lists at once, with the right items', async () => {
-    const READY = item({ requirementStatus: 'met', readyToClose: true });
-    await closeFirst((closed) => (closed ? [CLOSED] : [READY]));
+describe('a list that comes or goes fades', () => {
+  const READY = item({ requirementStatus: 'met', readyToClose: true });
+
+  it('closing the last open item fades the open list out and the first closed list in', async () => {
+    const user = userEvent.setup();
+    let closed = false;
+    fakeApi({
+      view: () => ({ items: [closed ? CLOSED : READY], candidates: [] }),
+      write: () => {
+        closed = true;
+        return json(200, { item: CLOSED });
+      },
+    });
+    mount();
+    const list = await screen.findByRole('list', { name: 'POA&M items' });
+    // The first load animates nothing.
+    expect(captures).toEqual([]);
+    expect(screen.queryByRole('list', { name: 'Closed POA&M items' })).toBeNull();
+
+    await user.click(within(list).getByRole('button', { name: 'Close out' }));
+    const form = await screen.findByRole('form', { name: 'Close out AC.L2-3.1.7' });
+    await user.type(within(form).getByLabelText('Closed on'), '2026-11-24');
+    const before = captures.length;
+    await user.click(within(form).getByRole('button', { name: 'Record closeout' }));
+
     expect(await screen.findByText('No open POA&M items.')).toBeInTheDocument();
-    expect(
-      within(screen.getByRole('list', { name: 'Closed POA&M items' })).getAllByRole('listitem'),
-    ).toHaveLength(1);
+    expect(screen.queryByRole('list', { name: 'POA&M items' })).toBeNull();
+    const closedList = screen.getByRole('list', { name: 'Closed POA&M items' });
+    expect(within(closedList).getAllByRole('listitem')).toHaveLength(1);
+
+    // Both lists moved inside a transition, each as one: no row moved on its own.
+    const after = captures.slice(before);
+    await waitFor(() => {
+      expect(after.flatMap((c) => only(c.new, 'rp-row-in'))).toHaveLength(1);
+    });
+    const left = after.flatMap((c) => only(c.old, 'rp-row-out'));
+    const entered = after.flatMap((c) => only(c.new, 'rp-row-in'));
+    expect(left.map((t) => t.tagName)).toEqual(['ul']);
+    expect(left[0]?.text).toContain('Replace the VPN module');
+    expect(left[0]?.text).toContain('AC.L2-3.1.7');
+    expect(entered.map((t) => t.tagName)).toEqual(['ul']);
+    expect(entered[0]?.text).toContain('Closed on 2026-11-24');
+    expect(after.flatMap((c) => [...c.old, ...c.new]).some((t) => t.tagName === 'li')).toBe(false);
+  });
+
+  it('a list that is there on the first load does not fade in', async () => {
+    fakeApi({ view: () => ({ items: [READY, CLOSED], candidates: [] }), write: () => json(200) });
+    mount();
+    await screen.findByRole('list', { name: 'Closed POA&M items' });
+    expect(screen.getByRole('list', { name: 'POA&M items' })).toBeInTheDocument();
+    expect(captures).toEqual([]);
   });
 });
 
