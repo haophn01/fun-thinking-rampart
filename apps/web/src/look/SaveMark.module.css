@@ -1,0 +1,22 @@
+.mark {
+  min-width: 0;
+}
+
+/* Saved: a quiet Ink mono line beside the control. */
+.saved {
+  color: var(--rp-ink);
+  font-family: var(--rp-font-mono);
+  font-size: var(--rp-text-mono);
+  white-space: nowrap;
+}
+
+/* A failure: Ink words on Sheet; the Red border is the only mark, as on the error Alert. */
+.problem {
+  display: block;
+  padding: 8px 12px;
+  border: var(--rp-rule) solid var(--rp-red);
+  background: var(--rp-sheet);
+  color: var(--rp-ink);
+  font-size: var(--rp-text-body);
+  overflow-wrap: break-word;
+}
