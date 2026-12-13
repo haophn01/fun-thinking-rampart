@@ -1,0 +1,183 @@
+.page {
+  display: grid;
+  gap: 24px;
+  max-width: 1200px;
+  min-width: 0;
+}
+
+.page > p {
+  margin: 0;
+}
+
+.back {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--rp-control-min);
+  color: var(--rp-blue);
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.back:focus-visible {
+  outline: var(--rp-focus-width) solid var(--rp-ink);
+  outline-offset: var(--rp-focus-offset);
+}
+
+.part {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  padding-top: 12px;
+  border-top: var(--rp-rule) solid var(--rp-ink);
+}
+
+.partHead {
+  font-family: var(--rp-font-mono);
+  font-size: var(--rp-text-label);
+  font-weight: 400;
+}
+
+.intro {
+  max-width: 720px;
+  margin: 0;
+}
+
+.muted {
+  margin: 0;
+  color: var(--rp-graphite);
+}
+
+.retry {
+  margin-top: 12px;
+}
+
+/* Ruled like a drawing's parts list: one row per file, Ink rule above each, one under the last. */
+.list {
+  display: grid;
+  min-width: 0;
+  border-bottom: var(--rp-rule) solid var(--rp-ink);
+}
+
+/* Rows fade and rise 4 px in; under reduced motion the duration token is 0 ms. */
+.row {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  padding: 16px;
+  border-top: var(--rp-rule) solid var(--rp-ink);
+  background: var(--rp-sheet);
+  animation: row-in var(--rp-dur-base) var(--rp-ease-out);
+}
+
+@keyframes row-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+.rowHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+  min-width: 0;
+}
+
+.name {
+  margin: 0;
+  font-family: var(--rp-font-body);
+  font-size: var(--rp-text-body-lg);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.stamp {
+  padding: 0 6px;
+  border: var(--rp-rule) solid var(--rp-red);
+  color: var(--rp-red);
+  font-family: var(--rp-font-mono);
+  font-size: var(--rp-text-mono);
+  white-space: nowrap;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 24px;
+  margin: 0;
+  min-width: 0;
+}
+
+.fact {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.fact dt,
+.label {
+  margin: 0;
+  color: var(--rp-graphite);
+  font-family: var(--rp-font-mono);
+  font-size: var(--rp-text-mono);
+}
+
+.fact dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The fingerprint is whole and copyable: it spans the row and wraps anywhere. */
+.fact:first-child {
+  grid-column: 1 / -1;
+}
+
+.fingerprint {
+  font-family: var(--rp-font-mono);
+  font-size: var(--rp-text-mono);
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+.next {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.steps {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 20px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.review {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.reviewed {
+  margin: 0;
+  font-family: var(--rp-font-mono);
+  font-size: var(--rp-text-mono);
+  animation: row-in var(--rp-dur-base) var(--rp-ease-out);
+}
+
+.failure {
+  margin: 0;
+  color: var(--rp-red);
+}
+
+@media (max-width: 767px) {
+  .facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
