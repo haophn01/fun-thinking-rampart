@@ -1,0 +1,84 @@
+/*
+ * List motion (sprint responsive), for ListMotion.tsx. React tags an added row `rp-row-in`, a
+ * removed one `rp-row-out`, a list whose rows changed `rp-list`, and a filtered list that was
+ * swapped `rp-swap-out` (the old one) and `rp-swap-in` (the new one). Every time and curve is a
+ * token, so under prefers-reduced-motion it all happens at once; shell/page-transition.css also
+ * stops every view transition there.
+ */
+
+/* An added row fades in and rises 4 px. */
+::view-transition-group(.rp-row-in) {
+  animation-duration: var(--rp-dur-base);
+  animation-timing-function: var(--rp-ease-out);
+}
+
+::view-transition-new(.rp-row-in) {
+  animation: rp-row-in var(--rp-dur-base) var(--rp-ease-out) both;
+}
+
+@keyframes rp-row-in {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+
+/* A removed row fades out where it was. */
+::view-transition-group(.rp-row-out) {
+  animation-duration: var(--rp-dur-base);
+  animation-timing-function: var(--rp-ease-in);
+}
+
+::view-transition-old(.rp-row-out) {
+  animation: rp-row-out var(--rp-dur-base) var(--rp-ease-in) both;
+}
+
+@keyframes rp-row-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/*
+ * The list's box eases to its new size, so a removed row's gap closes. Its snapshots keep their
+ * own size, pinned to the top, so the rows that stay are never stretched.
+ */
+::view-transition-group(.rp-list) {
+  animation-duration: var(--rp-dur-base);
+  animation-timing-function: var(--rp-ease-out);
+  overflow: clip;
+}
+
+::view-transition-old(.rp-list),
+::view-transition-new(.rp-list) {
+  height: 100%;
+  object-fit: none;
+  object-position: top;
+}
+
+/* A filtered list cross-fades as one. */
+::view-transition-group(.rp-swap-out),
+::view-transition-group(.rp-swap-in) {
+  animation-duration: var(--rp-dur-page);
+  animation-timing-function: var(--rp-ease-out);
+}
+
+::view-transition-old(.rp-swap-out) {
+  animation: rp-swap-out var(--rp-dur-page) var(--rp-ease-in) both;
+}
+
+::view-transition-new(.rp-swap-in) {
+  animation: rp-swap-in var(--rp-dur-page) var(--rp-ease-out) both;
+}
+
+@keyframes rp-swap-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes rp-swap-in {
+  from {
+    opacity: 0;
+  }
+}
