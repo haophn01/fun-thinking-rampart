@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import { BrowserRouter, Route, Routes } from 'react-router';
+import { Route, Routes } from 'react-router';
 import { ChangePasswordPage } from './auth/ChangePasswordPage';
 import { Gate } from './auth/Gate';
 import { SessionProvider } from './auth/session';
@@ -17,6 +17,7 @@ import { SspPage } from './pages/ssp/SspPage';
 import { StatusPage } from './pages/status/StatusPage';
 import { VirusCheckPage } from './pages/virus-check/VirusCheckPage';
 import { TrustPage } from './pages/wizard/TrustStep';
+import { AppRouter } from './shell/AppRouter';
 import { Shell } from './shell/Shell';
 import { APP_ROUTES } from './shell/routes';
 
@@ -76,10 +77,11 @@ export function AuthedApp() {
   );
 }
 
+/** The app in the browser: Back and Forward run as transitions, with scroll positions kept. */
 export function App() {
   return (
-    <BrowserRouter>
+    <AppRouter>
       <AuthedApp />
-    </BrowserRouter>
+    </AppRouter>
   );
 }
