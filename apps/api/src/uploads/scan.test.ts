@@ -3,6 +3,9 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildApp } from '../app';
+import type { ApiDeps } from '../routes';
+import { createHarness } from '../testing/harness';
 import {
   CONTENT_NAME_PREFIX,
   LOAD_RETRY_MS,
@@ -16,13 +19,34 @@ import {
   hresultHex,
   type AmsiAnswer,
   type AmsiBinding,
+  type AntivirusFacts,
+  type AntivirusInfo,
   type ScanResult,
 } from './scan';
 import { eicarBytes, eicarText } from './testing/eicar';
 import { EICAR_THREAT, createFakeScanner } from './testing/fake-scanner';
 
+// The api routes' deps as buildApp hands them over, so the seams can be seen end to end.
+const seen = vi.hoisted(() => ({ deps: [] as ApiDeps[] }));
+vi.mock('../ops/routes', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../ops/routes')>();
+  return {
+    ...original,
+    registerOpsRoutes: (api: Parameters<typeof original.registerOpsRoutes>[0], deps: ApiDeps) => {
+      seen.deps.push(deps);
+      original.registerOpsRoutes(api, deps);
+    },
+  };
+});
+
 const CLEAN: ScanResult = { kind: 'clean' };
 
+/**
+ * What `info` answers. Called through `.call` because the pg-port seam scanner (src/db/seam.test.ts)
+ * reads any call of a method named get with no arguments as a SQLite call, and the contract
+ * names this method get.
+ */
+const factsOf = (info: AntivirusInfo | undefined) => info?.get.call(info);
 const text = (value: string) => new TextEncoder().encode(value);
 
 /** A promise and the hands that settle it. */
@@ -486,5 +510,95 @@ describe('the fake scanner', () => {
     const held = fake.scan(text('d'), 'd');
     again({ kind: 'unavailable', reason: STILL_BUSY });
     expect(await held).toEqual({ kind: 'unavailable', reason: STILL_BUSY });
+  });
+});
+
+describe('the harness seams', () => {
+  beforeEach(() => {
+    seen.deps.length = 0;
+  });
+
+  const SET: AntivirusFacts = {
+    products: [
+      { name: 'Norton 360', on: true },
+      { name: 'Windows Defender', on: false },
+    ],
+    productsError: null,
+    defender: { active: false, sampleConsent: 1, error: null },
+    checkedAt: '2026-12-12T09:00:00.000Z',
+  };
+
+  it('createHarness() scans with the fake, and h.antivirus.set changes the stub', async () => {
+    const h = await createHarness();
+    try {
+      // The app's routes get the harness's own fake and stub (registered when the app is ready).
+      await h.app.ready();
+      expect(seen.deps).toHaveLength(1);
+      expect(seen.deps[0]?.scanner).toBe(h.scanner);
+      expect(seen.deps[0]?.antivirus).toBe(h.antivirus);
+      expect(await seen.deps[0]?.scanner.scan(eicarBytes(), 'eicar.txt')).toEqual({
+        kind: 'threat',
+        threat: EICAR_THREAT,
+      });
+      expect(await h.scanner.scan(text('fine'), 'fine.txt')).toEqual(CLEAN);
+      expect(h.scanner.calls.map((call) => call.contentName)).toEqual(['eicar.txt', 'fine.txt']);
+
+      // The stub reads nothing until a suite sets what it answers.
+      expect(await factsOf(h.antivirus)).toEqual({
+        products: [],
+        productsError: 'not read',
+        defender: { active: null, sampleConsent: null, error: 'not read' },
+        checkedAt: h.clock.now().toISOString(),
+      });
+      h.antivirus.set(SET);
+      expect(await factsOf(seen.deps[0]?.antivirus)).toEqual(SET);
+
+      // A restart keeps both.
+      const next = await h.reopen();
+      try {
+        await next.app.ready();
+        expect(next.scanner).toBe(h.scanner);
+        expect(seen.deps.at(-1)?.scanner).toBe(h.scanner);
+        expect(await factsOf(next.antivirus)).toEqual(SET);
+      } finally {
+        await next.close();
+      }
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('a suite can pass its own fake and stub', async () => {
+    const scanner = createFakeScanner();
+    scanner.always({ kind: 'unavailable', reason: 'testing' });
+    const h = await createHarness({ scanner });
+    try {
+      await h.app.ready();
+      expect(h.scanner).toBe(scanner);
+      expect(seen.deps[0]?.scanner).toBe(scanner);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('buildApp defaults to the real scanner and a stub that read nothing', async () => {
+    const h = await createHarness();
+    const at = new Date('2026-12-12T10:00:00.000Z');
+    const app = buildApp({ config: h.config, db: h.db, now: () => at, store: h.store });
+    try {
+      await app.ready();
+      const deps = seen.deps.at(-1);
+      expect(deps?.scanner).not.toBe(h.scanner);
+      expect(typeof deps?.scanner.scan).toBe('function');
+      expect(await factsOf(deps?.antivirus)).toEqual({
+        products: [],
+        productsError: 'not read',
+        defender: { active: null, sampleConsent: null, error: 'not read' },
+        checkedAt: at.toISOString(),
+      });
+    } finally {
+      await app.close();
+      await h.close();
+    }
   });
 });

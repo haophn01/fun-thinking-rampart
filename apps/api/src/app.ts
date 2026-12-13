@@ -21,6 +21,7 @@ import { registerRouteTable } from './security/route-table';
 import { resolveMasterKey } from './security/secret-key';
 import { deriveKeys } from './security/secrets';
 import { registerWebApp } from './security/web-app';
+import { createScanner, unreadAntivirus, type AntivirusInfo, type Scanner } from './uploads/scan';
 
 /** JSON bodies over 1 MiB are refused with 413. */
 export const BODY_LIMIT_BYTES = 1024 * 1024;
@@ -60,6 +61,16 @@ export interface BuildAppOptions {
    * until a route calls it (and none does while AI drafts are off). Tests pass one for a fake.
    */
   ollama?: OllamaClient;
+  /**
+   * The upload scanner. Omitted, this PC's antivirus through AMSI (`createScanner()`), which loads
+   * nothing until the first scan. Tests pass the harness's fake.
+   */
+  scanner?: Scanner;
+  /**
+   * What Windows says about this PC's antivirus. Omitted, a stub that read nothing (every part
+   * `not read`) until the antivirus probe is wired in. Tests pass a settable stub.
+   */
+  antivirus?: AntivirusInfo;
 }
 
 /** Reuses a well-formed incoming `x-request-id`; anything else gets a fresh UUID. */
@@ -82,6 +93,8 @@ export function buildApp({
   machine = REAL_MACHINE,
   ops = realOpsRunners(config.installed ? config.dataDir : null, config.installed),
   ollama = createOllamaClient(),
+  scanner = createScanner(),
+  antivirus = unreadAntivirus(now),
 }: BuildAppOptions): FastifyInstance {
   const keys = deriveKeys(resolveMasterKey(secretKey, config));
   const app = Fastify({
@@ -128,7 +141,18 @@ export function buildApp({
   });
 
   // Everything else under /api needs a session unless the route says it is public.
-  registerApiRoutes(app, { config, db, keys, now, store, machine, ops, ollama });
+  registerApiRoutes(app, {
+    config,
+    db,
+    keys,
+    now,
+    store,
+    machine,
+    ops,
+    ollama,
+    scanner,
+    antivirus,
+  });
 
   // Last, so the api routes always win over the web app's fallback.
   registerWebApp(app, ctx);
