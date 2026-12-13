@@ -5,7 +5,8 @@ import type { FileStore } from '../../../storage';
 import type { DiagramLink } from '../../contract';
 import { AppError } from '../../errors';
 import { readFileVersion } from '../../evidence/repository';
-import type { Reader } from '../common';
+import { blockedOf } from '../../uploads/checked-upload';
+import type { Queryable } from '../../db';
 
 /** How many file verdicts each store keeps before it forgets the oldest. */
 const CACHE_LIMIT = 1024;
@@ -45,16 +46,24 @@ export interface CheckedDiagrams {
  * Settles `embeddable` from the bytes. Only a link the name check passed is read, through the
  * hash-checked evidence read, and each file once per store. A file the app can't read (missing
  * or altered) keeps the name's verdict and isn't remembered: the export then says it couldn't
- * be read, as before. A CUI item's link is never read and never embeddable.
+ * be read, as before. A CUI item's link is never read and never embeddable, and neither is a
+ * file the PC's antivirus found a threat in (asked first, every time: a remembered verdict says
+ * only whether the bytes are a picture).
  */
 export async function checkDiagramImages(
-  db: Reader,
+  db: Queryable,
   store: FileStore,
   links: readonly DiagramLink[],
 ): Promise<CheckedDiagrams> {
   const cache = cacheOf(store);
   const bytes = new Map<string, Uint8Array>();
   const diagrams: DiagramLink[] = [];
+  const blocked = await blockedOf(
+    db,
+    links.flatMap(({ resolved }) =>
+      resolved?.kind === 'file' && resolved.sha256 !== null ? [resolved.sha256] : [],
+    ),
+  );
   for (const link of links) {
     const { resolved } = link;
     if (
@@ -66,6 +75,11 @@ export async function checkDiagramImages(
     ) {
       // Not a candidate (the name check already said no for a CUI item): never read.
       diagrams.push(link);
+      continue;
+    }
+    if (blocked.has(resolved.sha256)) {
+      // Found with a threat: never read, never embedded.
+      diagrams.push({ ...link, embeddable: false });
       continue;
     }
     const known = cache.get(resolved.sha256);
@@ -91,7 +105,7 @@ export async function checkDiagramImages(
 
 /** `checkDiagramImages` for one link, such as the answer to a write. */
 export async function checkDiagramImage(
-  db: Reader,
+  db: Queryable,
   store: FileStore,
   link: DiagramLink,
 ): Promise<DiagramLink> {
