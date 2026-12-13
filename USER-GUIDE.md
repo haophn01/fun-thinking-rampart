@@ -259,7 +259,7 @@ For **7 days** after that, the Status page says in one sentence how it ended. Mo
 
 ### Updates
 
-A new version of Rampart arrives as a new Setup file. Your IT helper (or you) runs it on the same computer.
+A new version of Rampart arrives as a new Setup file. Your IT helper (or you) runs it on the same computer: right-click `Rampart-Setup-<version>.exe` and choose **Run as administrator**. If Windows shows **Windows protected your PC**, press **More info**, then **Run anyway** (Setup isn't signed yet; check its fingerprint first, as `docs/install-guide.md` shows).
 
 1. Setup says it will update Rampart and keep all your data.
 2. **It saves a backup first.** If it can't, it doesn't go on.
@@ -383,6 +383,7 @@ Rampart protects your data the way CMMC expects you to protect yours:
 
 - **Two-step sign-in** for everyone: a password plus an authenticator code.
 - **Strong passwords:** at least 12 characters, no common passwords, and no reuse of your last 5.
+- **Your password is never stored.** Rampart keeps only a one-way, salted fingerprint of it (Argon2id; PBKDF2-SHA-256 when FIPS mode is on), on the Rampart computer. No one, not even an admin, can read your password back; that's why a forgotten one is reset, never shown.
 - **Screen lock** after 15 minutes without activity. Unlock it with your password.
 - **Automatic sign-out** after 30 minutes idle, or 8 hours in total.
 - **Account lockout** for 15 minutes after 5 wrong passwords.
@@ -417,6 +418,25 @@ Rampart sends no email, so there is no reset link. Instead:
 
 - **Ask an admin** to reset it: **Settings › Users**, your name, **Reset password**. They give you a temporary password. Sign in with it, with your two-step code as usual, then choose a new password of your own. It can't be one of your last 5.
 - **If you are the only admin,** or no admin can sign in, the password is reset on the computer Rampart runs on, by someone who can sign in to that computer as a Windows administrator. They run one command, which shows a new temporary password once. Your IT helper has the steps (in "Details for your IT helper", below, and in `docs/install-guide.md`).
+
+**Step by step, on the Rampart computer** (Rampart version 3 or later; an older Rampart is updated first by running the newer Setup, see **Updates** in Part 6):
+
+1. Sign in to the Rampart computer as a Windows administrator.
+2. Open the **Start** menu, type **PowerShell**, right-click **Windows PowerShell** and choose **Run as administrator**.
+3. Paste these lines, with the account's sign-in email in place of `owner@example.com`, and press Enter:
+
+   ```powershell
+   $Data = (Get-ItemProperty 'HKLM:\SOFTWARE\Rampart').DataDir
+   $Port = (Get-Content "$Data\config\install.json" -Raw | ConvertFrom-Json).ports.postgres
+   $env:DATABASE_URL = "postgres://rampart_app:$((Get-Content "$Data\key\database-password" -Raw).Trim())@127.0.0.1:$Port/rampart"
+   & "C:\Program Files\Rampart\node\node.exe" "C:\Program Files\Rampart\app\api\dist\reset-password.js" owner@example.com
+   Remove-Item Env:DATABASE_URL
+   ```
+
+4. It shows a **temporary password** once, like `abcde-fghij-klmno-pqrst`. Write it down, then close the window.
+5. Open Rampart, sign in with the email, the temporary password **and your two-step code**, then choose a new password.
+
+If the two-step sign-in is lost too (no phone, no recovery codes), run the same lines with `reset-mfa.js` in place of `reset-password.js`. Rampart then asks for a new authenticator at the next sign-in.
 
 After a reset, your account is unlocked at once, every place you were signed in is signed out, and the Audit log records the reset. Your two-step sign-in stays as it was: if you lost your phone and your recovery codes too, ask for that to be reset as well.
 
