@@ -33,3 +33,39 @@
   color: var(--rp-red);
   background: var(--rp-sheet);
 }
+
+/* The scan form (sprint scan): the scan's word in mono capitals on its own Sheet face, slightly
+   turned, at the inline size. Ink when clean, a dashed Graphite rule when not checked, Red for a
+   threat. */
+.scan {
+  display: inline-block;
+  justify-self: start;
+  max-width: 100%;
+  margin: 4px 0;
+  padding: 4px 10px;
+  border: 2px solid var(--rp-ink);
+  rotate: -2deg;
+  color: var(--rp-ink);
+  background: var(--rp-sheet);
+  font-family: var(--rp-font-mono);
+  font-size: var(--rp-text-mono);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  overflow-wrap: anywhere;
+  transition:
+    color var(--rp-dur-base) var(--rp-ease-out),
+    border-color var(--rp-dur-base) var(--rp-ease-out);
+}
+
+.scan[data-tone='graphite'] {
+  border-style: dashed;
+  border-color: var(--rp-graphite);
+  color: var(--rp-ink);
+  background: var(--rp-sheet);
+}
+
+.scan[data-tone='red'] {
+  border-color: var(--rp-red);
+  color: var(--rp-red);
+  background: var(--rp-sheet);
+}

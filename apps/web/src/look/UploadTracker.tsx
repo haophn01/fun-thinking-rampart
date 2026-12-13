@@ -2,12 +2,12 @@ import {
   BLOCKED_TEXT,
   NOT_CHECKED_TEXT,
   REFUSED_NEXT_STEPS,
-  SCAN_STAMPS,
   THREAT_REFUSED_TEXT,
   UNCHECKED_REFUSED_TEXT,
   UPLOAD_STEPS,
   type FileScanView,
 } from '@rampart/api/contract';
+import { InspectionStamp, type ScanStampKind } from './InspectionStamp';
 import styles from './UploadTracker.module.css';
 
 /**
@@ -46,36 +46,9 @@ export function trackerAfterRefusal(code: string, fileName: string): UploadTrack
 }
 
 type StepFill = 'empty' | 'on' | 'bad' | 'skipped';
-type Stamp = keyof typeof SCAN_STAMPS;
-
-const STAMP_TONE: Record<Stamp, 'ink' | 'graphite' | 'red'> = {
-  clean: 'ink',
-  not_checked: 'graphite',
-  threat: 'red',
-  blocked: 'red',
-};
-
-/**
- * A scan's inspection stamp: SCANNED · CLEAN in Ink, NOT CHECKED on a dashed Graphite rule,
- * REFUSED or BLOCKED · THREAT FOUND in Red; always on its own Sheet face.
- */
-export function ScanStamp({ stamp }: { stamp: Stamp }) {
-  const word = SCAN_STAMPS[stamp];
-  return (
-    <span
-      className={styles.stamp}
-      role="img"
-      aria-label={`Stamp: ${word}`}
-      data-tone={STAMP_TONE[stamp]}
-    >
-      {word}
-    </span>
-  );
-}
-
 interface View {
   fills: readonly [StepFill, StepFill, StepFill];
-  stamp?: Stamp;
+  stamp?: ScanStampKind;
   text?: string;
   nextSteps?: boolean;
 }
@@ -145,7 +118,7 @@ export function UploadTracker({ state }: { state: UploadTrackerState }) {
         )}
         {view !== null && state.kind !== 'sending' && (
           <div className={styles.result}>
-            {view.stamp !== undefined && <ScanStamp stamp={view.stamp} />}
+            {view.stamp !== undefined && <InspectionStamp scan={view.stamp} />}
             {view.text !== undefined && <p className={styles.text}>{view.text}</p>}
             {view.nextSteps === true && (
               <ul className={styles.next}>
