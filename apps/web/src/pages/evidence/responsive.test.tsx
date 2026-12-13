@@ -210,11 +210,12 @@ describe('new rows ease in', () => {
       'data-enter',
       'rp-row-in',
     );
-    expect(seen.transitions).toBe(0);
+    // Opening Details is one transition (the card eases open).
+    expect(seen.transitions).toBe(1);
 
     await user.upload(screen.getByLabelText('Upload a file'), new File(['hello'], 'fw-v2.pdf'));
     expect(await within(versions).findByText('Version 2')).toBeVisible();
-    expect(seen.transitions).toBeGreaterThan(0);
+    expect(seen.transitions).toBeGreaterThan(1);
   });
 });
 
