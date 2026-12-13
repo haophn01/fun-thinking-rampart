@@ -52,7 +52,6 @@ export function useLoad<T>(path: string, schema: ResponseSchema<T>): Loaded<T> {
   }, []);
   useEffect(() => {
     // reload() sets state only after its request answers, never synchronously.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     void reload();
     return () => {
       latest.current += 1;
