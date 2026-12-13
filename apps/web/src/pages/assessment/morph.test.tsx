@@ -219,3 +219,143 @@ describe('the requirement morph', () => {
     expect(morphNames()).toEqual(inFamily('SC').map((id) => morphName('req', id)));
   });
 });
+
+/*
+ * A browser pairs a morph only when both ends are in the viewport. At phone width the lists are
+ * hidden while the detail shows, so the detail's title can sit far above the screen after a tap
+ * on a row low in the list, and the row far below it after "Back to requirements". jsdom has no
+ * layout: `layout` says which elements are displayed and where they sit, and scrollIntoView is
+ * recorded.
+ */
+describe("at phone width the morph's ends are brought into view", () => {
+  const layout = { phone: false, titleTop: -1184, rowTop: 2400 };
+  let scrolled: { text: string; options: unknown }[] = [];
+
+  function displayed(el: Element): boolean {
+    const detailShown = document.querySelector('[data-detail]') !== null;
+    if (el.textContent === 'Back to requirements' && el.tagName === 'A') return layout.phone;
+    if (el.getAttribute('aria-label') === 'Requirements' && el.tagName === 'NAV')
+      return !(layout.phone && detailShown);
+    return true;
+  }
+
+  function at(top: number, height = 30): DOMRect {
+    return {
+      top,
+      bottom: top + height,
+      left: 0,
+      right: 100,
+      width: 100,
+      height,
+      x: 0,
+      y: top,
+      toJSON: () => ({}),
+    };
+  }
+
+  beforeEach(() => {
+    scrolled = [];
+    layout.phone = false;
+    layout.titleTop = -1184;
+    layout.rowTop = 2400;
+    vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function (this: Element) {
+      const list = displayed(this) ? [at(0)] : [];
+      return Object.assign(list, {
+        item: (i: number) => list[i] ?? null,
+      });
+    });
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      if (this.tagName === 'H2') return at(layout.titleTop);
+      if (this.hasAttribute('data-requirement')) return at(layout.rowTop, 80);
+      return at(0);
+    });
+    Object.assign(Element.prototype, {
+      scrollIntoView(this: Element, options?: unknown) {
+        scrolled.push({ text: this.textContent, options });
+      },
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+  });
+
+  it('opening a row low in the list brings the detail top into view, in the commit that shows it', async () => {
+    layout.phone = true;
+    const user = userEvent.setup();
+    const target = first('AC', 8);
+    await renderAt('/assessment?family=AC');
+    expect(scrolled).toEqual([]);
+
+    await user.click(row(target.id));
+    await screen.findByRole('heading', { level: 2, name: target.id });
+    // The detail's top ("Back to requirements", then the title) comes to the top of the screen.
+    expect(scrolled).toEqual([{ text: 'Back to requirements', options: { block: 'start' } }]);
+  });
+
+  it('"Back to requirements" brings the closed row back into view', async () => {
+    layout.phone = true;
+    const user = userEvent.setup();
+    const target = first('AC', 8);
+    await renderAt(`/assessment?family=AC&req=${target.id}`);
+    await screen.findByRole('heading', { level: 2, name: target.id });
+    scrolled = [];
+
+    await user.click(screen.getByRole('link', { name: 'Back to requirements' }));
+    await waitFor(() => {
+      expect(title()).toBeNull();
+    });
+    expect(scrolled).toHaveLength(1);
+    expect(scrolled[0]?.options).toEqual({ block: 'center' });
+    expect(scrolled[0]?.text).toContain(target.id);
+  });
+
+  it('moves nothing when both ends are already in view', async () => {
+    layout.phone = true;
+    layout.titleTop = 120;
+    layout.rowTop = 300;
+    const user = userEvent.setup();
+    const target = first('AC', 1);
+    await renderAt('/assessment?family=AC');
+    await user.click(row(target.id));
+    await screen.findByRole('heading', { level: 2, name: target.id });
+    await user.click(screen.getByRole('link', { name: 'Back to requirements' }));
+    await waitFor(() => {
+      expect(title()).toBeNull();
+    });
+    expect(scrolled).toEqual([]);
+  });
+
+  it('moves nothing at desktop width, where the list stays beside the detail', async () => {
+    const user = userEvent.setup();
+    const target = first('AC', 8);
+    await renderAt('/assessment?family=AC');
+    await user.click(row(target.id));
+    await screen.findByRole('heading', { level: 2, name: target.id });
+    // Closed by choosing its family again, as at desktop width.
+    await user.click(
+      within(screen.getByRole('navigation', { name: 'Families' }))
+        .getAllByRole('link')
+        .find((l) => l.getAttribute('data-family') === 'AC') as HTMLElement,
+    );
+    await waitFor(() => {
+      expect(title()).toBeNull();
+    });
+    // A row chosen at desktop width with the title off screen: the list stays where it is.
+    await user.click(row(first('AC', 3).id));
+    await screen.findByRole('heading', { level: 2, name: first('AC', 3).id });
+    expect(scrolled).toEqual([]);
+  });
+
+  it('a page that opens on a requirement with its title in view moves nothing', async () => {
+    layout.phone = true;
+    layout.titleTop = 120;
+    const target = first('AC', 8);
+    await renderAt(`/assessment?family=AC&req=${target.id}`);
+    await screen.findByRole('heading', { level: 2, name: target.id });
+    expect(scrolled).toEqual([]);
+  });
+});
