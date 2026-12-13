@@ -1,6 +1,6 @@
 # Plan: installer-ux — virus-checked uploads and a responsive UI, for Setup 4
 
-_Generated: 2026-12-12 · Updated: 2026-12-12 (the human: "do all of them" brought in page morphs, Back animation, a review list for refused files; then "the idea of virus scan is to support, not to replace the current tool on windows" took out ClamAV and Rampart-held quarantine) · Status: active_
+_Generated: 2026-12-12 · Updated: 2026-12-12 (the human: "do all of them" brought in page morphs, Back animation, a review list for refused files; then "the idea of virus scan is to support, not to replace the current tool on windows" took out ClamAV and Rampart-held quarantine) · Status: archived_
 Merge target: main · Plan branch: installer-ux · Port base: 3600
 
 ## Goal

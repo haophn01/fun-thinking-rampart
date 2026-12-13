@@ -464,3 +464,33 @@ The Status page's antivirus tile and the upload path read which antivirus is on 
 
 ## 2026-12-12 — the re-check stops asking after 3 unanswered files (agent default — override anytime)
 "Check all files now" and the monthly night pass stop asking the antivirus after 3 unanswered files in a row and count the rest "not checked" (still reading each file, so missing files are still found); a clean answer while Windows says no antivirus is on clears nothing; a failed night pass waits 24 h. Plan installer-ux, slice R1.
+
+## 2026-12-13 — a threat hidden inside a PDF may pass (agent default — override anytime)
+Keep going; the docs say plainly that the antivirus checks what it can see and a threat hidden inside a PDF may pass. Plan installer-ux; set while the human was away, from the open queue entry.
+
+## 2026-12-13 — the CUI checklist wording (agent default — override anytime)
+Keep the current words until you choose new ones. Plan installer-ux; set while the human was away, from the open queue entry.
+
+## 2026-12-13 — the selected Assessment family's red marker (agent default — override anytime)
+Keep the 4 px Red bar on the left of the selected family (the mark that glides between families). Plan installer-ux; set while the human was away, from the open queue entry.
+
+## 2026-12-13 — "Check all files now" at phone width (agent default — override anytime)
+Leave it wrapping to two lines inside its tile. Plan installer-ux; set while the human was away, from the open queue entry.
+
+## 2026-12-13 — shorter failure words for instant switches (agent default — override anytime)
+"Couldn't save, so your change was undone. Try again." plus the server's reason; click again while saving, the last click wins. Plan installer-ux; set while the human was away, from the open queue entry.
+
+## 2026-12-13 — no Request ID on a failed status save (agent default — override anytime)
+UNDONE_TEXT plus the server's reason, by the objective and in Recent; text, note and owner failures keep the Request ID. Plan installer-ux; set while the human was away, from the open queue entry.
+
+## 2026-12-13 — POA&M failure wording (agent default — override anytime)
+One plain line with the Request ID under it, and the same line in Recent. Plan installer-ux; set while the human was away, from the open queue entry.
+
+## 2026-12-13 — phone-width scrolls around a requirement's detail (agent default — override anytime)
+Keep them (and the desktop one from review FIX 1); Back/Forward never scroll this way. Plan installer-ux; set while the human was away, from the open queue entry.
+
+## 2026-12-13 — POA&M and evidence open in place (agent default — override anytime)
+Cards ease open in place; no new detail pages. Plan installer-ux; set while the human was away, from the open queue entry.
+
+## 2026-12-13 — the desktop detail opens in view (agent default — override anytime)
+Scroll it into view on open; no sticky column. Plan installer-ux; set while the human was away, from the open queue entry.
