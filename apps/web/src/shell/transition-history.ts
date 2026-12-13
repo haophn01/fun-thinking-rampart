@@ -11,7 +11,10 @@ import { NavigationType, UNSAFE_createBrowserHistory } from 'react-router';
  *
  * Scroll: the browser's own restoration is off (`manual`), since it would jump before the new
  * page is in. Each entry's position is kept under its location key when it is left, and put
- * back after a Back or Forward commits.
+ * back after a Back or Forward commits. A page that loads its data after it mounts is too short
+ * at that commit, so the restore waits, frame by frame, until the page can reach the position;
+ * it gives up when the user scrolls, touches or types, on the next navigation, or after 3 s
+ * (then it goes as far as the page reaches).
  */
 
 type BrowserHistory = ReturnType<typeof UNSAFE_createBrowserHistory>;
@@ -21,6 +24,10 @@ type Update = Parameters<Listener>[0];
 export const SCROLL_STORAGE_KEY = 'rampart.scroll';
 /** The most positions kept; the oldest goes first. */
 export const SCROLL_ENTRIES = 50;
+/** How long a restore waits for a page that is still loading before it gives up. */
+export const RESTORE_WAIT_MS = 3000;
+/** The user taking over: any of these ends a waiting restore. */
+const USER_TAKES_OVER = ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const;
 
 /** Each history entry's scroll position, by its location key. */
 export interface ScrollKeeper {
@@ -148,6 +155,53 @@ export function createTransitionHistory(
     if (!waiting) keeper.save(shownKey, win.scrollY);
   };
 
+  /** Ends a restore that is still waiting for the page to grow, if any. */
+  let stopWaiting: (() => void) | null = null;
+
+  const furthest = () => Math.max(0, win.document.documentElement.scrollHeight - win.innerHeight);
+
+  const nextFrame = (run: () => void): (() => void) => {
+    if (typeof win.requestAnimationFrame === 'function') {
+      const id = win.requestAnimationFrame(run);
+      return () => {
+        win.cancelAnimationFrame(id);
+      };
+    }
+    const id = win.setTimeout(run, 16);
+    return () => {
+      win.clearTimeout(id);
+    };
+  };
+
+  /** Every navigation ends a waiting restore first (onUpdate), so at most one waits. */
+  const restoreTo = (y: number) => {
+    if (furthest() >= y) {
+      win.scrollTo(0, y);
+      return;
+    }
+    let cancelFrame = () => {};
+    const stop = () => {
+      cancelFrame();
+      win.clearTimeout(timer);
+      for (const type of USER_TAKES_OVER) win.removeEventListener(type, stop, true);
+      if (stopWaiting === stop) stopWaiting = null;
+    };
+    const check = () => {
+      if (furthest() >= y) {
+        stop();
+        win.scrollTo(0, y);
+      } else cancelFrame = nextFrame(check);
+    };
+    const timer = win.setTimeout(() => {
+      stop();
+      win.scrollTo(0, Math.min(y, furthest()));
+    }, RESTORE_WAIT_MS);
+    for (const type of USER_TAKES_OVER)
+      win.addEventListener(type, stop, { capture: true, passive: true });
+    stopWaiting = stop;
+    cancelFrame = nextFrame(check);
+  };
+
   const handOn = () => {
     const update = waiting;
     waiting = null;
@@ -155,6 +209,8 @@ export function createTransitionHistory(
   };
 
   const onUpdate: Listener = (update) => {
+    // Any navigation ends a restore still waiting for the page it left.
+    stopWaiting?.();
     leave();
     shownKey = update.location.key;
     if (update.action === NavigationType.Pop) {
@@ -203,7 +259,7 @@ export function createTransitionHistory(
       restoredKey = key;
       if (action !== NavigationType.Pop || (first && !firstLoadRestores)) return;
       const y = keeper.saved(key);
-      if (y !== undefined) win.scrollTo(0, y);
+      if (y !== undefined) restoreTo(y);
     },
   };
 }

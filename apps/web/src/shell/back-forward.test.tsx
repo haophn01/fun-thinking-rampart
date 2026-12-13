@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode, type ReactNode } from 'react';
-import { Link, Route, Routes, useLocation } from 'react-router';
+import { Link, NavigationType, Route, Routes, useLocation } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SessionProvider } from '../auth/session';
 import { AppRouter } from './AppRouter';
@@ -70,6 +70,8 @@ function nextPopstate(): Promise<PopStateEvent> {
 }
 
 let scrollY = 0;
+/** The document's scroll height; the window is 800 tall, so the furthest scroll is this - 800. */
+let pageHeight = 10_000;
 const scrollTo = vi.fn((_x: number, y: number) => {
   scrollY = y;
 });
@@ -80,6 +82,12 @@ beforeEach(() => {
   scrollY = 0;
   scrollTo.mockClear();
   Object.defineProperty(window, 'scrollY', { configurable: true, get: () => scrollY });
+  pageHeight = 10_000;
+  Object.defineProperty(document.documentElement, 'scrollHeight', {
+    configurable: true,
+    get: () => pageHeight,
+  });
+  Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 });
   vi.spyOn(window, 'scrollTo').mockImplementation(scrollTo);
   window.sessionStorage.clear();
   window.history.replaceState(null, '', '/one');
@@ -483,9 +491,119 @@ describe('Back in the app', () => {
     scrollY = 0;
     const after = historyWith();
     expect(after.location.key).toBe(before.location.key);
+    // The data isn't in yet: the page is too short to reach 333 (800 tall in an 800 window).
+    pageHeight = 800;
     renderApp(after);
     await screen.findByRole('heading', { level: 1, name: 'one' });
-    expect(scrollY).toBe(333);
+    expect(scrollY).toBe(0);
+    // Once it has loaded, the position comes back.
+    pageHeight = 4000;
+    await waitFor(() => {
+      expect(scrollY).toBe(333);
+    });
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a restore waits for the page to load', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** A history whose next restore is for `key`, with `y` saved under it and a short page. */
+  function waitingRestore(y: number) {
+    const history = historyWith();
+    // The router listens, as in the app.
+    listenTo(history);
+    const key = 'mh1-wait';
+    createScrollKeeper(window).save(key, y);
+    history.restoreScroll(history.location.key, NavigationType.Push);
+    pageHeight = 800;
+    history.restoreScroll(key, NavigationType.Pop);
+    return history;
+  }
+
+  it('scrolls once the page is tall enough, and only once', () => {
+    waitingRestore(1500);
+    expect(scrollTo).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(500);
+    expect(scrollTo).not.toHaveBeenCalled();
+    pageHeight = 2000; // furthest 1200: still short
+    vi.advanceTimersByTime(100);
+    expect(scrollTo).not.toHaveBeenCalled();
+    pageHeight = 2300; // furthest 1500
+    vi.advanceTimersByTime(50);
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    expect(scrollTo).toHaveBeenLastCalledWith(0, 1500);
+    pageHeight = 9000;
+    vi.advanceTimersByTime(5000);
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+  });
+
+  it('a page already tall enough scrolls at once', () => {
+    const history = historyWith();
+    createScrollKeeper(window).save('mh1-tall', 700);
+    history.restoreScroll('mh1-tall', NavigationType.Pop);
+    expect(scrollTo).toHaveBeenCalledWith(0, 700);
+  });
+
+  for (const [name, make] of [
+    ['wheel', () => new WheelEvent('wheel', { deltaY: 40 })],
+    ['touch', () => new Event('touchstart')],
+    ['key', () => new KeyboardEvent('keydown', { key: 'PageDown' })],
+    ['pointer', () => new PointerEvent('pointerdown')],
+  ] as const) {
+    it(`the user taking over (${name}) stops the restore`, () => {
+      waitingRestore(1500);
+      vi.advanceTimersByTime(100);
+      window.dispatchEvent(make());
+      pageHeight = 5000;
+      vi.advanceTimersByTime(4000);
+      expect(scrollTo).not.toHaveBeenCalled();
+    });
+  }
+
+  it('a new navigation stops the restore', () => {
+    const history = waitingRestore(1500);
+    vi.advanceTimersByTime(100);
+    history.push('/mh1-elsewhere');
+    pageHeight = 5000;
+    vi.advanceTimersByTime(4000);
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+
+  it('a Back during the wait stops the restore', () => {
+    waitingRestore(1500);
+    vi.advanceTimersByTime(100);
+    window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state as unknown }));
+    pageHeight = 5000;
+    vi.advanceTimersByTime(100);
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+
+  it('after 3 s it scrolls to the furthest it can reach, then stops', () => {
+    waitingRestore(1500);
+    pageHeight = 1200; // furthest 400
+    vi.advanceTimersByTime(2900);
+    expect(scrollTo).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(200);
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    expect(scrollTo).toHaveBeenLastCalledWith(0, 400);
+    pageHeight = 9000;
+    vi.advanceTimersByTime(5000);
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+  });
+
+  it('the user taking over after it ended changes nothing', () => {
+    waitingRestore(1500);
+    pageHeight = 2300;
+    vi.advanceTimersByTime(50);
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    expect(() => window.dispatchEvent(new Event('touchstart'))).not.toThrow();
+    expect(scrollTo).toHaveBeenCalledTimes(1);
   });
 });
 
