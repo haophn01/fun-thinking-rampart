@@ -308,12 +308,12 @@ To see whether a newer version exists, an admin presses **Check for updates** on
 
 When an admin has looked into it, they press **Mark reviewed**, and the list then says who reviewed it. Your antivirus doesn't tell Rampart the name of the threat it found, so Rampart says only "Malware found", or "Blocked by your antivirus's policy" when the antivirus's own rules block that kind of file. Your antivirus's own history may say more.
 
-**When no antivirus answers.** By default Rampart saves the file and marks it **NOT CHECKED**, so an antivirus that is busy or updating doesn't stop your work. An admin can choose to refuse those files instead: in **Settings › Virus check**, turn on the switch that refuses files no antivirus can check. Then the upload says "No antivirus on this computer answered, and an admin chose to refuse files that can't be checked, so Rampart didn't save it." Every change to the switch is recorded in the Audit log.
+**When no antivirus answers.** By default Rampart saves the file and marks it **NOT CHECKED**, so an antivirus that is busy or updating doesn't stop your work. An admin can choose to refuse those files instead: in **Settings › Virus check**, turn on the switch **Refuse files no antivirus can check**. It shows at once, then says **Saved ✓**. Then the upload says "No antivirus on this computer answered, and an admin chose to refuse files that can't be checked, so Rampart didn't save it." Every change to the switch is recorded in the Audit log.
 
 **Files Rampart already keeps.** Antivirus makers learn about new threats every day, so a file that was clean when it was uploaded may be found later. Rampart asks your antivirus about every file it keeps again:
 
 - **Once a month, at night,** between 1 am and 4 am by this computer's clock, on a Rampart installed with Setup. Rampart does this itself, while it runs. It adds nothing to Windows' list of scheduled jobs.
-- **Whenever an admin asks:** on the Status page, under the stored files tile, press **Check all files now**. It says **Checking…**, then what it found.
+- **Whenever an admin asks:** on the Status page, inside the stored files tile, press **Check all files now**. It says **Checking…**, then what it found.
 
 If your antivirus doesn't answer about 3 files in a row, the re-check stops asking it, counts the rest as not checked, and says so. Try again later. The re-check never deletes a file.
 
@@ -412,6 +412,18 @@ At the bottom of every page, you see who made Rampart and an **About** link. The
 | Review an AI draft                     | **SSP** › **AI drafts**                       |
 | Find the licence and who made Rampart  | **About**, in the footer                      |
 | Find who to call                       | **Get help**, at the top of the page          |
+
+### When you change something
+
+Rampart answers every change in plain words, so you always know what happened.
+
+- **While a page loads,** you first see the word "Loading…". If the answer takes more than a moment, grey outlines of the rows appear, then the real rows take their place. If the page can't load, the words stay and a **Retry** button appears.
+- **Some changes show at once.** A requirement's status and level, the switch that refuses files no antivirus can check, and the switch for AI drafts change on screen as you click, then say **Saved ✓** by the control. You can click again while one is saving: the last click wins.
+- **A change that didn't save is undone,** and says so: "Couldn't save, so your change was undone. Try again." When Rampart has a reason, it follows. You see this by the control and in **Recent**.
+- **Recent** sits under the top bar once Rampart has something to tell you. It lists what just happened, newest first, up to 20 messages. Press **Show all** to see them, and **Clear** to empty the list. Recent forgets everything when you reload the page, sign out, or someone else signs in.
+- **Messages stay** next to the thing you did until your next action. They have no timer, so nothing disappears before you read it.
+- **Confirm boxes** ask before something is removed. In the SSP, **Remove** opens "Remove _name_?" with **Confirm remove** and **Cancel**. Press **Esc** to cancel.
+- **Motion is small and short:** tabs' underlines glide, lists fade rows in and out, and a page fades in when you go to another one. If Windows' **Animation effects** are off (Settings › Accessibility › Visual effects), nothing moves at all.
 
 ---
 
