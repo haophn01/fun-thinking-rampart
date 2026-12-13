@@ -6,8 +6,9 @@ import {
   sspProfileResponseSchema,
   type SspProfile,
 } from '@rampart/api/contract';
-import { configure, render, screen, within } from '@testing-library/react';
+import { configure, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../api/client';
 import {
@@ -368,20 +369,95 @@ describe('SSP kit', () => {
 
   it('remove confirm', async () => {
     const user = userEvent.setup();
-    const onConfirm = vi.fn(() => Promise.resolve());
+    let settle: { resolve: () => void; reject: (error: Error) => void } | undefined;
+    const onConfirm = vi.fn(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          settle = { resolve, reject };
+        }),
+    );
     render(<RemoveButton name="Admin" onConfirm={onConfirm} />);
+    const remove = screen.getByRole('button', { name: 'Remove' });
+    expect(screen.queryByRole('dialog')).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: 'Remove' }));
-    expect(screen.getByText('Remove Admin?')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    // Remove opens the confirm box, named by its question, with focus on Cancel.
+    await user.click(remove);
+    const box = screen.getByRole<HTMLDialogElement>('dialog', { name: 'Remove Admin?' });
+    expect(box.tagName).toBe('DIALOG');
+    expect(box.open).toBe(true);
+    expect(within(box).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+
+    // Cancel sends nothing, closes and gives focus back to Remove.
+    await user.click(within(box).getByRole('button', { name: 'Cancel' }));
     expect(onConfirm).not.toHaveBeenCalled();
-    expect(screen.queryByText('Remove Admin?')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Remove' })).toHaveFocus();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(remove).toHaveFocus();
 
+    // Esc is a Cancel too.
+    await user.click(remove);
+    await user.keyboard('{Escape}');
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    // Only Confirm remove calls onConfirm; the box stays, both buttons disabled, until it settles.
+    await user.click(remove);
+    await user.click(screen.getByRole('button', { name: 'Confirm remove' }));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('dialog', { name: 'Remove Admin?' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Confirm remove' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('dialog', { name: 'Remove Admin?' })).toBeInTheDocument();
+    settle?.resolve();
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(remove).toHaveFocus();
+
+    // A failure closes it too (the caller shows the failure), and Remove works again.
+    await user.click(remove);
+    await user.click(screen.getByRole('button', { name: 'Confirm remove' }));
+    expect(onConfirm).toHaveBeenCalledTimes(2);
+    settle?.reject(new Error('refused'));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    await user.click(remove);
+    expect(screen.getByRole('button', { name: 'Confirm remove' })).toBeEnabled();
+  });
+
+  it('remove confirm with a plain callback, and a remove that takes its row away', async () => {
+    const user = userEvent.setup();
+    const onConfirm = vi.fn();
+    const first = render(<RemoveButton name="Admin" onConfirm={onConfirm} />);
     await user.click(screen.getByRole('button', { name: 'Remove' }));
     await user.click(screen.getByRole('button', { name: 'Confirm remove' }));
     expect(onConfirm).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    first.unmount();
+
+    // The row (and its Remove) leaves the page once the remove succeeds: nothing throws.
+    function Row() {
+      const [shown, setShown] = useState(true);
+      return shown ? (
+        <RemoveButton
+          name="Laptop fleet"
+          onConfirm={() => {
+            setShown(false);
+            return Promise.resolve();
+          }}
+        />
+      ) : (
+        <p>Removed</p>
+      );
+    }
+    render(<Row />);
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
+    await user.click(screen.getByRole('button', { name: 'Confirm remove' }));
+    expect(await screen.findByText('Removed')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Remove Laptop fleet?' })).toBeNull();
   });
 
   it('useLoad replace', async () => {
