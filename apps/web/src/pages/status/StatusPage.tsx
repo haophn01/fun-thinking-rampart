@@ -15,6 +15,7 @@ import { Link, useNavigate } from 'react-router';
 import { apiGet, apiSend } from '../../api/client';
 import { useSession } from '../../auth/session';
 import { Alert, AnswerBlock, Button, GaugeGrid, GaugeTile, ITDetails, StepsList } from '../../look';
+import { Placeholder } from '../../look/Placeholder';
 import { usePageTitle } from '../usePageTitle';
 import { CHECK_AGAIN_LABEL, DISMISS_LABEL, SHOW_ME_HOW } from './show-me-how';
 import styles from './status.module.css';
@@ -273,7 +274,7 @@ export function StatusPage() {
       <section className={styles.page}>
         <h1>Status</h1>
         {load.phase === 'loading' ? (
-          <p role="status">Loading…</p>
+          <Placeholder label="Loading…" />
         ) : (
           <Alert tone="error">
             <p>{LOAD_FAILED}</p>
