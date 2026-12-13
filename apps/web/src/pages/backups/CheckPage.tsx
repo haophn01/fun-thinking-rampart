@@ -7,6 +7,7 @@ import { Placeholder } from '../../look/Placeholder';
 import { usePageTitle } from '../usePageTitle';
 import { formatDate } from './RecoverySheet';
 import styles from './backups.module.css';
+import { PageTitle } from '../../look/PageTitle';
 
 export const CHECK_TITLE = 'Check your Recovery Sheet';
 const LOAD_FAILED = "Couldn't load your Recovery Sheet.";
@@ -93,7 +94,7 @@ export function CheckPage() {
   if (load.phase === 'loading' || load.phase === 'failed') {
     return (
       <section className={styles.page}>
-        <h1>{CHECK_TITLE}</h1>
+        <PageTitle>{CHECK_TITLE}</PageTitle>
         {load.phase === 'loading' ? (
           <Placeholder label="Loading…" />
         ) : (
@@ -118,7 +119,7 @@ export function CheckPage() {
     const next = nextCheck(load.sheet.checkedAt);
     return (
       <section className={styles.page}>
-        <h1>{CHECK_TITLE}</h1>
+        <PageTitle>{CHECK_TITLE}</PageTitle>
         <Alert tone="info" title="That’s right. Your Recovery Sheet works.">
           <p>
             Put it back where you keep important papers. Rampart will ask again in a year
@@ -137,7 +138,7 @@ export function CheckPage() {
   if (position === null) {
     return (
       <section className={styles.page}>
-        <h1>{CHECK_TITLE}</h1>
+        <PageTitle>{CHECK_TITLE}</PageTitle>
         <p className={styles.note}>You don’t have a Recovery Sheet to check yet.</p>
         <Link className={styles.link} to="/backups/recovery-sheet">
           Make a Recovery Sheet

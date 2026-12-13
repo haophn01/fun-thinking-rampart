@@ -31,6 +31,7 @@ import { usePageTitle } from '../usePageTitle';
 import { needsAttention } from './attention';
 import styles from './dashboard.module.css';
 import { familyRows, objectiveCounts } from './summary';
+import { PageTitle } from '../../look/PageTitle';
 
 const catalog = loadCatalog();
 const OBJECTIVE_TOTAL = catalog.requirements.reduce((n, r) => n + r.objectives.length, 0);
@@ -305,7 +306,7 @@ export function DashboardPage() {
   if (load.status === 'loading') {
     return (
       <section>
-        <h1>Dashboard</h1>
+        <PageTitle>Dashboard</PageTitle>
         <Placeholder label="Loading…" />
       </section>
     );
@@ -314,7 +315,7 @@ export function DashboardPage() {
     const { problem } = load;
     return (
       <section>
-        <h1>Dashboard</h1>
+        <PageTitle>Dashboard</PageTitle>
         <Alert tone="error" title="The dashboard could not be loaded">
           <p>{problem.message}</p>
           {problem.requestId !== undefined && (
@@ -331,7 +332,7 @@ export function DashboardPage() {
   const { view, poam, profile, control } = load.data;
   return (
     <div className={styles.page}>
-      <h1>Dashboard</h1>
+      <PageTitle>Dashboard</PageTitle>
       <div className={styles.grid}>
         <ScoreSection view={view} />
         <ConditionalSection view={view} poam={poam} />

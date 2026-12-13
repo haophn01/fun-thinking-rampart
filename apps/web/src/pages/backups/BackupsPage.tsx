@@ -25,6 +25,7 @@ import { HelperCopy, formatDate, formatWhen } from './RecoverySheet';
 import { RecoverySheetPage } from './RecoverySheetPage';
 import restoreStyles from '../restore/restore.module.css';
 import styles from './backups.module.css';
+import { PageTitle } from '../../look/PageTitle';
 
 const LOAD_FAILED = "Couldn't load your backups.";
 const ADMINS_ONLY = 'Only an admin can see backups.';
@@ -394,7 +395,7 @@ export function BackupsPage({ restore }: { restore?: RestoreTuning | undefined }
 
   return (
     <div className={styles.page}>
-      <h1>Backups</h1>
+      <PageTitle>Backups</PageTitle>
       {body}
     </div>
   );

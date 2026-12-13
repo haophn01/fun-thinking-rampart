@@ -14,6 +14,7 @@ import { PoamForm } from './PoamForm';
 import { PoamItem, dayCount, type ItemPanel } from './PoamItem';
 import styles from './poam.module.css';
 import { usePoam } from './usePoam';
+import { PageTitle } from '../../look/PageTitle';
 
 const catalog = loadCatalog();
 const TEXT = new Map<string, string>(catalog.requirements.map((r) => [r.id, r.text]));
@@ -39,7 +40,7 @@ export function PoamPage() {
   if (poam.load.status === 'loading') {
     return (
       <section>
-        <h1>POA&amp;M</h1>
+        <PageTitle>POA&amp;M</PageTitle>
         <Placeholder label="Loading…" />
       </section>
     );
@@ -48,7 +49,7 @@ export function PoamPage() {
     const { problem } = poam.load;
     return (
       <section>
-        <h1>POA&amp;M</h1>
+        <PageTitle>POA&amp;M</PageTitle>
         <Alert tone="error" title="The POA&M could not be loaded">
           <p>{problem.message}</p>
           {problem.requestId !== undefined && (
@@ -91,7 +92,7 @@ export function PoamPage() {
 
   return (
     <section className={styles.page}>
-      <h1>POA&amp;M</h1>
+      <PageTitle>POA&amp;M</PageTitle>
 
       <section className={styles.section} aria-label="Closeout clock">
         <h2 className={styles.sectionHead}>

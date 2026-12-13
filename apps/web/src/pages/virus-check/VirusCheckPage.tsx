@@ -21,6 +21,7 @@ import { useInlineMessage } from '../../look/messages';
 import { Placeholder } from '../../look/Placeholder';
 import { usePageTitle } from '../usePageTitle';
 import styles from './VirusCheckPage.module.css';
+import { PageTitle } from '../../look/PageTitle';
 
 const ADMINS_ONLY = 'Only an admin can see the virus check.';
 const LOAD_FAILED =
@@ -310,7 +311,7 @@ export function VirusCheckPage() {
           ← Back to Settings
         </Link>
       </p>
-      <h1>Virus check</h1>
+      <PageTitle>Virus check</PageTitle>
       {isAdmin ? <Review /> : <p>{ADMINS_ONLY}</p>}
     </section>
   );

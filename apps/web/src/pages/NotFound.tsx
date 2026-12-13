@@ -1,11 +1,12 @@
 import { Link } from 'react-router';
 import { usePageTitle } from './usePageTitle';
+import { PageTitle } from '../look/PageTitle';
 
 export function NotFound() {
   usePageTitle('Page not found');
   return (
     <section>
-      <h1>Page not found</h1>
+      <PageTitle>Page not found</PageTitle>
       <p>
         <Link to="/">Back to the Dashboard</Link>
       </p>

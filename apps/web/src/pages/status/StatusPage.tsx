@@ -19,6 +19,7 @@ import { Placeholder } from '../../look/Placeholder';
 import { usePageTitle } from '../usePageTitle';
 import { CHECK_AGAIN_LABEL, DISMISS_LABEL, SHOW_ME_HOW } from './show-me-how';
 import styles from './status.module.css';
+import { PageTitle } from '../../look/PageTitle';
 
 const LOAD_FAILED = "Couldn't load the status page.";
 const RECHECK_FAILED = "Couldn't check just now. Try again in a minute.";
@@ -272,7 +273,7 @@ export function StatusPage() {
   if (load.phase !== 'ready') {
     return (
       <section className={styles.page}>
-        <h1>Status</h1>
+        <PageTitle>Status</PageTitle>
         {load.phase === 'loading' ? (
           <Placeholder label="Loading…" />
         ) : (
@@ -300,7 +301,7 @@ export function StatusPage() {
 
   return (
     <section className={styles.page}>
-      <h1>Status</h1>
+      <PageTitle>Status</PageTitle>
       {answer.kind === 'ok' ? (
         <AnswerBlock
           kind="ok"

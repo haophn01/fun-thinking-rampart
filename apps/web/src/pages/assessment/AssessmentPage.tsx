@@ -12,6 +12,7 @@ import { RequirementDetail } from './RequirementDetail';
 import { RequirementList } from './RequirementList';
 import styles from './assessment.module.css';
 import { useAssessment, type Problem } from './useAssessment';
+import { PageTitle } from '../../look/PageTitle';
 
 const catalog = loadCatalog();
 const NO_CHANGES: ReadonlySet<string> = new Set();
@@ -57,7 +58,7 @@ export function AssessmentPage() {
   if (assessment.load.status === 'loading') {
     return (
       <section>
-        <h1>Assessment</h1>
+        <PageTitle>Assessment</PageTitle>
         <Placeholder label="Loading assessment…" rows={6} />
       </section>
     );
@@ -69,7 +70,7 @@ export function AssessmentPage() {
         : { message: 'The assessment did not load.' };
     return (
       <section>
-        <h1>Assessment</h1>
+        <PageTitle>Assessment</PageTitle>
         <ProblemAlert title="The assessment could not be loaded" problem={problem}>
           <div className={styles.retry}>
             <Button onClick={assessment.retry}>Retry</Button>
@@ -98,7 +99,7 @@ export function AssessmentPage() {
 
   return (
     <section className={styles.page}>
-      <h1>Assessment</h1>
+      <PageTitle>Assessment</PageTitle>
       <div className={styles.top}>
         <ScorePanel
           saved={assessment.evaluation}
