@@ -110,16 +110,6 @@
   display: inline-flex;
 }
 
-.confirm {
-  display: inline-grid;
-  gap: 8px;
-}
-
-.question {
-  font-family: var(--rp-font-mono);
-  font-size: var(--rp-text-mono);
-}
-
 @media (max-width: 767px) {
   .table,
   .table tbody {
