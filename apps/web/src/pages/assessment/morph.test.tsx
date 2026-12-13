@@ -221,13 +221,14 @@ describe('the requirement morph', () => {
 });
 
 /*
- * A browser pairs a morph only when both ends are in the viewport. At phone width the lists are
- * hidden while the detail shows, so the detail's title can sit far above the screen after a tap
- * on a row low in the list, and the row far below it after "Back to requirements". jsdom has no
+ * A browser pairs a morph only when both ends are in the viewport. A row low in the list was
+ * reached by scrolling the page, so the detail's title can sit far above the screen after a tap on
+ * it (at phone width the lists are hidden too), and the row far below it after "Back to
+ * requirements". jsdom has no
  * layout: `layout` says which elements are displayed and where they sit, and scrollIntoView is
  * recorded.
  */
-describe("at phone width the morph's ends are brought into view", () => {
+describe("the morph's ends are brought into view", () => {
   const layout = { phone: false, titleTop: -1184, rowTop: 2400 };
   let scrolled: { text: string; options: unknown }[] = [];
 
@@ -346,25 +347,54 @@ describe("at phone width the morph's ends are brought into view", () => {
     expect(scrolled).toEqual([]);
   });
 
-  it('moves nothing at desktop width, where the list stays beside the detail', async () => {
+  it('at desktop width, opening a row low in the list brings the detail into view, in the commit that shows it', async () => {
+    // The list stays beside the detail, but the page was scrolled down to reach the row, so the
+    // title sits above the screen and the morph would not pair. The detail's top comes into view.
     const user = userEvent.setup();
     const target = first('AC', 8);
     await renderAt('/assessment?family=AC');
+    expect(scrolled).toEqual([]);
+
     await user.click(row(target.id));
     await screen.findByRole('heading', { level: 2, name: target.id });
-    // Closed by choosing its family again, as at desktop width.
-    await user.click(
-      within(screen.getByRole('navigation', { name: 'Families' }))
-        .getAllByRole('link')
-        .find((l) => l.getAttribute('data-family') === 'AC') as HTMLElement,
-    );
-    await waitFor(() => {
-      expect(title()).toBeNull();
-    });
-    // A row chosen at desktop width with the title off screen: the list stays where it is.
+    const detail = screen.getByRole('region', { name: 'Requirement detail' });
+    expect(scrolled).toEqual([{ text: detail.textContent, options: { block: 'start' } }]);
+  });
+
+  it('at desktop width, a title already in view (top exactly 0 too) moves nothing', async () => {
+    const user = userEvent.setup();
+    await renderAt('/assessment?family=AC');
+    layout.titleTop = 120;
+    await user.click(row(first('AC', 1).id));
+    await screen.findByRole('heading', { level: 2, name: first('AC', 1).id });
+    layout.titleTop = 0;
     await user.click(row(first('AC', 3).id));
     await screen.findByRole('heading', { level: 2, name: first('AC', 3).id });
     expect(scrolled).toEqual([]);
+  });
+
+  it('at desktop width, a Back or Forward onto the detail leaves the scroll to the restore', async () => {
+    const target = first('AC', 8);
+    render(
+      <MemoryRouter
+        initialEntries={['/assessment?family=AC', `/assessment?family=AC&req=${target.id}`]}
+        initialIndex={1}
+      >
+        <AuthedApp />
+      </MemoryRouter>,
+    );
+    await screen.findByRole('heading', { level: 2, name: target.id });
+    expect(scrolled).toEqual([]);
+  });
+
+  it('at desktop width, switching between requirements brings each new title into view', async () => {
+    const user = userEvent.setup();
+    await renderAt('/assessment?family=AC');
+    await user.click(row(first('AC', 3).id));
+    await screen.findByRole('heading', { level: 2, name: first('AC', 3).id });
+    await user.click(row(first('AC', 8).id));
+    await screen.findByRole('heading', { level: 2, name: first('AC', 8).id });
+    expect(scrolled.map((s) => s.options)).toEqual([{ block: 'start' }, { block: 'start' }]);
   });
 
   it('a page that opens on a requirement with its title in view moves nothing', async () => {

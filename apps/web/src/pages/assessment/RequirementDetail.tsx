@@ -260,20 +260,25 @@ export function RequirementDetail(props: RequirementDetailProps) {
   }
 
   const id = requirement.id;
-  // Where the detail takes the list's place (phone width, where "Back to requirements" shows),
-  // a row tapped low in the list leaves the title far above the screen. Bring the detail's top
-  // (the Back link, then the title) to the top of the screen in the commit that shows it, before
-  // the browser's new snapshot, so the row's morph pairs with the title (a view transition pairs
-  // only ends that are in view). A Back or Forward (POP) leaves the scroll to the shell's restore.
+  // A row chosen low in the list was reached by scrolling the page, so the title can sit far
+  // above the screen: at phone width the detail takes the list's place, and at desktop width the
+  // detail starts at the top of its column. Bring the detail's top to the top of the screen in the
+  // commit that shows it, before the browser's new snapshot, so the row's morph pairs with the
+  // title (a view transition pairs only ends that are in view): the Back link where it shows
+  // (phone width), else the detail itself. A Back or Forward (POP) leaves the scroll to the
+  // shell's restore.
+  const sectionRef = useRef<HTMLElement>(null);
   const backRef = useRef<HTMLAnchorElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const navigationType = useNavigationType();
   useLayoutEffect(() => {
+    const section = sectionRef.current;
     const back = backRef.current;
     const title = titleRef.current;
     if (navigationType === NavigationType.Pop) return;
-    if (back === null || title === null || !isDisplayed(back)) return;
-    if (title.getBoundingClientRect().top < 0) back.scrollIntoView({ block: 'start' });
+    if (section === null || title === null) return;
+    if (title.getBoundingClientRect().top >= 0) return;
+    (back !== null && isDisplayed(back) ? back : section).scrollIntoView({ block: 'start' });
     // Only a change of requirement moves the page; the navigation type is read with it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
@@ -311,7 +316,7 @@ export function RequirementDetail(props: RequirementDetailProps) {
   const ownerChoices = ownerMissing ? [owner, ...choices] : choices;
 
   return (
-    <section aria-label="Requirement detail" className={styles.detail}>
+    <section ref={sectionRef} aria-label="Requirement detail" className={styles.detail}>
       <Link ref={backRef} to={props.backTo} className={styles.back}>
         Back to requirements
       </Link>

@@ -161,7 +161,7 @@ describe('the evidence upload tracker', () => {
     expect(
       await within(detail).findByRole('img', { name: `Stamp: ${SCAN_STAMPS.clean}` }),
     ).toBeInTheDocument();
-    expect(within(detail).getByText('Checked by Norton Antivirus just now.')).toBeVisible();
+    expect(within(detail).getByText(/^Checked by Norton Antivirus on .+\.$/)).toBeVisible();
     expect(steps(detail)).toEqual(['on', 'on', 'on']);
     expect(versionNumbers(detail)).toEqual(['Version 2', 'Version 1']);
   });
