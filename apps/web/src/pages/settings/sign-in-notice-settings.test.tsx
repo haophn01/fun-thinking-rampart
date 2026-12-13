@@ -109,7 +109,7 @@ describe('sign-in notice settings', () => {
     expect(api.sent('PUT /api/settings/sign-in-notice')).toHaveLength(0);
   }, 15_000);
 
-  it('edit the notice: a failure shows an Alert and keeps the text', async () => {
+  it('edit the notice: a failure shows by the form and in Recent, and keeps the text', async () => {
     const user = userEvent.setup();
     fakeApi({
       'GET /api/session': session(null),
@@ -119,7 +119,8 @@ describe('sign-in notice settings', () => {
     await renderSettings();
     await user.type(await screen.findByLabelText('Notice text'), 'Keep me');
     await user.click(screen.getByRole('button', { name: 'Save notice' }));
-    await screen.findByText('Only admins can change these settings.');
+    // By the form, and in Recent (its newest line and its full list).
+    expect(await screen.findAllByText('Only admins can change these settings.')).toHaveLength(3);
     expect(screen.getByLabelText('Notice text')).toHaveValue('Keep me');
   }, 15_000);
 });

@@ -10,10 +10,22 @@ import {
   type UpdateUserRequest,
   type User,
 } from '@rampart/api/contract';
-import { useCallback, useEffect, useId, useRef, useState, type SyntheticEvent } from 'react';
+import {
+  startTransition,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type SyntheticEvent,
+} from 'react';
 import { ApiError, apiGet, apiSend } from '../../api/client';
 import { ROLE_LABELS, useSession } from '../../auth/session';
 import { Alert, Button, Select, TextField } from '../../look';
+import { InlineMessage } from '../../look/InlineMessage';
+import { MotionRow } from '../../look/ListMotion';
+import { useInlineMessage } from '../../look/messages';
+import { Placeholder } from '../../look/Placeholder';
 import styles from './settings.module.css';
 
 const PASSWORD_RULE = 'Use 12 to 128 characters.';
@@ -64,7 +76,7 @@ function CreateUserForm({ onSubmitting, onCreated }: CreateFormProps) {
   const headingId = useId();
   const [values, setValues] = useState(EMPTY);
   const [errors, setErrors] = useState<Partial<Record<CreateField, string>>>({});
-  const [failure, setFailure] = useState<string | null>(null);
+  const inline = useInlineMessage('Settings · Add a user');
   const [pending, setPending] = useState(false);
 
   async function onSubmit(event: SyntheticEvent<HTMLFormElement>) {
@@ -81,7 +93,7 @@ function CreateUserForm({ onSubmitting, onCreated }: CreateFormProps) {
     if (Object.keys(next).length > 0 || !body.success) return;
 
     setPending(true);
-    setFailure(null);
+    inline.clear();
     onSubmitting();
     try {
       const { user } = await apiSend('POST', '/api/users', body.data, userResponseSchema);
@@ -93,7 +105,7 @@ function CreateUserForm({ onSubmitting, onCreated }: CreateFormProps) {
       } else if (error instanceof ApiError && error.code === 'password_too_common') {
         setErrors({ password: TOO_COMMON });
       } else {
-        setFailure(changeFailure(error));
+        inline.show('problem', changeFailure(error));
       }
     } finally {
       setPending(false);
@@ -117,7 +129,7 @@ function CreateUserForm({ onSubmitting, onCreated }: CreateFormProps) {
       onSubmit={(event) => void onSubmit(event)}
     >
       <h3 id={headingId}>Add a user</h3>
-      {failure !== null && <Alert tone="error">{failure}</Alert>}
+      <InlineMessage message={inline.message} />
       <div className={styles.fields}>
         <TextField label="Email" type="email" autoComplete="off" {...text('email')} />
         <TextField label="Display name" autoComplete="off" {...text('displayName')} />
@@ -261,13 +273,13 @@ export function UsersPanel() {
   const meId = session.user?.id;
   const [users, setUsers] = useState<User[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
+  const inline = useInlineMessage('Settings · Users');
   const [notice, setNotice] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   // Each load bumps this; an answer from an older load (or after unmount) is dropped.
   const latest = useRef(0);
-  const load = useCallback(async () => {
+  const load = useCallback(async (animate = false) => {
     latest.current += 1;
     const run = latest.current;
     const list = await apiGet('/api/users', usersResponseSchema).then(
@@ -276,7 +288,14 @@ export function UsersPanel() {
     );
     if (run !== latest.current) return;
     // The list stays as it was when a reload fails; only a first load shows the error.
-    if (list !== null) setUsers(list);
+    // A new user's row eases in (a transition); the first list arrives plainly.
+    if (list !== null) {
+      if (animate)
+        startTransition(() => {
+          setUsers(list);
+        });
+      else setUsers(list);
+    }
     setLoadFailed(list === null);
   }, []);
 
@@ -292,7 +311,7 @@ export function UsersPanel() {
   const change = useCallback(
     async (target: User, update: UpdateUserRequest): Promise<boolean | 'too_common'> => {
       setBusyId(target.id);
-      setFailure(null);
+      inline.clear();
       setNotice(null);
       try {
         const { user } = await apiSend(
@@ -323,19 +342,19 @@ export function UsersPanel() {
         ) {
           return 'too_common';
         }
-        setFailure(changeFailure(error));
+        inline.show('problem', changeFailure(error));
         return false;
       } finally {
         setBusyId(null);
       }
     },
-    [meId, session],
+    [meId, session, inline],
   );
 
   const resetMfa = useCallback(
     async (target: User) => {
       setBusyId(target.id);
-      setFailure(null);
+      inline.clear();
       setNotice(null);
       try {
         const { user } = await apiSend(
@@ -351,26 +370,26 @@ export function UsersPanel() {
         // The reset ends all of the user's sessions, yours included.
         if (target.id === meId) session.endSession();
       } catch (error) {
-        setFailure(changeFailure(error));
+        inline.show('problem', changeFailure(error));
       } finally {
         setBusyId(null);
       }
     },
-    [meId, session],
+    [meId, session, inline],
   );
 
   const clearMessages = useCallback(() => {
-    setFailure(null);
+    inline.clear();
     setNotice(null);
-  }, []);
+  }, [inline]);
 
   const created = useCallback(
     async (user: User) => {
-      setFailure(null);
+      inline.clear();
       setNotice(`Added ${user.displayName}.`);
-      await load();
+      await load(true);
     },
-    [load],
+    [load, inline],
   );
 
   if (loadFailed && users === null) {
@@ -388,22 +407,23 @@ export function UsersPanel() {
       </Alert>
     );
   }
-  if (users === null) return <p className={styles.muted}>Loading users…</p>;
+  if (users === null) return <Placeholder label="Loading users…" />;
 
   return (
     <div className={styles.panel}>
-      {failure !== null && <Alert tone="error">{failure}</Alert>}
+      <InlineMessage message={inline.message} />
       {notice !== null && <Alert tone="info">{notice}</Alert>}
       <ul className={styles.list}>
         {users.map((user) => (
-          <UserRow
-            key={user.id}
-            user={user}
-            isMe={user.id === meId}
-            busy={busyId === user.id}
-            onChange={change}
-            onResetMfa={resetMfa}
-          />
+          <MotionRow key={user.id}>
+            <UserRow
+              user={user}
+              isMe={user.id === meId}
+              busy={busyId === user.id}
+              onChange={change}
+              onResetMfa={resetMfa}
+            />
+          </MotionRow>
         ))}
       </ul>
       <CreateUserForm onSubmitting={clearMessages} onCreated={created} />
