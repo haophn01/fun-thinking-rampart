@@ -8,9 +8,10 @@ import {
   type ServiceProvider,
 } from '@rampart/api/contract';
 import { loadCatalog } from '@rampart/catalog';
-import { memo, useCallback, useMemo, useState } from 'react';
+import { memo, startTransition, useCallback, useMemo, useState } from 'react';
 import { apiSend } from '../../../api/client';
 import { Button, Select, TextField } from '../../../look';
+import { FilteredList } from '../../../look/ListMotion';
 import { SspTable, errorText, fieldErrors, type SspColumn } from '../kit';
 import styles from './providers.module.css';
 
@@ -208,6 +209,9 @@ export function MatrixSection({
   }
   const [edits, setEdits] = useState<Record<string, RowEdit>>({});
   const [family, setFamily] = useState('');
+  // The family whose tables show: it changes inside a transition, so the whole list cross-fades
+  // as one while the Select itself answers at once.
+  const [shownFamily, setShownFamily] = useState('');
 
   const options = useMemo(
     () => providers?.map((p) => ({ id: p.id, name: p.name })) ?? null,
@@ -269,7 +273,7 @@ export function MatrixSection({
 
   const byId = useMemo(() => new Map(rows.map((r) => [r.requirementId, r])), [rows]);
   const assigned = rows.filter((r) => r.party !== null).length;
-  const families = CATALOG.families.filter((f) => family === '' || f.code === family);
+  const families = CATALOG.families.filter((f) => shownFamily === '' || f.code === shownFamily);
 
   const columns: SspColumn<ResponsibilityRow>[] = [
     {
@@ -308,7 +312,11 @@ export function MatrixSection({
           className={styles.familySelect}
           value={family}
           onChange={(e) => {
-            setFamily(e.target.value);
+            const next = e.target.value;
+            setFamily(next);
+            startTransition(() => {
+              setShownFamily(next);
+            });
           }}
         >
           <option value="">All families</option>
@@ -319,17 +327,21 @@ export function MatrixSection({
           ))}
         </Select>
       </div>
-      {families.map((f) => (
-        <div key={f.code} className={styles.tableWrap}>
-          <SspTable
-            caption={<h3 className={styles.familyHeading}>{`${f.code} — ${f.name}`}</h3>}
-            columns={columns}
-            rows={f.requirementIds.flatMap((id) => byId.get(id) ?? [])}
-            rowKey={(r) => r.requirementId}
-            empty="No requirements."
-          />
+      <FilteredList filterKey={shownFamily}>
+        <div>
+          {families.map((f) => (
+            <div key={f.code} className={styles.tableWrap}>
+              <SspTable
+                caption={<h3 className={styles.familyHeading}>{`${f.code} — ${f.name}`}</h3>}
+                columns={columns}
+                rows={f.requirementIds.flatMap((id) => byId.get(id) ?? [])}
+                rowKey={(r) => r.requirementId}
+                empty="No requirements."
+              />
+            </div>
+          ))}
         </div>
-      ))}
+      </FilteredList>
     </>
   );
 }
