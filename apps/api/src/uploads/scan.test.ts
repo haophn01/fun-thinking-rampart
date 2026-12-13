@@ -454,6 +454,7 @@ describe('an antivirus that is not ready yet', () => {
 describe('loading the binding', () => {
   afterEach(() => {
     vi.doUnmock('koffi');
+    vi.unstubAllEnvs();
     vi.resetModules();
   });
 
@@ -555,11 +556,23 @@ describe('loading the binding', () => {
       reason: NOT_WINDOWS,
     });
     expect(imports).toBe(0);
-    // The default load, on Windows: koffi is imported and amsi.dll opened only now.
-    const result = await scan.createScanner({ platform: 'win32' }).scan(text('a'), 'a.txt');
-    expect(result.kind).toBe('unavailable');
+    // The same on every OS: SystemRoot is set here, as on Windows, or unset, as elsewhere.
+    // Without it (Linux CI), the default load refuses before koffi is imported.
+    vi.stubEnv('SystemRoot', undefined);
+    vi.stubEnv('SYSTEMROOT', undefined);
+    expect(await scan.createScanner({ platform: 'win32' }).scan(text('a'), 'a.txt')).toEqual({
+      kind: 'unavailable',
+      reason: "the antivirus couldn't be reached: SystemRoot is not set to a plain Windows folder",
+    });
+    expect(imports).toBe(0);
+    // With it, the default load on Windows imports koffi and opens amsi.dll only now.
+    vi.stubEnv('SystemRoot', 'C:\\Windows');
+    expect(await scan.createScanner({ platform: 'win32' }).scan(text('a'), 'a.txt')).toEqual({
+      kind: 'unavailable',
+      reason: "the antivirus couldn't be reached: no amsi.dll in this test",
+    });
     expect(imports).toBe(1);
-    expect(opened).toHaveLength(process.env.SystemRoot === undefined ? 0 : 1);
+    expect(opened).toEqual(['C:\\Windows\\System32\\amsi.dll']);
   });
 
   it('only amsi.ts imports koffi', () => {
