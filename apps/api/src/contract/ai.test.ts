@@ -59,7 +59,7 @@ const SETTING = {
   ollama: RUNNING,
 };
 
-/** The six checks in `AI_CHECK_KEYS` order, all passing. */
+/** The seven checks in `AI_CHECK_KEYS` order, all passing. */
 const CHECKS = AI_CHECK_KEYS.map((key) => ({ key, ok: true, detail: '' }));
 
 const QUEUED = {
@@ -320,7 +320,16 @@ describe('the AI contract', () => {
       'under_300_words',
       'no_markup',
       'matches_statuses',
+      'no_copied_help',
     ]);
+    // The copy check comes last, and every key reads as a plain label.
+    expect(AI_CHECK_KEYS.at(-1)).toBe('no_copied_help');
+    expect(AI_CHECK_LABELS.no_copied_help).toBe('Copies the plain-words help word for word');
+    for (const key of AI_CHECK_KEYS) {
+      const label: string = AI_CHECK_LABELS[key];
+      expect(label.trim().length, key).toBeGreaterThan(0);
+      expect(bannedWordsIn(label), key).toEqual([]);
+    }
 
     // Every state parses.
     const samples = {
@@ -347,11 +356,11 @@ describe('the AI contract', () => {
       detail: '<b>',
     });
 
-    // `checks` holds the six checks in `AI_CHECK_KEYS` order, or null.
+    // `checks` holds the seven checks in `AI_CHECK_KEYS` order, or null.
     const swapped = [CHECKS[1], CHECKS[0], ...CHECKS.slice(2)];
     for (const bad of [
       { ...DRAFTED, checks: swapped },
-      { ...DRAFTED, checks: CHECKS.slice(0, 5) },
+      { ...DRAFTED, checks: CHECKS.slice(0, -1) },
       { ...DRAFTED, checks: [...CHECKS, { key: 'present_tense', ok: true, detail: '' }] },
       { ...DRAFTED, checks: [] },
       { ...DRAFTED, checks: CHECKS.map((check) => ({ ...check, key: check.key.toUpperCase() })) },
@@ -452,6 +461,7 @@ describe('the AI contract', () => {
       under_300_words: 'Longer than 300 words',
       no_markup: 'Holds formatting marks',
       matches_statuses: "Says something that doesn't match an objective's status",
+      no_copied_help: 'Copies the plain-words help word for word',
     });
     expect(Object.keys(AI_CHECK_LABELS)).toEqual([...AI_CHECK_KEYS]);
 

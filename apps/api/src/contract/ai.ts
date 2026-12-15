@@ -193,6 +193,7 @@ export const AI_CHECK_KEYS = [
   'under_300_words',
   'no_markup',
   'matches_statuses',
+  'no_copied_help',
 ] as const;
 export type AiCheckKey = (typeof AI_CHECK_KEYS)[number];
 
@@ -204,6 +205,7 @@ export const AI_CHECK_LABELS = {
   under_300_words: 'Longer than 300 words',
   no_markup: 'Holds formatting marks',
   matches_statuses: "Says something that doesn't match an objective's status",
+  no_copied_help: 'Copies the plain-words help word for word',
 } as const satisfies Record<AiCheckKey, string>;
 
 /** One check on a draft: `detail` names what failed, and is empty when `ok`. */
