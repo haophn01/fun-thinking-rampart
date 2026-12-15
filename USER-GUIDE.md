@@ -146,6 +146,23 @@ This is the normal path from first login to an assessor-ready package.
 
 > **Tip:** press **Try changes** to experiment, for example "what if we fixed these three?", and see the score change **without saving anything**.
 
+#### Plain words
+
+Under the NIST text of each requirement, there is a fold called **Plain words**: short help written in everyday words. It is **closed until you open it**, and Rampart **remembers** your choice, so if you open it once it stays open on the other requirements until you close it. When you open it, you see four parts:
+
+1. **What it asks.** The requirement in a few plain sentences.
+2. **Example to adapt.** A sample statement for your implementation statement. The parts in square brackets, such as [your facts], are **blanks**: replace each one with your own facts, like your real systems, numbers and names. **Never paste an example as it is.** An assessor rejects a statement that doesn't match what you really do, and describing something you don't do is a false statement.
+3. **Usual evidence.** What an assessor usually asks to see.
+4. **Common mistakes.** The gaps shops often leave.
+
+At the top of the fold, each requirement says whether a person has checked its help. **DRAFT — NOT YET REVIEWED** means nobody has checked it yet. **Reviewed** and a date means a person has.
+
+Ten requirements carry a red **OFTEN FAILED** mark. These are the ones that DIBCAC, the government team that assesses defence contractors, most often found not met in 117 of its assessments from 2019 to 2022. The line under the mark says where that comes from. These were government assessments, not CMMC certifications. If a requirement has the mark, take extra care over its evidence.
+
+At the bottom of the fold, you read this note:
+
+> Plain-words guidance, not legal advice and not an assessment. Your company is responsible for what it reports.
+
 ### Step 4: Look at the Dashboard
 
 The **Dashboard** is your status at a glance:
@@ -385,6 +402,8 @@ The checks never hide or block a draft, and a draft that passes all six can stil
 ### About Rampart
 
 At the bottom of every page, you see who made Rampart and an **About** link. The About page says Rampart is free software under the GNU Affero General Public License, version 3, and where the full licence and the notices for the parts Rampart includes are kept.
+
+The About page also has a section called **About this help**. It says what the Plain words help is and is not, that Rampart's makers drafted it with AI assistance in their own words, how many requirements have help so far, and how many of those a person has reviewed.
 
 ---
 

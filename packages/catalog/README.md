@@ -79,6 +79,36 @@ It prints `warning: <id> <field>: <n> words: "<sentence>"` for each long sentenc
 `help: <withHelp> of 110 requirements, <reviewed> reviewed`, and exits 0. On a problem it prints
 each as `error: …` and exits 1. `--dir <folder>` checks another folder of help files.
 
+### Review and approve
+
+A person reads each family's help before it is marked reviewed. Two commands do it; run both from
+the repo root.
+
+```sh
+pnpm --filter @rampart/catalog help:review -- --out C:\scratch\help-pages
+pnpm --filter @rampart/catalog help:approve -- --family AC --by "Pat Doe" --on 2026-12-14
+```
+
+**`help:review`** writes one self-contained `<CODE>.html` page for every drafted family into the
+folder: the NIST text and objectives, then the help, with the blanks marked and the review state
+on top. It never deletes a file and writes nothing else.
+
+- `--out <folder>` is required, and give an **absolute** path: `pnpm --filter` runs in this
+  package's folder, so a relative path lands inside it.
+- Without `--out` (or with `--out` and no folder) it prints `error: --out <folder> is required`,
+  exits 1 and writes nothing. It has no family filter; an undrafted family gets no page.
+
+**`help:approve`** stamps every entry of one family with a name and a date, which the fold and the
+About page then show as reviewed. Only the person who reviewed runs it, on the real data, after
+reading that family's page. It changes `reviewedBy` and `reviewedOn` and nothing else.
+
+- `--family <CODE>`, `--by "<name>"` and `--on <YYYY-MM-DD>` are all required.
+- It refuses, prints `error: …`, exits 1 and leaves the file unchanged for: an unknown family; an
+  empty `--by`; an `--on` that is not a real date (`2026-02-30`); and a family that is not drafted
+  yet, so there is nothing to approve.
+- Running it again with the same name and date prints `already approved … no change` and exits 0.
+- `--dir <folder>` points it at another folder of help files (the tests use it).
+
 ## Re-run the conversion
 
 ```sh
