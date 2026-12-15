@@ -1,4 +1,167 @@
 {
   "family": "MP",
-  "entries": []
+  "entries": [
+    {
+      "requirementId": "MP.L2-3.8.1",
+      "asks": "Keep track of every paper drawing and every disk, USB drive or laptop that holds CUI, so you always know who has it. When it is not in use, lock it up.",
+      "exampleStatement": "Customer drawings with CUI live in [a locked drawing cabinet in the front office]. A machinist signs a drawing out on [the job board sheet] and returns it at [end of shift]. Our [3] USB drives and [2] backup disks stay in [the owner's safe] when not in use.",
+      "usualEvidence": [
+        "A walk-through showing where CUI drawings and drives are kept and how they are locked.",
+        "A sign-out sheet or log for drawings and drives taken to the shop floor.",
+        "A short written rule on handling paper and digital media that holds CUI."
+      ],
+      "commonMistakes": [
+        "Drawings are locked away, but copies on the shop floor sit on machines overnight.",
+        "Only paper is covered; USB drives and backup disks are left in desk drawers.",
+        "Nobody knows how many printed copies of a drawing exist."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "MP.L2-3.8.2",
+      "asks": "Only people who need CUI for their work may open or read it. That goes for paper, drives and disks alike.",
+      "exampleStatement": "Only [the owner, the office manager and the lead machinist] have keys to [the drawing cabinet]. Our CUI USB drives need a password that only [those three] know. [The office manager] keeps the list of who may use them.",
+      "usualEvidence": [
+        "A list of the people allowed to use CUI drawings and drives.",
+        "Who holds the keys or combinations for the places media is kept.",
+        "Password or permission settings on drives and shared folders that hold CUI."
+      ],
+      "commonMistakes": [
+        "The drawing cabinet key hangs on a hook anyone can reach.",
+        "A spare USB drive with CUI on it has no password and sits in a common area.",
+        "Former staff still know the safe combination."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "MP.L2-3.8.3",
+      "asks": "Before you throw away paper, drives or old computers that held CUI, shred or wipe them so nothing can be read back. Do the same before you hand a drive or computer to someone else to reuse.",
+      "exampleStatement": "We shred CUI paper in [a cross-cut shredder in the office]. Before a drive or PC leaves our shop, [the owner] wipes it with [our wiping tool] or has [a disposal company] destroy it. We keep the [certificate or wipe record] in [the IT binder].",
+      "usualEvidence": [
+        "A written rule for shredding paper and wiping or destroying drives.",
+        "Wipe logs or destruction certificates for drives and computers that left the shop.",
+        "The shredder or locked shred bin itself."
+      ],
+      "commonMistakes": [
+        "Old drawings go in the regular recycling bin.",
+        "Old PCs are given to staff or sold without wiping the hard drive.",
+        "A drive is reused for a new job without wiping the old CUI first.",
+        "Files are only deleted, which leaves them recoverable."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "MP.L2-3.8.4",
+      "asks": "Put the CUI label on paper and drives that hold CUI, along with any limit on who it may go to. Follow the markings your customer's contract or drawing calls for.",
+      "exampleStatement": "We stamp [CUI] and the [customer's distribution statement] on every printed drawing that holds CUI. Our CUI USB drives carry [a red CUI label]. [The office manager] checks markings when a new job comes in.",
+      "usualEvidence": [
+        "Sample drawings, printouts and drives showing the CUI label and distribution limits.",
+        "A short written rule on how and when media gets marked."
+      ],
+      "commonMistakes": [
+        "The original drawing is marked, but shop-floor copies have the marking cut off or faded.",
+        "USB drives and disks with CUI carry no label at all.",
+        "The distribution statement from the customer is left off."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "MP.L2-3.8.5",
+      "asks": "Decide who may take CUI drawings or drives out of your locked areas. Keep a record of what left, who carried it and when it came back.",
+      "exampleStatement": "Only [the owner or the quality lead] may carry our CUI drawings or drives off site. They log [the item, date, destination and return] in [the media sign-out sheet]. Drawings travel in [a locked case] and never sit unattended in a vehicle.",
+      "usualEvidence": [
+        "A sign-out log for media taken outside the shop or office.",
+        "A list of people allowed to carry CUI media off site.",
+        "Shipping or courier records with tracking for CUI sent out."
+      ],
+      "commonMistakes": [
+        "Drawings go to a customer or vendor meeting with no record that they left.",
+        "Anyone can grab a drive and take it home.",
+        "Nobody checks that what went out came back."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "MP.L2-3.8.6",
+      "asks": "When a USB drive, laptop or disk with CUI leaves your shop, encrypt it so a lost device cannot be read. If you cannot encrypt it, you need another strong physical protection instead, such as a locked case that never leaves a trusted person's hands.",
+      "exampleStatement": "Every USB drive and laptop we take off site uses [our encryption tool] with [FIPS-validated] encryption. [The owner] sets it up before the device is issued. Unencrypted drives cannot leave [the office].",
+      "usualEvidence": [
+        "Settings showing encryption is turned on for drives and laptops that travel.",
+        "Proof the encryption is FIPS-validated, such as its certificate number.",
+        "A written rule that CUI media leaving the shop must be encrypted."
+      ],
+      "commonMistakes": [
+        "Laptops are encrypted, but the USB drives that carry programs to the customer are not.",
+        "The encryption used is not FIPS-validated.",
+        "Files are sent on a plain drive by courier with no other protection."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "MP.L2-3.8.7",
+      "asks": "Decide which computers may use USB drives, memory cards and other removable media, and for what. Block or limit it everywhere else.",
+      "exampleStatement": "USB storage is blocked on our office PCs by [our device control setting]. Only [the CNC programming PC] may use [our 3 company USB drives] to load programs onto [the machines]. [The owner] approves any exception.",
+      "usualEvidence": [
+        "A written rule on where removable media may be used.",
+        "Settings that block or limit USB storage on computers.",
+        "A list of the computers allowed to use removable media and why."
+      ],
+      "commonMistakes": [
+        "Every PC accepts any USB drive with no limits.",
+        "Machine controls on the shop floor are forgotten when setting the rule.",
+        "The rule is written, but the computers were never set to follow it."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "MP.L2-3.8.8",
+      "asks": "Do not let anyone plug in a USB drive or other portable storage unless you know who it belongs to. A found or giveaway drive stays out of your computers.",
+      "exampleStatement": "Each of our USB drives has [an asset number] and an owner listed in [the equipment list]. Drives with no owner, such as [trade show giveaways or found drives], go to [the owner] and are never plugged in. Staff learn this rule in [new hire training].",
+      "usualEvidence": [
+        "A list of company drives, each with its owner.",
+        "A written rule against using drives with no known owner.",
+        "Training material or sign-off showing staff know the rule."
+      ],
+      "commonMistakes": [
+        "Nobody tracks who owns which drive.",
+        "Staff plug in drives brought by customers or vendors with no check.",
+        "There is no rule about found or free drives."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "MP.L2-3.8.9",
+      "asks": "Your backups hold CUI too. Keep them encrypted or locked away so only the right people can read them, wherever they are stored.",
+      "exampleStatement": "Our nightly backup goes to [an encrypted disk] that [the owner] takes home in [a locked case] every [Friday]. Our cloud backup at [our backup provider] is encrypted with [a key only we hold]. Only [the owner] can restore files.",
+      "usualEvidence": [
+        "Backup settings showing encryption is turned on.",
+        "Where each backup copy is kept and who can reach it.",
+        "Who holds the backup password or key."
+      ],
+      "commonMistakes": [
+        "The backup disk is unencrypted and sits on a shelf next to the server.",
+        "An offsite backup copy goes home with an employee with no lock or encryption.",
+        "Many people know the backup password."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    }
+  ]
 }

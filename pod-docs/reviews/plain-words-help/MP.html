@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MP Media Protection: plain-words help review</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1a1a1a;--muted:#4a4a4a;--line:#c9c9c9;--card:#f6f6f4;--blank:#fff0a8;--draft:#8a3b00;--done:#1d5c2e}
+@media (prefers-color-scheme:dark){:root{--bg:#16181b;--fg:#ececec;--muted:#b8b8b8;--line:#444;--card:#202327;--blank:#5c4a00;--draft:#ffb878;--done:#8fd9a0}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:46rem;padding:1rem;background:var(--bg);color:var(--fg);font:1.0625rem/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;overflow-wrap:anywhere}
+h1{font-size:1.6rem;line-height:1.25}h2{font-size:1.3rem;margin:0 0 .25rem}
+h3{font-size:1rem;margin:1.1rem 0 .25rem;color:var(--muted)}
+section{background:var(--card);border:1px solid var(--line);border-radius:.5rem;padding:1rem;margin:1.25rem 0}
+.state{font-weight:700;margin:.25rem 0}.draft{color:var(--draft)}.done{color:var(--done)}
+.nist{border-left:4px solid var(--line);padding-left:.75rem;margin:.25rem 0}
+.oid{font-weight:700;color:var(--muted)}ul{padding-left:1.3rem}.objectives{list-style:none;padding-left:0}
+mark.blank{background:var(--blank);color:inherit;font-weight:700;border-radius:.2rem;padding:0 .2rem}
+pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--line);border-radius:.5rem;padding:.75rem;font:1rem/1.45 ui-monospace,Consolas,monospace}
+</style>
+</head>
+<body>
+<h1>MP: Media Protection</h1>
+<p>Plain-words help for review. Baseline: NIST SP 800-171 Rev 2.</p>
+<p class="state draft">DRAFT — NOT YET REVIEWED: 0 of 9 entries reviewed</p>
+<section>
+<h2>MP.L2-3.8.1</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Protect (i.e., physically control and securely store) system media containing CUI, both paper and digital.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.8.1[a]</span> paper media containing CUI is physically controlled.</li><li><span class="oid">3.8.1[b]</span> digital media containing CUI is physically controlled.</li><li><span class="oid">3.8.1[c]</span> paper media containing CUI is securely stored.</li><li><span class="oid">3.8.1[d]</span> digital media containing CUI is securely stored.</li></ul>
+<h3>What it asks</h3>
+<p>Keep track of every paper drawing and every disk, USB drive or laptop that holds CUI, so you always know who has it. When it is not in use, lock it up.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Customer drawings with CUI live in <mark class="blank">[a locked drawing cabinet in the front office]</mark>. A machinist signs a drawing out on <mark class="blank">[the job board sheet]</mark> and returns it at <mark class="blank">[end of shift]</mark>. Our <mark class="blank">[3]</mark> USB drives and <mark class="blank">[2]</mark> backup disks stay in <mark class="blank">[the owner&#39;s safe]</mark> when not in use.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A walk-through showing where CUI drawings and drives are kept and how they are locked.</li><li>A sign-out sheet or log for drawings and drives taken to the shop floor.</li><li>A short written rule on handling paper and digital media that holds CUI.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Drawings are locked away, but copies on the shop floor sit on machines overnight.</li><li>Only paper is covered; USB drives and backup disks are left in desk drawers.</li><li>Nobody knows how many printed copies of a drawing exist.</li></ul>
+</section>
+<section>
+<h2>MP.L2-3.8.2</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Limit access to CUI on system media to authorized users.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.8.2[a]</span> access to CUI on system media is limited to authorized users.</li></ul>
+<h3>What it asks</h3>
+<p>Only people who need CUI for their work may open or read it. That goes for paper, drives and disks alike.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Only <mark class="blank">[the owner, the office manager and the lead machinist]</mark> have keys to <mark class="blank">[the drawing cabinet]</mark>. Our CUI USB drives need a password that only <mark class="blank">[those three]</mark> know. <mark class="blank">[The office manager]</mark> keeps the list of who may use them.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A list of the people allowed to use CUI drawings and drives.</li><li>Who holds the keys or combinations for the places media is kept.</li><li>Password or permission settings on drives and shared folders that hold CUI.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>The drawing cabinet key hangs on a hook anyone can reach.</li><li>A spare USB drive with CUI on it has no password and sits in a common area.</li><li>Former staff still know the safe combination.</li></ul>
+</section>
+<section>
+<h2>MP.L2-3.8.3</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Sanitize or destroy system media containing CUI before disposal or release for reuse.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.8.3[a]</span> system media containing CUI is sanitized or destroyed before disposal.</li><li><span class="oid">3.8.3[b]</span> system media containing CUI is sanitized before it is released for reuse.</li></ul>
+<h3>What it asks</h3>
+<p>Before you throw away paper, drives or old computers that held CUI, shred or wipe them so nothing can be read back. Do the same before you hand a drive or computer to someone else to reuse.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>We shred CUI paper in <mark class="blank">[a cross-cut shredder in the office]</mark>. Before a drive or PC leaves our shop, <mark class="blank">[the owner]</mark> wipes it with <mark class="blank">[our wiping tool]</mark> or has <mark class="blank">[a disposal company]</mark> destroy it. We keep the <mark class="blank">[certificate or wipe record]</mark> in <mark class="blank">[the IT binder]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A written rule for shredding paper and wiping or destroying drives.</li><li>Wipe logs or destruction certificates for drives and computers that left the shop.</li><li>The shredder or locked shred bin itself.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Old drawings go in the regular recycling bin.</li><li>Old PCs are given to staff or sold without wiping the hard drive.</li><li>A drive is reused for a new job without wiping the old CUI first.</li><li>Files are only deleted, which leaves them recoverable.</li></ul>
+</section>
+<section>
+<h2>MP.L2-3.8.4</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Mark media with necessary CUI markings and distribution limitations.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.8.4[a]</span> media containing CUI is marked with applicable CUI markings.</li><li><span class="oid">3.8.4[b]</span> media containing CUI is marked with distribution limitations.</li></ul>
+<h3>What it asks</h3>
+<p>Put the CUI label on paper and drives that hold CUI, along with any limit on who it may go to. Follow the markings your customer&#39;s contract or drawing calls for.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>We stamp <mark class="blank">[CUI]</mark> and the <mark class="blank">[customer&#39;s distribution statement]</mark> on every printed drawing that holds CUI. Our CUI USB drives carry <mark class="blank">[a red CUI label]</mark>. <mark class="blank">[The office manager]</mark> checks markings when a new job comes in.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>Sample drawings, printouts and drives showing the CUI label and distribution limits.</li><li>A short written rule on how and when media gets marked.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>The original drawing is marked, but shop-floor copies have the marking cut off or faded.</li><li>USB drives and disks with CUI carry no label at all.</li><li>The distribution statement from the customer is left off.</li></ul>
+</section>
+<section>
+<h2>MP.L2-3.8.5</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Control access to media containing CUI and maintain accountability for media during transport outside of controlled areas.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.8.5[a]</span> access to media containing CUI is controlled.</li><li><span class="oid">3.8.5[b]</span> accountability for media containing CUI is maintained during transport outside of controlled areas.</li></ul>
+<h3>What it asks</h3>
+<p>Decide who may take CUI drawings or drives out of your locked areas. Keep a record of what left, who carried it and when it came back.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Only <mark class="blank">[the owner or the quality lead]</mark> may carry our CUI drawings or drives off site. They log <mark class="blank">[the item, date, destination and return]</mark> in <mark class="blank">[the media sign-out sheet]</mark>. Drawings travel in <mark class="blank">[a locked case]</mark> and never sit unattended in a vehicle.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A sign-out log for media taken outside the shop or office.</li><li>A list of people allowed to carry CUI media off site.</li><li>Shipping or courier records with tracking for CUI sent out.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Drawings go to a customer or vendor meeting with no record that they left.</li><li>Anyone can grab a drive and take it home.</li><li>Nobody checks that what went out came back.</li></ul>
+</section>
+<section>
+<h2>MP.L2-3.8.6</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Implement cryptographic mechanisms to protect the confidentiality of CUI stored on digital media during transport unless otherwise protected by alternative physical safeguards.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.8.6[a]</span> the confidentiality of CUI stored on digital media is protected during transport using cryptographic mechanisms or alternative physical safeguards.</li></ul>
+<h3>What it asks</h3>
+<p>When a USB drive, laptop or disk with CUI leaves your shop, encrypt it so a lost device cannot be read. If you cannot encrypt it, you need another strong physical protection instead, such as a locked case that never leaves a trusted person&#39;s hands.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Every USB drive and laptop we take off site uses <mark class="blank">[our encryption tool]</mark> with <mark class="blank">[FIPS-validated]</mark> encryption. <mark class="blank">[The owner]</mark> sets it up before the device is issued. Unencrypted drives cannot leave <mark class="blank">[the office]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>Settings showing encryption is turned on for drives and laptops that travel.</li><li>Proof the encryption is FIPS-validated, such as its certificate number.</li><li>A written rule that CUI media leaving the shop must be encrypted.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Laptops are encrypted, but the USB drives that carry programs to the customer are not.</li><li>The encryption used is not FIPS-validated.</li><li>Files are sent on a plain drive by courier with no other protection.</li></ul>
+</section>
+<section>
+<h2>MP.L2-3.8.7</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Control the use of removable media on system components.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.8.7[a]</span> the use of removable media on system components is controlled.</li></ul>
+<h3>What it asks</h3>
+<p>Decide which computers may use USB drives, memory cards and other removable media, and for what. Block or limit it everywhere else.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>USB storage is blocked on our office PCs by <mark class="blank">[our device control setting]</mark>. Only <mark class="blank">[the CNC programming PC]</mark> may use <mark class="blank">[our 3 company USB drives]</mark> to load programs onto <mark class="blank">[the machines]</mark>. <mark class="blank">[The owner]</mark> approves any exception.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A written rule on where removable media may be used.</li><li>Settings that block or limit USB storage on computers.</li><li>A list of the computers allowed to use removable media and why.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Every PC accepts any USB drive with no limits.</li><li>Machine controls on the shop floor are forgotten when setting the rule.</li><li>The rule is written, but the computers were never set to follow it.</li></ul>
+</section>
+<section>
+<h2>MP.L2-3.8.8</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Prohibit the use of portable storage devices when such devices have no identifiable owner.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.8.8[a]</span> the use of portable storage devices is prohibited when such devices have no identifiable owner.</li></ul>
+<h3>What it asks</h3>
+<p>Do not let anyone plug in a USB drive or other portable storage unless you know who it belongs to. A found or giveaway drive stays out of your computers.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Each of our USB drives has <mark class="blank">[an asset number]</mark> and an owner listed in <mark class="blank">[the equipment list]</mark>. Drives with no owner, such as <mark class="blank">[trade show giveaways or found drives]</mark>, go to <mark class="blank">[the owner]</mark> and are never plugged in. Staff learn this rule in <mark class="blank">[new hire training]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A list of company drives, each with its owner.</li><li>A written rule against using drives with no known owner.</li><li>Training material or sign-off showing staff know the rule.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Nobody tracks who owns which drive.</li><li>Staff plug in drives brought by customers or vendors with no check.</li><li>There is no rule about found or free drives.</li></ul>
+</section>
+<section>
+<h2>MP.L2-3.8.9</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Protect the confidentiality of backup CUI at storage locations.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.8.9[a]</span> the confidentiality of backup CUI is protected at storage locations.</li></ul>
+<h3>What it asks</h3>
+<p>Your backups hold CUI too. Keep them encrypted or locked away so only the right people can read them, wherever they are stored.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Our nightly backup goes to <mark class="blank">[an encrypted disk]</mark> that <mark class="blank">[the owner]</mark> takes home in <mark class="blank">[a locked case]</mark> every <mark class="blank">[Friday]</mark>. Our cloud backup at <mark class="blank">[our backup provider]</mark> is encrypted with <mark class="blank">[a key only we hold]</mark>. Only <mark class="blank">[the owner]</mark> can restore files.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>Backup settings showing encryption is turned on.</li><li>Where each backup copy is kept and who can reach it.</li><li>Who holds the backup password or key.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>The backup disk is unencrypted and sits on a shelf next to the server.</li><li>An offsite backup copy goes home with an employee with no lock or encryption.</li><li>Many people know the backup password.</li></ul>
+</section>
+<h2>Approve</h2>
+<p>Reply "approve MP", or send the changes you want.</p>
+<p>To stamp the family as reviewed, run:</p>
+<pre>pnpm --filter @rampart/catalog help:approve -- --family MP --by &quot;&lt;your name&gt;&quot; --on &lt;YYYY-MM-DD&gt;</pre>
+</body>
+</html>

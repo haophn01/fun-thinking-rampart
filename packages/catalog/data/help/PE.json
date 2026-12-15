@@ -1,4 +1,113 @@
 {
   "family": "PE",
-  "entries": []
+  "entries": [
+    {
+      "requirementId": "PE.L2-3.10.1",
+      "asks": "Write down who may enter the places where your computers, network gear and CUI are kept. Then make sure locks and doors let only those people in, for the rooms, the equipment and the building around them.",
+      "exampleStatement": "Our [server closet and front office] stay locked. Only [the owner, the office manager and the lead machinist] have keys, as listed on [our access list]. Shop-floor staff reach [the CNC programming PC] but not [the server closet].",
+      "usualEvidence": [
+        "A list of the people allowed into each locked area.",
+        "A walk-through showing the locks on the office, server closet and other CUI areas.",
+        "A floor plan marking which areas are restricted."
+      ],
+      "commonMistakes": [
+        "The server or network gear sits in an open corner of the shop.",
+        "The access list is out of date or was never written down.",
+        "Doors to restricted areas are propped open during the day."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "PE.L2-3.10.2",
+      "asks": "Protect the building where your systems are, and the power, network cabling and cooling they depend on. Watch both, so you notice a break-in or tampering.",
+      "exampleStatement": "Our building has [an alarm system] monitored by [an alarm company] after hours, and [4] cameras cover [the doors and the office]. The [network cabinet and UPS] are in [the locked server closet]. [The owner] reviews alarm events [each Monday].",
+      "usualEvidence": [
+        "Alarm and camera system details and who monitors them.",
+        "Where the power backup, network cabinet and cabling are, and how they are protected.",
+        "Recent alarm or camera records and who reviewed them."
+      ],
+      "commonMistakes": [
+        "The building is protected, but the network cabinet or power backup is in an unlocked area.",
+        "Cameras record, but nobody ever looks at the footage or alerts.",
+        "Outside cable or power entry points are left open to anyone."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "PE.L2-3.10.3",
+      "asks": "Someone from your shop stays with every visitor, such as a customer, a vendor or a repair tech, while they are in areas with CUI. Keep an eye on what visitors do and where they go.",
+      "exampleStatement": "Our visitors sign in at [the front desk] and wear [a visitor badge]. [The person they are meeting] walks with them the whole time on the shop floor and in the office. Drawings on [the machines near the visitor route] are turned over or put away during the visit.",
+      "usualEvidence": [
+        "A written visitor rule that says visitors are escorted.",
+        "Visitor badges or sign-in sheets.",
+        "Staff able to describe what they do when a visitor arrives."
+      ],
+      "commonMistakes": [
+        "Repair techs and delivery drivers walk the shop floor alone.",
+        "Visitors can see CUI drawings left out on machines and benches.",
+        "Regular visitors, like the copier tech, are treated as staff and never escorted."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "PE.L2-3.10.4",
+      "asks": "Keep a record of who came into your shop and your locked areas, and when. Keep those records long enough to look back at them.",
+      "exampleStatement": "Every visitor signs [the visitor log] with name, company, host and times in and out. Our [door keypad] records staff entries to [the office and server closet]. We keep both records for [one year] in [the office manager's files].",
+      "usualEvidence": [
+        "Visitor logs with names, dates and times in and out.",
+        "Badge, keypad or alarm system entry records.",
+        "How long the logs are kept and where."
+      ],
+      "commonMistakes": [
+        "The sign-in sheet has blank or unreadable entries and no time out.",
+        "Old visitor logs are thrown away every few weeks.",
+        "Staff entries to restricted areas leave no record at all."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "PE.L2-3.10.5",
+      "asks": "List every key, badge, fob and door code that opens your shop and locked areas, and who holds each. Collect them or change them when someone leaves or one goes missing.",
+      "exampleStatement": "[The office manager] keeps [a key and fob list] showing who holds each of our [14] keys and fobs. When someone leaves, we collect their key and turn off their fob on [their last day]. We change [the alarm and keypad codes] every [six months] and whenever a key is lost.",
+      "usualEvidence": [
+        "A list of keys, badges and codes, with who holds each.",
+        "Records of keys returned and fobs turned off when staff left.",
+        "Dates when door or alarm codes were last changed."
+      ],
+      "commonMistakes": [
+        "Nobody knows how many copies of the building key exist.",
+        "Former employees still have keys or working codes.",
+        "Everyone shares one alarm code that never changes."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "PE.L2-3.10.6",
+      "asks": "If anyone works with CUI away from the shop, such as at home or a customer site, write down their rules. Then check that they follow them.",
+      "exampleStatement": "Only [the owner and the estimator] work with CUI from home, on [company laptops]. Our [remote work rule] says they connect through [our VPN], lock the laptop away and print no CUI at home. [The owner] checks their setup every [quarter].",
+      "usualEvidence": [
+        "A written rule for working with CUI away from the shop.",
+        "A list of who works remotely and on which devices.",
+        "Records or settings showing the rule is followed, such as signed agreements or laptop settings."
+      ],
+      "commonMistakes": [
+        "Staff take drawings home with no rule about how to keep them.",
+        "Remote work happens on personal computers that nobody checks.",
+        "The rule is written, but nobody checks that it is followed."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    }
+  ]
 }
