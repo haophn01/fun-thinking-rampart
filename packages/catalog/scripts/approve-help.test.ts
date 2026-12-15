@@ -1,5 +1,12 @@
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import {
+  copyFileSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -48,6 +55,9 @@ describe('approve help', () => {
 
   it('refuses bad input', () => {
     const dir = copy();
+    // An undrafted family, whatever is drafted in the bundled data.
+    const undrafted = `${JSON.stringify({ family: 'CM', entries: [] }, null, 2)}\n`;
+    writeFileSync(join(dir, 'CM.json'), undrafted);
     const before = read(dir, 'AT');
     const bad: [string | undefined, string | undefined, string | undefined][] = [
       ['XX', 'Pat', '2026-12-14'],
@@ -67,7 +77,7 @@ describe('approve help', () => {
       expect(result.code, `${String(family)} ${String(by)} ${String(on)}`).toBe(1);
     }
     expect(read(dir, 'AT')).toBe(before);
-    expect(read(dir, 'CM')).toBe(read(helpDir, 'CM').replace(/^/, ''));
+    expect(read(dir, 'CM')).toBe(undrafted);
   });
 
   it('repeat runs', () => {
