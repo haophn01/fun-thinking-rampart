@@ -74,8 +74,9 @@ export interface PromptFor {
 }
 
 /**
- * The prompt for one requirement of `assessmentId`, built fresh from the stored records, or
- * `nothing-to-say`. A requirement the catalog doesn't hold is 404 `not_found`.
+ * The prompt for one requirement of `assessmentId`, built fresh from the stored records (and the
+ * requirement's reviewed help) in `LIVE_PROMPT_VERSION`, or `nothing-to-say`. A requirement the
+ * catalog doesn't hold is 404 `not_found`.
  */
 export async function promptFor(
   db: Reader,

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { findActiveAssessment } from '../assessment/repository';
 import { AppError } from '../errors';
 import { createHarness, type Client, type Harness } from '../testing/harness';
-import { PROMPT_VERSION } from './prompt';
+import { buildPrompt, LIVE_PROMPT_VERSION, selectPromptInput } from './prompt';
 import { loadDraftWorkspace, promptFor } from './workspace';
 
 const harnesses: Harness[] = [];
@@ -120,7 +120,7 @@ describe('the draft workspace', () => {
     const { result, objectives } = await promptFor(h.db, assessmentId, REQUIREMENT);
     expect(result.kind).toBe('prompt');
     const text = result.kind === 'prompt' ? result.text : '';
-    expect(result).toMatchObject({ version: PROMPT_VERSION });
+    expect(result).toMatchObject({ version: LIVE_PROMPT_VERSION });
     for (const [what, secret] of Object.entries(SECRETS)) {
       expect(text.includes(secret), `the prompt holds the ${what}`).toBe(false);
     }
@@ -151,6 +151,21 @@ describe('the draft workspace', () => {
     );
     expect(unknown).toBeInstanceOf(AppError);
     expect((unknown as AppError).code).toBe('not_found');
+  });
+
+  it('promptFor builds the live version', async () => {
+    const h = await createHarness();
+    harnesses.push(h);
+    const admin = await h.setupAdmin();
+    const assessmentId = await seed(h, admin);
+
+    const { result } = await promptFor(h.db, assessmentId, REQUIREMENT);
+    expect(result).toMatchObject({ kind: 'prompt', version: LIVE_PROMPT_VERSION });
+    // Byte for byte the live version built from the same workspace, with no version named.
+    const input = selectPromptInput(await loadDraftWorkspace(h.db, assessmentId), REQUIREMENT);
+    expect(input.help).not.toBeNull();
+    expect(result).toEqual(buildPrompt(input));
+    expect(result).toEqual(buildPrompt(input, LIVE_PROMPT_VERSION));
   });
 
   it("a removed provider names no one, and another assessment's records stay out", async () => {
