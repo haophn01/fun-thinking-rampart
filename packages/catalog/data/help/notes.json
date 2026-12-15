@@ -1,0 +1,10 @@
+{
+  "fold": "Plain-words guidance, not legal advice and not an assessment. Your company is responsible for what it reports.",
+  "about": [
+    "Plain words is short help for each NIST SP 800-171 Rev 2 requirement: what it asks in everyday words, an example statement with [your facts] blanks to replace, the evidence an assessor usually asks to see, and common mistakes.",
+    "Rampart's makers drafted it with AI assistance, in their own words, from the NIST requirement and assessment objective text. It is not copied from the DoD assessment guides, the Cyber AB or any consultant's material, and it never replaces the NIST text, which is shown above it as published.",
+    "It is general guidance, not legal advice and not an assessment. An assessor may ask for more or different evidence. Your company is responsible for what it reports, including its SPRS score and every statement in its SSP: describe what is in place today, and keep plans apart from what is done.",
+    "Examples are starting points to adapt. Never paste one as it is: assessors reject statements that don't match your own systems.",
+    "Each entry shows whether a person has reviewed it. An entry marked DRAFT — NOT YET REVIEWED has not been checked yet."
+  ]
+}

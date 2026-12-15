@@ -26,7 +26,26 @@ getRequirement(catalog, 'AC.L2-3.1.1'); // the requirement, or undefined for an 
 
 ## Plain-words help
 
-`src/help.ts` holds the format of the plain-words help for each requirement and its checks.
+Short help for each requirement lives in `data/help/`, one file per family (`AC.json` …
+`SI.json`, each `{ "family": "AC", "entries": [] }`), plus `often-failed.json` (the ten
+requirements DIBCAC most often found not met, with the source line and link) and `notes.json`
+(the legal wording the fold and the About page show, kept in one place so it can change without
+code). A family with no entries is not drafted yet. Write the files with a 2-space indent and a
+trailing newline; `data/` is prettier-ignored.
+
+```ts
+import { getHelp, helpSummary, isOftenFailed, loadHelp, splitBlanks } from '@rampart/catalog';
+
+loadHelp(); // the 17 bundled files, validated on first use, then cached
+getHelp('AC.L2-3.1.1'); // the entry, or undefined while its family is not drafted
+isOftenFailed('SC.L2-3.13.11'); // true for the ten listed ids only
+helpSummary(); // { baseline, requirements: 110, withHelp, reviewed, families: [drafted only] }
+splitBlanks('Only [3 staff] use [the PC].'); // text and blank segments; blanks keep their brackets
+```
+
+The loader imports each file statically, like `load.ts` imports the catalog, because the api's
+tsup bundle can't handle `import.meta.glob`. A new family file needs a new import in
+`src/help-load.ts`.
 
 `parseHelp(catalog, raw)` throws an `Error` naming every problem, and `helpProblems` returns
 them as a list. Each message names the file and the requirement. The rules:
@@ -141,4 +160,5 @@ The tests never use the network or the PDFs:
   line. They cover a page header, a footnote at the foot of a page, a hyphenated line break,
   an objective list that runs across a page break, and the start of the appendix.
 - `scripts/points.test.ts` checks id normalization and the point-list guards.
-- `src/help.test.ts` feeds the help checks malformed files.
+- `src/help.test.ts` feeds the help checks malformed files; `src/help-load.test.ts` checks the
+  bundled files and the lookups.

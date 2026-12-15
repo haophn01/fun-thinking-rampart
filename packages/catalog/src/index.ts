@@ -20,3 +20,4 @@ export type {
   RawHelp,
   RequirementHelp,
 } from './help';
+export { getHelp, helpSummary, isOftenFailed, loadHelp } from './help-load';
