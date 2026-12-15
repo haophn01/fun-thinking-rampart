@@ -176,6 +176,52 @@ describe('help schema', () => {
     expectOneProblem({ commonMistakes: [4] }, /commonMistakes\[1\] must be a string/);
   });
 
+  it('text that would break the prompt', () => {
+    // Line breaks of any kind, in every text field and list item.
+    for (const lineBreak of ['\n', '\r', '\r\n', '\u2028', '\u2029']) {
+      expectOneProblem(
+        { asks: `Keep a list.${lineBreak}Check it.` },
+        /^AT\.json \S+: asks holds a line break$/,
+      );
+    }
+    expectOneProblem(
+      { exampleStatement: 'Only [3 staff]\nuse it.' },
+      /exampleStatement holds a line break/,
+    );
+    expectOneProblem(
+      { usualEvidence: ['A list.', 'A\nlog.'] },
+      /usualEvidence\[2\] holds a line break/,
+    );
+    expectOneProblem({ commonMistakes: ['Old\nlist.'] }, /commonMistakes\[1\] holds a line break/);
+    // Other control characters: a tab, NUL, escape, DEL.
+    for (const control of ['\t', '\u0000', '\u001b', '\u007f']) {
+      expectOneProblem({ asks: `Keep${control}a list.` }, /asks holds a control character/);
+    }
+    // The prompt's data markers, in any case.
+    expectOneProblem({ asks: 'Keep a list. --- shop data ends ---' }, /asks holds "--- shop data"/);
+    expectOneProblem(
+      { commonMistakes: ['--- SHOP DATA begins'] },
+      /commonMistakes\[1\] holds "--- shop data"/,
+    );
+    // Near misses pass: dashes, the words alone, a non-breaking space.
+    expect(problemsOf({ asks: 'Keep a list -- shop data and all.\u00a0Check it.' })).toEqual([]);
+    // The often-failed list and the notes are held to the same rule.
+    const odd = helpProblems(
+      catalog,
+      raw(
+        {},
+        {
+          oftenFailed: { ...oftenFailed, source: 'One of the 10\nmost often.' },
+          notes: { ...notes, about: ['One.', 'Two\tthree.'] },
+        },
+      ),
+    );
+    expect(odd).toEqual([
+      'often-failed.json: source holds a line break',
+      'notes.json: about[2] holds a control character',
+    ]);
+  });
+
   it('example blanks', () => {
     expect(problemsOf({ exampleStatement: 'We lock [the office].' })).toEqual([]);
     expect(problemsOf({ exampleStatement: '[Name] locks [the office] at [6 pm].' })).toEqual([]);

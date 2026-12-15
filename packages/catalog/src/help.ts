@@ -116,7 +116,26 @@ function checkText(value: unknown, field: string, max: number, fail: Fail): valu
     fail(`${field} is over ${String(max)} characters (${String(value.length)})`);
     return false;
   }
+  const breaker = promptBreaker(value);
+  if (breaker !== undefined) {
+    fail(`${field} holds ${breaker}`);
+    return false;
+  }
   return true;
+}
+
+/** The start of the prompt's data marker lines (`--- shop data begins …`, `--- shop data ends ---`). */
+const DATA_MARKER = '--- shop data';
+
+/**
+ * What in `text` would break the prompt it is put into verbatim: a line break (it would split a
+ * section), another control character, or the start of a data marker. Undefined when none.
+ */
+function promptBreaker(text: string): string | undefined {
+  if (/[\n\r\u2028\u2029]/u.test(text)) return 'a line break';
+  if (/\p{Cc}/u.test(text)) return 'a control character';
+  if (text.toLowerCase().includes(DATA_MARKER)) return `"${DATA_MARKER}"`;
+  return undefined;
 }
 
 function checkList(
