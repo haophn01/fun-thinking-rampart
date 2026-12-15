@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Research: AI draft prompt uses plain-words help</title>
+<style>
+body{font-family:Segoe UI,Arial,sans-serif;max-width:980px;margin:24px auto;padding:0 16px;color:#1b2430;background:#f6f7f9}
+h1{font-size:24px}h2{margin-top:28px;border-bottom:2px solid #cfd6df;padding-bottom:4px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
+.card{background:#fff;border:1px solid #d5dbe3;border-radius:8px;padding:12px}
+.card h3{margin:0 0 6px;font-size:16px}
+.tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:10px;background:#e6ebf2;margin-right:4px}
+.own{background:#fff3c4}.warn{background:#fde2e2}
+.opt{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:6px;margin-top:8px}
+.opt div{background:#eef3fb;border-radius:6px;padding:6px;font-size:14px}
+.meter{display:flex;gap:3px;margin:6px 0}.meter span{width:28px;height:10px;border-radius:2px;background:#d5dbe3}.meter .on{background:#2f7d4f}
+small{color:#566}
+</style></head><body>
+<h1>Feeding plain-words help into the local AI draft prompt</h1>
+<p><small>Generated 2026-12-15 · standard depth · 8 searches · 11 pages read. Assumes a 3-4B qwen-class model on CPU through Ollama. Items marked "own idea" are mine, not sourced.</small></p>
+
+<h2>Bottom line</h2>
+<div class="grid">
+<div class="card"><h3>Closest existing thing</h3>Secureframe Defense grounds SSPs on live configuration, not static help text. No local-only small-model competitor found.</div>
+<div class="card"><h3>Biggest gap</h3>No tested evidence for 3-8B models on guidance text or "avoid mistakes" lists. The bench has to decide.</div>
+<div class="card"><h3>Top practice</h3>Pinned inputs, explicit expectations per case, per-case deltas, repeated trials (<a href="https://www.braintrust.dev/articles/what-is-prompt-testing">Braintrust</a>).</div>
+<div class="card"><h3>Injection risk</h3>Low for static vetted help. Shop answers already in the prompt are the real input to label (<a href="https://genai.owasp.org/llmrisk/llm01-prompt-injection/">OWASP</a>).</div>
+</div>
+
+<h2>What exists</h2>
+<div class="grid">
+<div class="card"><h3><a href="https://secureframe.com/automated-documentation.md">Secureframe Defense</a></h3>
+<div class="meter"><span class="on"></span><span class="on"></span><span class="on"></span><span></span><span></span></div>
+Closeness 3/5. Generates SSPs from connected systems in NIST 800-171 language. Says AI generates policies; says nothing on human review or data handling. Proprietary, commercial.</div>
+<div class="card"><h3><a href="https://www.goveagle.com/blog/ai-cmmc-assessments-realistic-applications">GovEagle guide</a></h3>
+<div class="meter"><span class="on"></span><span class="on"></span><span></span><span></span><span></span></div>
+Closeness 2/5. Not a tool. AI output "still requires SME review"; air-gapped options exist; record tool, date, reviewer.</div>
+<div class="card warn"><h3>ComplianceArmor</h3>Seen in search only. Page not fetched, so nothing relied on.</div>
+</div>
+
+<h2>What assessors say</h2>
+<div class="card">
+<p>Templated or boilerplate SSPs, AI-generated ones included, are a red flag assessors "can spot immediately". The test is whether the text matches what is implemented (<a href="https://secureframe.com/blog/cmmc-implementation-challenges-lessons-learned">Secureframe</a>).</p>
+<p>Template plans "describe committees, technologies, or review cycles the organization has never used". Five checks: answers the requirement, names the tool, names the systems, names the person or role, shows where the proof is (<a href="https://www.a-lign.com/articles/cmmc-system-security-plan-what-assessors-look-for">A-LIGN</a>).</p>
+</div>
+
+<h2>Prompt cost on CPU</h2>
+<div class="card">
+<svg width="520" height="120" role="img" aria-label="Prefill figures">
+<text x="0" y="16" font-size="13">Prefill, 35B MoE (3B active), 16-thread Ryzen 9: 112 tok/s</text>
+<rect x="0" y="22" width="448" height="16" fill="#2f7d4f"/>
+<text x="0" y="62" font-size="13">Decode, same chip: 17.1 tok/s</text>
+<rect x="0" y="68" width="68" height="16" fill="#3a6fb0"/>
+<text x="0" y="108" font-size="13">Decode, Llama 3.2 3B: Pi 5 about 4.8, N150 9.06, Ryzen AI 5 23.8</text>
+</svg>
+<p><small>Sources: <a href="https://dev.to/ikkun1222/cpu-only-llm-inference-16-threads-46gb-1j7a">dev.to</a>, <a href="https://raw.githubusercontent.com/geerlingguy/ai-benchmarks/master/README.md">Geerling</a>. No 4B prefill figure for small-shop PCs found. Own arithmetic: 300 extra tokens costs about 3 s at 100 tok/s and about 15 s at 20 tok/s.</small></p>
+<p>Ollama reuses an exactly matching prompt prefix while the model stays loaded. Put static text first, keep <code>keep_alive</code> and <code>num_ctx</code> steady (<a href="https://leanpub.com/read/ollama/prompt-caching">Leanpub guide</a>, secondary source).</p>
+</div>
+
+<h2>Ideas</h2>
+<div class="grid">
+<div class="card">Labelled, separate guidance block before the shop data, for caching and clarity.</div>
+<div class="card">Rewrite "common mistakes" as positive checks tied to the five assessor questions.</div>
+<div class="card own"><span class="tag own">own idea</span>Bench checks: n-gram overlap with the help text, unknown-product list, future-tense check.</div>
+<div class="card own"><span class="tag own">own idea</span>Three-arm A/B: current, what-it-asks only, what-it-asks plus mistakes.</div>
+<div class="card">Show the prompt version on each draft, per GovEagle's logging advice.</div>
+<div class="card own"><span class="tag own">own idea</span>Time prefill on the slowest supported PC before fixing the token budget.</div>
+</div>
+
+<h2>Questions for the plan</h2>
+<div class="card"><h3>1. Token budget for the help block?</h3><small>No 4B CPU prefill number found.</small>
+<div class="opt"><div>Measure on a low-end PC first</div><div>Cap at a fixed count</div><div>"What it asks" only for CPU users</div></div></div>
+<div class="card" style="margin-top:10px"><h3>2. Rewrite "common mistakes" as positive instructions?</h3><small>Priming evidence is anecdotal; the bench is cheap.</small>
+<div class="opt"><div>Keep as written</div><div>Positive rewrite</div><div>Both as two arms</div></div></div>
+<div class="card" style="margin-top:10px"><h3>3. Example statement: out or tested?</h3><small>Assessors flag boilerplate; no small-model copy data found.</small>
+<div class="opt"><div>Out for good</div><div>Out unless bench shows a gain</div><div>Include with blanks</div></div></div>
+<div class="card" style="margin-top:10px"><h3>4. Bench pass bar?</h3>
+<div class="opt"><div>Existing bar plus copy-overlap limit</div><div>Add assessor-question rubric</div><div>Both</div></div></div>
+<div class="card" style="margin-top:10px"><h3>5. Tell users guidance shaped the draft?</h3>
+<div class="opt"><div>Footer on each draft</div><div>Help page note</div><div>No change</div></div></div>
+<div class="card" style="margin-top:10px"><h3>6. Fix <code>keep_alive</code> and <code>num_ctx</code>?</h3>
+<div class="opt"><div>Set both in Rampart calls</div><div>Leave defaults, no cache</div></div></div>
+
+<h2>Suspect pages</h2><p>none</p>
+<p><small>Full sources are in the Markdown report.</small></p>
+</body></html>

@@ -498,3 +498,8 @@ Scroll it into view on open; no sticky column. Plan installer-ux; set while the 
 ## 2026-12-15 — OFTEN FAILED stamp wraps under the id at phone width (agent default — override anytime)
 
 At 375 px the requirement id (188 px) and the OFTEN FAILED stamp (146 px) don't fit side by side in 292 px, so the stamp wraps under the id; at desktop it sits beside it. Default: leave the wrap — both stay readable at full size. Alternative: a smaller stamp, or a smaller id, at phone width (one CSS rule in `apps/web/src/pages/assessment/assessment.module.css`). Plan plain-words-help, slice F1.
+
+## 2026-12-15 — Plan ai-uses-plain-words-help: two prompt arms, no example, live prompt unchanged (the human)
+Context: all 110 plain-words help entries are reviewed (#137). Research (`pod-docs/research/ai-uses-plain-words-help.md`) found no evidence on how 3–8B models use guidance text, and assessor commentary that boilerplate SSPs are a red flag.
+Decision (human, "go" on the proposal): prompt `ssp-draft-3` in two arms, `asks` and `asks+mistakes`, with the help outside the shop-data markers and never the example statement; a `no_copied_help` rubric check (8 or more words in a row); the bench compares the arms with `ssp-draft-2` on the default model and its fallback. The live prompt stays `ssp-draft-2` until the human rates the leading arm on the same 9-of-11 bar.
+Consequences: switching the live prompt is a one-line follow-up after the rating; the bench-2 ratings are still pending.
