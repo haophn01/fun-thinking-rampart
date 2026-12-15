@@ -171,3 +171,34 @@ describe('the gauge panel keeps body-text contrast everywhere', () => {
     }
   });
 });
+
+// ---- the folded sheet (plan plain-words-help, look B) -----------------------------------------
+
+describe('the folded sheet keeps body contrast', () => {
+  it('the folded sheet keeps body contrast', () => {
+    const fold = textPairs(readFileSync(join(LOOK_DIR, 'FoldSheet.module.css'), 'utf8'));
+    // The stamp's mark form: only its own rules.
+    const stampCss = readFileSync(join(LOOK_DIR, 'InspectionStamp.module.css'), 'utf8');
+    const markRules = [...stampCss.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{[^{}]*\}/g)]
+      .map((match) => match[0])
+      .filter((rule) => /^\s*\.mark\b/.test(rule));
+    expect(markRules.length).toBeGreaterThan(0);
+    const mark = textPairs(markRules.join('\n'));
+
+    expect(fold.problems).toEqual([]);
+    expect(mark.problems).toEqual([]);
+    expect(fold.pairs.length).toBeGreaterThan(0);
+    expect(mark.pairs.map(key)).toEqual(['red on sheet']);
+
+    for (const pair of [...fold.pairs, ...mark.pairs]) {
+      expect(BODY_TEXT_PAIRS.map(key), key(pair)).toContain(key(pair));
+      expect(ratio(pair), key(pair)).toBeGreaterThanOrEqual(BODY_TEXT_MIN);
+      expect(key(pair)).not.toBe('red on vellum');
+    }
+    // The fold is all on Sheet: Ink, Graphite, Blue or Red text, never on Vellum.
+    for (const pair of fold.pairs) {
+      expect(pair.bg, key(pair)).toBe('sheet');
+      expect(['ink', 'graphite', 'blue', 'red'], key(pair)).toContain(pair.fg);
+    }
+  });
+});
