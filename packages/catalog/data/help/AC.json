@@ -17,8 +17,8 @@
         "Personal phones or home PCs connect but are not on the device list.",
         "The SSP describes access rules that don't match the real systems, the finding assessors report most often."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -35,8 +35,8 @@
         "Roles are written down, but the system settings were never changed to match.",
         "People who changed jobs keep the rights from their old role."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -54,8 +54,8 @@
         "Rules exist on paper, but nothing in the systems enforces them.",
         "CUI sits in cloud sync folders that nobody listed."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -72,8 +72,8 @@
         "The split is written down, but both people share one admin login.",
         "A small shop skips this instead of using the owner or an outside reviewer as the second person."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -90,8 +90,8 @@
         "Built-in admin accounts are left on and shared.",
         "The list covers the server but forgets PCs, the firewall and cloud consoles."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -107,8 +107,8 @@
         "The owner's everyday account is also the main admin account.",
         "Separate admin accounts exist but are used for email too."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -125,8 +125,8 @@
         "Users can approve their own admin prompts with a shared password.",
         "Logs are kept so briefly that past admin actions are gone."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -143,8 +143,8 @@
         "The written rule and the real setting use different numbers.",
         "The screenshots are from last year and no longer match today's settings."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -160,8 +160,8 @@
         "The banner shows on PCs but not on remote access or cloud apps.",
         "Banner text was copied from elsewhere without checking it fits your contracts."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -177,8 +177,8 @@
         "Shop-floor PCs are left out so machinists are not interrupted.",
         "Users can turn the lock off or lengthen the time themselves."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -194,8 +194,8 @@
         "A screen lock is treated as the same thing as ending the session.",
         "Cloud apps keep people signed in for weeks."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -211,8 +211,8 @@
         "A vendor's remote support tool stays installed and always on.",
         "Logs exist, but nobody looks at them."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -228,8 +228,8 @@
         "An old remote tool still allows unencrypted connections.",
         "The encryption is not FIPS-validated, the top DIBCAC finding (see SC.L2-3.13.11)."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -245,8 +245,8 @@
         "A PC has its own remote desktop port open to the internet.",
         "A machine-tool vendor connects through its own modem or cellular link."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -262,8 +262,8 @@
         "Remote admin is open to anyone with VPN access.",
         "The shop relies on its IT provider's own rules; the provider's certification doesn't move the duty off the shop."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -279,8 +279,8 @@
         "A machine or printer has its own wireless turned on that nobody listed.",
         "The staff password is shared with visitors."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -295,8 +295,8 @@
         "One shared wireless password that has not changed in years.",
         "An old access point still allows outdated encryption."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -312,8 +312,8 @@
         "Personal phones get company email with no approval or record.",
         "Devices are listed, but nothing logs when they connect."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -329,8 +329,8 @@
         "Laptops are encrypted, but phones and tablets are not.",
         "The encryption isn't FIPS-validated; DIBCAC often found mobile devices missed under SC.L2-3.13.11."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -346,8 +346,8 @@
         "Staff work on CUI from home PCs that nobody has checked.",
         "A cloud service holds CUI, but nobody checked it meets the required security level."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -363,8 +363,8 @@
         "A rule exists, but no record shows it is followed.",
         "Drives carried to a customer's machine are not encrypted."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -380,8 +380,8 @@
         "Shop photos on social media show drawings or parts covered by CUI rules.",
         "Several people share one website login."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     }
   ]

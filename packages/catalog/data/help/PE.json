@@ -15,8 +15,8 @@
         "The access list is out of date or was never written down.",
         "Doors to restricted areas are propped open during the day."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -33,8 +33,8 @@
         "Cameras record, but nobody ever looks at the footage or alerts.",
         "Outside cable or power entry points are left open to anyone."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -51,8 +51,8 @@
         "Visitors can see CUI drawings left out on machines and benches.",
         "Regular visitors, like the copier tech, are treated as staff and never escorted."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -69,8 +69,8 @@
         "Old visitor logs are thrown away every few weeks.",
         "Staff entries to restricted areas leave no record at all."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -87,8 +87,8 @@
         "Former employees still have keys or working codes.",
         "Everyone shares one alarm code that never changes."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -105,8 +105,8 @@
         "Remote work happens on personal computers that nobody checks.",
         "The rule is written, but nobody checks that it is followed."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     }
   ]

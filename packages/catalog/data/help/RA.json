@@ -17,8 +17,8 @@
         "How often to assess risk was never written down.",
         "The assessment was done once and never repeated."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -37,8 +37,8 @@
         "No extra scan is run when a serious new weakness is announced.",
         "Scans run on no set schedule, only when someone remembers."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -55,8 +55,8 @@
         "Fixes are made in no set order instead of by risk.",
         "Weaknesses left unfixed have no written reason."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     }
   ]

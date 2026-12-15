@@ -17,8 +17,8 @@
         "Staff don't know who to call when something looks wrong.",
         "Backups exist, but nobody has tried restoring from them."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -37,8 +37,8 @@
         "The contract's rules for reporting CUI incidents were never read.",
         "The log shows what broke but not who was told."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -56,8 +56,8 @@
         "The test was a quick chat with no scenario or notes.",
         "Lessons from the test never made it back into the plan."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     }
   ]

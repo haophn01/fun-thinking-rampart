@@ -15,8 +15,8 @@
         "Temps and contractors get access without any check.",
         "Accounts were set up before the screening came back."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -35,8 +35,8 @@
         "Cloud and remote access accounts are missed when someone leaves.",
         "No record shows when access was removed."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     }
   ]

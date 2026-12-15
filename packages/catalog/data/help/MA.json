@@ -15,8 +15,8 @@
         "Outside firms do work that nobody logs.",
         "Some devices, such as the firewall or printers, are never maintained."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -34,8 +34,8 @@
         "Technicians bring their own tools and software with no check.",
         "Remote support software stays installed and open after the job is done."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -52,8 +52,8 @@
         "Copiers and printers with built-in storage go out for repair unwiped.",
         "Nobody records which devices left or how they were cleaned."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -70,8 +70,8 @@
         "Downloaded diagnostic tools are run without a check.",
         "The rule exists, but nothing shows a scan ever happened."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -88,8 +88,8 @@
         "Sessions stay open, or the tool stays always on, after the job.",
         "The IT provider's shared login has no MFA."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -106,8 +106,8 @@
         "Remote technicians work with nobody watching the session.",
         "Nobody records who supervised the visit."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     }
   ]

@@ -15,8 +15,8 @@
         "Services run under a person's login instead of their own account.",
         "Devices are not named, so a log entry can't be traced to a machine."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -33,8 +33,8 @@
         "The Wi-Fi uses one shared password that former staff still know.",
         "Shared drives or printers can be reached without signing in."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -52,8 +52,8 @@
         "Admin accounts at the server's own keyboard still sign in with only a password.",
         "A few accounts, often the owner's or a service account, were left out of MFA."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -70,8 +70,8 @@
         "Network gear is managed over plain-text connections.",
         "Nobody checked which methods the systems really accept."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -88,8 +88,8 @@
         "No waiting period is written down.",
         "Generic IDs such as 'shop1' are passed from person to person."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -106,8 +106,8 @@
         "Cloud services and service accounts are not covered.",
         "Accounts of staff on long leave, or who left, stay active."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -124,8 +124,8 @@
         "Nothing checks how much a new password differs from the old one.",
         "Local accounts on PCs or network gear follow no rule."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -140,8 +140,8 @@
         "History is set, but staff change their password several times in a row to get an old one back.",
         "Some systems keep no password history at all."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -158,8 +158,8 @@
         "Some systems have no forced change, so staff keep the reset password.",
         "The same temporary password is used for every new hire."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -176,8 +176,8 @@
         "Passwords are sent to new staff by email or text message.",
         "An old system or script keeps a password in a plain file."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -192,8 +192,8 @@
         "A 'show password' option is left on for shared screens.",
         "Old systems or scripts print passwords on the screen or in logs."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     }
   ]

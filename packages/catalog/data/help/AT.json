@@ -17,8 +17,8 @@
         "No dated record shows who was told what, and when.",
         "Staff were shown older policies than the ones in force today."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -37,8 +37,8 @@
         "Duties handed to an outside IT provider are not listed, so no one checks their training.",
         "Training is claimed but there are no dated records."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -56,8 +56,8 @@
         "Staff learn the warning signs but not who to tell.",
         "Managers skip the training, though they are often the first to notice a problem."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     }
   ]
