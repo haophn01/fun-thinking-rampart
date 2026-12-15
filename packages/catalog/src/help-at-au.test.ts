@@ -15,7 +15,8 @@ import PS from '../data/help/PS.json';
 import RA from '../data/help/RA.json';
 import SC from '../data/help/SC.json';
 import SI from '../data/help/SI.json';
-import { HELP_BASELINE, helpProblems, helpWarnings, splitBlanks } from './help';
+import { helpProblems, helpWarnings } from './help';
+import { familyChecks } from './help-family-checks';
 import { loadHelp } from './help-load';
 import { loadCatalog } from './load';
 import type { FamilyCode } from './types';
@@ -68,16 +69,10 @@ describe('AT and AU help', () => {
   });
 
   it('AT and AU entries are drafts with blanks', () => {
-    for (const code of DRAFTED) {
-      expect(entriesOf(code), code).toHaveLength(idsOf(code).length);
-      for (const e of entriesOf(code)) {
-        expect(e.reviewedBy, e.requirementId).toBeNull();
-        expect(e.reviewedOn, e.requirementId).toBeNull();
-        expect(e.baseline, e.requirementId).toBe(HELP_BASELINE);
-        const blanks = splitBlanks(e.exampleStatement).filter((s) => s.kind === 'blank');
-        expect(blanks.length, e.requirementId).toBeGreaterThan(0);
-      }
-    }
+    for (const code of DRAFTED) expect(entriesOf(code), code).toHaveLength(idsOf(code).length);
+    // Blanks, a first-person example, 1–3 sentences of asks, the baseline, a whole stamp pair (or
+    // none) and DIBCAC named on the often-failed ones: holds once AT or AU is approved.
+    expect(familyChecks(DRAFTED)).toEqual([]);
   });
 
   it('the often-failed AU entries name why assessors fail them', () => {

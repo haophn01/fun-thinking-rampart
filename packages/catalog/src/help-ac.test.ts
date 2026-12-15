@@ -1,4 +1,4 @@
-// The drafted AC help: complete, valid, unreviewed drafts with blanks, and plain to read.
+// The drafted AC help: complete, valid, drafts with blanks (reviewed or not), and plain to read.
 import { describe, expect, it } from 'vitest';
 import AC from '../data/help/AC.json';
 import AT from '../data/help/AT.json';
@@ -16,7 +16,8 @@ import PS from '../data/help/PS.json';
 import RA from '../data/help/RA.json';
 import SC from '../data/help/SC.json';
 import SI from '../data/help/SI.json';
-import { HELP_BASELINE, helpProblems, helpWarnings, longSentences, splitBlanks } from './help';
+import { helpProblems, helpWarnings } from './help';
+import { familyChecks } from './help-family-checks';
 import { getHelp, loadHelp } from './help-load';
 import { loadCatalog } from './load';
 
@@ -59,21 +60,10 @@ describe('AC help', () => {
   });
 
   it('AC entries are drafts with blanks', () => {
-    const entries = acEntries();
-    expect(entries).toHaveLength(22);
-    for (const e of entries) {
-      expect(e.reviewedBy, e.requirementId).toBeNull();
-      expect(e.reviewedOn, e.requirementId).toBeNull();
-      expect(e.baseline, e.requirementId).toBe(HELP_BASELINE);
-      const blanks = splitBlanks(e.exampleStatement).filter((s) => s.kind === 'blank');
-      expect(blanks.length, e.requirementId).toBeGreaterThanOrEqual(1);
-      // A first-person shop statement of what is in place today.
-      expect(e.exampleStatement, e.requirementId).toMatch(/\b(we|our|us)\b/i);
-      // asks is 1–3 short sentences.
-      const sentences = longSentences(e.asks, 0).length;
-      expect(sentences, e.requirementId).toBeGreaterThanOrEqual(1);
-      expect(sentences, e.requirementId).toBeLessThanOrEqual(3);
-    }
+    expect(acEntries()).toHaveLength(22);
+    // Blanks, a first-person example, 1–3 sentences of asks, the baseline and a whole stamp pair
+    // (or none): a stamped entry is fine, so this holds once AC is approved.
+    expect(familyChecks(['AC'])).toEqual([]);
   });
 
   it('AC reads plainly', () => {
