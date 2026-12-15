@@ -1,3 +1,4 @@
+import { getHelp } from '@rampart/catalog';
 import { asc, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { findActiveAssessment } from '../assessment/repository';
@@ -404,7 +405,11 @@ describe('the draft jobs', () => {
   });
 
   it('a draft is stored as plain text with its checks', async () => {
-    const received = '<b>Fully compliant</b>\u0000\n[a] Access to the system is not in place.';
+    // The last sentence copies 8 words in a row of the requirement's example statement.
+    const copied = 'Only accounts and devices on that list can sign in.';
+    expect(getHelp(R1)?.exampleStatement).toContain(copied);
+    const received =
+      '<b>Fully compliant</b>\u0000\n[a] Access to the system is not in place. ' + copied;
     const w = await world([{ name: MODEL, text: received }]);
     await met(w.admin, '3.1.1[a]');
     const row = await queue(w, R1, minutes(-1));
@@ -419,7 +424,7 @@ describe('the draft jobs', () => {
     expect(stored).toMatchObject({
       state: 'drafted',
       // As received, only the NUL removed: the markup stays, as text for a person to review.
-      draftText: '<b>Fully compliant</b>\n[a] Access to the system is not in place.',
+      draftText: `<b>Fully compliant</b>\n[a] Access to the system is not in place. ${copied}`,
       model: MODEL,
       promptVersion: PROMPT_VERSION,
       failure: null,
@@ -434,6 +439,11 @@ describe('the draft jobs', () => {
     expect(rubric.no_markup?.ok).toBe(false);
     // The objectives' statuses reached the rubric: [a] is Met, and the draft says "not in place".
     expect(rubric.matches_statuses).toEqual({ ok: false, detail: '[a] "not in place"' });
+    // The seventh check, scored against the requirement's own help.
+    expect(rubric.no_copied_help).toEqual({
+      ok: false,
+      detail: '"only accounts and devices on that list can"',
+    });
     expect(rubric).toMatchObject({ pass: false });
 
     // No objective's status changed.
@@ -453,7 +463,11 @@ describe('the draft jobs', () => {
     await w.jobs().round();
     const emptyRow = await rowOf(w, empty.id);
     expect(emptyRow).toMatchObject({ state: 'drafted', draftText: '' });
-    expect(JSON.parse(emptyRow.rubric ?? 'null')).toMatchObject({ score: 4, pass: false });
+    expect(JSON.parse(emptyRow.rubric ?? 'null')).toMatchObject({
+      score: 5,
+      pass: false,
+      no_copied_help: { ok: true, detail: '' },
+    });
   });
 
   it('a failed job pauses drafting for an hour', async () => {

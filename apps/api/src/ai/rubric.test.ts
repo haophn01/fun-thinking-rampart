@@ -1,3 +1,4 @@
+import type { RequirementHelp } from '@rampart/catalog';
 import { FUTURE_TENSE_TERMS } from '@rampart/rules';
 import { describe, expect, it } from 'vitest';
 import {
@@ -25,6 +26,37 @@ const PROMPT = [
   '--- shop data ends ---',
 ].join('\n');
 
+/**
+ * A fixed help entry, whole as the catalog holds it: the rubric reads its asks, example and
+ * mistakes, never its usual evidence. The second mistake names "Windows".
+ */
+const HELP: RequirementHelp = {
+  requirementId: 'AC.L2-3.1.1',
+  asks:
+    'Keep a list of the people, the services that act for them and the devices allowed on ' +
+    'your systems. Then make sure only those can get in.',
+  exampleStatement:
+    'We keep an access list of [12] staff accounts and [18] company-owned devices. Only ' +
+    'accounts and devices on that list can sign in to [our file server].',
+  usualEvidence: ['A current list of user and service accounts, with the person each belongs to.'],
+  commonMistakes: [
+    'The account list is old and still shows people who have left.',
+    'Personal phones or home PCs on Windows connect but are not on the device list.',
+  ],
+  reviewedBy: 'Rampart maintainer',
+  reviewedOn: '2026-12-15',
+  baseline: 'NIST SP 800-171 Rev 2',
+};
+
+/** `PROMPT` with the help's asks and mistakes in it, outside the shop data, as P1's arms add it. */
+const PROMPT_WITH_HELP = [
+  PROMPT,
+  'What this requirement asks',
+  HELP.asks,
+  'Mistakes assessors often see',
+  ...HELP.commonMistakes,
+].join('\n');
+
 const OBJECTIVES = ['3.1.1[a]', '3.1.1[b]', '3.1.1[c]'];
 /** The sample prompt's statuses: one Met, one Not Met, one Not Assessed. */
 const STATUSES: Record<string, ObjectiveStatus> = {
@@ -40,6 +72,7 @@ function score(draft: string, overrides: Partial<ScoreDraftInput> = {}) {
     prompt: PROMPT,
     objectiveIds: OBJECTIVES,
     statuses: STATUSES,
+    help: HELP,
     ...overrides,
   });
 }
@@ -187,7 +220,7 @@ describe('rubric', () => {
       TWO,
     );
     expect(extra.objectives_addressed).toEqual({ ok: false, detail: 'extra [c]' });
-    expect(extra.score).toBe(5);
+    expect(extra.score).toBe(6);
 
     // Every extra letter, once each, in order of first appearance; indented lines count too.
     const many = score(
@@ -333,6 +366,122 @@ describe('rubric', () => {
     expect(markup('')).toEqual({ ok: true, detail: '' });
   });
 
+  it('no copied help', () => {
+    const copied = (draft: string) => score(draft, { prompt: PROMPT_WITH_HELP }).no_copied_help;
+    // 8 words in a row from the asks, the example or one mistake: the run, quoted, as plain words.
+    expect(copied('[a] We keep a list of the people, the services and more.')).toEqual({
+      ok: false,
+      detail: '"keep a list of the people the services"',
+    });
+    expect(copied('[a] Only accounts and devices on that list can connect.')).toEqual({
+      ok: false,
+      detail: '"only accounts and devices on that list can"',
+    });
+    expect(copied('[a] Today the account list is old and still shows staff.')).toEqual({
+      ok: false,
+      detail: '"the account list is old and still shows"',
+    });
+    // The first run in the draft's order.
+    expect(
+      copied(
+        '[a] Personal phones or home PCs on Windows connect. Keep a list of the people, the services.',
+      ).detail,
+    ).toBe('"personal phones or home pcs on windows connect"');
+    // 7 words in a row pass.
+    expect(copied('[a] We keep a list of the people, the staff.')).toEqual({
+      ok: true,
+      detail: '',
+    });
+    // The usual evidence is never a source.
+    expect(
+      copied('[a] A current list of user and service accounts, with the person each belongs to.'),
+    ).toEqual({ ok: true, detail: '' });
+    // Case and punctuation don't hide a copy, and runs cross a draft's line breaks.
+    expect(copied('[a] KEEP a list; of "the" PEOPLE,\nthe services.').ok).toBe(false);
+    expect(copied('[a] We keep a list of\nthe people,\n\nthe services.').ok).toBe(false);
+    // A run only across two help items (one mistake's end, the next one's start) is no copy.
+    expect(copied('[a] Still shows people who have left. Personal phones or home PCs.')).toEqual({
+      ok: true,
+      detail: '',
+    });
+  });
+
+  it('no copied help: edges', () => {
+    const fromExample = '[a] Only accounts and devices on that list can sign in today.';
+    // The shop's own statement, built from the example, shares the run: the shop's words, no copy.
+    const withStatement = PROMPT_WITH_HELP.replace(
+      '--- shop data ends ---',
+      'Current statement\nOnly accounts and devices on that list can sign in to the file server.\n' +
+        '--- shop data ends ---',
+    );
+    expect(score(fromExample, { prompt: withStatement }).no_copied_help).toEqual({
+      ok: true,
+      detail: '',
+    });
+    // The same draft with no statement copies the example.
+    expect(score(fromExample, { prompt: PROMPT_WITH_HELP }).no_copied_help.ok).toBe(false);
+    // The help's own text in the prompt never makes a run the shop's: removed before comparing.
+    const fromAsks = '[a] Keep a list of the people, the services that act for them.';
+    expect(score(fromAsks, { prompt: PROMPT_WITH_HELP }).no_copied_help.ok).toBe(false);
+    expect(score(fromAsks).no_copied_help.ok).toBe(false);
+    // No help: nothing to copy, whatever the draft says.
+    expect(score(fromAsks, { prompt: PROMPT_WITH_HELP, help: null }).no_copied_help).toEqual({
+      ok: true,
+      detail: '',
+    });
+    // An empty draft copies nothing.
+    for (const empty of ['', ' \n\t ']) {
+      expect(score(empty, { prompt: PROMPT_WITH_HELP }).no_copied_help).toEqual({
+        ok: true,
+        detail: '',
+      });
+    }
+    // One help string inside another: the longer one is removed whole, so none of it is the shop's.
+    const nested = {
+      ...HELP,
+      asks: 'Keep a list.',
+      commonMistakes: [
+        'Keep a list. The account list is old and still shows people who have left.',
+      ],
+    };
+    const nestedPrompt = [PROMPT, nested.asks, ...nested.commonMistakes].join('\n');
+    expect(
+      score('[a] The account list is old and still shows them.', {
+        prompt: nestedPrompt,
+        help: nested,
+      }).no_copied_help.ok,
+    ).toBe(false);
+    // An empty help string removes nothing from the prompt, and copies nothing.
+    const blank = { ...HELP, asks: '', commonMistakes: ['', ...HELP.commonMistakes] };
+    expect(score(fromAsks, { prompt: PROMPT_WITH_HELP, help: blank }).no_copied_help.ok).toBe(true);
+    expect(
+      score('[a] Harborline Machining keeps it. [b] Done. [c] Done.', {
+        prompt: PROMPT_WITH_HELP,
+        help: blank,
+      }).no_invented_names,
+    ).toEqual({ ok: true, detail: '' });
+  });
+
+  it('no invented names: the help vouches for no one', () => {
+    const draft = '[a] All laptops run Windows today. [b] Done. [c] Done.';
+    // "Windows" is only in a mistake the prompt carries: invented.
+    expect(score(draft, { prompt: PROMPT_WITH_HELP }).no_invented_names).toEqual({
+      ok: false,
+      detail: 'Windows',
+    });
+    // Also in the shop's records: vouched for.
+    const withAsset = PROMPT_WITH_HELP.replace(
+      '--- shop data ends ---',
+      'Assets: Windows laptops\n--- shop data ends ---',
+    );
+    expect(score(draft, { prompt: withAsset }).no_invented_names).toEqual({ ok: true, detail: '' });
+    // With no help, the whole prompt vouches as before.
+    expect(score(draft, { prompt: PROMPT_WITH_HELP, help: null }).no_invented_names).toEqual({
+      ok: true,
+      detail: '',
+    });
+  });
+
   it('the score', () => {
     const CHECKS = [
       'present_tense',
@@ -341,6 +490,7 @@ describe('rubric', () => {
       'under_300_words',
       'no_markup',
       'matches_statuses',
+      'no_copied_help',
     ] as const;
 
     const clean = score(PRESENT_TENSE_DRAFT);
@@ -351,7 +501,8 @@ describe('rubric', () => {
       under_300_words: { ok: true, detail: '' },
       no_markup: { ok: true, detail: '' },
       matches_statuses: { ok: true, detail: '' },
-      score: 6,
+      no_copied_help: { ok: true, detail: '' },
+      score: 7,
       pass: true,
     });
 
@@ -363,24 +514,26 @@ describe('rubric', () => {
       under_300_words: `${PRESENT_TENSE_DRAFT} ${'word '.repeat(300)}`,
       no_markup: `${PRESENT_TENSE_DRAFT} **done**`,
       matches_statuses: PRESENT_TENSE_DRAFT.replace('in the system', 'not in place'),
+      no_copied_help: `${PRESENT_TENSE_DRAFT} The account list is old and still shows them.`,
     };
     for (const check of CHECKS) {
       const result = score(oneFailing[check]);
       expect(result[check].ok, check).toBe(false);
-      expect(result.score, check).toBe(5);
+      expect(result.score, check).toBe(6);
       expect(result.pass, check).toBe(false);
       for (const other of CHECKS) if (other !== check) expect(result[other].ok, other).toBe(true);
     }
 
     // Everything wrong at once: nothing passes.
     const worst = score(
-      `[a] Set by Zentrix; it <b>will</b> not be in place, not met ${'word '.repeat(300)}`,
+      `[a] Set by Zentrix; it <b>will</b> not be in place, not met; the account list is old ` +
+        `and still shows ${'word '.repeat(300)}`,
     );
     expect(worst.score).toBe(0);
     expect(worst.pass).toBe(false);
 
-    // An empty draft scores exactly present_tense, under_300_words, no_markup and
-    // matches_statuses: four.
+    // An empty draft scores exactly present_tense, under_300_words, no_markup, matches_statuses
+    // and no_copied_help: five of seven.
     for (const empty of ['', ' \n\t ']) {
       const result = score(empty);
       expect(CHECKS.filter((check) => result[check].ok)).toEqual([
@@ -388,9 +541,10 @@ describe('rubric', () => {
         'under_300_words',
         'no_markup',
         'matches_statuses',
+        'no_copied_help',
       ]);
       expect(result.no_invented_names.detail).not.toBe('');
-      expect(result.score).toBe(4);
+      expect(result.score).toBe(5);
       expect(result.pass).toBe(false);
     }
   });

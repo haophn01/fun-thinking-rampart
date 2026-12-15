@@ -9,7 +9,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { cpus, release, totalmem, type as osType, version as osVersion } from 'node:os';
 import { dirname } from 'node:path';
-import { loadCatalog } from '@rampart/catalog';
+import { getHelp, loadCatalog } from '@rampart/catalog';
 import {
   OllamaError,
   createOllamaClient,
@@ -253,6 +253,7 @@ export async function runBench(input: RunBenchInput): Promise<BenchOutcome> {
               statuses: Object.fromEntries(
                 promptInput.requirement.objectives.map((o) => [o.id, o.status]),
               ),
+              help: getHelp(id) ?? null,
             }),
           };
         } catch (error) {
