@@ -148,7 +148,7 @@ describe('runBench', () => {
     for (const d of drafted(alpha)) {
       expect(d.text).toBe(GOOD);
       expect(d.rubric.pass).toBe(true);
-      expect(d.rubric.score).toBe(6);
+      expect(d.rubric.score).toBe(7);
       expect(d.evalTokens).toBe(120);
       expect(d.tokensPerSecond).toBe(20);
       expect(d.loadSeconds).toBe(1);
@@ -248,7 +248,7 @@ describe('runBench', () => {
       expect(d.rubric.no_invented_names.ok).toBe(true);
       expect(d.rubric.under_300_words.ok).toBe(true);
       expect(d.rubric.matches_statuses.ok).toBe(true);
-      expect(d.rubric.score).toBe(4);
+      expect(d.rubric.score).toBe(5);
       expect(d.rubric.pass).toBe(false);
     }
     expect(read(out, 'ai-bench.md')).toContain('| future:1b | 0.0 GB | 11 | 0 of 11 | 0 |');
