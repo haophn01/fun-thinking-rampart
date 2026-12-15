@@ -51,8 +51,20 @@ function indexWith(drafted: Partial<Record<FamilyCode, number>>): HelpIndex {
   });
 }
 
+/** Families the help-load test mocks; the rest stay as bundled, drafted or not. */
+const MOCKED = ['AC', 'AT', 'AU'] as const;
+
+/** Mock AC, AT and AU: AT gets `atEntries`, AC and AU are undrafted. */
+function mockFamilies(atEntries: unknown[]) {
+  for (const code of MOCKED) {
+    vi.doMock(`../data/help/${code}.json`, () => ({
+      default: { family: code, entries: code === 'AT' ? atEntries : [] },
+    }));
+  }
+}
+
 afterEach(() => {
-  vi.doUnmock('../data/help/AT.json');
+  for (const code of MOCKED) vi.doUnmock(`../data/help/${code}.json`);
   vi.resetModules();
 });
 
@@ -117,20 +129,22 @@ describe('help loader', () => {
 
   it('a drafted family is found by id, and bad bundled data throws on first use', async () => {
     const at = familyIds('AT');
-    vi.doMock('../data/help/AT.json', () => ({
-      default: { family: 'AT', entries: at.map((id) => entry(id)) },
-    }));
+    // Whatever other families are bundled keep their entries; the mocked ones count as mocked.
+    const unmocked = loadHelp()
+      .families.filter((f) => !(MOCKED as readonly string[]).includes(f.family))
+      .reduce((n, f) => n + f.entries.length, 0);
+    mockFamilies(at.map((id) => entry(id)));
     const fresh = await import('./help-load');
     expect(fresh.getHelp(at[1] ?? '')).toEqual(entry(at[1] ?? ''));
+    // A mocked-undrafted family has no help.
     expect(fresh.getHelp('AU.L2-3.3.1')).toBeUndefined();
+    expect(fresh.getHelp('AC.L2-3.1.1')).toBeUndefined();
     // isOftenFailed doesn't depend on whether the family has help.
     expect(fresh.isOftenFailed('AU.L2-3.3.3')).toBe(true);
-    expect(fresh.helpSummary().withHelp).toBe(3);
+    expect(fresh.helpSummary().withHelp).toBe(unmocked + at.length);
 
     vi.resetModules();
-    vi.doMock('../data/help/AT.json', () => ({
-      default: { family: 'AT', entries: [entry(at[0] ?? '')] },
-    }));
+    mockFamilies([entry(at[0] ?? '')]);
     const broken = await import('./help-load');
     expect(() => broken.loadHelp()).toThrow(/AT\.json: .*missing/);
     expect(() => broken.getHelp('AT.L2-3.2.1')).toThrow(/invalid help/);
