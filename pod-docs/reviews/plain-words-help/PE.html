@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PE Physical Protection: plain-words help review</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1a1a1a;--muted:#4a4a4a;--line:#c9c9c9;--card:#f6f6f4;--blank:#fff0a8;--draft:#8a3b00;--done:#1d5c2e}
+@media (prefers-color-scheme:dark){:root{--bg:#16181b;--fg:#ececec;--muted:#b8b8b8;--line:#444;--card:#202327;--blank:#5c4a00;--draft:#ffb878;--done:#8fd9a0}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:46rem;padding:1rem;background:var(--bg);color:var(--fg);font:1.0625rem/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;overflow-wrap:anywhere}
+h1{font-size:1.6rem;line-height:1.25}h2{font-size:1.3rem;margin:0 0 .25rem}
+h3{font-size:1rem;margin:1.1rem 0 .25rem;color:var(--muted)}
+section{background:var(--card);border:1px solid var(--line);border-radius:.5rem;padding:1rem;margin:1.25rem 0}
+.state{font-weight:700;margin:.25rem 0}.draft{color:var(--draft)}.done{color:var(--done)}
+.nist{border-left:4px solid var(--line);padding-left:.75rem;margin:.25rem 0}
+.oid{font-weight:700;color:var(--muted)}ul{padding-left:1.3rem}.objectives{list-style:none;padding-left:0}
+mark.blank{background:var(--blank);color:inherit;font-weight:700;border-radius:.2rem;padding:0 .2rem}
+pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--line);border-radius:.5rem;padding:.75rem;font:1rem/1.45 ui-monospace,Consolas,monospace}
+</style>
+</head>
+<body>
+<h1>PE: Physical Protection</h1>
+<p>Plain-words help for review. Baseline: NIST SP 800-171 Rev 2.</p>
+<p class="state draft">DRAFT — NOT YET REVIEWED: 0 of 6 entries reviewed</p>
+<section>
+<h2>PE.L2-3.10.1</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Limit physical access to organizational systems, equipment, and the respective operating environments to authorized individuals.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.10.1[a]</span> authorized individuals allowed physical access are identified.</li><li><span class="oid">3.10.1[b]</span> physical access to organizational systems is limited to authorized individuals.</li><li><span class="oid">3.10.1[c]</span> physical access to equipment is limited to authorized individuals.</li><li><span class="oid">3.10.1[d]</span> physical access to operating environments is limited to authorized individuals.</li></ul>
+<h3>What it asks</h3>
+<p>Write down who may enter the places where your computers, network gear and CUI are kept. Then make sure locks and doors let only those people in, for the rooms, the equipment and the building around them.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Our <mark class="blank">[server closet and front office]</mark> stay locked. Only <mark class="blank">[the owner, the office manager and the lead machinist]</mark> have keys, as listed on <mark class="blank">[our access list]</mark>. Shop-floor staff reach <mark class="blank">[the CNC programming PC]</mark> but not <mark class="blank">[the server closet]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A list of the people allowed into each locked area.</li><li>A walk-through showing the locks on the office, server closet and other CUI areas.</li><li>A floor plan marking which areas are restricted.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>The server or network gear sits in an open corner of the shop.</li><li>The access list is out of date or was never written down.</li><li>Doors to restricted areas are propped open during the day.</li></ul>
+</section>
+<section>
+<h2>PE.L2-3.10.2</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Protect and monitor the physical facility and support infrastructure for organizational systems.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.10.2[a]</span> the physical facility where organizational systems reside is protected.</li><li><span class="oid">3.10.2[b]</span> the support infrastructure for organizational systems is protected.</li><li><span class="oid">3.10.2[c]</span> the physical facility where organizational systems reside is monitored.</li><li><span class="oid">3.10.2[d]</span> the support infrastructure for organizational systems is monitored.</li></ul>
+<h3>What it asks</h3>
+<p>Protect the building where your systems are, and the power, network cabling and cooling they depend on. Watch both, so you notice a break-in or tampering.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Our building has <mark class="blank">[an alarm system]</mark> monitored by <mark class="blank">[an alarm company]</mark> after hours, and <mark class="blank">[4]</mark> cameras cover <mark class="blank">[the doors and the office]</mark>. The <mark class="blank">[network cabinet and UPS]</mark> are in <mark class="blank">[the locked server closet]</mark>. <mark class="blank">[The owner]</mark> reviews alarm events <mark class="blank">[each Monday]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>Alarm and camera system details and who monitors them.</li><li>Where the power backup, network cabinet and cabling are, and how they are protected.</li><li>Recent alarm or camera records and who reviewed them.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>The building is protected, but the network cabinet or power backup is in an unlocked area.</li><li>Cameras record, but nobody ever looks at the footage or alerts.</li><li>Outside cable or power entry points are left open to anyone.</li></ul>
+</section>
+<section>
+<h2>PE.L2-3.10.3</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Escort visitors and monitor visitor activity.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.10.3[a]</span> visitors are escorted.</li><li><span class="oid">3.10.3[b]</span> visitor activity is monitored.</li></ul>
+<h3>What it asks</h3>
+<p>Someone from your shop stays with every visitor, such as a customer, a vendor or a repair tech, while they are in areas with CUI. Keep an eye on what visitors do and where they go.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Our visitors sign in at <mark class="blank">[the front desk]</mark> and wear <mark class="blank">[a visitor badge]</mark>. <mark class="blank">[The person they are meeting]</mark> walks with them the whole time on the shop floor and in the office. Drawings on <mark class="blank">[the machines near the visitor route]</mark> are turned over or put away during the visit.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A written visitor rule that says visitors are escorted.</li><li>Visitor badges or sign-in sheets.</li><li>Staff able to describe what they do when a visitor arrives.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Repair techs and delivery drivers walk the shop floor alone.</li><li>Visitors can see CUI drawings left out on machines and benches.</li><li>Regular visitors, like the copier tech, are treated as staff and never escorted.</li></ul>
+</section>
+<section>
+<h2>PE.L2-3.10.4</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Maintain audit logs of physical access.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.10.4[a]</span> audit logs of physical access are maintained.</li></ul>
+<h3>What it asks</h3>
+<p>Keep a record of who came into your shop and your locked areas, and when. Keep those records long enough to look back at them.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Every visitor signs <mark class="blank">[the visitor log]</mark> with name, company, host and times in and out. Our <mark class="blank">[door keypad]</mark> records staff entries to <mark class="blank">[the office and server closet]</mark>. We keep both records for <mark class="blank">[one year]</mark> in <mark class="blank">[the office manager&#39;s files]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>Visitor logs with names, dates and times in and out.</li><li>Badge, keypad or alarm system entry records.</li><li>How long the logs are kept and where.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>The sign-in sheet has blank or unreadable entries and no time out.</li><li>Old visitor logs are thrown away every few weeks.</li><li>Staff entries to restricted areas leave no record at all.</li></ul>
+</section>
+<section>
+<h2>PE.L2-3.10.5</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Control and manage physical access devices.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.10.5[a]</span> physical access devices are identified.</li><li><span class="oid">3.10.5[b]</span> physical access devices are controlled.</li><li><span class="oid">3.10.5[c]</span> physical access devices are managed.</li></ul>
+<h3>What it asks</h3>
+<p>List every key, badge, fob and door code that opens your shop and locked areas, and who holds each. Collect them or change them when someone leaves or one goes missing.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p><mark class="blank">[The office manager]</mark> keeps <mark class="blank">[a key and fob list]</mark> showing who holds each of our <mark class="blank">[14]</mark> keys and fobs. When someone leaves, we collect their key and turn off their fob on <mark class="blank">[their last day]</mark>. We change <mark class="blank">[the alarm and keypad codes]</mark> every <mark class="blank">[six months]</mark> and whenever a key is lost.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A list of keys, badges and codes, with who holds each.</li><li>Records of keys returned and fobs turned off when staff left.</li><li>Dates when door or alarm codes were last changed.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Nobody knows how many copies of the building key exist.</li><li>Former employees still have keys or working codes.</li><li>Everyone shares one alarm code that never changes.</li></ul>
+</section>
+<section>
+<h2>PE.L2-3.10.6</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Enforce safeguarding measures for CUI at alternate work sites.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.10.6[a]</span> safeguarding measures for CUI are defined for alternate work sites.</li><li><span class="oid">3.10.6[b]</span> safeguarding measures for CUI are enforced for alternate work sites.</li></ul>
+<h3>What it asks</h3>
+<p>If anyone works with CUI away from the shop, such as at home or a customer site, write down their rules. Then check that they follow them.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Only <mark class="blank">[the owner and the estimator]</mark> work with CUI from home, on <mark class="blank">[company laptops]</mark>. Our <mark class="blank">[remote work rule]</mark> says they connect through <mark class="blank">[our VPN]</mark>, lock the laptop away and print no CUI at home. <mark class="blank">[The owner]</mark> checks their setup every <mark class="blank">[quarter]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A written rule for working with CUI away from the shop.</li><li>A list of who works remotely and on which devices.</li><li>Records or settings showing the rule is followed, such as signed agreements or laptop settings.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Staff take drawings home with no rule about how to keep them.</li><li>Remote work happens on personal computers that nobody checks.</li><li>The rule is written, but nobody checks that it is followed.</li></ul>
+</section>
+<h2>Approve</h2>
+<p>Reply "approve PE", or send the changes you want.</p>
+<p>To stamp the family as reviewed, run:</p>
+<pre>pnpm --filter @rampart/catalog help:approve -- --family PE --by &quot;&lt;your name&gt;&quot; --on &lt;YYYY-MM-DD&gt;</pre>
+</body>
+</html>
