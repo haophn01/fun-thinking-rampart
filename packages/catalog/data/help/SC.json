@@ -1,4 +1,295 @@
 {
   "family": "SC",
-  "entries": []
+  "entries": [
+    {
+      "requirementId": "SC.L2-3.13.1",
+      "asks": "Mark where your network meets the internet, and where the part that holds CUI meets the rest of your network. At each of those edges, let through only the traffic you allow, keep it safe from tampering, and watch and log what crosses.",
+      "exampleStatement": "Our network diagram shows [one internet line] entering through [our main firewall], and [a separate CUI network] behind [an internal firewall]. Both firewalls pass only [the traffic on our rules list] and log what crosses. [The IT lead] reviews the firewall logs and alerts every [week].",
+      "usualEvidence": [
+        "A current network diagram with the internet edge and the inner CUI edge marked.",
+        "Firewall or router rules at each of those edges.",
+        "Firewall logs, with records showing someone reviews them."
+      ],
+      "commonMistakes": [
+        "Only the internet edge has a firewall; CUI sits on the same flat network as everything else.",
+        "Firewall logs are kept, but nobody ever looks at them.",
+        "The diagram is old and leaves out cloud services or a second internet line.",
+        "Guest Wi-Fi connects straight into the office network."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "SC.L2-3.13.2",
+      "asks": "Name the design ideas you follow to keep systems secure, such as layered defenses, least privilege and keeping CUI in one walled-off area. If you build or change software or systems, name the secure habits used for that too. Then show those ideas and habits are really used.",
+      "exampleStatement": "Our [written security design rules] list the principles we follow: [CUI kept in one separate network area, least privilege and layered defenses]. [The IT lead] checks each new system or major change against that list before it goes live. [We write no software in house]; [our outside web developer] follows [our secure coding checklist].",
+      "usualEvidence": [
+        "The written list of security design principles and secure coding habits you follow.",
+        "Records of a new system or change checked against that list.",
+        "A network or system design that shows the principles in use."
+      ],
+      "commonMistakes": [
+        "The principles are copied from a template, and nothing shows they shaped the real systems.",
+        "New systems go live with no security check of their design.",
+        "Software built in house or by a contractor has no secure coding rules."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "SC.L2-3.13.3",
+      "asks": "Know which tasks are everyday work and which are running the systems, such as changing settings or managing accounts. Keep the two apart, for example with separate admin accounts and admin tools that everyday users can't reach.",
+      "exampleStatement": "Our staff use standard accounts for [email, the ERP and drawings]. [The IT lead] uses a separate [admin account] only for [server and firewall changes], from [a dedicated admin PC]. The admin pages for [the firewall and file server] accept sign-ins only from [that PC].",
+      "usualEvidence": [
+        "A short list of everyday user tasks and system admin tasks.",
+        "An account list showing separate admin accounts for the people who need them.",
+        "Settings that keep admin consoles away from everyday users."
+      ],
+      "commonMistakes": [
+        "The IT person reads email and browses the web while signed in as an administrator.",
+        "Everyday users can open admin consoles or system settings pages.",
+        "User and admin tasks were never written down, so nothing shows what was kept apart."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "SC.L2-3.13.4",
+      "asks": "Stop data left in shared resources, such as memory, disks, printers or shared folders, from reaching the next person or program that uses them. Clear or separate those resources so one user can't see what another left behind.",
+      "exampleStatement": "Our [shared printer] holds each job until its owner [badges in at the printer], and [held jobs are cleared after release]. Each person has their own [folder on the file server], and [the shared scratch folder] is emptied every [night]. [Shop-floor PCs] use [a separate sign-in for each worker].",
+      "usualEvidence": [
+        "Printer settings that hold or clear jobs.",
+        "Folder permissions showing each person's storage is their own.",
+        "A check that a second user can't see the first user's leftover files."
+      ],
+      "commonMistakes": [
+        "A shared login on a shop-floor PC lets each shift see the last shift's files.",
+        "Shared folders open to everyone hold CUI that only some staff should see.",
+        "CUI printouts sit in a shared printer tray until someone picks them up."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "SC.L2-3.13.5",
+      "asks": "List any of your systems that people on the internet can reach, such as a website, a customer portal or a mail server. Put them on their own network area, kept apart from your internal network by firewall rules or separate hardware.",
+      "exampleStatement": "Our only public-facing system is [our customer portal]. We run it in [a separate DMZ network] on [our firewall], with rules that stop it from opening connections into [the internal network]. [Our website] is hosted by [an outside provider] and has no link to our network.",
+      "usualEvidence": [
+        "A list of the systems the public can reach.",
+        "A network diagram showing their separate network area.",
+        "Firewall rules between that area and the internal network."
+      ],
+      "commonMistakes": [
+        "A public web or file server sits on the same network as staff PCs.",
+        "A remote-access port is open to the internet but isn't on the public systems list.",
+        "Firewall rules let the public area reach inside freely."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "SC.L2-3.13.6",
+      "asks": "Set your firewalls to block all traffic, in and out, unless a rule allows it. Give each allow rule a business reason, and remove rules that are no longer needed.",
+      "exampleStatement": "We set [our firewall] to block all traffic, in and out, that no rule above allows. Each allow rule has [a business reason and an owner] in [our rule list]. [The IT lead] reviews the rules every [quarter] and removes any that are no longer needed.",
+      "usualEvidence": [
+        "Firewall settings showing that traffic is blocked unless allowed.",
+        "The list of allow rules, each with its reason.",
+        "Records of rule reviews and rules removed."
+      ],
+      "commonMistakes": [
+        "Only incoming traffic is blocked; outgoing traffic may go anywhere.",
+        "An 'allow everything' rule added to fix a problem was never removed.",
+        "Nobody can say why some of the allow rules exist."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "SC.L2-3.13.7",
+      "asks": "When a laptop or other remote device is connected to your network over a VPN, stop it from also reaching the internet directly. Send all of its traffic through the VPN while it is connected.",
+      "exampleStatement": "Our [VPN] sends all traffic from connected [laptops] through [the office firewall]; split tunneling is turned off. Staff can't change that setting, because [the VPN profile is locked by the IT lead]. [The IT lead] checks the setting after each [VPN update].",
+      "usualEvidence": [
+        "VPN settings showing split tunneling is off.",
+        "Proof that users can't change the setting.",
+        "A test from a remote laptop showing its traffic goes through the office."
+      ],
+      "commonMistakes": [
+        "Split tunneling is left on so video calls run faster.",
+        "Users can switch the setting off in their VPN app.",
+        "A remote desktop or support tool connects around the VPN."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "SC.L2-3.13.8",
+      "asks": "List how you protect CUI while it moves between systems. Name the encryption on each path, such as email, file transfers and remote access, or the physical protection used instead. Then check that every path carrying CUI has one of them on.",
+      "exampleStatement": "We send CUI out only by [encrypted email] or [our secure file transfer site], and staff connect from home through [our VPN]. All three use [TLS 1.2 or newer]. The cable between [our two buildings] runs in [locked conduit] as its physical protection.",
+      "usualEvidence": [
+        "A list of the paths CUI travels and how each one is protected.",
+        "Settings showing encryption on email, file transfer, VPN and web portals.",
+        "A description of any physical protection used in place of encryption."
+      ],
+      "commonMistakes": [
+        "CUI goes out by plain email when the secure option is slower.",
+        "Old methods like FTP or unencrypted file shares still carry CUI.",
+        "Remote access is encrypted, but email to customers is not."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "SC.L2-3.13.9",
+      "asks": "Decide how long a network connection may sit idle before it is cut, such as for VPN and remote desktop sessions. Make sure connections close when the user signs off, and drop after that idle time.",
+      "exampleStatement": "We end [VPN and remote desktop] sessions when the user signs out and after [30] minutes with no activity. [Our cloud email and file services] end idle web sessions after [8 hours]. These limits are set in [the VPN, remote desktop and cloud admin settings].",
+      "usualEvidence": [
+        "The written idle time limit for network sessions.",
+        "VPN, remote desktop and cloud settings that match it.",
+        "A test showing an idle session is dropped."
+      ],
+      "commonMistakes": [
+        "No idle limit is written down, so each system uses a different one.",
+        "Remote desktop sessions are only disconnected, so they stay open on the server.",
+        "VPN connections stay up all night on unattended laptops."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "SC.L2-3.13.10",
+      "asks": "Wherever you use encryption, know who creates its keys and certificates, where they are kept and who can reach them. Look after them for their whole life: renew them, replace them when staff leave, and revoke any that may be exposed.",
+      "exampleStatement": "[The IT lead] keeps a list of our encryption keys and certificates, such as [laptop disk recovery keys, the VPN certificate and the website certificate]. Recovery keys are stored in [our admin console], open only to [two named admins]. We renew certificates before they expire and replace keys when [an admin leaves].",
+      "usualEvidence": [
+        "A list of keys and certificates, with owners and expiry dates.",
+        "Where recovery keys are stored, and who can reach them.",
+        "Records of renewed, replaced or revoked keys."
+      ],
+      "commonMistakes": [
+        "Disk recovery keys sit in a spreadsheet anyone can open.",
+        "Certificates expire and cause outages because nobody tracks them.",
+        "Keys known to an admin who left are never changed."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "SC.L2-3.13.11",
+      "asks": "Any encryption that protects CUI must come from a module validated under FIPS 140, with its FIPS mode on where needed. Check every place CUI is encrypted: laptops, phones, USB drives, backups, email, file transfers and remote access.",
+      "exampleStatement": "Every place we encrypt CUI uses a FIPS-validated module: [laptop disk encryption], [encrypted USB drives], [our backup software], [our VPN] and [our email service]. We keep the [certificate numbers] for each in [our encryption list], and [FIPS mode is on] where the product needs it. [The IT lead] rechecks the list every [year].",
+      "usualEvidence": [
+        "A list of each place CUI is encrypted, with the module's FIPS 140 certificate number.",
+        "Settings showing FIPS mode is on where a product needs it.",
+        "Encryption status for laptops, phones, USB drives and backups."
+      ],
+      "commonMistakes": [
+        "One of the requirements DIBCAC most often found not met: encryption was missing or not validated on laptops, phones, USB drives, backups or file transfers.",
+        "Encryption is on, but the module is not FIPS-validated, which still loses points.",
+        "A product claims a FIPS-approved algorithm, but the module itself has no validation certificate.",
+        "The certificate on file covers a different version, or FIPS mode was never turned on."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "SC.L2-3.13.12",
+      "asks": "List the cameras, microphones and meeting devices in your shop. Make sure nobody can switch them on from outside the room. People nearby must be able to tell when one is on, such as by a light or an on-screen sign.",
+      "exampleStatement": "Our meeting devices are [the conference room camera and speakerphone] and [webcams on staff laptops], listed in [our device inventory]. [Remote start is turned off on the conference system], and it shows [a light] when in use. Laptops show [a camera light and a microphone icon] when either is on.",
+      "usualEvidence": [
+        "The list of cameras, microphones and meeting devices.",
+        "Settings that block remote switch-on.",
+        "A demonstration of the in-use light or sign."
+      ],
+      "commonMistakes": [
+        "A meeting room system can be started remotely by its vendor or any caller.",
+        "Devices with no in-use light sit in rooms where CUI is discussed.",
+        "Smart speakers or TVs with microphones are missing from the list."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "SC.L2-3.13.13",
+      "asks": "Mobile code is code that runs from a web page or a document, such as scripts, macros and browser add-ons. Decide which kinds you allow, block the rest, and keep watch over what runs.",
+      "exampleStatement": "We block [Office macros] except in [files signed by our own team], using [our device management tool]. Browsers run [web page scripts] but block [add-ons not on our approved list]. [Our endpoint protection] logs blocked macros and scripts, and [the IT lead] reviews those logs every [month].",
+      "usualEvidence": [
+        "The written rule on which mobile code is allowed.",
+        "Macro and browser settings that enforce it.",
+        "Logs of blocked or flagged code, with records of review."
+      ],
+      "commonMistakes": [
+        "Macros in email attachments run by default.",
+        "Staff can install any browser add-on they like.",
+        "Nothing records blocked or running code, so its use is never watched."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "SC.L2-3.13.14",
+      "asks": "If you use internet phones, set rules for how they are used and who may set them up or change them. Then keep watch over their use, for example through call logs and alerts from the phone system.",
+      "exampleStatement": "Our phones run on [a hosted internet phone service] over [a separate voice network]. Only [the office manager] can add phones or change call routing, using [an admin account with MFA]. [The office manager] reviews [call logs and admin change alerts] every [month].",
+      "usualEvidence": [
+        "A list of the internet phones and the service they use.",
+        "Admin settings showing who can make changes.",
+        "Call logs or alerts, with records showing someone reviews them."
+      ],
+      "commonMistakes": [
+        "The phone system's admin page still has its default password.",
+        "Phones share the network with CUI systems, with no rules between them.",
+        "Nobody looks at call logs, so odd or costly calls go unnoticed."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "SC.L2-3.13.15",
+      "asks": "Make sure each end of a network connection can trust who is on the other end. Nobody should be able to take over or replay the session. Use secure protocols with valid certificates, and don't let users click past certificate warnings.",
+      "exampleStatement": "Our [VPN, email and file portal] use [TLS] with certificates from [a trusted certificate authority]. We set [browsers and the VPN app] to refuse connections with invalid certificates. [The IT lead] checks certificate expiry dates every [month].",
+      "usualEvidence": [
+        "Settings showing secure protocols and valid certificates on your services.",
+        "Browser or device settings that block invalid certificates.",
+        "A list of certificates and their expiry dates."
+      ],
+      "commonMistakes": [
+        "Self-signed or expired certificates are used, and staff are told to click past the warning.",
+        "Old protocols with no session protection, like telnet or plain web admin pages, are still on.",
+        "Devices on the network are managed over unencrypted connections."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "SC.L2-3.13.16",
+      "asks": "Protect CUI wherever it is stored: servers, laptops, phones, USB drives, backups and cloud storage. Usually that means turning on encryption; where you don't encrypt, say what else protects it.",
+      "exampleStatement": "We store CUI only on [our file server, staff laptops and encrypted USB drives], all with [full-disk encryption] turned on. [Backups] are encrypted before they leave [the server room]. [The IT lead] checks every device's encryption status each [month] in [our device management tool].",
+      "usualEvidence": [
+        "A list of every place CUI is stored.",
+        "Encryption status reports for servers, laptops and phones.",
+        "Backup and cloud storage encryption settings."
+      ],
+      "commonMistakes": [
+        "Servers are encrypted, but laptops or USB drives are not.",
+        "Backups or cloud copies hold CUI unencrypted.",
+        "CUI sits in places nobody listed, such as email inboxes or personal cloud folders."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    }
+  ]
 }
