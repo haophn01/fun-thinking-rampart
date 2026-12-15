@@ -77,7 +77,7 @@ sequenceDiagram
 
 | Sprint | Goal | Status | Depends on |
 |--------|------|--------|------------|
-| help-frame | The data format, schema, checks and loader; the Plain words fold, labels and note; About this help; the review page; the first three families (AC, AT, AU) drafted | planned | — |
+| help-frame | The data format, schema, checks and loader; the Plain words fold, labels and note; About this help; the review page; the first three families (AC, AT, AU) drafted | done | — |
 | help-content | The other eleven families drafted, their review pages, docs, and every family the human has approved stamped | planned | help-frame |
 
 ## Look
@@ -124,4 +124,3 @@ sequenceDiagram
 - The About page states what the help is and is not, its baseline, and how many entries are approved.
 - No text in the help data is copied from the DoD Assessment Guide, Cyber AB or a vendor guide (spot-checked by the reviewer); NIST text is not duplicated into the help.
 - The full CI run on the final PR is green.
-<!-- autopilot-run: started=2026-12-15T06:08:39Z sprints=0 waves=0 -->
