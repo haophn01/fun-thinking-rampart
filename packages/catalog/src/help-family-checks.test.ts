@@ -37,6 +37,7 @@ function indexWith(drafted: Partial<Record<FamilyCode, 'draft' | 'stamped'>>): H
     }),
     oftenFailed: {
       source: 'A test list.',
+      listSource: 'The test list.',
       url: 'https://example.com/list',
       ids: ['AU.L2-3.3.3', 'AU.L2-3.3.4', 'SC.L2-3.13.11'],
     },

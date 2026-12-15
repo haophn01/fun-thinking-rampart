@@ -1,5 +1,6 @@
 {
   "source": "One of the 10 requirements DIBCAC most often found not met in 117 assessments, 2019–2022 (government assessments, not CMMC certifications), as relayed by RSI Security.",
+  "listSource": "Requirements marked OFTEN FAILED are the 10 that DIBCAC most often found not met in 117 assessments, 2019–2022 (government assessments, not CMMC certifications), as relayed by RSI Security.",
   "url": "https://blog.rsisecurity.com/cmmc-audit-findings/",
   "ids": [
     "SC.L2-3.13.11",

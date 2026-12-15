@@ -19,7 +19,10 @@ export interface HelpFamilyFile {
   entries: RequirementHelp[];
 }
 export interface OftenFailedList {
+  /** Shown under one often-failed requirement: "One of the 10 requirements…". */
   source: string;
+  /** Shown on the About page, where it describes the whole list. */
+  listSource: string;
   url: string;
   ids: RequirementId[];
 }
@@ -341,8 +344,12 @@ function checkOftenFailed(
     fail('must be an object');
     return;
   }
-  unknownKeys(value, ['source', 'url', 'ids'], fail);
+  unknownKeys(value, ['source', 'listSource', 'url', 'ids'], fail);
   checkText(value.source, 'source', Infinity, fail);
+  checkText(value.listSource, 'listSource', Infinity, fail);
+  if (typeof value.listSource === 'string' && /^\s*one of\b/i.test(value.listSource)) {
+    fail('listSource must describe the whole list, not "One of"');
+  }
   if (typeof value.url !== 'string' || !/^https?:\/\/\S+$/.test(value.url)) {
     fail('url must be an http(s) link');
   }
