@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MA Maintenance: plain-words help review</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1a1a1a;--muted:#4a4a4a;--line:#c9c9c9;--card:#f6f6f4;--blank:#fff0a8;--draft:#8a3b00;--done:#1d5c2e}
+@media (prefers-color-scheme:dark){:root{--bg:#16181b;--fg:#ececec;--muted:#b8b8b8;--line:#444;--card:#202327;--blank:#5c4a00;--draft:#ffb878;--done:#8fd9a0}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:46rem;padding:1rem;background:var(--bg);color:var(--fg);font:1.0625rem/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;overflow-wrap:anywhere}
+h1{font-size:1.6rem;line-height:1.25}h2{font-size:1.3rem;margin:0 0 .25rem}
+h3{font-size:1rem;margin:1.1rem 0 .25rem;color:var(--muted)}
+section{background:var(--card);border:1px solid var(--line);border-radius:.5rem;padding:1rem;margin:1.25rem 0}
+.state{font-weight:700;margin:.25rem 0}.draft{color:var(--draft)}.done{color:var(--done)}
+.nist{border-left:4px solid var(--line);padding-left:.75rem;margin:.25rem 0}
+.oid{font-weight:700;color:var(--muted)}ul{padding-left:1.3rem}.objectives{list-style:none;padding-left:0}
+mark.blank{background:var(--blank);color:inherit;font-weight:700;border-radius:.2rem;padding:0 .2rem}
+pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--line);border-radius:.5rem;padding:.75rem;font:1rem/1.45 ui-monospace,Consolas,monospace}
+</style>
+</head>
+<body>
+<h1>MA: Maintenance</h1>
+<p>Plain-words help for review. Baseline: NIST SP 800-171 Rev 2.</p>
+<p class="state draft">DRAFT — NOT YET REVIEWED: 0 of 6 entries reviewed</p>
+<section>
+<h2>MA.L2-3.7.1</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Perform maintenance on organizational systems.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.7.1[a]</span> system maintenance is performed.</li></ul>
+<h3>What it asks</h3>
+<p>Keep your computers, network gear and other systems maintained, such as updates, repairs and part swaps. Do it on a schedule and keep a record of the work.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p><mark class="blank">[Our IT provider]</mark> maintains our <mark class="blank">[PCs, server and firewall]</mark> on <mark class="blank">[the first Monday of each month]</mark>. Each visit and repair is logged in <mark class="blank">[our maintenance log]</mark> with the date, the device and the work done. <mark class="blank">[The owner]</mark> reviews the log every <mark class="blank">[quarter]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A maintenance log or tickets showing work done, by date and device.</li><li>The maker&#39;s guidance or your own schedule for routine maintenance.</li><li>Service contracts with outside maintenance firms.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Maintenance happens only when something breaks, with no record.</li><li>Outside firms do work that nobody logs.</li><li>Some devices, such as the firewall or printers, are never maintained.</li></ul>
+</section>
+<section>
+<h2>MA.L2-3.7.2</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Provide controls on the tools, techniques, mechanisms, and personnel used to conduct system maintenance.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.7.2[a]</span> tools used to conduct system maintenance are controlled.</li><li><span class="oid">3.7.2[b]</span> techniques used to conduct system maintenance are controlled.</li><li><span class="oid">3.7.2[c]</span> mechanisms used to conduct system maintenance are controlled.</li><li><span class="oid">3.7.2[d]</span> personnel used to conduct system maintenance are controlled.</li></ul>
+<h3>What it asks</h3>
+<p>Control who may do maintenance on your systems and which tools, software and methods they may use. Only approved people and tools should touch the systems that hold CUI.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Only <mark class="blank">[our IT provider]</mark> and <mark class="blank">[the owner]</mark> may do maintenance on <mark class="blank">[our CUI systems]</mark>. They use only the tools on <mark class="blank">[our approved tools list]</mark>, such as <mark class="blank">[a remote support app and a diagnostic USB kit]</mark>. <mark class="blank">[The owner]</mark> checks the tools list and who is on it every <mark class="blank">[six months]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A list of people allowed to do maintenance.</li><li>A list of approved maintenance tools and software.</li><li>Records showing who did each maintenance job and with what tools.</li><li>Agreements with outside maintenance firms.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Any technician from the support firm can log in, with no list of who is allowed.</li><li>Technicians bring their own tools and software with no check.</li><li>Remote support software stays installed and open after the job is done.</li></ul>
+</section>
+<section>
+<h2>MA.L2-3.7.3</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Ensure equipment removed for off-site maintenance is sanitized of any CUI.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.7.3[a]</span> equipment to be removed from organizational spaces for off-site maintenance is sanitized of any CUI.</li></ul>
+<h3>What it asks</h3>
+<p>Before a computer, drive or other device holding CUI leaves your site for repair, wipe the CUI off it. If it can&#39;t be wiped, take out the drive or keep the device on site.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Before any device leaves for repair, <mark class="blank">[the owner]</mark> removes or wipes its drive with <mark class="blank">[our wiping tool]</mark>. We log the device, the date and how it was cleaned in <mark class="blank">[our maintenance log]</mark>. Drives that can&#39;t be wiped stay in <mark class="blank">[the locked cabinet]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A written rule for cleaning devices before off-site repair.</li><li>Records showing each device sent out, the date and how it was wiped.</li><li>Tickets from the repair shop matched to those records.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Laptops go back under warranty with the drive still full.</li><li>Copiers and printers with built-in storage go out for repair unwiped.</li><li>Nobody records which devices left or how they were cleaned.</li></ul>
+</section>
+<section>
+<h2>MA.L2-3.7.4</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Check media containing diagnostic and test programs for malicious code before the media are used in organizational systems.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.7.4[a]</span> media containing diagnostic and test programs are checked for malicious code before being used in organizational systems that process, store, or transmit CUI.</li></ul>
+<h3>What it asks</h3>
+<p>When a technician brings a USB stick, disc or other media with test or diagnostic software, scan it for malware first. Only then may it be used on systems that hold CUI.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Any media with <mark class="blank">[diagnostic or test software]</mark> is scanned with <mark class="blank">[our antivirus]</mark> on <mark class="blank">[a standalone PC]</mark> before it touches <mark class="blank">[our network]</mark>. <mark class="blank">[Our IT provider]</mark> logs each scan in <mark class="blank">[our maintenance log]</mark>. Media that fails the scan is not used.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A written rule to scan maintenance media before use.</li><li>Scan logs or records showing the media was checked.</li><li>Antivirus settings that scan removable media when it is plugged in.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Outside technicians plug in their own USB sticks with no scan.</li><li>Downloaded diagnostic tools are run without a check.</li><li>The rule exists, but nothing shows a scan ever happened.</li></ul>
+</section>
+<section>
+<h2>MA.L2-3.7.5</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Require multifactor authentication to establish nonlocal maintenance sessions via external network connections and terminate such connections when nonlocal maintenance is complete.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.7.5[a]</span> multifactor authentication is used to establish nonlocal maintenance sessions via external network connections.</li><li><span class="oid">3.7.5[b]</span> nonlocal maintenance sessions established via external network connections are terminated when nonlocal maintenance is complete.</li></ul>
+<h3>What it asks</h3>
+<p>When someone does maintenance on your systems from outside your network, they must sign in with multifactor authentication (MFA). End the remote session as soon as the work is done.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p><mark class="blank">[Our IT provider]</mark> connects for remote maintenance through <mark class="blank">[our remote access tool]</mark>, which asks for <mark class="blank">[a password and a phone code]</mark>. Each session is closed when the job is done and drops after <mark class="blank">[30 minutes]</mark> idle. <mark class="blank">[The owner]</mark> checks the session log every <mark class="blank">[month]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>Settings showing remote maintenance access needs MFA.</li><li>Session logs with start and end times for each remote job.</li><li>Timeout or auto-disconnect settings on the remote tool.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>The remote support tool asks only for a password.</li><li>Sessions stay open, or the tool stays always on, after the job.</li><li>The IT provider&#39;s shared login has no MFA.</li></ul>
+</section>
+<section>
+<h2>MA.L2-3.7.6</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Supervise the maintenance activities of maintenance personnel without required access authorization.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.7.6[a]</span> maintenance personnel without required access authorization are supervised during maintenance activities.</li></ul>
+<h3>What it asks</h3>
+<p>If someone without approved access, such as a copier technician, works on your systems, have an approved person watch them the whole time.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Visiting technicians who have no access to CUI are escorted by <mark class="blank">[the office manager]</mark> for the whole visit. We sign them in on <mark class="blank">[the visitor log]</mark> with the date, time and work done. <mark class="blank">[The office manager]</mark> stays with them until they leave.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A visitor or maintenance log showing who escorted each visitor.</li><li>A written rule that outside technicians are supervised.</li><li>A list of who may escort maintenance visitors.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>A technician is left alone in the server room to finish up.</li><li>Remote technicians work with nobody watching the session.</li><li>Nobody records who supervised the visit.</li></ul>
+</section>
+<h2>Approve</h2>
+<p>Reply "approve MA", or send the changes you want.</p>
+<p>To stamp the family as reviewed, run:</p>
+<pre>pnpm --filter @rampart/catalog help:approve -- --family MA --by &quot;&lt;your name&gt;&quot; --on &lt;YYYY-MM-DD&gt;</pre>
+</body>
+</html>

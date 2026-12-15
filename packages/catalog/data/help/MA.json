@@ -1,4 +1,114 @@
 {
   "family": "MA",
-  "entries": []
+  "entries": [
+    {
+      "requirementId": "MA.L2-3.7.1",
+      "asks": "Keep your computers, network gear and other systems maintained, such as updates, repairs and part swaps. Do it on a schedule and keep a record of the work.",
+      "exampleStatement": "[Our IT provider] maintains our [PCs, server and firewall] on [the first Monday of each month]. Each visit and repair is logged in [our maintenance log] with the date, the device and the work done. [The owner] reviews the log every [quarter].",
+      "usualEvidence": [
+        "A maintenance log or tickets showing work done, by date and device.",
+        "The maker's guidance or your own schedule for routine maintenance.",
+        "Service contracts with outside maintenance firms."
+      ],
+      "commonMistakes": [
+        "Maintenance happens only when something breaks, with no record.",
+        "Outside firms do work that nobody logs.",
+        "Some devices, such as the firewall or printers, are never maintained."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "MA.L2-3.7.2",
+      "asks": "Control who may do maintenance on your systems and which tools, software and methods they may use. Only approved people and tools should touch the systems that hold CUI.",
+      "exampleStatement": "Only [our IT provider] and [the owner] may do maintenance on [our CUI systems]. They use only the tools on [our approved tools list], such as [a remote support app and a diagnostic USB kit]. [The owner] checks the tools list and who is on it every [six months].",
+      "usualEvidence": [
+        "A list of people allowed to do maintenance.",
+        "A list of approved maintenance tools and software.",
+        "Records showing who did each maintenance job and with what tools.",
+        "Agreements with outside maintenance firms."
+      ],
+      "commonMistakes": [
+        "Any technician from the support firm can log in, with no list of who is allowed.",
+        "Technicians bring their own tools and software with no check.",
+        "Remote support software stays installed and open after the job is done."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "MA.L2-3.7.3",
+      "asks": "Before a computer, drive or other device holding CUI leaves your site for repair, wipe the CUI off it. If it can't be wiped, take out the drive or keep the device on site.",
+      "exampleStatement": "Before any device leaves for repair, [the owner] removes or wipes its drive with [our wiping tool]. We log the device, the date and how it was cleaned in [our maintenance log]. Drives that can't be wiped stay in [the locked cabinet].",
+      "usualEvidence": [
+        "A written rule for cleaning devices before off-site repair.",
+        "Records showing each device sent out, the date and how it was wiped.",
+        "Tickets from the repair shop matched to those records."
+      ],
+      "commonMistakes": [
+        "Laptops go back under warranty with the drive still full.",
+        "Copiers and printers with built-in storage go out for repair unwiped.",
+        "Nobody records which devices left or how they were cleaned."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "MA.L2-3.7.4",
+      "asks": "When a technician brings a USB stick, disc or other media with test or diagnostic software, scan it for malware first. Only then may it be used on systems that hold CUI.",
+      "exampleStatement": "Any media with [diagnostic or test software] is scanned with [our antivirus] on [a standalone PC] before it touches [our network]. [Our IT provider] logs each scan in [our maintenance log]. Media that fails the scan is not used.",
+      "usualEvidence": [
+        "A written rule to scan maintenance media before use.",
+        "Scan logs or records showing the media was checked.",
+        "Antivirus settings that scan removable media when it is plugged in."
+      ],
+      "commonMistakes": [
+        "Outside technicians plug in their own USB sticks with no scan.",
+        "Downloaded diagnostic tools are run without a check.",
+        "The rule exists, but nothing shows a scan ever happened."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "MA.L2-3.7.5",
+      "asks": "When someone does maintenance on your systems from outside your network, they must sign in with multifactor authentication (MFA). End the remote session as soon as the work is done.",
+      "exampleStatement": "[Our IT provider] connects for remote maintenance through [our remote access tool], which asks for [a password and a phone code]. Each session is closed when the job is done and drops after [30 minutes] idle. [The owner] checks the session log every [month].",
+      "usualEvidence": [
+        "Settings showing remote maintenance access needs MFA.",
+        "Session logs with start and end times for each remote job.",
+        "Timeout or auto-disconnect settings on the remote tool."
+      ],
+      "commonMistakes": [
+        "The remote support tool asks only for a password.",
+        "Sessions stay open, or the tool stays always on, after the job.",
+        "The IT provider's shared login has no MFA."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "MA.L2-3.7.6",
+      "asks": "If someone without approved access, such as a copier technician, works on your systems, have an approved person watch them the whole time.",
+      "exampleStatement": "Visiting technicians who have no access to CUI are escorted by [the office manager] for the whole visit. We sign them in on [the visitor log] with the date, time and work done. [The office manager] stays with them until they leave.",
+      "usualEvidence": [
+        "A visitor or maintenance log showing who escorted each visitor.",
+        "A written rule that outside technicians are supervised.",
+        "A list of who may escort maintenance visitors."
+      ],
+      "commonMistakes": [
+        "A technician is left alone in the server room to finish up.",
+        "Remote technicians work with nobody watching the session.",
+        "Nobody records who supervised the visit."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    }
+  ]
 }
