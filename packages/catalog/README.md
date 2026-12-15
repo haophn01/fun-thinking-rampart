@@ -68,6 +68,17 @@ them as a list. Each message names the file and the requirement. The rules:
 `helpWarnings` flags each sentence over 25 words (a `[blank]` counts as one word). It is a
 warning, never an error.
 
+### Build check
+
+```sh
+pnpm --filter @rampart/catalog build
+```
+
+`scripts/check-help.ts` runs as the package's build, so `pnpm build` and `pnpm verify` run it.
+It prints `warning: <id> <field>: <n> words: "<sentence>"` for each long sentence, then
+`help: <withHelp> of 110 requirements, <reviewed> reviewed`, and exits 0. On a problem it prints
+each as `error: …` and exits 1. `--dir <folder>` checks another folder of help files.
+
 ## Re-run the conversion
 
 ```sh
@@ -161,4 +172,4 @@ The tests never use the network or the PDFs:
   an objective list that runs across a page break, and the start of the appendix.
 - `scripts/points.test.ts` checks id normalization and the point-list guards.
 - `src/help.test.ts` feeds the help checks malformed files; `src/help-load.test.ts` checks the
-  bundled files and the lookups.
+  bundled files and the lookups; `scripts/check-help.test.ts` runs the build check on copies.
