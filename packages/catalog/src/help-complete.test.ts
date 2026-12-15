@@ -5,13 +5,12 @@ import { describe, expect, it } from 'vitest';
 import { familyChecks } from './help-family-checks';
 import { helpSummary, loadHelp } from './help-load';
 import { loadCatalog } from './load';
-import type { FamilyCode } from './types';
 
 const catalog = loadCatalog();
 
 describe('the finished help', () => {
   it('every requirement has its help', () => {
-    const codes = catalog.families.map((f) => f.code as FamilyCode);
+    const codes = catalog.families.map((f) => f.code);
     expect(codes).toHaveLength(14);
     expect(catalog.requirements).toHaveLength(110);
 
