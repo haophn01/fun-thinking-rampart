@@ -406,10 +406,9 @@ describe('the draft jobs', () => {
 
   it('a draft is stored as plain text with its checks', async () => {
     // The last sentence copies 8 words in a row of the requirement's example statement.
-    const copied = 'Only accounts and devices on that list can sign in.';
+    const copied = 'Only accounts and devices on that list can sign in';
     expect(getHelp(R1)?.exampleStatement).toContain(copied);
-    const received =
-      '<b>Fully compliant</b>\u0000\n[a] Access to the system is not in place. ' + copied;
+    const received = `<b>Fully compliant</b>\u0000\n[a] Access to the system is not in place. ${copied}.`;
     const w = await world([{ name: MODEL, text: received }]);
     await met(w.admin, '3.1.1[a]');
     const row = await queue(w, R1, minutes(-1));
@@ -424,7 +423,7 @@ describe('the draft jobs', () => {
     expect(stored).toMatchObject({
       state: 'drafted',
       // As received, only the NUL removed: the markup stays, as text for a person to review.
-      draftText: `<b>Fully compliant</b>\n[a] Access to the system is not in place. ${copied}`,
+      draftText: `<b>Fully compliant</b>\n[a] Access to the system is not in place. ${copied}.`,
       model: MODEL,
       promptVersion: PROMPT_VERSION,
       failure: null,
