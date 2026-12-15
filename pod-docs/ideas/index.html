@@ -27,7 +27,19 @@ h1{font-size:32px;margin-bottom:4px}
 <h1>Parked ideas</h1>
 <p class="sub">pod brings these back when a plan or task touches them.</p>
 <div class="board">
-  <section class="col"><h2>Parked <span>18</span></h2>
+  <section class="col"><h2>Parked <span>20</span></h2>
+    <a class="card" href="ai-uses-plain-words-help.md"><h3>The AI drafts use the plain-words help</h3>
+      <p>Give the local AI each requirement's approved "what it asks" and "common mistakes", then re-run the AI bench.</p>
+      <dl><dt>Why it waits</dt><dd>Help ships to people first; prompt changes must pass the bench again.</dd>
+      <dt>Worth building when</dt><dd>The help is built and most families are approved.</dd></dl></a>
+    <a class="card" href="plain-words-consultant-review.md"><h3>A CMMC consultant reviews the help</h3>
+      <p>A paid consultant reviews all 110 entries, recorded per entry.</p>
+      <dl><dt>Why it waits</dt><dd>The human approves first; a consultant costs money.</dd>
+      <dt>Worth building when</dt><dd>The help is complete and marketed as expert-reviewed, or an entry is questioned.</dd></dl></a>
+    <a class="card" href="who-shows-it-live.md"><h3>"Who shows it live" per requirement</h3>
+      <p>Who at the shop demonstrates each requirement to an assessor, and on what screen.</p>
+      <dl><dt>Why it waits</dt><dd>110 more lines to write and approve for a small gain.</dd>
+      <dt>Worth building when</dt><dd>Shops prepare for the live part of a real assessment.</dd></dl></a>
     <a class="card" href="project-website.md"><h3>Interactive project website</h3>
       <p>A public, interactive site with a live demo, the download, the install guide and help links.</p>
       <dl><dt>Why it waits</dt><dd>Plan self-hosted-foundation builds the installer and the foundation first; the website describes and links to what that plan ships.</dd>
@@ -96,26 +108,23 @@ h1{font-size:32px;margin-bottom:4px}
       <p>Time a short generation on the shop's PC and recommend 1–2B, the 3–4B pick, or 8B with a GPU.</p>
       <dl><dt>Why it waits</dt><dd>local-ai ships one picked model; the table needs the bench's numbers first.</dd>
       <dt>Worth building when</dt><dd>The bench shows a wide spread between PCs, or GPU shops ask for a bigger model.</dd></dl></a>
+  </section>
+  <section class="col"><h2>Planned <span>1</span></h2>
     <a class="card" href="plain-words-help-per-requirement.md"><h3>Plain-words help per requirement, no model</h3>
       <p>Pre-written help for each of the 110 requirements: what it asks in a shop's words, an example statement, the usual evidence.</p>
-      <dl><dt>Why it waits</dt><dd>local-ai is the chosen first help; this is writing work, 110 texts to keep right against the catalog.</dd>
-      <dt>Worth building when</dt><dd>local-ai stops after its bench, or shops without a capable PC ask anyway.</dd></dl></a>
+      <dl><dt>Planned in</dt><dd>pod-docs/plans/plain-words-help.md (2026-12-14): help-frame, then help-content.</dd></dl></a>
   </section>
-  <section class="col"><h2>Planned <span>3</span></h2>
+  <section class="col"><h2>Built <span>3</span></h2>
     <a class="card" href="upload-virus-scanning.md"><h3>Virus scanning of uploads</h3>
-      <p>Check every upload with the PC's own antivirus (AMSI) before it is saved; refuse threats.</p>
-      <dl><dt>Why it waits</dt><dd>The byte allowlist and zip-bomb guard come first.</dd>
-      <dt>Worth building when</dt><dd>It's hosted or shared, or uploads come from outside the team.</dd></dl></a>
-
+      <p>Every upload is checked by the PC's own antivirus (AMSI) before it is saved; threats are refused in plain words.</p>
+      <dl><dt>Built in</dt><dd>#133, plan installer-ux (Setup 4).</dd></dl></a>
     <a class="card" href="cui-storage-hosting.md"><h3>Encrypted CUI evidence storage and hosting</h3>
-      <p>Encryption at rest, GovCloud or Azure Gov storage, backups, and a host that meets DFARS 7012, so CUI evidence can live in the tool.</p>
-      <dl><dt>Planned in</dt><dd>self-hosted-foundation: opt-in, AES-256-GCM CUI files on the shop's own Windows server.</dd></dl></a>
+      <p>Opt-in AES-256-GCM CUI files on the shop's own Windows server.</p>
+      <dl><dt>Built in</dt><dd>Plan self-hosted-foundation. Cloud hosting (GovCloud, Azure Gov) stays out of scope.</dd></dl></a>
     <a class="card" href="security-hardening.md"><h3>Security hardening of Rampart</h3>
-      <p>Web security headers and CSP, Secure cookie, rate limits and MFA, upload sniffing, supply-chain checks in CI, a tamper-evident audit log, a threat model, and security regression tests.</p>
-      <dl><dt>Why it waits</dt><dd>Planned: pod-docs/plans/security-hardening.md (2026-11-26).</dd>
-      <dt>Worth building when</dt><dd>Now. It's a prerequisite for hosting and Microsoft 365.</dd></dl></a>
+      <p>Security headers and CSP, Secure cookie, rate limits and MFA, upload sniffing, supply-chain checks in CI, a tamper-evident audit log, a threat model, and security regression tests.</p>
+      <dl><dt>Built in</dt><dd>#45, plan security-hardening.</dd></dl></a>
   </section>
-  <section class="col"><h2>Built <span>0</span></h2><p class="empty">None yet</p></section>
   <section class="col"><h2>Dropped <span>0</span></h2><p class="empty">None yet</p></section>
 </div>
 </main>

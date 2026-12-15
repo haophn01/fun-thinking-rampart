@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plain-words help: three looks</title>
+<style>
+/* Look C · Inspection tokens, shared by all three directions (the app's look is fixed). */
+:root{--vellum:#F2F1EC;--sheet:#FFFFFF;--ink:#111111;--graphite:#6B6B66;--red:#E10600;--blue:#1F4BFF;
+--display:'Space Grotesk',ui-sans-serif,system-ui,'Segoe UI',Arial,sans-serif;
+--body:'Inter',ui-sans-serif,system-ui,'Segoe UI',Arial,sans-serif;
+--mono:'Space Mono',ui-monospace,Consolas,monospace;--rule:1.5px}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--vellum);color:var(--ink);font:16px/1.5 var(--body);padding:32px 16px}
+main{max-width:1500px;margin:0 auto}
+h1{font:700 40px/1.1 var(--display);margin-bottom:8px}
+.lead{color:var(--graphite);max-width:900px;margin-bottom:24px}
+.grid{display:grid;grid-template-columns:160px repeat(3,minmax(0,1fr));gap:16px;align-items:start}
+.rowlabel{font:700 16px var(--mono);text-transform:uppercase;letter-spacing:.04em;border-top:var(--rule) solid var(--ink);padding-top:8px}
+.colhead{font:700 28px/1.1 var(--display);border-bottom:var(--rule) solid var(--ink);padding-bottom:8px}
+.colhead small{display:block;font:400 16px var(--body);color:var(--graphite);margin-top:4px}
+.cell{border-top:var(--rule) solid var(--ink);padding-top:12px;min-width:0}
+.thesis{font:600 18px/1.4 var(--display)}
+/* phone frame */
+.phone{width:375px;max-width:100%;background:var(--vellum);border:var(--rule) solid var(--ink);margin-top:12px}
+.desk{background:var(--vellum);border:var(--rule) solid var(--ink);margin-top:4px;font-size:16px}
+.bar{display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border-bottom:var(--rule) solid var(--ink);font:700 18px var(--display)}
+.bar span{font:400 16px var(--mono);color:var(--graphite)}
+.pg{padding:12px}
+.rid{font:700 16px var(--mono)}
+.title{font:700 22px/1.2 var(--display);margin:2px 0 6px}
+.official{color:var(--graphite);font-size:16px}
+.official b{color:var(--ink);font:700 16px var(--mono);display:block;margin-bottom:2px}
+.obj{display:flex;gap:8px;align-items:baseline;padding:6px 0;border-bottom:1px solid #d8d7d0;font-size:16px}
+.obj code{font:700 16px var(--mono)}
+.chip{font:700 16px var(--mono);border:var(--rule) solid var(--ink);padding:0 6px;margin-left:auto;white-space:nowrap}
+.chip.met{background:var(--ink);color:var(--sheet)}
+.stmt{border:var(--rule) solid var(--ink);background:var(--sheet);min-height:64px;padding:8px;margin-top:8px;color:var(--graphite)}
+.label{font:700 16px var(--mono);text-transform:uppercase;letter-spacing:.04em;color:var(--graphite);margin-top:12px}
+/* shared help bits */
+.stamp{display:inline-block;font:700 16px var(--mono);color:var(--red);border:2px solid var(--red);padding:0 6px;transform:rotate(-3deg);letter-spacing:.04em}
+.draft{display:inline-block;font:700 16px var(--mono);color:var(--graphite);border:var(--rule) dashed var(--graphite);padding:0 6px}
+.blank{background:rgba(31,75,255,.10);border-bottom:2px solid var(--blue);color:var(--blue);font-weight:600;padding:0 3px}
+.note{font-size:16px;color:var(--graphite);border-top:1px solid #d8d7d0;padding-top:6px;margin-top:8px}
+ul.tight{padding-left:20px}
+ul.tight li{margin:2px 0}
+ul.miss{list-style:none}
+ul.miss li{padding-left:22px;position:relative;margin:2px 0}
+ul.miss li::before{content:'✕';position:absolute;left:0;color:var(--red);font-weight:700}
+.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:var(--rule) solid var(--ink);background:var(--sheet);font:600 16px var(--body)}
+.btn.on{background:var(--ink);color:var(--sheet)}
+/* A: margin notes */
+.a-margin{border-left:var(--rule) solid var(--ink);padding-left:12px}
+.a-note{margin-bottom:10px}
+.a-note h4{font:700 16px var(--mono);text-transform:uppercase;letter-spacing:.04em;display:flex;gap:6px;align-items:center}
+.a-note h4::before{content:'';width:18px;height:0;border-top:var(--rule) solid var(--ink)}
+.a-desk{display:grid;grid-template-columns:1.3fr 1fr;gap:16px}
+/* B: folded sheet */
+.b-fold{border:var(--rule) solid var(--ink);background:var(--sheet);margin-top:10px}
+.b-head{display:flex;justify-content:space-between;align-items:center;min-height:44px;padding:0 12px;font:700 16px var(--display)}
+.b-head .arrow{font:700 16px var(--mono)}
+.b-body{border-top:var(--rule) solid var(--ink);padding:10px 12px}
+.b-sec{display:grid;grid-template-columns:40px 1fr;gap:8px;padding:8px 0;border-bottom:1px solid #d8d7d0}
+.b-sec:last-child{border-bottom:0}
+.b-num{font:700 22px var(--mono);line-height:1}
+.b-sec h4{font:700 16px var(--mono);text-transform:uppercase;letter-spacing:.04em;margin-bottom:2px}
+.b-desk{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+/* C: woven in */
+.c-asks{background:var(--sheet);border-left:4px solid var(--blue);padding:8px 10px;margin-top:8px}
+.c-asks b{font:700 16px var(--mono);text-transform:uppercase;letter-spacing:.04em;display:block}
+.c-ev{font-size:16px;color:var(--graphite);padding-left:28px;margin-top:2px}
+.c-ev::before{content:'↳ evidence: ';font:700 16px var(--mono);color:var(--ink)}
+.c-desk{display:grid;grid-template-columns:1.4fr 1fr;gap:16px}
+.swatch{display:flex;gap:8px;flex-wrap:wrap}
+.swatch div{width:92px;font:16px var(--mono)}
+.swatch i{display:block;height:44px;border:var(--rule) solid var(--ink);margin-bottom:4px}
+.states{display:grid;gap:10px}
+.state{border:1px dashed var(--graphite);padding:8px;background:var(--vellum)}
+.state>.k{font:700 16px var(--mono);color:var(--graphite);display:block;margin-bottom:4px}
+@media (max-width:1100px){.grid{grid-template-columns:1fr}.rowlabel{border:0}.a-desk,.b-desk,.c-desk{grid-template-columns:1fr}}
+@media (prefers-color-scheme:dark){body{background:#141413;color:#EDEDE8}.lead,.colhead small{color:#A3A39C}.rowlabel,.colhead,.cell{border-color:#EDEDE8}}
+</style>
+</head>
+<body>
+<main>
+<h1>Plain-words help: three looks</h1>
+<p class="lead">All three use the app's Look C · Inspection colours and fonts. They differ in <b>where</b> the help sits on a requirement's page and <b>how much</b> shows before you ask for it. Each has: what it asks, an example with <span class="blank">[your facts]</span> blanks, usual evidence, common mistakes, an <span class="stamp">OFTEN FAILED</span> mark, a <span class="draft">DRAFT — NOT YET REVIEWED</span> label, and the "not legal advice" note. The official NIST text and objectives stay as they are.</p>
+
+<div class="grid">
+  <div></div>
+  <div class="colhead">A · Margin notes<small>Help as ruled notes in the margin, like a marked-up drawing.</small></div>
+  <div class="colhead">B · Folded sheet<small>One "Plain words" fold, closed until you open it.</small></div>
+  <div class="colhead">C · Woven in<small>Each piece of help beside the part it helps with.</small></div>
+
+  <!-- Row 1: whole direction at 375 px -->
+  <div class="rowlabel">Whole · 375 px</div>
+  <div class="cell">
+    <p class="thesis">An inspector's red-pen margin: the help never hides, but stays out of the way of the work.</p>
+    <div class="phone">
+      <div class="bar">Rampart <span>Menu</span></div>
+      <div class="pg">
+        <div class="rid">AC.L2-3.1.1 <span class="stamp">OFTEN FAILED</span></div>
+        <div class="title">Authorized access</div>
+        <div class="official"><b>NIST TEXT</b>Limit system access to authorized users, processes acting on behalf of authorized users, and devices.</div>
+        <div class="a-margin" style="margin-top:10px">
+          <div class="a-note"><h4>What it asks</h4><p>Only the people, programs and computers you approved can get into the computers that hold CUI. Keep a list, and make the computers enforce it.</p></div>
+          <div class="a-note"><h4>Example</h4><p>Only <span class="blank">[3 named staff]</span> have accounts on <span class="blank">[the CAD PC]</span>; <span class="blank">[the office manager]</span> adds and removes them.</p></div>
+          <div class="a-note"><h4>Evidence</h4><ul class="tight"><li>Account list</li><li>Device list</li><li>Access request records</li></ul></div>
+          <div class="a-note"><h4>Mistakes</h4><ul class="miss"><li>Shared logins</li><li>Old staff still active</li></ul></div>
+          <p class="note">Plain-words guidance, not legal advice and not an assessment.</p>
+        </div>
+        <div class="label">Objectives</div>
+        <div class="obj"><code>[a]</code> Users identified <span class="chip met">MET</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="cell">
+    <p class="thesis">A folded spec sheet in the drawing's pocket: calm by default, everything in one place when opened.</p>
+    <div class="phone">
+      <div class="bar">Rampart <span>Menu</span></div>
+      <div class="pg">
+        <div class="rid">AC.L2-3.1.1 <span class="stamp">OFTEN FAILED</span></div>
+        <div class="title">Authorized access</div>
+        <div class="official"><b>NIST TEXT</b>Limit system access to authorized users, processes acting on behalf of authorized users, and devices.</div>
+        <div class="b-fold">
+          <div class="b-head">Plain words <span class="arrow">CLOSE ▴</span></div>
+          <div class="b-body">
+            <div class="b-sec"><span class="b-num">01</span><div><h4>What it asks</h4><p>Only the people, programs and computers you approved can get in. Keep a list, and make the computers enforce it.</p></div></div>
+            <div class="b-sec"><span class="b-num">02</span><div><h4>Example</h4><p>Only <span class="blank">[3 named staff]</span> have accounts on <span class="blank">[the CAD PC]</span>.</p></div></div>
+            <div class="b-sec"><span class="b-num">03</span><div><h4>Evidence</h4><ul class="tight"><li>Account list</li><li>Device list</li></ul></div></div>
+            <div class="b-sec"><span class="b-num">04</span><div><h4>Mistakes</h4><ul class="miss"><li>Shared logins</li><li>Old staff still active</li></ul></div></div>
+            <p class="note">Plain-words guidance, not legal advice and not an assessment.</p>
+          </div>
+        </div>
+        <div class="label">Objectives</div>
+        <div class="obj"><code>[a]</code> Users identified <span class="chip met">MET</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="cell">
+    <p class="thesis">A filled-in form with instructions printed in the right boxes: help is where the hand already is.</p>
+    <div class="phone">
+      <div class="bar">Rampart <span>Menu</span></div>
+      <div class="pg">
+        <div class="rid">AC.L2-3.1.1 <span class="stamp">OFTEN FAILED</span></div>
+        <div class="title">Authorized access</div>
+        <div class="official"><b>NIST TEXT</b>Limit system access to authorized users, processes acting on behalf of authorized users, and devices.</div>
+        <div class="c-asks"><b>In plain words</b>Only the people, programs and computers you approved can get in. Keep a list, and make the computers enforce it.</div>
+        <div class="label">Objectives</div>
+        <div class="obj"><code>[a]</code> Users identified <span class="chip met">MET</span></div>
+        <div class="c-ev">account list, HR roster</div>
+        <div class="obj"><code>[c]</code> Devices identified <span class="chip">NOT MET</span></div>
+        <div class="c-ev">device list</div>
+        <div class="label">Your statement</div>
+        <div class="stmt">Start from: Only <span class="blank">[3 named staff]</span> have accounts on <span class="blank">[the CAD PC]</span>…</div>
+        <div class="label">Common mistakes</div>
+        <ul class="miss"><li>Shared logins</li><li>Old staff still active</li></ul>
+        <p class="note">Plain-words guidance, not legal advice and not an assessment.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Row 2: palette -->
+  <div class="rowlabel">Palette</div>
+  <div class="cell"><div class="swatch"><div><i style="background:#F2F1EC"></i>Vellum bg</div><div><i style="background:#111"></i>Ink text</div><div><i style="background:#6B6B66"></i>Graphite notes</div><div><i style="background:#E10600"></i>Red: often failed, mistakes</div><div><i style="background:#1F4BFF"></i>Blue: blanks</div></div><p class="note">Margin rule in Ink; notes in Graphite-free body text.</p></div>
+  <div class="cell"><div class="swatch"><div><i style="background:#F2F1EC"></i>Vellum bg</div><div><i style="background:#fff"></i>Sheet: the fold</div><div><i style="background:#111"></i>Ink: numbers, rules</div><div><i style="background:#E10600"></i>Red: often failed, mistakes</div><div><i style="background:#1F4BFF"></i>Blue: blanks</div></div><p class="note">The fold is a white sheet on Vellum.</p></div>
+  <div class="cell"><div class="swatch"><div><i style="background:#F2F1EC"></i>Vellum bg</div><div><i style="background:#fff"></i>Sheet: plain-words box</div><div><i style="background:#1F4BFF"></i>Blue: help bar, blanks</div><div><i style="background:#E10600"></i>Red: often failed, mistakes</div><div><i style="background:#6B6B66"></i>Graphite: evidence lines</div></div><p class="note">Blue marks everything that is help, so it reads apart from the official text.</p></div>
+
+  <!-- Row 3: type -->
+  <div class="rowlabel">Type</div>
+  <div class="cell"><p style="font:700 16px var(--mono);text-transform:uppercase">— What it asks</p><p>Body 16 px Inter</p><p style="font:700 22px var(--display)">Title 22 px Space Grotesk</p><p class="note">Labels: Space Mono caps with a leader rule.</p></div>
+  <div class="cell"><p style="font:700 22px var(--mono)">01 <span style="font-size:16px">WHAT IT ASKS</span></p><p>Body 16 px Inter</p><p style="font:700 16px var(--display)">Fold title 16 px Space Grotesk</p><p class="note">Big mono numbers, like a title block.</p></div>
+  <div class="cell"><p style="font:700 16px var(--mono);text-transform:uppercase">In plain words</p><p>Body 16 px Inter</p><p style="font:700 16px var(--mono)">↳ evidence: <span style="font:400 16px var(--body);color:var(--graphite)">account list</span></p><p class="note">Small mono lead-ins under each objective.</p></div>
+
+  <!-- Row 4: components and states -->
+  <div class="rowlabel">Pieces and states</div>
+  <div class="cell"><div class="states">
+    <div class="state"><span class="k">Reviewed</span><span class="note" style="border:0;padding:0">Reviewed 2026-12-20</span></div>
+    <div class="state"><span class="k">Not yet reviewed</span><span class="draft">DRAFT — NOT YET REVIEWED</span></div>
+    <div class="state"><span class="k">Often failed</span><span class="stamp">OFTEN FAILED</span> <span class="note" style="border:0">Top 10 in DIBCAC findings, 2019–2022</span></div>
+    <div class="state"><span class="k">Phone: margin folds under the text</span>Notes stack under the NIST text, always open.</div>
+    <div class="state"><span class="k">Focus</span><span class="btn" style="outline:2px solid var(--ink);outline-offset:2px">Copy the example</span> (copies with blanks kept)</div>
+  </div></div>
+  <div class="cell"><div class="states">
+    <div class="state"><span class="k">Closed (default)</span><div class="b-fold" style="margin:0"><div class="b-head">Plain words <span class="arrow">OPEN ▾</span></div></div></div>
+    <div class="state"><span class="k">Open</span><div class="b-fold" style="margin:0"><div class="b-head">Plain words <span class="arrow">CLOSE ▴</span></div></div> remembers open/closed per user</div>
+    <div class="state"><span class="k">Not yet reviewed</span><span class="draft">DRAFT — NOT YET REVIEWED</span> in the fold's head</div>
+    <div class="state"><span class="k">Often failed</span><span class="stamp">OFTEN FAILED</span> beside the ID</div>
+    <div class="state"><span class="k">Focus</span><div class="b-fold" style="margin:0;outline:2px solid var(--ink);outline-offset:2px"><div class="b-head">Plain words <span class="arrow">OPEN ▾</span></div></div></div>
+  </div></div>
+  <div class="cell"><div class="states">
+    <div class="state"><span class="k">Empty statement</span><div class="stmt" style="margin:0">Start from: Only <span class="blank">[3 named staff]</span>…</div> shown as grey placeholder, never saved</div>
+    <div class="state"><span class="k">Statement written</span>Example moves to a "Show the example" link</div>
+    <div class="state"><span class="k">Not yet reviewed</span><span class="draft">DRAFT — NOT YET REVIEWED</span> on the plain-words box</div>
+    <div class="state"><span class="k">Often failed</span><span class="stamp">OFTEN FAILED</span> beside the ID</div>
+    <div class="state"><span class="k">Evidence line</span><div class="c-ev" style="padding-left:0">account list, HR roster</div></div>
+  </div></div>
+
+  <!-- Row 5: desktop -->
+  <div class="rowlabel">Desktop · detail</div>
+  <div class="cell"><div class="desk"><div class="pg a-desk">
+    <div><div class="rid">AC.L2-3.1.1 <span class="stamp">OFTEN FAILED</span></div><div class="title">Authorized access</div><div class="official"><b>NIST TEXT</b>Limit system access to authorized users…</div><div class="label">Objectives</div><div class="obj"><code>[a]</code> Users identified <span class="chip met">MET</span></div><div class="obj"><code>[b]</code> Processes identified <span class="chip">NOT MET</span></div><div class="label">Statement</div><div class="stmt"></div></div>
+    <div class="a-margin"><div class="a-note"><h4>What it asks</h4><p>Only approved people, programs and computers get in.</p></div><div class="a-note"><h4>Example</h4><p>Only <span class="blank">[3 named staff]</span> have accounts…</p></div><div class="a-note"><h4>Evidence</h4><ul class="tight"><li>Account list</li><li>Device list</li></ul></div><div class="a-note"><h4>Mistakes</h4><ul class="miss"><li>Shared logins</li></ul></div><p class="note">Not legal advice; not an assessment.</p></div>
+  </div></div></div>
+  <div class="cell"><div class="desk"><div class="pg">
+    <div class="rid">AC.L2-3.1.1 <span class="stamp">OFTEN FAILED</span></div><div class="title">Authorized access</div><div class="official"><b>NIST TEXT</b>Limit system access to authorized users…</div>
+    <div class="b-fold"><div class="b-head">Plain words <span class="arrow">CLOSE ▴</span></div><div class="b-body b-desk">
+      <div class="b-sec"><span class="b-num">01</span><div><h4>What it asks</h4><p>Only approved people, programs and computers get in.</p></div></div>
+      <div class="b-sec"><span class="b-num">02</span><div><h4>Example</h4><p>Only <span class="blank">[3 named staff]</span> have accounts…</p></div></div>
+      <div class="b-sec"><span class="b-num">03</span><div><h4>Evidence</h4><ul class="tight"><li>Account list</li></ul></div></div>
+      <div class="b-sec"><span class="b-num">04</span><div><h4>Mistakes</h4><ul class="miss"><li>Shared logins</li></ul></div></div>
+    </div></div>
+    <div class="label">Objectives</div><div class="obj"><code>[a]</code> Users identified <span class="chip met">MET</span></div>
+  </div></div></div>
+  <div class="cell"><div class="desk"><div class="pg c-desk">
+    <div><div class="rid">AC.L2-3.1.1 <span class="stamp">OFTEN FAILED</span></div><div class="title">Authorized access</div><div class="official"><b>NIST TEXT</b>Limit system access to authorized users…</div><div class="c-asks"><b>In plain words</b>Only approved people, programs and computers get in.</div><div class="label">Objectives</div><div class="obj"><code>[a]</code> Users identified <span class="chip met">MET</span></div><div class="c-ev">account list, HR roster</div></div>
+    <div><div class="label" style="margin-top:0">Your statement</div><div class="stmt">Start from: Only <span class="blank">[3 named staff]</span>…</div><div class="label">Common mistakes</div><ul class="miss"><li>Shared logins</li><li>Old staff still active</li></ul><p class="note">Not legal advice; not an assessment.</p></div>
+  </div></div></div>
+</div>
+</main>
+</body>
+</html>
