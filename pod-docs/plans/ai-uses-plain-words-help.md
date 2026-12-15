@@ -106,3 +106,5 @@ none — no new look. One line of text in the existing AI drafts tab, in Look C 
 - `pnpm --filter @rampart/api ai-bench -- --prompts ssp-draft-2,ssp-draft-3-asks,ssp-draft-3-asks-mistakes` (with the pipeline model) writes a report with a section per arm, including prompt tokens and time; the CI `ai-bench` job accepts `bench_prompts`.
 - The AI drafts tab shows "Guided by the reviewed plain-words help" for an `ssp-draft-3` draft and not for an `ssp-draft-2` one.
 - `pnpm verify` passes; docs describe what the AI is given and how a prompt version goes live.
+
+<!-- autopilot-run: started=2026-12-15T19:00:00Z sprints=0 waves=0 -->
