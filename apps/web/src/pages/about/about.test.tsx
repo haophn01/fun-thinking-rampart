@@ -111,6 +111,20 @@ describe('About', () => {
   });
 });
 
+/** The review sentence the section should show for a summary, as the page words it. */
+function reviewSentence(summary: HelpSummary): string {
+  if (summary.withHelp === 0) return 'No requirement has plain-words help yet.';
+  const reviewed =
+    summary.reviewed === summary.withHelp
+      ? 'all of them are reviewed'
+      : `${String(summary.reviewed)} of them are reviewed`;
+  return `${String(summary.withHelp)} of ${String(summary.requirements)} requirements have plain-words help so far; ${reviewed}.`;
+}
+
+/** One family's line under the sentence. */
+const familyLine = (f: HelpSummary['families'][number]) =>
+  `${f.code} · ${String(f.reviewed)} of ${String(f.entries)} reviewed`;
+
 /** The section's own region, by its heading. */
 function helpSection() {
   return screen.getByRole('region', { name: 'About this help' });
@@ -145,44 +159,61 @@ describe('About this help', () => {
     await renderAt('/about');
     const section = helpSection();
     const text = section.textContent.replace(/\s+/g, ' ');
-    expect(text).toContain(
-      '34 of 110 requirements have plain-words help so far; 0 of them are reviewed.',
-    );
+    // Whatever is drafted or approved: the sentence and the lines follow the bundled data.
+    const summary = helpSummary();
+    expect(summary.requirements).toBe(110);
+    expect(summary.withHelp).toBe(loadHelp().families.reduce((n, f) => n + f.entries.length, 0));
+    expect(text).toContain(reviewSentence(summary));
     const lines = within(section)
-      .getAllByRole('listitem')
+      .queryAllByRole('listitem')
       .map((li) => li.textContent);
-    expect(lines).toEqual([
-      'AC · 0 of 22 reviewed',
-      'AT · 0 of 3 reviewed',
-      'AU · 0 of 9 reviewed',
-    ]);
-    expect(helpSummary().withHelp).toBe(34);
+    expect(lines).toEqual(summary.families.map(familyLine));
+    expect(lines).toHaveLength(loadHelp().families.filter((f) => f.entries.length > 0).length);
   });
 
   it('review state edges', () => {
-    const base = helpSummary();
-    const none: HelpSummary = { ...base, withHelp: 0, reviewed: 0, families: [] };
-    const { unmount } = render(<AboutThisHelp summary={none} />);
-    let text = helpSection().textContent.replace(/\s+/g, ' ');
-    expect(text).toContain('No requirement has plain-words help yet.');
-    expect(text).not.toContain('of them are reviewed');
-    expect(within(helpSection()).queryAllByRole('listitem')).toHaveLength(0);
-    unmount();
-
-    const all: HelpSummary = {
-      ...base,
-      reviewed: base.withHelp,
-      families: base.families.map((f) => ({ ...f, reviewed: f.entries })),
+    const summaryOf = (families: HelpSummary['families']): HelpSummary => ({
+      baseline: HELP_BASELINE,
+      requirements: 110,
+      withHelp: families.reduce((n, f) => n + f.entries, 0),
+      reviewed: families.reduce((n, f) => n + f.reviewed, 0),
+      families,
+    });
+    const shown = (summary: HelpSummary) => {
+      const { unmount } = render(<AboutThisHelp summary={summary} />);
+      const text = helpSection().textContent.replace(/\s+/g, ' ');
+      const lines = within(helpSection())
+        .queryAllByRole('listitem')
+        .map((li) => li.textContent);
+      unmount();
+      return { text, lines };
     };
-    render(<AboutThisHelp summary={all} />);
-    text = helpSection().textContent.replace(/\s+/g, ' ');
-    expect(text).toContain(
-      '34 of 110 requirements have plain-words help so far; all of them are reviewed.',
+
+    // None drafted.
+    let state = shown(summaryOf([]));
+    expect(state.text).toContain('No requirement has plain-words help yet.');
+    expect(state.text).not.toContain('of them are reviewed');
+    expect(state.lines).toEqual([]);
+
+    // Some reviewed: AT 1 of 3.
+    state = shown(summaryOf([{ code: 'AT', entries: 3, reviewed: 1 }]));
+    expect(state.text).toContain(
+      '3 of 110 requirements have plain-words help so far; 1 of them are reviewed.',
     );
-    expect(text).not.toContain('0 of them');
-    expect(within(helpSection()).getAllByRole('listitem')[0]?.textContent).toBe(
-      'AC · 22 of 22 reviewed',
+    expect(state.lines).toEqual(['AT · 1 of 3 reviewed']);
+
+    // All reviewed: AT 3 of 3 and AU 9 of 9.
+    state = shown(
+      summaryOf([
+        { code: 'AT', entries: 3, reviewed: 3 },
+        { code: 'AU', entries: 9, reviewed: 9 },
+      ]),
     );
+    expect(state.text).toContain(
+      '12 of 110 requirements have plain-words help so far; all of them are reviewed.',
+    );
+    expect(state.text).not.toContain('12 of them');
+    expect(state.lines).toEqual(['AT · 3 of 3 reviewed', 'AU · 9 of 9 reviewed']);
   });
 
   it('credit stays', async () => {
