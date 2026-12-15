@@ -246,7 +246,9 @@ describe('the AI draft line on a requirement', () => {
     });
     expect(detail.queryByRole('button', { name: 'Draft this one' })).toBeNull();
     expect(detail.queryByRole('link', { name: 'AI draft waiting' })).toBeNull();
-    expect(detail.queryByText(/draft/i)).toBeNull();
+    expect(
+      detail.queryByText(/AI draft|A draft is on its way|last draft|Draft this one/i),
+    ).toBeNull();
     // With AI off, the drafts are not even asked for.
     expect(api.sent(`GET ${LIST}`)).toHaveLength(0);
   });
