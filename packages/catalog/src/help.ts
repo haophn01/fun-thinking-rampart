@@ -66,7 +66,8 @@ const TEXT_MAX = 500;
 const ITEM_MAX = 200;
 const EVIDENCE_ITEMS = [1, 6] as const;
 const MISTAKE_ITEMS = [1, 5] as const;
-const COPY_RUN = 8;
+/** How many plain words in a row make a copy: of the NIST text in the help, of the help in a draft. */
+export const HELP_COPY_RUN = 8;
 const READABLE_WORDS = 25;
 
 const ENTRY_KEYS = [
@@ -206,10 +207,23 @@ function runs(words: string[], length: number): string[] {
   return out;
 }
 
-/** Every run of COPY_RUN words in the requirement's text or any one objective's text. */
-function nistRuns(requirement: Requirement): Set<string> {
-  const texts = [requirement.text, ...requirement.objectives.map((o) => o.text)];
-  return new Set(texts.flatMap((t) => runs(plainWords(t), COPY_RUN)));
+/**
+ * The first run of `HELP_COPY_RUN` plain words (lower-cased, punctuation stripped) in `text`, in
+ * its order, that appears inside any one of `sources` and inside none of `shared`; undefined when
+ * there is none. A run only across two sources is not inside either. `shared` holds texts a copy
+ * may come from honestly (a draft's own records).
+ */
+export function copiedRun(
+  text: string,
+  sources: readonly string[],
+  shared: readonly string[] = [],
+): string | undefined {
+  const runsOf = (texts: readonly string[]) =>
+    new Set(texts.flatMap((t) => runs(plainWords(t), HELP_COPY_RUN)));
+  const found = runsOf(sources);
+  if (found.size === 0) return undefined;
+  const allowed = runsOf(shared);
+  return runs(plainWords(text), HELP_COPY_RUN).find((run) => found.has(run) && !allowed.has(run));
 }
 
 /** A phrase found at the start of a word, case-insensitive. */
@@ -254,11 +268,12 @@ function checkEntry(entry: Record<string, unknown>, requirement: Requirement, fa
   checkReview(entry, fail);
   if (entry.baseline !== HELP_BASELINE) fail(`baseline must be "${HELP_BASELINE}"`);
 
-  const nist = nistRuns(requirement);
+  // The requirement's text and each objective's text: a run across two of them copies neither.
+  const nist = [requirement.text, ...requirement.objectives.map((o) => o.text)];
   for (const [field, text] of entryFields(entry)) {
-    const copied = runs(plainWords(text), COPY_RUN).find((run) => nist.has(run));
+    const copied = copiedRun(text, nist);
     if (copied)
-      fail(`${field} copies ${String(COPY_RUN)} or more words of the NIST text: "${copied}"`);
+      fail(`${field} copies ${String(HELP_COPY_RUN)} or more words of the NIST text: "${copied}"`);
     const misleading = saysPhrase(text, MISLEADING);
     if (misleading) fail(`${field} says "${misleading}"`);
     if (field === 'exampleStatement') {

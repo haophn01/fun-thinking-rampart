@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   HELP_BASELINE,
+  HELP_COPY_RUN,
+  copiedRun,
   helpProblems,
   helpWarnings,
   longSentences,
@@ -382,6 +384,49 @@ describe('help schema', () => {
     expect(() => parseHelp(catalog, input)).toThrow(
       /invalid help: AT\.json: family .*; AU\.json: .*missing .*; notes\.json: fold is empty/,
     );
+  });
+});
+
+describe('copiedRun', () => {
+  const asks = 'Make a list of the people and devices allowed on your systems today.';
+  const mistake = 'The account list is old and still shows people who have left.';
+
+  it('copiedRun finds 8 words in a row in one source', () => {
+    expect(HELP_COPY_RUN).toBe(8);
+    // 8 words of the asks, inside other words: found, as plain words.
+    expect(
+      copiedRun('We keep a list of the people and devices allowed here.', [mistake, asks]),
+    ).toBe('a list of the people and devices allowed');
+    // 7 words is not a copy.
+    expect(copiedRun('We keep a list of the people and devices.', [asks])).toBeUndefined();
+    // Case and punctuation do not hide a copy; runs cross line breaks.
+    expect(
+      copiedRun('THE ACCOUNT LIST, is old;\nand still: shows "people"!', [asks, mistake]),
+    ).toBe('the account list is old and still shows');
+    // A run only across two sources (the end of one, the start of the other) is not a copy.
+    expect(
+      copiedRun('allowed on your systems today the account list is old', [asks, mistake]),
+    ).toBeUndefined();
+    // The first run in the text's order, not the sources'.
+    expect(
+      copiedRun('a list of the people and devices allowed; the account list is old and still', [
+        mistake,
+        asks,
+      ]),
+    ).toBe('a list of the people and devices allowed');
+    // Nothing to compare: no copy.
+    expect(copiedRun('', [asks])).toBeUndefined();
+    expect(copiedRun(asks, [])).toBeUndefined();
+    expect(copiedRun(asks, [''])).toBeUndefined();
+  });
+
+  it('a run also found in a shared text is not a copy', () => {
+    const text = 'We keep a list of the people and devices allowed on your systems today.';
+    const shared = 'Statement: a list of the people and devices allowed here.';
+    // The first run is shared, so the next one that is not is named.
+    expect(copiedRun(text, [asks], [shared])).toBe('list of the people and devices allowed on');
+    // Every run shared: no copy.
+    expect(copiedRun(text, [asks], [asks])).toBeUndefined();
   });
 });
 
