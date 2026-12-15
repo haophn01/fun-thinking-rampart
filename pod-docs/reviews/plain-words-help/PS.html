@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PS Personnel Security: plain-words help review</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1a1a1a;--muted:#4a4a4a;--line:#c9c9c9;--card:#f6f6f4;--blank:#fff0a8;--draft:#8a3b00;--done:#1d5c2e}
+@media (prefers-color-scheme:dark){:root{--bg:#16181b;--fg:#ececec;--muted:#b8b8b8;--line:#444;--card:#202327;--blank:#5c4a00;--draft:#ffb878;--done:#8fd9a0}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:46rem;padding:1rem;background:var(--bg);color:var(--fg);font:1.0625rem/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;overflow-wrap:anywhere}
+h1{font-size:1.6rem;line-height:1.25}h2{font-size:1.3rem;margin:0 0 .25rem}
+h3{font-size:1rem;margin:1.1rem 0 .25rem;color:var(--muted)}
+section{background:var(--card);border:1px solid var(--line);border-radius:.5rem;padding:1rem;margin:1.25rem 0}
+.state{font-weight:700;margin:.25rem 0}.draft{color:var(--draft)}.done{color:var(--done)}
+.nist{border-left:4px solid var(--line);padding-left:.75rem;margin:.25rem 0}
+.oid{font-weight:700;color:var(--muted)}ul{padding-left:1.3rem}.objectives{list-style:none;padding-left:0}
+mark.blank{background:var(--blank);color:inherit;font-weight:700;border-radius:.2rem;padding:0 .2rem}
+pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--line);border-radius:.5rem;padding:.75rem;font:1rem/1.45 ui-monospace,Consolas,monospace}
+</style>
+</head>
+<body>
+<h1>PS: Personnel Security</h1>
+<p>Plain-words help for review. Baseline: NIST SP 800-171 Rev 2.</p>
+<p class="state draft">DRAFT — NOT YET REVIEWED: 0 of 2 entries reviewed</p>
+<section>
+<h2>PS.L2-3.9.1</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Screen individuals prior to authorizing access to organizational systems containing CUI.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.9.1[a]</span> individuals are screened prior to authorizing access to organizational systems containing CUI.</li></ul>
+<h3>What it asks</h3>
+<p>Check people out before you give them access to systems that hold CUI, for example with a background or reference check. Do this for staff, temps and contractors alike.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Before anyone gets an account on <mark class="blank">[our CUI systems]</mark>, <mark class="blank">[the office manager]</mark> completes a <mark class="blank">[background check and reference call]</mark>. We keep the dated result in <mark class="blank">[each person&#39;s HR file]</mark>. <mark class="blank">[The owner]</mark> signs off before <mark class="blank">[our IT provider]</mark> creates the account.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A written screening rule and what it checks.</li><li>Dated screening records for staff with CUI access.</li><li>Account creation dates that come after the screening dates.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Long-time staff were never screened because they were hired before the rule.</li><li>Temps and contractors get access without any check.</li><li>Accounts were set up before the screening came back.</li></ul>
+</section>
+<section>
+<h2>PS.L2-3.9.2</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Ensure that organizational systems containing CUI are protected during and after personnel actions such as terminations and transfers.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.9.2[a]</span> a policy and/or process for terminating system access and any credentials coincident with personnel actions is established.</li><li><span class="oid">3.9.2[b]</span> system access and credentials are terminated consistent with personnel actions such as termination or transfer.</li><li><span class="oid">3.9.2[c]</span> the system is protected during and after personnel transfer actions.</li></ul>
+<h3>What it asks</h3>
+<p>Have a written process to remove a person&#39;s accounts, keys and badges when they leave or change jobs. Follow it every time, and keep their files, email and other CUI safe during and after the change.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>When someone leaves, <mark class="blank">[the office manager]</mark> disables their accounts on <mark class="blank">[their last day]</mark> and collects their <mark class="blank">[keys, badge and laptop]</mark>. When someone changes jobs, <mark class="blank">[our IT provider]</mark> removes rights they no longer need within <mark class="blank">[one day]</mark>. Each step is checked off on <mark class="blank">[our leaver and mover checklist]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>The written leaver and mover process.</li><li>Completed checklists for recent leavers and job changes.</li><li>Account lists showing leavers&#39; accounts disabled on time.</li><li>Records of returned keys, badges and devices.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Accounts are disabled, but shared passwords the person knew are never changed.</li><li>People who change jobs keep rights from their old role.</li><li>Cloud and remote access accounts are missed when someone leaves.</li><li>No record shows when access was removed.</li></ul>
+</section>
+<h2>Approve</h2>
+<p>Reply "approve PS", or send the changes you want.</p>
+<p>To stamp the family as reviewed, run:</p>
+<pre>pnpm --filter @rampart/catalog help:approve -- --family PS --by &quot;&lt;your name&gt;&quot; --on &lt;YYYY-MM-DD&gt;</pre>
+</body>
+</html>
