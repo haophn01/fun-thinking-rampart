@@ -1,4 +1,43 @@
 {
   "family": "PS",
-  "entries": []
+  "entries": [
+    {
+      "requirementId": "PS.L2-3.9.1",
+      "asks": "Check people out before you give them access to systems that hold CUI, for example with a background or reference check. Do this for staff, temps and contractors alike.",
+      "exampleStatement": "Before anyone gets an account on [our CUI systems], [the office manager] completes a [background check and reference call]. We keep the dated result in [each person's HR file]. [The owner] signs off before [our IT provider] creates the account.",
+      "usualEvidence": [
+        "A written screening rule and what it checks.",
+        "Dated screening records for staff with CUI access.",
+        "Account creation dates that come after the screening dates."
+      ],
+      "commonMistakes": [
+        "Long-time staff were never screened because they were hired before the rule.",
+        "Temps and contractors get access without any check.",
+        "Accounts were set up before the screening came back."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "PS.L2-3.9.2",
+      "asks": "Have a written process to remove a person's accounts, keys and badges when they leave or change jobs. Follow it every time, and keep their files, email and other CUI safe during and after the change.",
+      "exampleStatement": "When someone leaves, [the office manager] disables their accounts on [their last day] and collects their [keys, badge and laptop]. When someone changes jobs, [our IT provider] removes rights they no longer need within [one day]. Each step is checked off on [our leaver and mover checklist].",
+      "usualEvidence": [
+        "The written leaver and mover process.",
+        "Completed checklists for recent leavers and job changes.",
+        "Account lists showing leavers' accounts disabled on time.",
+        "Records of returned keys, badges and devices."
+      ],
+      "commonMistakes": [
+        "Accounts are disabled, but shared passwords the person knew are never changed.",
+        "People who change jobs keep rights from their old role.",
+        "Cloud and remote access accounts are missed when someone leaves.",
+        "No record shows when access was removed."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    }
+  ]
 }
