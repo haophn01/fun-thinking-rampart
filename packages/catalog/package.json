@@ -12,6 +12,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
+    "build": "tsx scripts/check-help.ts",
     "convert": "tsx scripts/convert.ts"
   },
   "dependencies": {

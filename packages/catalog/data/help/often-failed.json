@@ -1,0 +1,16 @@
+{
+  "source": "One of the 10 requirements DIBCAC most often found not met in 117 assessments, 2019–2022 (government assessments, not CMMC certifications), as relayed by RSI Security.",
+  "url": "https://blog.rsisecurity.com/cmmc-audit-findings/",
+  "ids": [
+    "SC.L2-3.13.11",
+    "IA.L2-3.5.3",
+    "SI.L2-3.14.1",
+    "RA.L2-3.11.1",
+    "RA.L2-3.11.2",
+    "AU.L2-3.3.3",
+    "AU.L2-3.3.4",
+    "AU.L2-3.3.5",
+    "IR.L2-3.6.3",
+    "CM.L2-3.4.1"
+  ]
+}
