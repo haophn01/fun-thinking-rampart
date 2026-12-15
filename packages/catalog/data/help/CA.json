@@ -1,4 +1,79 @@
 {
   "family": "CA",
-  "entries": []
+  "entries": [
+    {
+      "requirementId": "CA.L2-3.12.1",
+      "asks": "Decide how often you check that your security measures really work, then do that check on schedule. Look at whether each one does its job, not just whether it exists.",
+      "exampleStatement": "[The owner] and [our IT provider] review every requirement in [our SSP] every [year]. We test a sample, such as [trying a login from a blocked account], and record the results in [our assessment report].",
+      "usualEvidence": [
+        "A written rule that says how often you check your security measures.",
+        "Dated reports from past checks, with what was tested and found.",
+        "The follow-up on problems those checks found."
+      ],
+      "commonMistakes": [
+        "The only check was a one-time self-assessment years ago.",
+        "Checks confirm a policy exists but never test that it works.",
+        "How often to check was never written down."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "CA.L2-3.12.2",
+      "asks": "List the gaps and weaknesses you have found in your security. For each one, write down how you will fix it, who owns it and by when, and then do the work.",
+      "exampleStatement": "Our [plan of action] lists each open gap from [our last self-assessment] and [our scans], with its fix, owner and target date. [The owner] reviews it every [month] and marks items closed with the date fixed.",
+      "usualEvidence": [
+        "The plan of action itself, with owners and target dates.",
+        "Proof that closed items were really fixed.",
+        "The assessment or scan results the plan’s items came from."
+      ],
+      "commonMistakes": [
+        "The plan lists gaps but has no owners or dates.",
+        "Items sit open for months with no progress.",
+        "Gaps found in assessments or scans never make it onto the plan."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "CA.L2-3.12.3",
+      "asks": "Keep watching your security measures all year, not just at assessment time, so you notice when one stops working.",
+      "exampleStatement": "[Our IT provider] sends a [monthly] report on [antivirus status, backups, updates and failed logins]. [The owner] reviews it, and we add any problem it shows to [our plan of action].",
+      "usualEvidence": [
+        "Dated monitoring reports or dashboards.",
+        "Who reviews them, and how often.",
+        "Examples of problems found this way and then fixed."
+      ],
+      "commonMistakes": [
+        "Security is only looked at once a year, just before an assessment.",
+        "Reports arrive, but nobody reads them.",
+        "Problems found by monitoring are not tracked to a fix."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "CA.L2-3.12.4",
+      "asks": "Write a system security plan that shows which systems and places hold CUI, how they are set up and what they connect to. For each requirement, say how you meet it, or why it does not apply and who approved that. Update the plan on a set schedule.",
+      "exampleStatement": "Our [SSP] covers [the office network, 14 PCs and our cloud email], with [a diagram] of what connects to them. It says how we meet each requirement. [The owner] updates it every [year] and after [a major change]; the current one is [version 3].",
+      "usualEvidence": [
+        "The system security plan, with its date and version.",
+        "A network diagram that shows the boundary and outside connections.",
+        "The plan’s change history, showing it is updated on schedule.",
+        "Approval for any requirement marked as not applying."
+      ],
+      "commonMistakes": [
+        "The SSP is a template that still describes another company’s setup.",
+        "The plan has no date or change history.",
+        "Cloud services and outside connections are left out of the boundary.",
+        "The plan says how a requirement is met, but the systems do it differently."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    }
+  ]
 }
