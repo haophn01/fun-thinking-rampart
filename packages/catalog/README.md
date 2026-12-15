@@ -24,6 +24,91 @@ getRequirement(catalog, 'AC.L2-3.1.1'); // the requirement, or undefined for an 
 - `getRequirement` matches the id exactly; normalize first if the id comes from outside.
 - The types in `src/types.ts` are frozen by the foundation sprint contract.
 
+## Plain-words help
+
+Short help for each requirement lives in `data/help/`, one file per family (`AC.json` …
+`SI.json`, each `{ "family": "AC", "entries": [] }`), plus `often-failed.json` (the ten
+requirements DIBCAC most often found not met, with the source line and link) and `notes.json`
+(the legal wording the fold and the About page show, kept in one place so it can change without
+code). A family with no entries is not drafted yet. Write the files with a 2-space indent and a
+trailing newline; `data/` is prettier-ignored.
+
+```ts
+import { getHelp, helpSummary, isOftenFailed, loadHelp, splitBlanks } from '@rampart/catalog';
+
+loadHelp(); // the 17 bundled files, validated on first use, then cached
+getHelp('AC.L2-3.1.1'); // the entry, or undefined while its family is not drafted
+isOftenFailed('SC.L2-3.13.11'); // true for the ten listed ids only
+helpSummary(); // { baseline, requirements: 110, withHelp, reviewed, families: [drafted only] }
+splitBlanks('Only [3 staff] use [the PC].'); // text and blank segments; blanks keep their brackets
+```
+
+The loader imports each file statically, like `load.ts` imports the catalog, because the api's
+tsup bundle can't handle `import.meta.glob`. A new family file needs a new import in
+`src/help-load.ts`.
+
+`parseHelp(catalog, raw)` throws an `Error` naming every problem, and `helpProblems` returns
+them as a list. Each message names the file and the requirement. The rules:
+
+- A family has no entries or exactly its requirements, in catalog order. A partial family lists
+  the missing ids. Unknown ids, another family's ids, duplicates and unknown keys are refused.
+- `asks` and `exampleStatement` are 1–500 characters after trimming. `usualEvidence` has 1–6
+  items and `commonMistakes` 1–5, each 1–200 characters.
+- The example has at least one `[blank]` with text inside, and no `[]`, unmatched or nested
+  brackets. Every bracket pair in the example is a blank. Other fields may use brackets freely.
+- `reviewedBy` and `reviewedOn` are both null or both set (a name and a real `YYYY-MM-DD`
+  date). `baseline` is `NIST SP 800-171 Rev 2`.
+- No field shares a run of 8 or more words (lower-cased, punctuation stripped) with the
+  requirement's text or any one of its objectives.
+- No field says `guarantee`, `fully compliant`, `100% compliant`, `will pass` or
+  `ensures compliance`, and the example doesn't say `we will`, `will be`, `plan to` or
+  `planned`: it states what is in place today. A phrase matches at the start of a word, in any
+  case, so `unplanned` is fine.
+
+`helpWarnings` flags each sentence over 25 words (a `[blank]` counts as one word). It is a
+warning, never an error.
+
+### Build check
+
+```sh
+pnpm --filter @rampart/catalog build
+```
+
+`scripts/check-help.ts` runs as the package's build, so `pnpm build` and `pnpm verify` run it.
+It prints `warning: <id> <field>: <n> words: "<sentence>"` for each long sentence, then
+`help: <withHelp> of 110 requirements, <reviewed> reviewed`, and exits 0. On a problem it prints
+each as `error: …` and exits 1. `--dir <folder>` checks another folder of help files.
+
+### Review and approve
+
+A person reads each family's help before it is marked reviewed. Two commands do it; run both from
+the repo root.
+
+```sh
+pnpm --filter @rampart/catalog help:review -- --out C:\scratch\help-pages
+pnpm --filter @rampart/catalog help:approve -- --family AC --by "Pat Doe" --on 2026-12-14
+```
+
+**`help:review`** writes one self-contained `<CODE>.html` page for every drafted family into the
+folder: the NIST text and objectives, then the help, with the blanks marked and the review state
+on top. It never deletes a file and writes nothing else.
+
+- `--out <folder>` is required, and give an **absolute** path: `pnpm --filter` runs in this
+  package's folder, so a relative path lands inside it.
+- Without `--out` (or with `--out` and no folder) it prints `error: --out <folder> is required`,
+  exits 1 and writes nothing. It has no family filter; an undrafted family gets no page.
+
+**`help:approve`** stamps every entry of one family with a name and a date, which the fold and the
+About page then show as reviewed. Only the person who reviewed runs it, on the real data, after
+reading that family's page. It changes `reviewedBy` and `reviewedOn` and nothing else.
+
+- `--family <CODE>`, `--by "<name>"` and `--on <YYYY-MM-DD>` are all required.
+- It refuses, prints `error: …`, exits 1 and leaves the file unchanged for: an unknown family; an
+  empty `--by`; an `--on` that is not a real date (`2026-02-30`); and a family that is not drafted
+  yet, so there is nothing to approve.
+- Running it again with the same name and date prints `already approved … no change` and exits 0.
+- `--dir <folder>` points it at another folder of help files (the tests use it).
+
 ## Re-run the conversion
 
 ```sh
@@ -116,3 +201,5 @@ The tests never use the network or the PDFs:
   line. They cover a page header, a footnote at the foot of a page, a hyphenated line break,
   an objective list that runs across a page break, and the start of the appendix.
 - `scripts/points.test.ts` checks id normalization and the point-list guards.
+- `src/help.test.ts` feeds the help checks malformed files; `src/help-load.test.ts` checks the
+  bundled files and the lookups; `scripts/check-help.test.ts` runs the build check on copies.

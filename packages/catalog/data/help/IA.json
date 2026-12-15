@@ -1,0 +1,200 @@
+{
+  "family": "IA",
+  "entries": [
+    {
+      "requirementId": "IA.L2-3.5.1",
+      "asks": "Give every person, every automated service that acts for them, and every device its own name or ID on your systems. That way you can always tell who or what did something.",
+      "exampleStatement": "Each of our [14] staff has their own account in [our directory]. [Our backup software] runs under its own [service account], and each of [our 18 devices] has a unique [device name]. No logins are shared.",
+      "usualEvidence": [
+        "The user account list, one account per person.",
+        "A list of service accounts and what each is used for.",
+        "The device list with each device's unique name or ID."
+      ],
+      "commonMistakes": [
+        "Staff share one login, such as a shop-floor or front-desk account.",
+        "Services run under a person's login instead of their own account.",
+        "Devices are not named, so a log entry can't be traced to a machine."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "IA.L2-3.5.2",
+      "asks": "Make every person, service and device prove who it is, with a password, key or certificate, before it gets into your systems. Nothing gets in on a name alone.",
+      "exampleStatement": "Staff sign in to [our PCs and email] with a password and [an authenticator app]. [Our backup service] connects with [its own key], and only [company devices with our certificate] can join [the office Wi-Fi].",
+      "usualEvidence": [
+        "Sign-in settings for your main systems.",
+        "Settings showing service accounts use passwords or keys.",
+        "Wi-Fi or network settings that check devices before they join."
+      ],
+      "commonMistakes": [
+        "Some devices or services connect with no password at all.",
+        "The Wi-Fi uses one shared password that former staff still know.",
+        "Shared drives or printers can be reached without signing in."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "IA.L2-3.5.3",
+      "asks": "List which accounts have admin rights. Those accounts need a second sign-in step, like a phone code, both at the computer and over the network. Every other account needs it when signing in over the network, such as email or remote access.",
+      "exampleStatement": "Our [3] admin accounts are listed in [our access list]. They need [an authenticator app code] to sign in, both at [the server] and remotely. All [14] staff accounts need it for [email, our VPN and the file share] from any network.",
+      "usualEvidence": [
+        "The list of admin accounts.",
+        "Second-step sign-in settings for email, VPN, cloud services and admin sign-ins.",
+        "A live sign-in showing the second step being asked for.",
+        "A report showing which accounts have the second step turned on."
+      ],
+      "commonMistakes": [
+        "Among the requirements DIBCAC most often found not met: MFA covered email but not the VPN, remote access or local admin accounts.",
+        "Admin accounts at the server's own keyboard still sign in with only a password.",
+        "A few accounts, often the owner's or a service account, were left out of MFA."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "IA.L2-3.5.4",
+      "asks": "Use network sign-in methods that a thief can't reuse by recording them. Methods with one-time codes or encrypted sign-in do this; old plain-text logins do not.",
+      "exampleStatement": "Our network sign-ins to [email, the VPN and the file server] use [encrypted sign-in with one-time codes]. [Older plain-text sign-in methods] are turned off on [our servers and network gear], checked every [year].",
+      "usualEvidence": [
+        "Settings showing which sign-in methods each system accepts.",
+        "Proof that older, weaker sign-in methods are turned off.",
+        "A note from your IT support or the supplier on how sign-ins are protected."
+      ],
+      "commonMistakes": [
+        "Older sign-in methods are still allowed for old devices or printers.",
+        "Network gear is managed over plain-text connections.",
+        "Nobody checked which methods the systems really accept."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "IA.L2-3.5.5",
+      "asks": "Decide how long a username or ID must wait before it can be given to someone else. Then make sure an old ID isn't handed out again within that time.",
+      "exampleStatement": "Our [account rule] says a former user's ID is not given to anyone new for [two years]. [The office manager] disables leavers' accounts rather than renaming them, and checks [the retired ID list] before creating a new account.",
+      "usualEvidence": [
+        "The written rule with the waiting period.",
+        "A list of disabled or retired IDs.",
+        "Recent new accounts checked against that list."
+      ],
+      "commonMistakes": [
+        "A new hire gets the leaver's account and mailbox the same day.",
+        "No waiting period is written down.",
+        "Generic IDs such as 'shop1' are passed from person to person."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "IA.L2-3.5.6",
+      "asks": "Pick how many days an account may sit unused before it is turned off. Then make your systems, or a regular check, turn off accounts that pass that limit.",
+      "exampleStatement": "Accounts in [our directory] not used for [90] days are disabled [automatically]. [The office manager] checks the [unused account report] every [month] for [cloud services] the directory doesn't cover.",
+      "usualEvidence": [
+        "The written rule naming the unused period.",
+        "The setting or script that disables unused accounts.",
+        "A report of recently disabled accounts."
+      ],
+      "commonMistakes": [
+        "The period is written down, but nothing disables the accounts.",
+        "Cloud services and service accounts are not covered.",
+        "Accounts of staff on long leave, or who left, stay active."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "IA.L2-3.5.7",
+      "asks": "Set rules for how strong a new password must be, and how much it must differ from the old one. Make your systems refuse new passwords that break those rules.",
+      "exampleStatement": "Our [password rule] needs at least [14 characters] with [a mix of letters, numbers and symbols], and [4] characters changed from the old password. [Our directory and email] reject passwords that break it.",
+      "usualEvidence": [
+        "The written password rule.",
+        "Password settings screens from each system.",
+        "A test showing a weak new password is refused."
+      ],
+      "commonMistakes": [
+        "The rule is written, but some systems use their weaker defaults.",
+        "Nothing checks how much a new password differs from the old one.",
+        "Local accounts on PCs or network gear follow no rule."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "IA.L2-3.5.8",
+      "asks": "Decide how many of a person's past passwords they can't use again. Then set your systems to block those old passwords.",
+      "exampleStatement": "Our [password rule] blocks the last [24] passwords. [Our directory and email] remember that many and refuse a repeat.",
+      "usualEvidence": [
+        "The written rule with the number of past passwords.",
+        "Password history settings from each system."
+      ],
+      "commonMistakes": [
+        "History is set, but staff change their password several times in a row to get an old one back.",
+        "Some systems keep no password history at all."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "IA.L2-3.5.9",
+      "asks": "When you give someone a temporary password, for a new account or a reset, make them change it at their first sign-in.",
+      "exampleStatement": "When [the office manager] sets up an account or resets a password in [our directory], the account must pick a new password at its next sign-in. [Temporary passwords] work for [the first sign-in] only.",
+      "usualEvidence": [
+        "Account settings showing the change at first sign-in is required.",
+        "Your steps for new accounts and password resets.",
+        "A test account showing the forced change."
+      ],
+      "commonMistakes": [
+        "Temporary passwords such as 'Welcome1' are never changed.",
+        "Some systems have no forced change, so staff keep the reset password.",
+        "The same temporary password is used for every new hire."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "IA.L2-3.5.10",
+      "asks": "Never keep passwords in readable form, and never send them across the network in plain text. Systems store them scrambled and send them only over encrypted connections.",
+      "exampleStatement": "Our [directory and apps] store passwords only as [salted hashes]. Staff keep shared passwords in [our password manager], and sign-ins go over [encrypted connections]. [The IT contractor] confirms this every [year].",
+      "usualEvidence": [
+        "Settings or supplier notes showing passwords are stored scrambled.",
+        "Proof that sign-in pages and connections are encrypted.",
+        "Your rule for keeping shared passwords in a password manager."
+      ],
+      "commonMistakes": [
+        "Passwords are kept in a spreadsheet or on sticky notes.",
+        "Passwords are sent to new staff by email or text message.",
+        "An old system or script keeps a password in a plain file."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "IA.L2-3.5.11",
+      "asks": "When someone types a password, the screen shows dots or nothing, not the characters. This keeps people nearby from reading it.",
+      "exampleStatement": "Sign-in screens on [our PCs, email and apps] show [dots] instead of password characters. [The shop-floor terminals] face away from [the walkway].",
+      "usualEvidence": [
+        "Screens of sign-in pages showing hidden password characters.",
+        "A walk-through of signing in on a few systems."
+      ],
+      "commonMistakes": [
+        "A 'show password' option is left on for shared screens.",
+        "Old systems or scripts print passwords on the screen or in logs."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    }
+  ]
+}

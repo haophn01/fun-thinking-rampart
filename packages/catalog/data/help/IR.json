@@ -1,0 +1,64 @@
+{
+  "family": "IR",
+  "entries": [
+    {
+      "requirementId": "IR.L2-3.6.1",
+      "asks": "Have a working way to handle security incidents: prepare, spot them, work out what happened, stop the spread and recover. Staff should know how to report something odd and what to do while it is handled.",
+      "exampleStatement": "Our written incident plan names [the owner] as lead and [our IT provider] as backup. [Our antivirus and email filter] alert [the owner] to threats, and staff report anything odd to [the office manager] by [phone]. For each incident we check what was hit, cut affected devices off [the network] and restore from [our nightly backups].",
+      "usualEvidence": [
+        "The written incident plan, with roles and contact details.",
+        "Records of past incidents or alerts and how each was handled.",
+        "The tools that spot threats, such as antivirus or log alerts, and who gets their alerts.",
+        "Proof staff were told how to report a suspected incident."
+      ],
+      "commonMistakes": [
+        "The plan is a template that names no real people or systems.",
+        "The plan covers spotting a problem but not stopping it or recovering.",
+        "Staff don't know who to call when something looks wrong.",
+        "Backups exist, but nobody has tried restoring from them."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "IR.L2-3.6.2",
+      "asks": "Log each incident and write down what happened and what you did. Name the people in your shop and the outside bodies, such as the DoD or your prime, who must be told. Then tell them when an incident happens.",
+      "exampleStatement": "We record every incident in [our incident log] with the date, what happened and what we did. [The owner] is told of every incident and reports those that touch CUI to [the DoD reporting site] and [our prime contractor]. The contact list for these is kept in [our incident plan].",
+      "usualEvidence": [
+        "An incident log or tickets showing each incident from start to close.",
+        "A list of who inside the shop and which outside bodies must be told.",
+        "Copies of reports sent, or a record of who was told and when.",
+        "The contract clauses that set your reporting duties."
+      ],
+      "commonMistakes": [
+        "Incidents are fixed but never written down.",
+        "Nobody knows who outside the shop must be told, or how.",
+        "The contract's rules for reporting CUI incidents were never read.",
+        "The log shows what broke but not who was told."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "IR.L2-3.6.3",
+      "asks": "Test your incident plan, for example with a tabletop walk-through or a practice drill. Keep a dated record of each test and what you learned.",
+      "exampleStatement": "We test our incident plan [once a year] with a [tabletop exercise] led by [the owner]. Each test has a dated record of who took part, the scenario and what we changed after it. Our last test was on [date].",
+      "usualEvidence": [
+        "Dated records of each test, with who took part and the scenario.",
+        "Notes on what the test found and the changes made to the plan.",
+        "The plan's version history showing updates after tests."
+      ],
+      "commonMistakes": [
+        "One of the requirements DIBCAC most often found not met: tests may have happened, but no dated record showed them.",
+        "The plan has never been tested at all.",
+        "The test was a quick chat with no scenario or notes.",
+        "Lessons from the test never made it back into the plan."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    }
+  ]
+}

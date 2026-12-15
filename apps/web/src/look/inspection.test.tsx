@@ -286,6 +286,41 @@ describe('one stamp for verdicts and scans', () => {
   });
 });
 
+describe('often failed mark', () => {
+  it('often failed mark', () => {
+    render(<InspectionStamp mark="often_failed" />);
+    const stamp = screen.getByRole('img', { name: 'Stamp: OFTEN FAILED' });
+    expect(stamp.textContent).toBe('OFTEN FAILED');
+    expect(stamp).toHaveAttribute('data-mark', 'often_failed');
+    // Not a verdict and not a scan.
+    expect(stamp).not.toHaveAttribute('data-variant');
+    expect(stamp).not.toHaveAttribute('data-scan');
+    expect(screen.queryByRole('img', { name: /^Inspector's stamp/ })).toBeNull();
+    expect(screen.getAllByRole('img')).toHaveLength(1);
+  });
+
+  it('is Red Space Mono 700 at 16 px on its own Sheet face, rotated', () => {
+    const rules = cssRules(readFileSync(join(LOOK_DIR, 'InspectionStamp.module.css'), 'utf8'));
+    const mark = rules.find((r) => r.selector === '.mark')?.decls;
+    expect(mark?.get('color')).toBe('var(--rp-red)');
+    expect(mark?.get('background')).toBe('var(--rp-sheet)');
+    expect(mark?.get('border')).toBe('2px solid var(--rp-red)');
+    expect(mark?.get('font-family')).toBe('var(--rp-font-mono)');
+    expect(mark?.get('font-size')).toBe('var(--rp-text-mono)');
+    expect(mark?.get('font-weight')).toBe('700');
+    expect(mark?.get('rotate')).toMatch(/^-?\d+(?:\.\d+)?deg$/);
+    expect(mark?.get('rotate')).not.toBe('0deg');
+    // No rule of the mark sets any other colour, or puts it on Vellum.
+    for (const rule of rules.filter((r) => r.selector.startsWith('.mark'))) {
+      for (const [prop, value] of rule.decls) {
+        if (/^(?:color|background(?:-color)?)$/.test(prop)) {
+          expect(['var(--rp-red)', 'var(--rp-sheet)'], `${rule.selector} ${prop}`).toContain(value);
+        }
+      }
+    }
+  });
+});
+
 describe('inspection strip', () => {
   it('shows each label with its value, in order', () => {
     render(

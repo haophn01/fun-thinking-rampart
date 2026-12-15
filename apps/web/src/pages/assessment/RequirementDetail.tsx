@@ -8,12 +8,12 @@ import {
   nistImplementationStatus,
   type RequirementState,
 } from '@rampart/api/contract';
-import type { Requirement } from '@rampart/catalog';
+import { getHelp, isOftenFailed, loadHelp, type Requirement } from '@rampart/catalog';
 import type { ImplementationLevel, ObjectiveStatus, RequirementOutcome } from '@rampart/rules';
 import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Link, NavigationType, useNavigationType } from 'react-router';
 import { ApiError, apiSend } from '../../api/client';
-import { Button, Select, TextArea } from '../../look';
+import { Button, InspectionStamp, Select, TextArea } from '../../look';
 import { InlineMessage } from '../../look/InlineMessage';
 import { Morph, morphName } from '../../look/Morph';
 import { useInstantSave } from '../../look/instant';
@@ -22,6 +22,7 @@ import { SaveMark } from '../../look/SaveMark';
 import { useLoad } from '../ssp/kit';
 import { plainFailure } from '../ssp/tabs';
 import { ObjectiveRow } from './ObjectiveRow';
+import { PlainWords } from './PlainWords';
 import styles from './assessment.module.css';
 import { problemOf } from './useAssessment';
 
@@ -260,6 +261,8 @@ export function RequirementDetail(props: RequirementDetailProps) {
   }
 
   const id = requirement.id;
+  const oftenFailed = isOftenFailed(id);
+  const help = getHelp(id);
   // A row chosen low in the list was reached by scrolling the page, so the title can sit far
   // above the screen: at phone width the detail takes the list's place, and at desktop width the
   // detail starts at the top of its column. Bring the detail's top to the top of the screen in the
@@ -321,11 +324,15 @@ export function RequirementDetail(props: RequirementDetailProps) {
         Back to requirements
       </Link>
       {/* Shares its name with the requirement's row ID, which carries none while this shows. */}
-      <Morph name={morphName('req', requirement.id)}>
-        <h2 ref={titleRef} className={styles.detailTitle}>
-          {requirement.id}
-        </h2>
-      </Morph>
+      <div className={styles.titleRow}>
+        <Morph name={morphName('req', requirement.id)}>
+          <h2 ref={titleRef} className={styles.detailTitle}>
+            {requirement.id}
+          </h2>
+        </Morph>
+        {oftenFailed && <InspectionStamp mark="often_failed" />}
+      </div>
+      {oftenFailed && <p className={styles.oftenFailedSource}>{loadHelp().oftenFailed.source}</p>}
       <p className={styles.facts}>
         <span className={styles.code}>NIST {requirement.nistId}</span>
         <span>{requirement.type === 'basic' ? 'Basic' : 'Derived'}</span>
@@ -333,6 +340,8 @@ export function RequirementDetail(props: RequirementDetailProps) {
         {credit && <span>{credit.label}</span>}
       </p>
       <p>{requirement.text}</p>
+
+      {help !== undefined && <PlainWords help={help} />}
 
       <InlineMessage message={inline.message} />
 

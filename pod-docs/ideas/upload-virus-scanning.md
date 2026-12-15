@@ -1,6 +1,6 @@
 # Idea: Virus scanning of uploads
 
-Status: planned — pod-docs/plans/installer-ux.md
+Status: built — #133 (plan installer-ux)
 
 ## The idea
 Scan evidence and policy uploads with ClamAV (or a similar engine) before storing them, and quarantine detections.

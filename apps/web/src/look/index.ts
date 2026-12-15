@@ -29,6 +29,7 @@ export {
   InspectionStamp,
   type InspectionStampProps,
   type ScanStampKind,
+  type StampMark,
   type StampVerdict,
 } from './InspectionStamp';
 export {
@@ -61,3 +62,12 @@ export {
   trackerAfterSave,
   type UploadTrackerState,
 } from './UploadTracker';
+// Look B · Folded sheet (plan plain-words-help): the Plain words fold.
+export {
+  FoldSection,
+  FoldSheet,
+  FOLD_WORDS,
+  type FoldSectionProps,
+  type FoldSheetProps,
+} from './FoldSheet';
+export { useRememberedOpen } from './remembered';

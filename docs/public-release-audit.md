@@ -69,15 +69,16 @@ At the time of the audit the snapshot was 804 files with 0 findings and 42 allow
 | 27  | `README.md`, `docker-compose.yml`, `apps/api/db/pg/schema.ts` and two repo tests' comments | links into `pod-docs/`                | left for the human | Six places cite a `pod-docs/` file in prose or a comment. Nothing reads them, but they point nowhere while `pod-docs/` stays out: decide with **pod-docs**.                                                                                 |
 | 28  | `tests/repo/docs-ai.test.ts`                                                               | `excluded-path-read`                  | excluded           | It reads the brief and the AI drafts feature details in `pod-docs/`, so it would fail in a snapshot without them. It goes public only together with `pod-docs/`.                                                                            |
 | 29  | `tests/repo/docs-virus-check.test.ts`                                                      | `excluded-path-read`                  | excluded           | It reads the brief and the virus check feature details in `pod-docs/`, so it would fail in a snapshot without them. It goes public only together with `pod-docs/`.                                                                          |
+| 30  | `tests/repo/docs-plain-words.test.ts`                                                      | `excluded-path-read`                  | excluded           | It reads the plain-words help feature details and the About feature details in `pod-docs/`, so it would fail in a snapshot without them. It goes public only together with `pod-docs/`.                                                     |
 
 ## pod-docs
 
 **Recommendation: keep `pod-docs/` out of the public snapshot.**
 
 - **What it holds:** the plans, sprints, handoff queue, decisions, reports with screenshots, known issues and feature details. Besides the author's name and GitHub account, it records this machine's folders, the author's own install (its settings and ports), and security gaps still awaiting a decision. Publishing it would need a page-by-page edit, and the value to a contributor is mostly in the brief and the feature details.
-- **What reads it:** three tests, `tests/repo/docs-installed.test.ts`, `tests/repo/docs-ai.test.ts` and `tests/repo/docs-virus-check.test.ts`, which check the brief and the feature details. All three are excluded with `pod-docs/` (findings 6, 28 and 29). The snapshot's own test fails if any other included code reads an excluded path.
+- **What reads it:** four tests, `tests/repo/docs-installed.test.ts`, `tests/repo/docs-ai.test.ts`, `tests/repo/docs-virus-check.test.ts` and `tests/repo/docs-plain-words.test.ts`, which check the brief and the feature details. All four are excluded with `pod-docs/` (findings 6, 28, 29 and 30). The snapshot's own test fails if any other included code reads an excluded path.
 - **What only cites it:** the six places in finding 27. They break no test.
-- **If it should go public later:** move the brief (`codebase-structure.md`) and the feature details into `docs/`, point `docs-installed.test.ts`, `docs-ai.test.ts`, `docs-virus-check.test.ts` and their citations at them, remove the four exclusions, and run `node scripts/public-snapshot.ts` until it says `OK:`.
+- **If it should go public later:** move the brief (`codebase-structure.md`) and the feature details into `docs/`, point `docs-installed.test.ts`, `docs-ai.test.ts`, `docs-virus-check.test.ts`, `docs-plain-words.test.ts` and their citations at them, remove the five exclusions, and run `node scripts/public-snapshot.ts` until it says `OK:`.
 
 ## What the check doesn't read
 

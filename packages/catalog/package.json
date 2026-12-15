@@ -12,7 +12,10 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "convert": "tsx scripts/convert.ts"
+    "build": "tsx scripts/check-help.ts",
+    "convert": "tsx scripts/convert.ts",
+    "help:review": "tsx scripts/review-pages.ts",
+    "help:approve": "tsx scripts/approve-help.ts"
   },
   "dependencies": {
     "zod": "^4.6.7"

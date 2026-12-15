@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RA Risk Assessment: plain-words help review</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1a1a1a;--muted:#4a4a4a;--line:#c9c9c9;--card:#f6f6f4;--blank:#fff0a8;--draft:#8a3b00;--done:#1d5c2e}
+@media (prefers-color-scheme:dark){:root{--bg:#16181b;--fg:#ececec;--muted:#b8b8b8;--line:#444;--card:#202327;--blank:#5c4a00;--draft:#ffb878;--done:#8fd9a0}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:46rem;padding:1rem;background:var(--bg);color:var(--fg);font:1.0625rem/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;overflow-wrap:anywhere}
+h1{font-size:1.6rem;line-height:1.25}h2{font-size:1.3rem;margin:0 0 .25rem}
+h3{font-size:1rem;margin:1.1rem 0 .25rem;color:var(--muted)}
+section{background:var(--card);border:1px solid var(--line);border-radius:.5rem;padding:1rem;margin:1.25rem 0}
+.state{font-weight:700;margin:.25rem 0}.draft{color:var(--draft)}.done{color:var(--done)}
+.nist{border-left:4px solid var(--line);padding-left:.75rem;margin:.25rem 0}
+.oid{font-weight:700;color:var(--muted)}ul{padding-left:1.3rem}.objectives{list-style:none;padding-left:0}
+mark.blank{background:var(--blank);color:inherit;font-weight:700;border-radius:.2rem;padding:0 .2rem}
+pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--line);border-radius:.5rem;padding:.75rem;font:1rem/1.45 ui-monospace,Consolas,monospace}
+</style>
+</head>
+<body>
+<h1>RA: Risk Assessment</h1>
+<p>Plain-words help for review. Baseline: NIST SP 800-171 Rev 2.</p>
+<p class="state draft">DRAFT — NOT YET REVIEWED: 0 of 3 entries reviewed</p>
+<section>
+<h2>RA.L2-3.11.1</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Periodically assess the risk to organizational operations (including mission, functions, image, or reputation), organizational assets, and individuals, resulting from the operation of organizational systems and the associated processing, storage, or transmission of CUI.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.11.1[a]</span> the frequency to assess risk to organizational operations, organizational assets, and individuals is defined.</li><li><span class="oid">3.11.1[b]</span> risk to organizational operations, organizational assets, and individuals resulting from the operation of an organizational system that processes, stores, or transmits CUI is assessed with the defined frequency.</li></ul>
+<h3>What it asks</h3>
+<p>Decide how often you look at what could go wrong with your CUI systems, and how it would hurt your business, customers or staff. Then do that risk assessment on schedule and write it down.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p><mark class="blank">[The owner]</mark> and <mark class="blank">[our IT provider]</mark> do a written risk assessment every <mark class="blank">[year]</mark> and after <mark class="blank">[a major change]</mark>. It lists the threats to <mark class="blank">[our CUI systems]</mark>, how likely each one is and the harm it would cause. Our last one is dated <mark class="blank">[the date]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A written policy that says how often you assess risk.</li><li>The latest dated risk assessment, covering the systems that hold CUI.</li><li>Its list of threats, with how likely and how harmful each one is.</li><li>Earlier assessments, showing the schedule was kept.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>One of the requirements DIBCAC most often found not met: a vulnerability scan was shown as the risk assessment.</li><li>A scan finds technical weaknesses; a risk assessment weighs threats and the harm they could do to the business.</li><li>How often to assess risk was never written down.</li><li>The assessment was done once and never repeated.</li></ul>
+</section>
+<section>
+<h2>RA.L2-3.11.2</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Scan for vulnerabilities in organizational systems and applications periodically and when new vulnerabilities affecting those systems and applications are identified.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.11.2[a]</span> the frequency to scan for vulnerabilities in organizational systems and applications is defined.</li><li><span class="oid">3.11.2[b]</span> vulnerability scans are performed on organizational systems with the defined frequency.</li><li><span class="oid">3.11.2[c]</span> vulnerability scans are performed on applications with the defined frequency.</li><li><span class="oid">3.11.2[d]</span> vulnerability scans are performed on organizational systems when new vulnerabilities are identified.</li><li><span class="oid">3.11.2[e]</span> vulnerability scans are performed on applications when new vulnerabilities are identified.</li></ul>
+<h3>What it asks</h3>
+<p>Write down how often you scan your computers, and the software on them, for known weaknesses, then scan on that schedule. Also run an extra scan when a serious new weakness is announced that could affect you.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p><mark class="blank">[Our IT provider]</mark> scans <mark class="blank">[all PCs, the server and the firewall]</mark> and <mark class="blank">[our ERP software]</mark> for known weaknesses every <mark class="blank">[month]</mark>, as <mark class="blank">[our scanning policy]</mark> says. When <mark class="blank">[a serious new weakness is announced]</mark>, we run an extra scan within <mark class="blank">[2 days]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A written rule that says how often you scan.</li><li>Dated scan reports covering both devices and business software.</li><li>A record of an extra scan run after a new weakness was announced.</li><li>The scanning tool’s schedule or settings.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>One of the requirements DIBCAC most often found not met: how often to scan was never written down.</li><li>Only computers are scanned; business software and web apps are left out.</li><li>No extra scan is run when a serious new weakness is announced.</li><li>Scans run on no set schedule, only when someone remembers.</li></ul>
+</section>
+<section>
+<h2>RA.L2-3.11.3</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Remediate vulnerabilities in accordance with risk assessments.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.11.3[a]</span> vulnerabilities are identified.</li><li><span class="oid">3.11.3[b]</span> vulnerabilities are remediated in accordance with risk assessments.</li></ul>
+<h3>What it asks</h3>
+<p>Keep a list of the weaknesses your scans and alerts find. Fix them in an order set by your risk assessment, with the worst risks first.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>We log each weakness found by <mark class="blank">[our monthly scans]</mark> in <mark class="blank">[our tracking sheet]</mark>, with a risk rating from <mark class="blank">[our risk assessment]</mark>. <mark class="blank">[Our IT provider]</mark> fixes high risks within <mark class="blank">[14 days]</mark> and the rest within <mark class="blank">[60 days]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>The list of weaknesses found, with a risk rating for each.</li><li>Proof of fixes, such as a later scan that no longer shows them.</li><li>A written reason for any weakness left unfixed, with who accepted it.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Scan reports are filed, but the weaknesses in them are never fixed.</li><li>Fixes are made in no set order instead of by risk.</li><li>Weaknesses left unfixed have no written reason.</li></ul>
+</section>
+<h2>Approve</h2>
+<p>Reply "approve RA", or send the changes you want.</p>
+<p>To stamp the family as reviewed, run:</p>
+<pre>pnpm --filter @rampart/catalog help:approve -- --family RA --by &quot;&lt;your name&gt;&quot; --on &lt;YYYY-MM-DD&gt;</pre>
+</body>
+</html>

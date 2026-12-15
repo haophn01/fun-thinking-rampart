@@ -234,3 +234,54 @@
   margin: 0;
   color: var(--rp-graphite);
 }
+
+/* The Plain words fold (look B): Ink, Graphite, Blue and Red, all on Sheet. */
+.titleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.oftenFailedSource {
+  margin: 0;
+  color: var(--rp-graphite);
+}
+
+.draft {
+  color: var(--rp-red);
+  font-family: var(--rp-font-mono);
+  font-weight: 700;
+}
+
+.reviewed {
+  color: var(--rp-graphite);
+}
+
+.blank {
+  color: var(--rp-blue);
+  font-family: var(--rp-font-mono);
+}
+
+.cross {
+  color: var(--rp-red);
+  font-weight: 700;
+}
+
+.plainList {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.foldNote {
+  display: grid;
+  gap: 4px;
+  color: var(--rp-graphite);
+}
+
+.foldNote p {
+  margin: 0;
+}

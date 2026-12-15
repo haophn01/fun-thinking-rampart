@@ -494,3 +494,7 @@ Cards ease open in place; no new detail pages. Plan installer-ux; set while the 
 
 ## 2026-12-13 — the desktop detail opens in view (agent default — override anytime)
 Scroll it into view on open; no sticky column. Plan installer-ux; set while the human was away, from the open queue entry.
+
+## 2026-12-15 — OFTEN FAILED stamp wraps under the id at phone width (agent default — override anytime)
+
+At 375 px the requirement id (188 px) and the OFTEN FAILED stamp (146 px) don't fit side by side in 292 px, so the stamp wraps under the id; at desktop it sits beside it. Default: leave the wrap — both stay readable at full size. Alternative: a smaller stamp, or a smaller id, at phone width (one CSS rule in `apps/web/src/pages/assessment/assessment.module.css`). Plan plain-words-help, slice F1.

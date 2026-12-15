@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Research: Plain-words help for the 110 requirements</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body{font:16px/1.5 system-ui,Segoe UI,sans-serif;margin:0;background:#f4f5f7;color:#1c2330}
+header{background:#1c2a3f;color:#fff;padding:24px 32px}
+header p{margin:4px 0 0;color:#b9c4d6;font-size:14px}
+main{max-width:1100px;margin:auto;padding:16px 24px 48px}
+h2{margin-top:36px;border-bottom:2px solid #1c2a3f;padding-bottom:4px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:14px}
+.card{background:#fff;border:1px solid #d6dbe3;border-radius:8px;padding:14px}
+.card h3{margin:0 0 6px;font-size:16px}
+.card p{margin:6px 0;font-size:14px}
+.bar{display:flex;gap:3px;margin:6px 0}
+.bar i{flex:1;height:10px;background:#dde2ea;border-radius:2px}
+.bar i.on{background:#2f7d4f}
+.bar.mid i.on{background:#c98a14}
+.bar.low i.on{background:#b04a3a}
+.tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:10px;background:#e6ebf2;margin-right:4px}
+.tag.ok{background:#d8efe0}.tag.warn{background:#fbe8c4}.tag.bad{background:#f5d4cf}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:8px}
+.opt{background:#eef2f8;border-radius:6px;padding:8px;font-size:13px}
+.opt b{display:block;color:#1c2a3f}
+.stats{display:flex;flex-wrap:wrap;gap:12px;margin:16px 0}
+.stat{background:#fff;border:1px solid #d6dbe3;border-radius:8px;padding:10px 16px;text-align:center}
+.stat b{display:block;font-size:24px}
+.own{color:#7a3fb0;font-weight:600}
+li{margin:4px 0}
+a{color:#1b5fa8;word-break:break-word}
+.chart{background:#fff;border:1px solid #d6dbe3;border-radius:8px;padding:12px}
+</style></head><body>
+<header><h1 style="margin:0;font-size:22px">Plain-words help for the 110 NIST SP 800-171 Rev 2 requirements</h1>
+<p>Generated 2026-12-14 · standard depth · 3 researchers · 20 searches · 26 pages read. Assumes Rev 2 baseline; not legal advice.</p></header>
+<main>
+<div class="stats">
+<div class="stat"><b>0</b>free Level 2 guides found with example + evidence + mistakes</div>
+<div class="stat"><b>110 / 320</b>requirements / objectives to cover</div>
+<div class="stat"><b>12</b>questions to settle</div>
+</div>
+
+<h2>What exists</h2>
+<p>Bars show how close each is to the idea (more filled = closer).</p>
+<div class="grid">
+<div class="card"><h3><a href="https://secureframe.com/blog/cmmc-level-1-requirements.md">Secureframe Level 1 guide</a></h3>
+<div class="bar mid"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></div>
+<p><span class="tag warn">Undated</span><span class="tag">Commercial</span></p>
+<p>Plain summary, steps, objectives, evidence, common gap. Level 1 only (17 practices); no example statement.</p></div>
+<div class="card"><h3><a href="https://dodcio.defense.gov/Portals/0/Documents/CMMC/AssessmentGuideL2.pdf">DoD CMMC Level 2 Assessment Guide</a></h3>
+<div class="bar mid"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></div>
+<p><span class="tag warn">Version unverified</span><span class="tag bad">Reuse terms unknown</span></p>
+<p>Authoritative, assessor-facing. Discussion text copied from NIST (per <a href="https://www.sei.cmu.edu/blog/how-to-use-the-cmmc-assessment-guides">SEI</a>). PDF returned 403.</p></div>
+<div class="card"><h3><a href="https://nvlpubs.nist.gov/nistpubs/specialpublications/nist.sp.800-171r2.pdf">NIST SP 800-171 Rev 2</a></h3>
+<div class="bar low"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></div>
+<p><span class="tag ok">US works not copyrighted</span><span class="tag warn">Front matter unread</span></p>
+<p>The 110 requirements and discussion. Source text to quote, not plain words. See <a href="https://www.nist.gov/open/copyright-fair-use-and-licensing-statements-srd-data-software-and-technical-series-publications">NIST copyright page</a>.</p></div>
+<div class="card"><h3><a href="https://csrc.nist.gov/pubs/sp/800/171/a/r2/upd1/final">NIST SP 800-171A</a></h3>
+<div class="bar low"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></div>
+<p><span class="tag bad">Fetch failed (503)</span></p>
+<p>Assessment objectives per requirement. No examples or evidence tips.</p></div>
+<div class="card"><h3><a href="https://secureframe.com/hub/cmmc/controls.md">Secureframe Level 2 controls</a></h3>
+<div class="bar low"><i class="on"></i><i></i><i></i><i></i><i></i></div>
+<p><span class="tag">Commercial</span></p><p>One-sentence statements only. Generic evidence advice.</p></div>
+<div class="card"><h3><a href="https://github.com/linville/cmmcdb">linville/cmmcdb</a></h3>
+<div class="bar low"><i class="on"></i><i></i><i></i><i></i><i></i></div>
+<p><span class="tag bad">Archived 2026-03-12</span><span class="tag">ISC</span></p><p>PDF-to-database import. No help text.</p></div>
+<div class="card"><h3><a href="https://www.nist.gov/itl/smallbusinesscyber/guidance-topic/government-contractor-resources">NIST small business resources</a></h3>
+<div class="bar low"><i class="on"></i><i></i><i></i><i></i><i></i></div>
+<p><span class="tag ok">Updated 2026-11-13</span></p><p>Links only; no per-requirement explainer. Project Spectrum readiness checks need registration.</p></div>
+<div class="card"><h3><a href="https://csrc.nist.gov/Pubs/sp/800/171/r3/final">NIST SP 800-171 Rev 3</a></h3>
+<div class="bar low"><i class="on"></i><i></i><i></i><i></i><i></i></div>
+<p>Supersedes Rev 2; Excel change analysis listed (not opened). Source for a later <code>rev3Ref</code>.</p></div>
+<div class="card"><h3>Build patterns</h3>
+<p><a href="https://docs.astro.build/core-concepts/collections">Astro collections</a>: schema-validated content files. <a href="https://github.com/usnistgov/OSCAL/blob/master/CONTRIBUTING.md">OSCAL</a>: fork, PR, maintainer review. Patterns to copy, not dependencies.</p></div>
+<div class="card"><h3>Vendor terms (disclaimers)</h3>
+<p><a href="https://cmmc.dragonfligroup.com/terms">Dragonfli</a> (cap $3,500, no compliance advice, AI output needs practitioner review) and <a href="https://mycmmc.pages.dev/terms">MyCMMC</a> (cap 12 months fees). Neither says "not an assessment".</p></div>
+</div>
+
+<h2>Where the DIBCAC found shops failing</h2>
+<p>Share rated "Other Than Satisfied", 117 High Assessments 2019-2022 (government assessments, secondary source: <a href="https://blog.rsisecurity.com/cmmc-audit-findings/">RSI Security</a>).</p>
+<div class="chart"><svg viewBox="0 0 640 270" width="100%" role="img" aria-label="Bar chart of top ten failing requirements">
+<g font-size="12" fill="#1c2330">
+<text x="0" y="18">3.13.11 FIPS crypto</text><rect x="150" y="6" width="248" height="14" fill="#b04a3a"/><text x="404" y="18">49.6%</text>
+<text x="0" y="45">3.5.3 MFA</text><rect x="150" y="33" width="192" height="14" fill="#b04a3a"/><text x="348" y="45">38.5%</text>
+<text x="0" y="72">3.14.1 Flaw remediation</text><rect x="150" y="60" width="111" height="14" fill="#c98a14"/><text x="267" y="72">22.2%</text>
+<text x="0" y="99">3.11.1 Risk assessment</text><rect x="150" y="87" width="90" height="14" fill="#c98a14"/><text x="246" y="99">17.9%</text>
+<text x="0" y="126">3.11.2 Vuln scanning</text><rect x="150" y="114" width="90" height="14" fill="#c98a14"/><text x="246" y="126">17.9%</text>
+<text x="0" y="153">3.3.3 Log review</text><rect x="150" y="141" width="81" height="14" fill="#c98a14"/><text x="237" y="153">16.2%</text>
+<text x="0" y="180">3.3.4 Logging-failure alert</text><rect x="150" y="168" width="77" height="14" fill="#c98a14"/><text x="233" y="180">15.4%</text>
+<text x="0" y="207">3.3.5 Log correlation</text><rect x="150" y="195" width="77" height="14" fill="#c98a14"/><text x="233" y="207">15.4%</text>
+<text x="0" y="234">3.6.3 Test incident response</text><rect x="150" y="222" width="77" height="14" fill="#c98a14"/><text x="233" y="234">15.4%</text>
+<text x="0" y="261">3.4.1 Baselines, inventory</text><rect x="150" y="249" width="73" height="14" fill="#c98a14"/><text x="229" y="261">14.5%</text>
+</g></svg></div>
+
+<h2>Gaps and angles</h2>
+<ul>
+<li>Official guide is assessor-facing; the only plain per-requirement layout found is Level 1 only. <a href="https://www.sei.cmu.edu/blog/how-to-use-the-cmmc-assessment-guides">SEI</a>, <a href="https://secureframe.com/blog/cmmc-level-1-requirements.md">Secureframe</a></li>
+<li>Assessors reject boilerplate; SSPs must match the real environment and cover 320 objectives. <a href="https://secureframe.com/blog/cmmc-implementation-challenges-lessons-learned">Secureframe</a></li>
+<li>Static help cannot promise what an assessor accepts: 71% of 17 survey respondents got no sampling method. <a href="https://arxiv.org/html/2602.09905v1">arXiv</a></li>
+<li>False-claims risk: LOGZONE self-reported 110, assessed -170, paid $507,144. <a href="https://www.arnoldporter.com/en/perspectives/blogs/fca-qui-notes/posts/2026/06/dramatic-difference-between-self-reported-and-dibcac-assessed">Arnold &amp; Porter</a>, <a href="https://www.foley.com/insights/publications/2026/07/dojs-logzone-settlement-highlights-fca-risk-in-cybersecurity-compliance-representations/">Foley</a></li>
+<li>Rule status: 48 CFR rule effective 10 Nov 2025 (<a href="https://www.bdo.com/insights/advisory/defense-contractors-new-reality-the-final-48-cfr-rule-is-bringing-cmmc-into-federal-acquisition">BDO</a>). A reported 2026 Phase 2 suspension is single-source and unverified (<a href="https://www.kiteworks.com/cmmc-compliance/cmmc-dfars-revision-3-compliance/">Kiteworks</a>).</li>
+<li>Reuse: NIST employee works not copyrighted in the US; Cyber AB site text may not be copied (<a href="https://cyberab.org/terms">terms</a>); DoD guide terms not found.</li>
+<li>No federal reading-level number; Flesch is a weak screen. <a href="https://digital.gov/guides/plain-language/principles">digital.gov</a>, <a href="https://en.wikipedia.org/wiki/Flesch%E2%80%93Kincaid_readability_tests">Wikipedia</a></li>
+<li>No few-shot count found for 3-4B models; test locally. <a href="https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/prompts/few-shot-examples">Google</a></li>
+</ul>
+
+<h2>Best practices</h2>
+<ul>
+<li>Write for the shop owner; topic sentence first, active voice, few abbreviations. <a href="https://digital.gov/guides/plain-language/writing/style">digital.gov</a></li>
+<li>Fixed layout per requirement; tie to lettered objectives.</li>
+<li>Schema-validate every entry at build; change via reviewed PRs. <a href="https://docs.astro.build/core-concepts/collections">Astro</a>, <a href="https://github.com/usnistgov/OSCAL/blob/master/CONTRIBUTING.md">OSCAL</a></li>
+<li>Own words; cite NIST "Republished courtesy of the National Institute of Standards and Technology".</li>
+<li>Disclaim: general guidance, not legal advice, no guarantee. <a href="https://cmmc.dragonfligroup.com/terms">Dragonfli</a></li>
+<li>Examples are for adapting, not pasting; keep planned vs implemented distinct.</li>
+<li>Stamp each help set with baseline and review date.</li>
+<li>Few-shot: consistent format, test the count; small models have small context. <a href="https://web.dev/articles/practical-prompt-engineering">web.dev</a></li>
+</ul>
+
+<h2>Ideas to consider</h2>
+<ul>
+<li>Quote NIST requirement text with credit; write everything else yourself.</li>
+<li>One file per requirement, Zod schema, fields: asks, exampleStatement, usualEvidence, commonMistakes, reviewedBy, reviewedOn, catalogVersion <span class="own">(own idea)</span>; nullable rev3Ref.</li>
+<li>Entry status draft / reviewer-approved / released; <code>useAsPromptExample</code> flag, only approved entries in prompts, 2-3 per prompt, test with and without.</li>
+<li>Reading-level lint; read-aloud test with 2-3 shop owners <span class="own">(own idea)</span>.</li>
+<li><span class="own">(own idea)</span> "What this help is not" panel; "replace with your facts" example style; "Typically fails" badge on the 10 DIBCAC requirements with caveat; who can demonstrate this live; baseline footer; pre-affirmation reminder; expandable sections with "what it asks" first.</li>
+</ul>
+
+<h2>Questions for the plan</h2>
+<div class="grid">
+<div class="card"><h3>Quote NIST text?</h3><p>Rev 2 and 171A front matter unread.</p><div class="opts"><div class="opt"><b>A</b>Confirm in PDF, credit NIST</div><div class="opt"><b>B</b>Paraphrase only</div></div></div>
+<div class="card"><h3>Use DoD guide wording?</h3><p>Terms not verified (403).</p><div class="opts"><div class="opt"><b>A</b>Paraphrase only</div><div class="opt"><b>B</b>Quote after reading notice</div><div class="opt"><b>C</b>Link only</div></div></div>
+<div class="card"><h3>Who writes and reviews?</h3><p>No Level 2 source supplies this.</p><div class="opts"><div class="opt"><b>A</b>Owner + PR approval</div><div class="opt"><b>B</b>CMMC practitioner</div><div class="opt"><b>C</b>Outside consultant</div><div class="opt"><b>D</b>Changelog only</div></div></div>
+<div class="card"><h3>Who owns legal wording?</h3><p>Competitors cap liability.</p><div class="opts"><div class="opt"><b>A</b>Lawyer review</div><div class="opt"><b>B</b>Dragonfli-style terms</div><div class="opt"><b>C</b>Minimal in-app text</div></div></div>
+<div class="card"><h3>Baseline label?</h3><p>2026 changes unverified.</p><div class="opts"><div class="opt"><b>A</b>Rev 2, verify current rule</div><div class="opt"><b>B</b>Track DoD monthly</div><div class="opt"><b>C</b>Link official status</div></div></div>
+<div class="card"><h3>Keeping it current?</h3><div class="opts"><div class="opt"><b>A</b>Dated cadence + changelog</div><div class="opt"><b>B</b>Only on rule change</div><div class="opt"><b>C</b>"Last reviewed" stamp</div></div></div>
+<div class="card"><h3>Reading-level check?</h3><div class="opts"><div class="opt"><b>A</b>Grade-cap lint</div><div class="opt"><b>B</b>Sentence cap</div><div class="opt"><b>C</b>Owner read-through</div></div></div>
+<div class="card"><h3>File format?</h3><div class="opts"><div class="opt"><b>A</b>JSON per requirement</div><div class="opt"><b>B</b>Markdown + front matter</div><div class="opt"><b>C</b>One big JSON</div></div></div>
+<div class="card"><h3>Rev 3 tracking?</h3><div class="opts"><div class="opt"><b>A</b>catalogVersion + rev3Ref now</div><div class="opt"><b>B</b>Nothing yet</div><div class="opt"><b>C</b>Separate keyed layer</div></div></div>
+<div class="card"><h3>Which entries feed AI prompts?</h3><p>No count found for small models.</p><div class="opts"><div class="opt"><b>A</b>Flagged subset, 2-3</div><div class="opt"><b>B</b>Retrieve by similarity</div><div class="opt"><b>C</b>Instructions only</div></div></div>
+<div class="card"><h3>Plain vs official wording?</h3><div class="opts"><div class="opt"><b>A</b>Plain first</div><div class="opt"><b>B</b>Side by side</div><div class="opt"><b>C</b>Official first</div></div></div>
+<div class="card"><h3>Show "typically fails"?</h3><p>2019-2022 data, secondary source.</p><div class="opts"><div class="opt"><b>A</b>With caveat</div><div class="opt"><b>B</b>Qualitative only</div><div class="opt"><b>C</b>Omit</div></div></div>
+</div>
+
+<h2>Not found</h2>
+<ul><li>DoD guide reuse terms; Rev 2 front matter; 800-171A page; Project Spectrum / Cyber AB / CISA per-requirement material.</li>
+<li>Any free Level 2 guide with example + evidence + mistakes; official confirmation of the 2026 memo; reviewer-qualification guidance.</li></ul>
+<h2>Suspect pages</h2><p>None.</p>
+<p style="font-size:13px;color:#555">Full source list is in plain-words-help.md.</p>
+</main></body></html>

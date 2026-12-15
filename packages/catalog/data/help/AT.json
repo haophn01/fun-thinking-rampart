@@ -1,0 +1,64 @@
+{
+  "family": "AT",
+  "entries": [
+    {
+      "requirementId": "AT.L2-3.2.1",
+      "asks": "Everyone who uses your computers, including you and your IT person, must know the security risks their work creates for CUI. They must also know your security rules and where to find them. Write down those risks and rules first, then make sure each person has been told.",
+      "exampleStatement": "[Our office manager] keeps a one-page list of the security risks in our work, such as [phishing email, lost USB drives and shared logins], and the [security policy] that covers them. Every new hire reads both on their first day and signs [the acknowledgment form]. All [8] staff get a [20-minute] refresher every [year], and we keep the sign-in sheets in [the HR folder].",
+      "usualEvidence": [
+        "A written list of the security risks that apply to your shop's work with CUI.",
+        "The security policies and procedures that staff are told about.",
+        "Signed acknowledgments or training sign-in sheets with names and dates.",
+        "The awareness material you used, such as slides, handouts or emails."
+      ],
+      "commonMistakes": [
+        "Awareness covers general computer tips but not the shop's own risks and rules.",
+        "Managers and the IT person are left out because they are assumed to know already.",
+        "No dated record shows who was told what, and when.",
+        "Staff were shown older policies than the ones in force today."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "AT.L2-3.2.2",
+      "asks": "Decide which security jobs exist in your shop, such as managing accounts, backups or the firewall, and write down who does each one. Then train each of those people for that job, not just in general awareness.",
+      "exampleStatement": "Our security roles are written in [the roles sheet]: [Sam, the IT lead] manages accounts and backups, and [Pat, the office manager] keeps the visitor log. Each role holder completes [role-specific training] when they take on the role and again every [year]. Dated training records are kept in [the training log].",
+      "usualEvidence": [
+        "A written list of security roles and duties, with the person who holds each.",
+        "Training records for each role holder, with the topic and the date.",
+        "Interviews where role holders explain how they carry out their security duties.",
+        "For an outside IT provider, the contract or list showing which duties they handle."
+      ],
+      "commonMistakes": [
+        "Roles are known by habit but never written down or given to a named person.",
+        "The IT person had general awareness training but nothing for the admin work they do.",
+        "Duties handed to an outside IT provider are not listed, so no one checks their training.",
+        "Training is claimed but there are no dated records."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "AT.L2-3.2.3",
+      "asks": "An insider threat is someone inside your company who misuses their access, on purpose or by accident. List the warning signs to watch for in your shop. Then train managers and staff to spot those signs and to know who to tell.",
+      "exampleStatement": "Our awareness training has a section on insider threat that covers warning signs such as [copying drawings to personal drives and asking for access they don't need]. Staff report a concern to [the owner] by [phone or in person]. All [8] staff, managers included, complete this section every [year].",
+      "usualEvidence": [
+        "Training material with a section on insider threat warning signs and how to report them.",
+        "Training records showing that managers and staff completed it, with dates.",
+        "The list of warning signs you chose for your shop.",
+        "The named person or channel staff use to report a concern."
+      ],
+      "commonMistakes": [
+        "Insider threat is left out of awareness training entirely.",
+        "Staff learn the warning signs but not who to tell.",
+        "Managers skip the training, though they are often the first to notice a problem."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    }
+  ]
+}

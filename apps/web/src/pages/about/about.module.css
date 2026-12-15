@@ -46,6 +46,39 @@
   font-weight: 600;
 }
 
+/* The help section: a second ruled sheet under the licence sheet. */
+.help {
+  display: grid;
+  gap: 16px;
+  margin-top: 32px;
+}
+
+.helpTitle {
+  font-family: var(--rp-font-display);
+  font-size: var(--rp-text-body-lg);
+  font-weight: 700;
+}
+
+.baseline {
+  font-family: var(--rp-font-mono);
+  font-size: var(--rp-text-mono);
+}
+
+.state {
+  padding-top: 16px;
+  border-top: var(--rp-rule) solid var(--rp-ink);
+  font-weight: 600;
+}
+
+.families {
+  display: grid;
+  gap: 4px;
+  padding: 0;
+  list-style: none;
+  font-family: var(--rp-font-mono);
+  font-size: var(--rp-text-mono);
+}
+
 @media (max-width: 767px) {
   .sheet {
     padding: 16px;

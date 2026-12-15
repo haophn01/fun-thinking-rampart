@@ -1,0 +1,132 @@
+{
+  "family": "SI",
+  "entries": [
+    {
+      "requirementId": "SI.L2-3.14.1",
+      "asks": "Set how quickly you find, report and fix flaws in your systems, such as missing updates. Then keep to those time limits, and keep records that show you did.",
+      "exampleStatement": "[The office manager] checks [all PCs, the server and the firewall] for missing updates every [week] and tells [the owner] [the same day]. We fix critical flaws within [7 days] and others within [30 days]. [Our update tool] keeps a dated record of each fix.",
+      "usualEvidence": [
+        "A written rule with your time limits for finding, reporting and fixing flaws.",
+        "Update history or reports showing when flaws were found and fixed.",
+        "Records showing who was told about each flaw, and when.",
+        "A list of any fix put off, with the reason and who agreed."
+      ],
+      "commonMistakes": [
+        "One of the requirements DIBCAC most often found not met: no set time frame for fixes, and no record of them.",
+        "Windows gets updates, but the firewall, printers and other software are never checked.",
+        "Updates that fail or are put off are never followed up."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "SI.L2-3.14.2",
+      "asks": "Decide where you need protection from viruses and other harmful software, such as PCs, servers and email. Then make sure that protection is turned on in each of those places.",
+      "exampleStatement": "We run [our antivirus] on [all 14 PCs and the file server], and [our email service] screens attachments and links. [The office manager] keeps the list of protected places in [our SSP].",
+      "usualEvidence": [
+        "The written list of places that need protection.",
+        "A screen from the antivirus console showing every device protected.",
+        "Email filtering settings that screen attachments and links."
+      ],
+      "commonMistakes": [
+        "A shop-floor or older PC has no protection, or it was switched off.",
+        "The places that need protection were never written down.",
+        "Email and web downloads are not screened."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "SI.L2-3.14.3",
+      "asks": "Follow the security alerts and advisories that apply to your systems, such as notices from software makers or the government. Decide what you do when one applies to you, and then do it.",
+      "exampleStatement": "[The office manager] reads [software maker security emails and government alerts] every [week]. When one affects [our systems], [our IT provider] acts on it within [3 days], and we note the action in [our IT log].",
+      "usualEvidence": [
+        "The list of alert sources you follow.",
+        "Written steps for what to do when an alert applies to you.",
+        "A log of alerts received and the action taken on each."
+      ],
+      "commonMistakes": [
+        "Alerts go to one person’s inbox, and nobody reads them.",
+        "Alerts are read, but no action or record follows.",
+        "No one has decided which alerts matter to your systems."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "SI.L2-3.14.4",
+      "asks": "Keep your antivirus and other protection against harmful software up to date. Install each new version and new threat list as soon as it comes out.",
+      "exampleStatement": "[Our antivirus] downloads new threat updates [every hour] on [all PCs and the server]. [The office manager] checks [the antivirus console] every [week] for any device that is out of date.",
+      "usualEvidence": [
+        "The console showing the update date on each device.",
+        "Settings showing that updates install on their own.",
+        "Records of fixing devices found out of date."
+      ],
+      "commonMistakes": [
+        "A laptop that stays off the network misses updates for weeks.",
+        "Threat lists update, but the antivirus program itself is old.",
+        "Nobody checks whether updates really installed."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "SI.L2-3.14.5",
+      "asks": "Decide how often you run full scans for harmful software, and run them on that schedule. Also have files from outside, such as downloads, email attachments and USB drives, checked as they are opened or run.",
+      "exampleStatement": "[Our antivirus] runs a full scan of [every PC and the server] every [Sunday night]. It also checks each file as it arrives or is opened, including [email attachments and USB drives].",
+      "usualEvidence": [
+        "A written rule that says how often full scans run.",
+        "Scan history showing the dates scans ran.",
+        "Settings showing real-time checking is turned on."
+      ],
+      "commonMistakes": [
+        "Full scans are set up but fail or get skipped, and nobody notices.",
+        "Real-time checking is turned off to speed up an older PC.",
+        "How often to scan was never written down."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "SI.L2-3.14.6",
+      "asks": "Watch your systems, and the traffic coming into and going out of your network, for signs of attack. Make sure someone looks at the alerts this produces.",
+      "exampleStatement": "[Our firewall] watches traffic in and out of [the office network] and alerts [our IT provider] to signs of attack. [Our antivirus console] reports suspicious activity on [each PC], and [the owner] reviews the alerts [daily].",
+      "usualEvidence": [
+        "Firewall or monitoring settings that cover traffic in both directions.",
+        "Sample alerts and how each was handled.",
+        "Who reviews alerts, and how often."
+      ],
+      "commonMistakes": [
+        "Only incoming traffic is watched; data leaving the network is not.",
+        "Alerts are produced but go to an inbox nobody checks.",
+        "Monitoring is assumed to come with the internet router, but no one has checked."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "SI.L2-3.14.7",
+      "asks": "Write down what counts as allowed use of your systems, such as in an acceptable use policy. Then have a way to spot use that breaks those rules, such as reviewing sign-ins or logs.",
+      "exampleStatement": "Our [acceptable use policy] says how staff may use [company PCs, email and the file server], and every employee signs it. [The office manager] reviews [sign-in reports] every [week] for sign-ins at odd hours or from unknown places.",
+      "usualEvidence": [
+        "The signed acceptable use policy.",
+        "The reports or alerts you use to spot misuse.",
+        "An example of misuse found and how it was handled."
+      ],
+      "commonMistakes": [
+        "There is a policy, but no one ever checks for misuse.",
+        "Allowed use was never defined, so nothing counts as misuse.",
+        "Logs are kept but never reviewed for misuse."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    }
+  ]
+}

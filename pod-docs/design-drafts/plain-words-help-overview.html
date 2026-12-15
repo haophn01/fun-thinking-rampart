@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plan: plain-words help — overview</title>
+<style>
+:root{--bg:#F2F1EC;--sheet:#fff;--ink:#111;--muted:#6B6B66;--red:#E10600;--blue:#1F4BFF}
+@media (prefers-color-scheme:dark){:root{--bg:#141413;--sheet:#1E1E1C;--ink:#EDEDE8;--muted:#A3A39C}}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,'Segoe UI',sans-serif;padding:32px 16px}
+main{max-width:1100px;margin:0 auto}
+h1{font-size:34px;line-height:1.15;margin-bottom:8px}
+h2{font:700 16px ui-monospace,Consolas,monospace;text-transform:uppercase;letter-spacing:.06em;border-top:2px solid var(--ink);padding-top:8px;margin:32px 0 12px}
+.goal{font-size:18px;max-width:820px}
+table{width:100%;border-collapse:collapse;background:var(--sheet);border:1.5px solid var(--ink)}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid #d8d7d0;vertical-align:top}
+th{font:700 16px ui-monospace,Consolas,monospace}
+.tag{font:700 16px ui-monospace,Consolas,monospace;padding:0 6px;border:1.5px solid var(--ink)}
+.tag.new{background:var(--ink);color:var(--sheet)}
+.sprints{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+.sprint{background:var(--sheet);border:1.5px solid var(--ink);padding:14px}
+.sprint b{font:700 18px ui-monospace,Consolas,monospace}
+.diagram{background:var(--sheet);border:1.5px solid var(--ink);padding:16px;overflow-x:auto}
+.note{color:var(--muted)}
+a{color:var(--blue)}
+</style>
+</head>
+<body>
+<main>
+<h1>Plan: plain-words help for each requirement</h1>
+<p class="goal">Every one of the 110 requirements gets short help: what it asks in a shop's words, an example with <b>[your facts]</b> blanks, the usual evidence, and common mistakes. It shows in a "Plain words" fold on the requirement's page (look B). Written once, approved by you family by family, shipped with the app, no AI needed.</p>
+
+<h2>Parts</h2>
+<table>
+<tr><th>Part</th><th></th><th>Where</th><th>Does</th></tr>
+<tr><td>Help data</td><td><span class="tag new">new</span></td><td>packages/catalog/data/help/</td><td>One file per family: asks, example, evidence, mistakes, review stamp, baseline</td></tr>
+<tr><td>Help schema and loader</td><td><span class="tag new">new</span></td><td>packages/catalog/src</td><td>Checks the files and joins help to each requirement</td></tr>
+<tr><td>Often-failed list</td><td><span class="tag new">new</span></td><td>packages/catalog/data/help/</td><td>The ten most-failed requirements, with the source</td></tr>
+<tr><td>Help checks</td><td><span class="tag new">new</span></td><td>packages/catalog tests</td><td>Every requirement covered, fields present, long-sentence warning</td></tr>
+<tr><td>Plain words fold</td><td><span class="tag new">new</span></td><td>apps/web assessment and look</td><td>The closed-by-default fold with labels, mark and note</td></tr>
+<tr><td>About this help</td><td><span class="tag">changed</span></td><td>apps/web pages/about</td><td>What the help is and is not, baseline, review count</td></tr>
+<tr><td>Review pages</td><td><span class="tag new">new</span></td><td>pod-docs/reviews/plain-words-help/</td><td>One readable page per family for you to approve</td></tr>
+<tr><td>Docs</td><td><span class="tag">changed</span></td><td>USER-GUIDE, feature details</td><td>How to use it and what it is not</td></tr>
+</table>
+
+<h2>How they connect</h2>
+<div class="diagram"><pre class="mermaid">
+flowchart LR
+  Data[Help data] -->|files| Loader[Help schema and loader]
+  Failed[Often-failed list] -->|ids| Loader
+  Checks[Help checks] -->|validate| Loader
+  Loader -->|typed help per requirement| Fold[Plain words fold]
+  Loader -->|baseline, review counts| About[About this help]
+  Data -->|rendered| Review[Review pages]
+  Review -->|you approve a family| Data
+</pre></div>
+
+<h2>Main flow</h2>
+<div class="diagram"><pre class="mermaid">
+sequenceDiagram
+  actor Owner as Shop owner
+  participant Detail as Requirement detail
+  participant Catalog as Catalog (bundled)
+  Owner->>Detail: opens AC.L2-3.1.1
+  Detail->>Catalog: help for AC.L2-3.1.1 (no request)
+  Catalog-->>Detail: asks, example, evidence, mistakes, stamp, often failed
+  Detail-->>Owner: OFTEN FAILED mark, NIST text, Plain words fold (closed)
+  Owner->>Detail: opens the fold
+  Detail-->>Owner: 01 asks, 02 example with blanks, 03 evidence, 04 mistakes, the note
+</pre></div>
+
+<h2>Sprints</h2>
+<div class="sprints">
+  <div class="sprint"><b>1 · help-frame</b><p>Data format, schema, checks, the fold, labels and note, About this help, the review page, and the first three families (AC, AT, AU) drafted.</p></div>
+  <div class="sprint"><b>2 · help-content</b><p>The other eleven families drafted, their review pages, docs, and every family you approved stamped.</p></div>
+</div>
+<p class="note" style="margin-top:16px">Out of scope: feeding the help to the AI drafts (a follow-up plan), a consultant review, Rev 3 mapping, other languages.</p>
+</main>
+<script type="module">
+import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs';
+mermaid.initialize({ startOnLoad: true, theme: window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'neutral' });
+</script>
+</body>
+</html>

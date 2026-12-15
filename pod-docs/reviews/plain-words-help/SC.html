@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SC System and Communications Protection: plain-words help review</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1a1a1a;--muted:#4a4a4a;--line:#c9c9c9;--card:#f6f6f4;--blank:#fff0a8;--draft:#8a3b00;--done:#1d5c2e}
+@media (prefers-color-scheme:dark){:root{--bg:#16181b;--fg:#ececec;--muted:#b8b8b8;--line:#444;--card:#202327;--blank:#5c4a00;--draft:#ffb878;--done:#8fd9a0}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:46rem;padding:1rem;background:var(--bg);color:var(--fg);font:1.0625rem/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;overflow-wrap:anywhere}
+h1{font-size:1.6rem;line-height:1.25}h2{font-size:1.3rem;margin:0 0 .25rem}
+h3{font-size:1rem;margin:1.1rem 0 .25rem;color:var(--muted)}
+section{background:var(--card);border:1px solid var(--line);border-radius:.5rem;padding:1rem;margin:1.25rem 0}
+.state{font-weight:700;margin:.25rem 0}.draft{color:var(--draft)}.done{color:var(--done)}
+.nist{border-left:4px solid var(--line);padding-left:.75rem;margin:.25rem 0}
+.oid{font-weight:700;color:var(--muted)}ul{padding-left:1.3rem}.objectives{list-style:none;padding-left:0}
+mark.blank{background:var(--blank);color:inherit;font-weight:700;border-radius:.2rem;padding:0 .2rem}
+pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--line);border-radius:.5rem;padding:.75rem;font:1rem/1.45 ui-monospace,Consolas,monospace}
+</style>
+</head>
+<body>
+<h1>SC: System and Communications Protection</h1>
+<p>Plain-words help for review. Baseline: NIST SP 800-171 Rev 2.</p>
+<p class="state draft">DRAFT — NOT YET REVIEWED: 0 of 16 entries reviewed</p>
+<section>
+<h2>SC.L2-3.13.1</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Monitor, control, and protect communications (i.e., information transmitted or received by organizational systems) at the external boundaries and key internal boundaries of organizational systems.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.13.1[a]</span> the external system boundary is defined.</li><li><span class="oid">3.13.1[b]</span> key internal system boundaries are defined.</li><li><span class="oid">3.13.1[c]</span> communications are monitored at the external system boundary.</li><li><span class="oid">3.13.1[d]</span> communications are monitored at key internal boundaries.</li><li><span class="oid">3.13.1[e]</span> communications are controlled at the external system boundary.</li><li><span class="oid">3.13.1[f]</span> communications are controlled at key internal boundaries.</li><li><span class="oid">3.13.1[g]</span> communications are protected at the external system boundary.</li><li><span class="oid">3.13.1[h]</span> communications are protected at key internal boundaries.</li></ul>
+<h3>What it asks</h3>
+<p>Mark where your network meets the internet, and where the part that holds CUI meets the rest of your network. At each of those edges, let through only the traffic you allow, keep it safe from tampering, and watch and log what crosses.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Our network diagram shows <mark class="blank">[one internet line]</mark> entering through <mark class="blank">[our main firewall]</mark>, and <mark class="blank">[a separate CUI network]</mark> behind <mark class="blank">[an internal firewall]</mark>. Both firewalls pass only <mark class="blank">[the traffic on our rules list]</mark> and log what crosses. <mark class="blank">[The IT lead]</mark> reviews the firewall logs and alerts every <mark class="blank">[week]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A current network diagram with the internet edge and the inner CUI edge marked.</li><li>Firewall or router rules at each of those edges.</li><li>Firewall logs, with records showing someone reviews them.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Only the internet edge has a firewall; CUI sits on the same flat network as everything else.</li><li>Firewall logs are kept, but nobody ever looks at them.</li><li>The diagram is old and leaves out cloud services or a second internet line.</li><li>Guest Wi-Fi connects straight into the office network.</li></ul>
+</section>
+<section>
+<h2>SC.L2-3.13.2</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Employ architectural designs, software development techniques, and systems engineering principles that promote effective information security within organizational systems.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.13.2[a]</span> architectural designs that promote effective information security are identified.</li><li><span class="oid">3.13.2[b]</span> software development techniques that promote effective information security are identified.</li><li><span class="oid">3.13.2[c]</span> systems engineering principles that promote effective information security are identified.</li><li><span class="oid">3.13.2[d]</span> identified architectural designs that promote effective information security are employed.</li><li><span class="oid">3.13.2[e]</span> identified software development techniques that promote effective information security are employed.</li><li><span class="oid">3.13.2[f]</span> identified systems engineering principles that promote effective information security are employed.</li></ul>
+<h3>What it asks</h3>
+<p>Name the design ideas you follow to keep systems secure, such as layered defenses, least privilege and keeping CUI in one walled-off area. If you build or change software or systems, name the secure habits used for that too. Then show those ideas and habits are really used.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Our <mark class="blank">[written security design rules]</mark> list the principles we follow: <mark class="blank">[CUI kept in one separate network area, least privilege and layered defenses]</mark>. <mark class="blank">[The IT lead]</mark> checks each new system or major change against that list before it goes live. <mark class="blank">[We write no software in house]</mark>; <mark class="blank">[our outside web developer]</mark> follows <mark class="blank">[our secure coding checklist]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>The written list of security design principles and secure coding habits you follow.</li><li>Records of a new system or change checked against that list.</li><li>A network or system design that shows the principles in use.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>The principles are copied from a template, and nothing shows they shaped the real systems.</li><li>New systems go live with no security check of their design.</li><li>Software built in house or by a contractor has no secure coding rules.</li></ul>
+</section>
+<section>
+<h2>SC.L2-3.13.3</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Separate user functionality from system management functionality.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.13.3[a]</span> user functionality is identified.</li><li><span class="oid">3.13.3[b]</span> system management functionality is identified.</li><li><span class="oid">3.13.3[c]</span> user functionality is separated from system management functionality.</li></ul>
+<h3>What it asks</h3>
+<p>Know which tasks are everyday work and which are running the systems, such as changing settings or managing accounts. Keep the two apart, for example with separate admin accounts and admin tools that everyday users can&#39;t reach.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Our staff use standard accounts for <mark class="blank">[email, the ERP and drawings]</mark>. <mark class="blank">[The IT lead]</mark> uses a separate <mark class="blank">[admin account]</mark> only for <mark class="blank">[server and firewall changes]</mark>, from <mark class="blank">[a dedicated admin PC]</mark>. The admin pages for <mark class="blank">[the firewall and file server]</mark> accept sign-ins only from <mark class="blank">[that PC]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A short list of everyday user tasks and system admin tasks.</li><li>An account list showing separate admin accounts for the people who need them.</li><li>Settings that keep admin consoles away from everyday users.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>The IT person reads email and browses the web while signed in as an administrator.</li><li>Everyday users can open admin consoles or system settings pages.</li><li>User and admin tasks were never written down, so nothing shows what was kept apart.</li></ul>
+</section>
+<section>
+<h2>SC.L2-3.13.4</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Prevent unauthorized and unintended information transfer via shared system resources.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.13.4[a]</span> unauthorized and unintended information transfer via shared system resources is prevented.</li></ul>
+<h3>What it asks</h3>
+<p>Stop data left in shared resources, such as memory, disks, printers or shared folders, from reaching the next person or program that uses them. Clear or separate those resources so one user can&#39;t see what another left behind.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Our <mark class="blank">[shared printer]</mark> holds each job until its owner <mark class="blank">[badges in at the printer]</mark>, and <mark class="blank">[held jobs are cleared after release]</mark>. Each person has their own <mark class="blank">[folder on the file server]</mark>, and <mark class="blank">[the shared scratch folder]</mark> is emptied every <mark class="blank">[night]</mark>. <mark class="blank">[Shop-floor PCs]</mark> use <mark class="blank">[a separate sign-in for each worker]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>Printer settings that hold or clear jobs.</li><li>Folder permissions showing each person&#39;s storage is their own.</li><li>A check that a second user can&#39;t see the first user&#39;s leftover files.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>A shared login on a shop-floor PC lets each shift see the last shift&#39;s files.</li><li>Shared folders open to everyone hold CUI that only some staff should see.</li><li>CUI printouts sit in a shared printer tray until someone picks them up.</li></ul>
+</section>
+<section>
+<h2>SC.L2-3.13.5</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Implement subnetworks for publicly accessible system components that are physically or logically separated from internal networks.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.13.5[a]</span> publicly accessible system components are identified.</li><li><span class="oid">3.13.5[b]</span> subnetworks for publicly accessible system components are physically or logically separated from internal networks.</li></ul>
+<h3>What it asks</h3>
+<p>List any of your systems that people on the internet can reach, such as a website, a customer portal or a mail server. Put them on their own network area, kept apart from your internal network by firewall rules or separate hardware.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Our only public-facing system is <mark class="blank">[our customer portal]</mark>. We run it in <mark class="blank">[a separate DMZ network]</mark> on <mark class="blank">[our firewall]</mark>, with rules that stop it from opening connections into <mark class="blank">[the internal network]</mark>. <mark class="blank">[Our website]</mark> is hosted by <mark class="blank">[an outside provider]</mark> and has no link to our network.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A list of the systems the public can reach.</li><li>A network diagram showing their separate network area.</li><li>Firewall rules between that area and the internal network.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>A public web or file server sits on the same network as staff PCs.</li><li>A remote-access port is open to the internet but isn&#39;t on the public systems list.</li><li>Firewall rules let the public area reach inside freely.</li></ul>
+</section>
+<section>
+<h2>SC.L2-3.13.6</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Deny network communications traffic by default and allow network communications traffic by exception (i.e., deny all, permit by exception).</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.13.6[a]</span> network communications traffic is denied by default.</li><li><span class="oid">3.13.6[b]</span> network communications traffic is allowed by exception.</li></ul>
+<h3>What it asks</h3>
+<p>Set your firewalls to block all traffic, in and out, unless a rule allows it. Give each allow rule a business reason, and remove rules that are no longer needed.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>We set <mark class="blank">[our firewall]</mark> to block all traffic, in and out, that no rule above allows. Each allow rule has <mark class="blank">[a business reason and an owner]</mark> in <mark class="blank">[our rule list]</mark>. <mark class="blank">[The IT lead]</mark> reviews the rules every <mark class="blank">[quarter]</mark> and removes any that are no longer needed.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>Firewall settings showing that traffic is blocked unless allowed.</li><li>The list of allow rules, each with its reason.</li><li>Records of rule reviews and rules removed.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Only incoming traffic is blocked; outgoing traffic may go anywhere.</li><li>An &#39;allow everything&#39; rule added to fix a problem was never removed.</li><li>Nobody can say why some of the allow rules exist.</li></ul>
+</section>
+<section>
+<h2>SC.L2-3.13.7</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Prevent remote devices from simultaneously establishing non-remote connections with organizational systems and communicating via some other connection to resources in external networks (i.e., split tunneling).</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.13.7[a]</span> remote devices are prevented from simultaneously establishing non-remote connections with the system and communicating via some other connection to resources in external networks (i.e., split tunneling).</li></ul>
+<h3>What it asks</h3>
+<p>When a laptop or other remote device is connected to your network over a VPN, stop it from also reaching the internet directly. Send all of its traffic through the VPN while it is connected.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Our <mark class="blank">[VPN]</mark> sends all traffic from connected <mark class="blank">[laptops]</mark> through <mark class="blank">[the office firewall]</mark>; split tunneling is turned off. Staff can&#39;t change that setting, because <mark class="blank">[the VPN profile is locked by the IT lead]</mark>. <mark class="blank">[The IT lead]</mark> checks the setting after each <mark class="blank">[VPN update]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>VPN settings showing split tunneling is off.</li><li>Proof that users can&#39;t change the setting.</li><li>A test from a remote laptop showing its traffic goes through the office.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Split tunneling is left on so video calls run faster.</li><li>Users can switch the setting off in their VPN app.</li><li>A remote desktop or support tool connects around the VPN.</li></ul>
+</section>
+<section>
+<h2>SC.L2-3.13.8</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Implement cryptographic mechanisms to prevent unauthorized disclosure of CUI during transmission unless otherwise protected by alternative physical safeguards.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.13.8[a]</span> cryptographic mechanisms intended to prevent unauthorized disclosure of CUI are identified.</li><li><span class="oid">3.13.8[b]</span> alternative physical safeguards intended to prevent unauthorized disclosure of CUI are identified.</li><li><span class="oid">3.13.8[c]</span> either cryptographic mechanisms or alternative physical safeguards are implemented to prevent unauthorized disclosure of CUI during transmission.</li></ul>
+<h3>What it asks</h3>
+<p>List how you protect CUI while it moves between systems. Name the encryption on each path, such as email, file transfers and remote access, or the physical protection used instead. Then check that every path carrying CUI has one of them on.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>We send CUI out only by <mark class="blank">[encrypted email]</mark> or <mark class="blank">[our secure file transfer site]</mark>, and staff connect from home through <mark class="blank">[our VPN]</mark>. All three use <mark class="blank">[TLS 1.2 or newer]</mark>. The cable between <mark class="blank">[our two buildings]</mark> runs in <mark class="blank">[locked conduit]</mark> as its physical protection.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A list of the paths CUI travels and how each one is protected.</li><li>Settings showing encryption on email, file transfer, VPN and web portals.</li><li>A description of any physical protection used in place of encryption.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>CUI goes out by plain email when the secure option is slower.</li><li>Old methods like FTP or unencrypted file shares still carry CUI.</li><li>Remote access is encrypted, but email to customers is not.</li></ul>
+</section>
+<section>
+<h2>SC.L2-3.13.9</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Terminate network connections associated with communications sessions at the end of the sessions or after a defined period of inactivity.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.13.9[a]</span> a period of inactivity to terminate network connections associated with communications sessions is defined.</li><li><span class="oid">3.13.9[b]</span> network connections associated with communications sessions are terminated at the end of the sessions.</li><li><span class="oid">3.13.9[c]</span> network connections associated with communications sessions are terminated after the defined period of inactivity.</li></ul>
+<h3>What it asks</h3>
+<p>Decide how long a network connection may sit idle before it is cut, such as for VPN and remote desktop sessions. Make sure connections close when the user signs off, and drop after that idle time.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>We end <mark class="blank">[VPN and remote desktop]</mark> sessions when the user signs out and after <mark class="blank">[30]</mark> minutes with no activity. <mark class="blank">[Our cloud email and file services]</mark> end idle web sessions after <mark class="blank">[8 hours]</mark>. These limits are set in <mark class="blank">[the VPN, remote desktop and cloud admin settings]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>The written idle time limit for network sessions.</li><li>VPN, remote desktop and cloud settings that match it.</li><li>A test showing an idle session is dropped.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>No idle limit is written down, so each system uses a different one.</li><li>Remote desktop sessions are only disconnected, so they stay open on the server.</li><li>VPN connections stay up all night on unattended laptops.</li></ul>
+</section>
+<section>
+<h2>SC.L2-3.13.10</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Establish and manage cryptographic keys for cryptography employed in organizational systems.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.13.10[a]</span> cryptographic keys are established whenever cryptography is employed.</li><li><span class="oid">3.13.10[b]</span> cryptographic keys are managed whenever cryptography is employed.</li></ul>
+<h3>What it asks</h3>
+<p>Wherever you use encryption, know who creates its keys and certificates, where they are kept and who can reach them. Look after them for their whole life: renew them, replace them when staff leave, and revoke any that may be exposed.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p><mark class="blank">[The IT lead]</mark> keeps a list of our encryption keys and certificates, such as <mark class="blank">[laptop disk recovery keys, the VPN certificate and the website certificate]</mark>. Recovery keys are stored in <mark class="blank">[our admin console]</mark>, open only to <mark class="blank">[two named admins]</mark>. We renew certificates before they expire and replace keys when <mark class="blank">[an admin leaves]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A list of keys and certificates, with owners and expiry dates.</li><li>Where recovery keys are stored, and who can reach them.</li><li>Records of renewed, replaced or revoked keys.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Disk recovery keys sit in a spreadsheet anyone can open.</li><li>Certificates expire and cause outages because nobody tracks them.</li><li>Keys known to an admin who left are never changed.</li></ul>
+</section>
+<section>
+<h2>SC.L2-3.13.11</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Employ FIPS-validated cryptography when used to protect the confidentiality of CUI.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.13.11[a]</span> FIPS-validated cryptography is employed to protect the confidentiality of CUI.</li></ul>
+<h3>What it asks</h3>
+<p>Any encryption that protects CUI must come from a module validated under FIPS 140, with its FIPS mode on where needed. Check every place CUI is encrypted: laptops, phones, USB drives, backups, email, file transfers and remote access.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Every place we encrypt CUI uses a FIPS-validated module: <mark class="blank">[laptop disk encryption]</mark>, <mark class="blank">[encrypted USB drives]</mark>, <mark class="blank">[our backup software]</mark>, <mark class="blank">[our VPN]</mark> and <mark class="blank">[our email service]</mark>. We keep the <mark class="blank">[certificate numbers]</mark> for each in <mark class="blank">[our encryption list]</mark>, and <mark class="blank">[FIPS mode is on]</mark> where the product needs it. <mark class="blank">[The IT lead]</mark> rechecks the list every <mark class="blank">[year]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A list of each place CUI is encrypted, with the module&#39;s FIPS 140 certificate number.</li><li>Settings showing FIPS mode is on where a product needs it.</li><li>Encryption status for laptops, phones, USB drives and backups.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>One of the requirements DIBCAC most often found not met: encryption was missing or not validated on laptops, phones, USB drives, backups or file transfers.</li><li>Encryption is on, but the module is not FIPS-validated, which still loses points.</li><li>A product claims a FIPS-approved algorithm, but the module itself has no validation certificate.</li><li>The certificate on file covers a different version, or FIPS mode was never turned on.</li></ul>
+</section>
+<section>
+<h2>SC.L2-3.13.12</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Prohibit remote activation of collaborative computing devices and provide indication of devices in use to users present at the device.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.13.12[a]</span> collaborative computing devices are identified.</li><li><span class="oid">3.13.12[b]</span> collaborative computing devices provide indication to users of devices in use.</li><li><span class="oid">3.13.12[c]</span> remote activation of collaborative computing devices is prohibited.</li></ul>
+<h3>What it asks</h3>
+<p>List the cameras, microphones and meeting devices in your shop. Make sure nobody can switch them on from outside the room. People nearby must be able to tell when one is on, such as by a light or an on-screen sign.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Our meeting devices are <mark class="blank">[the conference room camera and speakerphone]</mark> and <mark class="blank">[webcams on staff laptops]</mark>, listed in <mark class="blank">[our device inventory]</mark>. <mark class="blank">[Remote start is turned off on the conference system]</mark>, and it shows <mark class="blank">[a light]</mark> when in use. Laptops show <mark class="blank">[a camera light and a microphone icon]</mark> when either is on.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>The list of cameras, microphones and meeting devices.</li><li>Settings that block remote switch-on.</li><li>A demonstration of the in-use light or sign.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>A meeting room system can be started remotely by its vendor or any caller.</li><li>Devices with no in-use light sit in rooms where CUI is discussed.</li><li>Smart speakers or TVs with microphones are missing from the list.</li></ul>
+</section>
+<section>
+<h2>SC.L2-3.13.13</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Control and monitor the use of mobile code.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.13.13[a]</span> use of mobile code is controlled.</li><li><span class="oid">3.13.13[b]</span> use of mobile code is monitored.</li></ul>
+<h3>What it asks</h3>
+<p>Mobile code is code that runs from a web page or a document, such as scripts, macros and browser add-ons. Decide which kinds you allow, block the rest, and keep watch over what runs.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>We block <mark class="blank">[Office macros]</mark> except in <mark class="blank">[files signed by our own team]</mark>, using <mark class="blank">[our device management tool]</mark>. Browsers run <mark class="blank">[web page scripts]</mark> but block <mark class="blank">[add-ons not on our approved list]</mark>. <mark class="blank">[Our endpoint protection]</mark> logs blocked macros and scripts, and <mark class="blank">[the IT lead]</mark> reviews those logs every <mark class="blank">[month]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>The written rule on which mobile code is allowed.</li><li>Macro and browser settings that enforce it.</li><li>Logs of blocked or flagged code, with records of review.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Macros in email attachments run by default.</li><li>Staff can install any browser add-on they like.</li><li>Nothing records blocked or running code, so its use is never watched.</li></ul>
+</section>
+<section>
+<h2>SC.L2-3.13.14</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Control and monitor the use of Voice over Internet Protocol (VoIP) technologies.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.13.14[a]</span> use of Voice over Internet Protocol (VoIP) technologies is controlled.</li><li><span class="oid">3.13.14[b]</span> use of Voice over Internet Protocol (VoIP) technologies is monitored.</li></ul>
+<h3>What it asks</h3>
+<p>If you use internet phones, set rules for how they are used and who may set them up or change them. Then keep watch over their use, for example through call logs and alerts from the phone system.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Our phones run on <mark class="blank">[a hosted internet phone service]</mark> over <mark class="blank">[a separate voice network]</mark>. Only <mark class="blank">[the office manager]</mark> can add phones or change call routing, using <mark class="blank">[an admin account with MFA]</mark>. <mark class="blank">[The office manager]</mark> reviews <mark class="blank">[call logs and admin change alerts]</mark> every <mark class="blank">[month]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A list of the internet phones and the service they use.</li><li>Admin settings showing who can make changes.</li><li>Call logs or alerts, with records showing someone reviews them.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>The phone system&#39;s admin page still has its default password.</li><li>Phones share the network with CUI systems, with no rules between them.</li><li>Nobody looks at call logs, so odd or costly calls go unnoticed.</li></ul>
+</section>
+<section>
+<h2>SC.L2-3.13.15</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Protect the authenticity of communications sessions.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.13.15[a]</span> the authenticity of communications sessions is protected.</li></ul>
+<h3>What it asks</h3>
+<p>Make sure each end of a network connection can trust who is on the other end. Nobody should be able to take over or replay the session. Use secure protocols with valid certificates, and don&#39;t let users click past certificate warnings.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Our <mark class="blank">[VPN, email and file portal]</mark> use <mark class="blank">[TLS]</mark> with certificates from <mark class="blank">[a trusted certificate authority]</mark>. We set <mark class="blank">[browsers and the VPN app]</mark> to refuse connections with invalid certificates. <mark class="blank">[The IT lead]</mark> checks certificate expiry dates every <mark class="blank">[month]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>Settings showing secure protocols and valid certificates on your services.</li><li>Browser or device settings that block invalid certificates.</li><li>A list of certificates and their expiry dates.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Self-signed or expired certificates are used, and staff are told to click past the warning.</li><li>Old protocols with no session protection, like telnet or plain web admin pages, are still on.</li><li>Devices on the network are managed over unencrypted connections.</li></ul>
+</section>
+<section>
+<h2>SC.L2-3.13.16</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Protect the confidentiality of CUI at rest.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.13.16[a]</span> the confidentiality of CUI at rest is protected.</li></ul>
+<h3>What it asks</h3>
+<p>Protect CUI wherever it is stored: servers, laptops, phones, USB drives, backups and cloud storage. Usually that means turning on encryption; where you don&#39;t encrypt, say what else protects it.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>We store CUI only on <mark class="blank">[our file server, staff laptops and encrypted USB drives]</mark>, all with <mark class="blank">[full-disk encryption]</mark> turned on. <mark class="blank">[Backups]</mark> are encrypted before they leave <mark class="blank">[the server room]</mark>. <mark class="blank">[The IT lead]</mark> checks every device&#39;s encryption status each <mark class="blank">[month]</mark> in <mark class="blank">[our device management tool]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A list of every place CUI is stored.</li><li>Encryption status reports for servers, laptops and phones.</li><li>Backup and cloud storage encryption settings.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Servers are encrypted, but laptops or USB drives are not.</li><li>Backups or cloud copies hold CUI unencrypted.</li><li>CUI sits in places nobody listed, such as email inboxes or personal cloud folders.</li></ul>
+</section>
+<h2>Approve</h2>
+<p>Reply "approve SC", or send the changes you want.</p>
+<p>To stamp the family as reviewed, run:</p>
+<pre>pnpm --filter @rampart/catalog help:approve -- --family SC --by &quot;&lt;your name&gt;&quot; --on &lt;YYYY-MM-DD&gt;</pre>
+</body>
+</html>

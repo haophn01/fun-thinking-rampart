@@ -1,0 +1,63 @@
+{
+  "family": "RA",
+  "entries": [
+    {
+      "requirementId": "RA.L2-3.11.1",
+      "asks": "Decide how often you look at what could go wrong with your CUI systems, and how it would hurt your business, customers or staff. Then do that risk assessment on schedule and write it down.",
+      "exampleStatement": "[The owner] and [our IT provider] do a written risk assessment every [year] and after [a major change]. It lists the threats to [our CUI systems], how likely each one is and the harm it would cause. Our last one is dated [the date].",
+      "usualEvidence": [
+        "A written policy that says how often you assess risk.",
+        "The latest dated risk assessment, covering the systems that hold CUI.",
+        "Its list of threats, with how likely and how harmful each one is.",
+        "Earlier assessments, showing the schedule was kept."
+      ],
+      "commonMistakes": [
+        "One of the requirements DIBCAC most often found not met: a vulnerability scan was shown as the risk assessment.",
+        "A scan finds technical weaknesses; a risk assessment weighs threats and the harm they could do to the business.",
+        "How often to assess risk was never written down.",
+        "The assessment was done once and never repeated."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "RA.L2-3.11.2",
+      "asks": "Write down how often you scan your computers, and the software on them, for known weaknesses, then scan on that schedule. Also run an extra scan when a serious new weakness is announced that could affect you.",
+      "exampleStatement": "[Our IT provider] scans [all PCs, the server and the firewall] and [our ERP software] for known weaknesses every [month], as [our scanning policy] says. When [a serious new weakness is announced], we run an extra scan within [2 days].",
+      "usualEvidence": [
+        "A written rule that says how often you scan.",
+        "Dated scan reports covering both devices and business software.",
+        "A record of an extra scan run after a new weakness was announced.",
+        "The scanning tool’s schedule or settings."
+      ],
+      "commonMistakes": [
+        "One of the requirements DIBCAC most often found not met: how often to scan was never written down.",
+        "Only computers are scanned; business software and web apps are left out.",
+        "No extra scan is run when a serious new weakness is announced.",
+        "Scans run on no set schedule, only when someone remembers."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "RA.L2-3.11.3",
+      "asks": "Keep a list of the weaknesses your scans and alerts find. Fix them in an order set by your risk assessment, with the worst risks first.",
+      "exampleStatement": "We log each weakness found by [our monthly scans] in [our tracking sheet], with a risk rating from [our risk assessment]. [Our IT provider] fixes high risks within [14 days] and the rest within [60 days].",
+      "usualEvidence": [
+        "The list of weaknesses found, with a risk rating for each.",
+        "Proof of fixes, such as a later scan that no longer shows them.",
+        "A written reason for any weakness left unfixed, with who accepted it."
+      ],
+      "commonMistakes": [
+        "Scan reports are filed, but the weaknesses in them are never fixed.",
+        "Fixes are made in no set order instead of by risk.",
+        "Weaknesses left unfixed have no written reason."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    }
+  ]
+}

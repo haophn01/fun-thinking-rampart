@@ -1,0 +1,171 @@
+{
+  "family": "AU",
+  "entries": [
+    {
+      "requirementId": "AU.L2-3.3.1",
+      "asks": "Decide which events your computers and network gear must log, such as sign-ins, failed sign-ins, admin changes and access to CUI. Decide what each log entry must show and how long you keep logs. Then make sure the logs are really created, hold those details and are kept that long.",
+      "exampleStatement": "Our logging rule in [the logging policy] lists the events we record on [our 6 PCs, the file server and the firewall]: sign-ins, failed sign-ins, account and permission changes, and access to [the CUI share]. Each entry shows the time, the user, the computer, the event and whether it succeeded. Logs are kept for [1 year] in [the central log store].",
+      "usualEvidence": [
+        "The written list of events to log and what each entry must contain.",
+        "Log settings on a sample of computers, the server and the firewall.",
+        "Sample log entries that show the details you defined.",
+        "The written retention period, and the oldest logs still on hand."
+      ],
+      "commonMistakes": [
+        "Default log settings are left as they are, so key events such as failed sign-ins are not recorded.",
+        "Logs roll over after a few days because the log size is too small for the retention period.",
+        "Network devices and cloud services are left out of the logging rule.",
+        "No retention period is written down."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "AU.L2-3.3.2",
+      "asks": "Every action in your logs must point back to one named person. Write down what a log entry must show for that, such as user name, time and computer, and check the logs show it. Shared logins break this, because no one can tell who acted.",
+      "exampleStatement": "Each of our [8] staff signs in with their own account, and [the shop-floor PC] has no shared login. Our log entries record the user name, time, computer and action, as set out in [the logging policy]. [The IT lead] checks a sample of entries every [quarter] to confirm each one names a person.",
+      "usualEvidence": [
+        "The list of user accounts, showing one per person and no shared accounts.",
+        "The written definition of what a log entry must show to identify the user.",
+        "Sample log entries that name the user behind each action."
+      ],
+      "commonMistakes": [
+        "A shared login on a shop-floor machine, or a generic admin account, means actions can't be traced to a person.",
+        "People use service accounts for everyday work.",
+        "Logs record the computer but not the user."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "AU.L2-3.3.3",
+      "asks": "Set a schedule for reviewing which events you log, for example once a year and after a big change. When a review is due, look at the events you log and decide whether any should be added or dropped. Then change the log settings to match.",
+      "exampleStatement": "Every [year], and after any major change such as [a new server or cloud service], [the IT lead] reviews the event types we log against [the logging policy]. Each review and its outcome are recorded in [the review log] with the date and reviewer. At the last review on [date], we added [failed VPN sign-ins] to the logged events.",
+      "usualEvidence": [
+        "The written schedule or triggers for reviewing logged events.",
+        "Dated records of past reviews, with who did them and what was decided.",
+        "Log settings that match the changes the last review called for."
+      ],
+      "commonMistakes": [
+        "One of the requirements DIBCAC most often found not met: reviews happened, but no dated record showed them.",
+        "No schedule or trigger for the review is written down.",
+        "The review reads the logs for attacks but never asks which events should be logged.",
+        "The review finds gaps, but the log settings are never changed."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "AU.L2-3.3.4",
+      "asks": "If logging stops working, someone must be told. Decide who gets the alert and which failures raise one, such as a stopped logging service, a full log disk or a silent device. Then set up the alerts and make sure they reach those people.",
+      "exampleStatement": "When logging fails on [our server, PCs or firewall], [the monitoring tool] sends an alert by [email and text] to [the IT lead] and [the owner]. An alert goes out when [the logging service stops, the log disk is 90% full, or a device sends no logs for 24 hours]. We test the alert every [quarter] and record the result in [the test log].",
+      "usualEvidence": [
+        "The written list of who is alerted and which logging failures raise an alert.",
+        "Alert settings in the logging or monitoring system.",
+        "A recent real or test alert, showing that it reached the named people."
+      ],
+      "commonMistakes": [
+        "One of the requirements DIBCAC most often found not met, so expect to be asked for proof that the alert works.",
+        "Alerts go to a mailbox nobody reads, or to someone who has left.",
+        "Only a stopped service raises an alert; a full disk or a silent device does not.",
+        "Alerts were set up once and never tested, so no one can show they still work."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "AU.L2-3.3.5",
+      "asks": "Write down how you review, analyze and report on your logs when something looks wrong or suspicious. Then link those steps together, so logs from different systems are looked at side by side and one finding leads to a full picture. Small shops often use a central log tool or an outside monitoring service for this.",
+      "exampleStatement": "Logs from [our PCs, file server, firewall and email] go to [the central log tool], where [the IT lead] reviews them [weekly] in one view. When something looks suspicious, such as [a failed sign-in followed by a large download], they trace it across systems and report it to [the owner] on [the incident form]. These steps are written in [the log review procedure].",
+      "usualEvidence": [
+        "The written procedure for reviewing, analyzing and reporting on logs.",
+        "A central place or tool where logs from several systems can be searched together.",
+        "Records of a past review or investigation that drew on more than one log source."
+      ],
+      "commonMistakes": [
+        "One of the requirements DIBCAC most often found not met; expect to show logs from separate systems reviewed together.",
+        "Each system's logs are checked on their own, so a pattern across systems is missed.",
+        "Reviews happen, but the procedure is not written down.",
+        "Suspicious findings have no set path to the person who acts on them."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "AU.L2-3.3.6",
+      "asks": "You must be able to pull the log entries you need, when you need them. That means filtering a large set of logs down to the events that matter, and producing a report from the result on demand.",
+      "exampleStatement": "[The central log tool] lets [the IT lead] filter our logs by [user, computer, date and event type] and save the result as a report. For example, they can list every sign-in to [the CUI share] by one user over the past [30 days].",
+      "usualEvidence": [
+        "A live demonstration of filtering logs and producing a report.",
+        "A sample report built from filtered log entries."
+      ],
+      "commonMistakes": [
+        "Logs sit on each machine with no way to search them together.",
+        "Only one person knows how to run a report, and they are away when it is needed.",
+        "Reports come only from fixed templates and can't answer a new question."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "AU.L2-3.3.7",
+      "asks": "Log entries need correct times, or you can't line up events across systems. Name one trusted time source, have every computer and device set its clock from it, and make sure log times come from those clocks.",
+      "exampleStatement": "All our [PCs and servers] take their time from [the domain controller], which syncs with [a national time service]. [The firewall and printers] sync with the same source. [The IT lead] checks every [quarter] that the clocks on [a sample of devices] match the source.",
+      "usualEvidence": [
+        "Time settings on a sample of computers and network devices, showing the named time source.",
+        "The written name of your trusted time source.",
+        "Log entries from different systems whose times line up for the same event."
+      ],
+      "commonMistakes": [
+        "Network devices such as the firewall keep their own clocks and drift.",
+        "Machines outside the domain, such as shop-floor PCs, are never pointed at the time source.",
+        "Systems use different time zones, so their logs don't line up."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "AU.L2-3.3.8",
+      "asks": "Your logs, and the tools that collect and read them, must be safe from people who shouldn't see, change or delete them. Lock down who can open, change and delete the logs, and do the same for the logging tools themselves.",
+      "exampleStatement": "Our logs are stored on [the central log server], where only [the IT lead and the owner] can read them, and no one can edit or delete entries. A copy goes to [a separate backup] every [night]. Only [the IT lead] can change or remove [the logging software].",
+      "usualEvidence": [
+        "Permission settings on the log files, the log server and the logging tools.",
+        "A demonstration that an ordinary user can't open, change or delete logs.",
+        "Backup or copy settings that keep logs safe from deletion."
+      ],
+      "commonMistakes": [
+        "Every local admin can clear the event logs on their own machine.",
+        "The logging tools are locked down but the stored log files are not, or the other way round.",
+        "Logs are kept only on the machine they record, so an attacker can wipe both at once."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "AU.L2-3.3.9",
+      "asks": "Not every admin should be able to manage logging. Name the few privileged users who may change log settings or turn logging on and off, and make sure only they can.",
+      "exampleStatement": "Only [the IT lead] and [our outside IT provider's named technician] can change logging settings on [our servers, PCs and firewall]. This group is listed in [the logging policy], and [the owner] reviews its members every [quarter]. Other admin accounts can't change logging.",
+      "usualEvidence": [
+        "The written list of who may manage logging.",
+        "Permission settings showing that only those accounts can change logging.",
+        "A comparison of all admin accounts with the logging list."
+      ],
+      "commonMistakes": [
+        "Every admin account can manage logging, so there is no smaller group.",
+        "The group is written down, but the system settings don't match it.",
+        "An outside IT provider's staff manage logging but are not on the list."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    }
+  ]
+}
