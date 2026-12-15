@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AU Audit and Accountability: plain-words help review</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1a1a1a;--muted:#4a4a4a;--line:#c9c9c9;--card:#f6f6f4;--blank:#fff0a8;--draft:#8a3b00;--done:#1d5c2e}
+@media (prefers-color-scheme:dark){:root{--bg:#16181b;--fg:#ececec;--muted:#b8b8b8;--line:#444;--card:#202327;--blank:#5c4a00;--draft:#ffb878;--done:#8fd9a0}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:46rem;padding:1rem;background:var(--bg);color:var(--fg);font:1.0625rem/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;overflow-wrap:anywhere}
+h1{font-size:1.6rem;line-height:1.25}h2{font-size:1.3rem;margin:0 0 .25rem}
+h3{font-size:1rem;margin:1.1rem 0 .25rem;color:var(--muted)}
+section{background:var(--card);border:1px solid var(--line);border-radius:.5rem;padding:1rem;margin:1.25rem 0}
+.state{font-weight:700;margin:.25rem 0}.draft{color:var(--draft)}.done{color:var(--done)}
+.nist{border-left:4px solid var(--line);padding-left:.75rem;margin:.25rem 0}
+.oid{font-weight:700;color:var(--muted)}ul{padding-left:1.3rem}.objectives{list-style:none;padding-left:0}
+mark.blank{background:var(--blank);color:inherit;font-weight:700;border-radius:.2rem;padding:0 .2rem}
+pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--line);border-radius:.5rem;padding:.75rem;font:1rem/1.45 ui-monospace,Consolas,monospace}
+</style>
+</head>
+<body>
+<h1>AU: Audit and Accountability</h1>
+<p>Plain-words help for review. Baseline: NIST SP 800-171 Rev 2.</p>
+<p class="state draft">DRAFT — NOT YET REVIEWED: 0 of 9 entries reviewed</p>
+<section>
+<h2>AU.L2-3.3.1</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Create and retain system audit logs and records to the extent needed to enable the monitoring, analysis, investigation, and reporting of unlawful or unauthorized system activity.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.3.1[a]</span> audit logs needed (i.e., event types to be logged) to enable the monitoring, analysis, investigation, and reporting of unlawful or unauthorized system activity are specified.</li><li><span class="oid">3.3.1[b]</span> the content of audit records needed to support monitoring, analysis, investigation, and reporting of unlawful or unauthorized system activity is defined.</li><li><span class="oid">3.3.1[c]</span> audit records are created (generated).</li><li><span class="oid">3.3.1[d]</span> audit records, once created, contain the defined content.</li><li><span class="oid">3.3.1[e]</span> retention requirements for audit records are defined.</li><li><span class="oid">3.3.1[f]</span> audit records are retained as defined.</li></ul>
+<h3>What it asks</h3>
+<p>Decide which events your computers and network gear must log, such as sign-ins, failed sign-ins, admin changes and access to CUI. Decide what each log entry must show and how long you keep logs. Then make sure the logs are really created, hold those details and are kept that long.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Our logging rule in <mark class="blank">[the logging policy]</mark> lists the events we record on <mark class="blank">[our 6 PCs, the file server and the firewall]</mark>: sign-ins, failed sign-ins, account and permission changes, and access to <mark class="blank">[the CUI share]</mark>. Each entry shows the time, the user, the computer, the event and whether it succeeded. Logs are kept for <mark class="blank">[1 year]</mark> in <mark class="blank">[the central log store]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>The written list of events to log and what each entry must contain.</li><li>Log settings on a sample of computers, the server and the firewall.</li><li>Sample log entries that show the details you defined.</li><li>The written retention period, and the oldest logs still on hand.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Default log settings are left as they are, so key events such as failed sign-ins are not recorded.</li><li>Logs roll over after a few days because the log size is too small for the retention period.</li><li>Network devices and cloud services are left out of the logging rule.</li><li>No retention period is written down.</li></ul>
+</section>
+<section>
+<h2>AU.L2-3.3.2</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Ensure that the actions of individual system users can be uniquely traced to those users, so they can be held accountable for their actions.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.3.2[a]</span> the content of the audit records needed to support the ability to uniquely trace users to their actions is defined.</li><li><span class="oid">3.3.2[b]</span> audit records, once created, contain the defined content.</li></ul>
+<h3>What it asks</h3>
+<p>Every action in your logs must point back to one named person. Write down what a log entry must show for that, such as user name, time and computer, and check the logs show it. Shared logins break this, because no one can tell who acted.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Each of our <mark class="blank">[8]</mark> staff signs in with their own account, and <mark class="blank">[the shop-floor PC]</mark> has no shared login. Our log entries record the user name, time, computer and action, as set out in <mark class="blank">[the logging policy]</mark>. <mark class="blank">[The IT lead]</mark> checks a sample of entries every <mark class="blank">[quarter]</mark> to confirm each one names a person.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>The list of user accounts, showing one per person and no shared accounts.</li><li>The written definition of what a log entry must show to identify the user.</li><li>Sample log entries that name the user behind each action.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>A shared login on a shop-floor machine, or a generic admin account, means actions can&#39;t be traced to a person.</li><li>People use service accounts for everyday work.</li><li>Logs record the computer but not the user.</li></ul>
+</section>
+<section>
+<h2>AU.L2-3.3.3</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Review and update logged events.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.3.3[a]</span> a process for determining when to review logged events is defined.</li><li><span class="oid">3.3.3[b]</span> event types being logged are reviewed in accordance with the defined review process.</li><li><span class="oid">3.3.3[c]</span> event types being logged are updated based on the review.</li></ul>
+<h3>What it asks</h3>
+<p>Set a schedule for reviewing which events you log, for example once a year and after a big change. When a review is due, look at the events you log and decide whether any should be added or dropped. Then change the log settings to match.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Every <mark class="blank">[year]</mark>, and after any major change such as <mark class="blank">[a new server or cloud service]</mark>, <mark class="blank">[the IT lead]</mark> reviews the event types we log against <mark class="blank">[the logging policy]</mark>. Each review and its outcome are recorded in <mark class="blank">[the review log]</mark> with the date and reviewer. At the last review on <mark class="blank">[date]</mark>, we added <mark class="blank">[failed VPN sign-ins]</mark> to the logged events.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>The written schedule or triggers for reviewing logged events.</li><li>Dated records of past reviews, with who did them and what was decided.</li><li>Log settings that match the changes the last review called for.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>One of the requirements DIBCAC most often found not met: reviews happened, but no dated record showed them.</li><li>No schedule or trigger for the review is written down.</li><li>The review reads the logs for attacks but never asks which events should be logged.</li><li>The review finds gaps, but the log settings are never changed.</li></ul>
+</section>
+<section>
+<h2>AU.L2-3.3.4</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Alert in the event of an audit logging process failure.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.3.4[a]</span> personnel or roles to be alerted in the event of an audit logging process failure are identified.</li><li><span class="oid">3.3.4[b]</span> types of audit logging process failures for which alert will be generated are defined.</li><li><span class="oid">3.3.4[c]</span> identified personnel or roles are alerted in the event of an audit logging process failure.</li></ul>
+<h3>What it asks</h3>
+<p>If logging stops working, someone must be told. Decide who gets the alert and which failures raise one, such as a stopped logging service, a full log disk or a silent device. Then set up the alerts and make sure they reach those people.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>When logging fails on <mark class="blank">[our server, PCs or firewall]</mark>, <mark class="blank">[the monitoring tool]</mark> sends an alert by <mark class="blank">[email and text]</mark> to <mark class="blank">[the IT lead]</mark> and <mark class="blank">[the owner]</mark>. An alert goes out when <mark class="blank">[the logging service stops, the log disk is 90% full, or a device sends no logs for 24 hours]</mark>. We test the alert every <mark class="blank">[quarter]</mark> and record the result in <mark class="blank">[the test log]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>The written list of who is alerted and which logging failures raise an alert.</li><li>Alert settings in the logging or monitoring system.</li><li>A recent real or test alert, showing that it reached the named people.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>One of the requirements DIBCAC most often found not met, so expect to be asked for proof that the alert works.</li><li>Alerts go to a mailbox nobody reads, or to someone who has left.</li><li>Only a stopped service raises an alert; a full disk or a silent device does not.</li><li>Alerts were set up once and never tested, so no one can show they still work.</li></ul>
+</section>
+<section>
+<h2>AU.L2-3.3.5</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Correlate audit record review, analysis, and reporting processes for investigation and response to indications of unlawful, unauthorized, suspicious, or unusual activity.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.3.5[a]</span> audit record review, analysis, and reporting processes for investigation and response to indications of unlawful, unauthorized, suspicious, or unusual activity are defined.</li><li><span class="oid">3.3.5[b]</span> defined audit record review, analysis, and reporting processes are correlated.</li></ul>
+<h3>What it asks</h3>
+<p>Write down how you review, analyze and report on your logs when something looks wrong or suspicious. Then link those steps together, so logs from different systems are looked at side by side and one finding leads to a full picture. Small shops often use a central log tool or an outside monitoring service for this.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Logs from <mark class="blank">[our PCs, file server, firewall and email]</mark> go to <mark class="blank">[the central log tool]</mark>, where <mark class="blank">[the IT lead]</mark> reviews them <mark class="blank">[weekly]</mark> in one view. When something looks suspicious, such as <mark class="blank">[a failed sign-in followed by a large download]</mark>, they trace it across systems and report it to <mark class="blank">[the owner]</mark> on <mark class="blank">[the incident form]</mark>. These steps are written in <mark class="blank">[the log review procedure]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>The written procedure for reviewing, analyzing and reporting on logs.</li><li>A central place or tool where logs from several systems can be searched together.</li><li>Records of a past review or investigation that drew on more than one log source.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>One of the requirements DIBCAC most often found not met; expect to show logs from separate systems reviewed together.</li><li>Each system&#39;s logs are checked on their own, so a pattern across systems is missed.</li><li>Reviews happen, but the procedure is not written down.</li><li>Suspicious findings have no set path to the person who acts on them.</li></ul>
+</section>
+<section>
+<h2>AU.L2-3.3.6</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Provide audit record reduction and report generation to support on-demand analysis and reporting.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.3.6[a]</span> an audit record reduction capability that supports on-demand analysis is provided.</li><li><span class="oid">3.3.6[b]</span> a report generation capability that supports on-demand reporting is provided.</li></ul>
+<h3>What it asks</h3>
+<p>You must be able to pull the log entries you need, when you need them. That means filtering a large set of logs down to the events that matter, and producing a report from the result on demand.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p><mark class="blank">[The central log tool]</mark> lets <mark class="blank">[the IT lead]</mark> filter our logs by <mark class="blank">[user, computer, date and event type]</mark> and save the result as a report. For example, they can list every sign-in to <mark class="blank">[the CUI share]</mark> by one user over the past <mark class="blank">[30 days]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A live demonstration of filtering logs and producing a report.</li><li>A sample report built from filtered log entries.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Logs sit on each machine with no way to search them together.</li><li>Only one person knows how to run a report, and they are away when it is needed.</li><li>Reports come only from fixed templates and can&#39;t answer a new question.</li></ul>
+</section>
+<section>
+<h2>AU.L2-3.3.7</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Provide a system capability that compares and synchronizes internal system clocks with an authoritative source to generate time stamps for audit records.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.3.7[a]</span> internal system clocks are used to generate time stamps for audit records.</li><li><span class="oid">3.3.7[b]</span> an authoritative source with which to compare and synchronize internal system clocks is specified.</li><li><span class="oid">3.3.7[c]</span> internal system clocks used to generate time stamps for audit records are compared to and synchronized with the specified authoritative time source.</li></ul>
+<h3>What it asks</h3>
+<p>Log entries need correct times, or you can&#39;t line up events across systems. Name one trusted time source, have every computer and device set its clock from it, and make sure log times come from those clocks.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>All our <mark class="blank">[PCs and servers]</mark> take their time from <mark class="blank">[the domain controller]</mark>, which syncs with <mark class="blank">[a national time service]</mark>. <mark class="blank">[The firewall and printers]</mark> sync with the same source. <mark class="blank">[The IT lead]</mark> checks every <mark class="blank">[quarter]</mark> that the clocks on <mark class="blank">[a sample of devices]</mark> match the source.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>Time settings on a sample of computers and network devices, showing the named time source.</li><li>The written name of your trusted time source.</li><li>Log entries from different systems whose times line up for the same event.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Network devices such as the firewall keep their own clocks and drift.</li><li>Machines outside the domain, such as shop-floor PCs, are never pointed at the time source.</li><li>Systems use different time zones, so their logs don&#39;t line up.</li></ul>
+</section>
+<section>
+<h2>AU.L2-3.3.8</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Protect audit information and audit logging tools from unauthorized access, modification, and deletion.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.3.8[a]</span> audit information is protected from unauthorized access.</li><li><span class="oid">3.3.8[b]</span> audit information is protected from unauthorized modification.</li><li><span class="oid">3.3.8[c]</span> audit information is protected from unauthorized deletion.</li><li><span class="oid">3.3.8[d]</span> audit logging tools are protected from unauthorized access.</li><li><span class="oid">3.3.8[e]</span> audit logging tools are protected from unauthorized modification.</li><li><span class="oid">3.3.8[f]</span> audit logging tools are protected from unauthorized deletion.</li></ul>
+<h3>What it asks</h3>
+<p>Your logs, and the tools that collect and read them, must be safe from people who shouldn&#39;t see, change or delete them. Lock down who can open, change and delete the logs, and do the same for the logging tools themselves.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Our logs are stored on <mark class="blank">[the central log server]</mark>, where only <mark class="blank">[the IT lead and the owner]</mark> can read them, and no one can edit or delete entries. A copy goes to <mark class="blank">[a separate backup]</mark> every <mark class="blank">[night]</mark>. Only <mark class="blank">[the IT lead]</mark> can change or remove <mark class="blank">[the logging software]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>Permission settings on the log files, the log server and the logging tools.</li><li>A demonstration that an ordinary user can&#39;t open, change or delete logs.</li><li>Backup or copy settings that keep logs safe from deletion.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Every local admin can clear the event logs on their own machine.</li><li>The logging tools are locked down but the stored log files are not, or the other way round.</li><li>Logs are kept only on the machine they record, so an attacker can wipe both at once.</li></ul>
+</section>
+<section>
+<h2>AU.L2-3.3.9</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Limit management of audit logging functionality to a subset of privileged users.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.3.9[a]</span> a subset of privileged users granted access to manage audit logging functionality is defined.</li><li><span class="oid">3.3.9[b]</span> management of audit logging functionality is limited to the defined subset of privileged users.</li></ul>
+<h3>What it asks</h3>
+<p>Not every admin should be able to manage logging. Name the few privileged users who may change log settings or turn logging on and off, and make sure only they can.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Only <mark class="blank">[the IT lead]</mark> and <mark class="blank">[our outside IT provider&#39;s named technician]</mark> can change logging settings on <mark class="blank">[our servers, PCs and firewall]</mark>. This group is listed in <mark class="blank">[the logging policy]</mark>, and <mark class="blank">[the owner]</mark> reviews its members every <mark class="blank">[quarter]</mark>. Other admin accounts can&#39;t change logging.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>The written list of who may manage logging.</li><li>Permission settings showing that only those accounts can change logging.</li><li>A comparison of all admin accounts with the logging list.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Every admin account can manage logging, so there is no smaller group.</li><li>The group is written down, but the system settings don&#39;t match it.</li><li>An outside IT provider&#39;s staff manage logging but are not on the list.</li></ul>
+</section>
+<h2>Approve</h2>
+<p>Reply "approve AU", or send the changes you want.</p>
+<p>To stamp the family as reviewed, run:</p>
+<pre>pnpm --filter @rampart/catalog help:approve -- --family AU --by &quot;&lt;your name&gt;&quot; --on &lt;YYYY-MM-DD&gt;</pre>
+</body>
+</html>
