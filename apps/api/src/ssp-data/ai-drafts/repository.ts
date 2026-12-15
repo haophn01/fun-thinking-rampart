@@ -1,4 +1,4 @@
-import { loadCatalog } from '@rampart/catalog';
+import { getHelp, loadCatalog } from '@rampart/catalog';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { FastifyBaseLogger } from 'fastify';
 import { z } from 'zod';
@@ -11,6 +11,7 @@ import {
   type DraftDecision,
 } from '../../ai/store';
 import { buildPrompt, selectPromptInput } from '../../ai/prompt';
+import { noCopiedHelp } from '../../ai/rubric';
 import type { DraftWorkspace } from '../../ai/types';
 import { loadDraftWorkspace, promptFor } from '../../ai/workspace';
 import { writeImplementationStatement, type Actor } from '../../assessment/repository';
@@ -71,17 +72,35 @@ function readJson(text: string): unknown {
   }
 }
 
+/** The stored JSON as an object of checks, or null when it is anything else. */
+function storedObject(parsed: unknown): Record<string, unknown> | null {
+  return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+    ? (parsed as Record<string, unknown>)
+    : null;
+}
+
 /**
- * The stored rubric (`RubricResult` as JSON) as the six checks in `AI_CHECK_KEYS` order, or null
- * when the row has none (it hasn't been drafted). A check the text doesn't hold, or holds in
- * another shape, reads as failed with `UNREAD_CHECK`: a person reviews the draft either way.
+ * The stored rubric (`RubricResult` as JSON) as the seven checks in `AI_CHECK_KEYS` order, or
+ * null when the row has none (it hasn't been drafted). A check the text doesn't hold, or holds in
+ * another shape, reads as failed with `UNREAD_CHECK`: a person reviews the draft either way. One
+ * exception: a rubric stored before the copy check (an object without `no_copied_help`) has that
+ * check scored now, from the draft's text and its requirement's help. The prompt it answered is
+ * not stored, so no run counts as the shop's own words. Nothing is written back.
  */
-export function checksOf(rubric: string | null): AiDraftCheck[] | null {
-  if (rubric === null) return null;
-  const parsed = readJson(rubric);
-  const stored = typeof parsed === 'object' && parsed !== null ? parsed : {};
+export function checksOf(
+  row: Pick<AiDraftRow, 'rubric' | 'draftText' | 'requirementId'>,
+): AiDraftCheck[] | null {
+  if (row.rubric === null) return null;
+  const object = storedObject(readJson(row.rubric));
+  const stored: Record<string, unknown> =
+    object !== null && !('no_copied_help' in object)
+      ? {
+          ...object,
+          no_copied_help: noCopiedHelp(row.draftText ?? '', getHelp(row.requirementId) ?? null, ''),
+        }
+      : (object ?? {});
   return AI_CHECK_KEYS.map((key) => {
-    const check = storedCheckSchema.safeParse((stored as Record<string, unknown>)[key]);
+    const check = storedCheckSchema.safeParse(stored[key]);
     return check.success
       ? { key, ok: check.data.ok, detail: check.data.detail }
       : { key, ok: false, detail: UNREAD_CHECK };
@@ -98,7 +117,7 @@ export function draftOf(row: AiDraftRow): AiDraft {
     text: row.draftText,
     model: row.model,
     promptVersion: row.promptVersion,
-    checks: checksOf(row.rubric),
+    checks: checksOf(row),
     failure: row.failure,
     queuedAt: row.queuedAt,
     finishedAt: row.finishedAt,

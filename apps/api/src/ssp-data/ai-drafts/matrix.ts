@@ -48,7 +48,13 @@ async function seedDraft(ctx: SeedContext, state: 'drafted' | 'failed'): Promise
             text: DRAFT_TEXT,
             model: 'qwen3:4b-instruct',
             promptVersion: 'ssp-draft-2',
-            rubric: scoreDraft({ draft: DRAFT_TEXT, prompt: '', objectiveIds: [], statuses: {} }),
+            rubric: scoreDraft({
+              draft: DRAFT_TEXT,
+              prompt: '',
+              objectiveIds: [],
+              statuses: {},
+              help: null,
+            }),
             at,
           })
         : await finishFailed(tx, row.id, { failure: 'Another assessment’s failed draft.', at });

@@ -392,6 +392,7 @@ Admins and contributors can both review drafts. A draft never changes an objecti
 - **Longer than 300 words:** statements are clearer short.
 - **Holds formatting marks:** bold or heading marks, or web page code. The draft is shown exactly as written, so they would end up in your statement.
 - **Says something that doesn't match an objective's status:** for example, "not in place" about an objective you marked Met.
+- **Copies the plain-words help word for word:** eight or more words in a row from the help under the requirement. A statement should describe your own shop.
 
 The checks never hide or block a draft, and a draft that passes all six can still be wrong. They look for set words, so a draft that contradicts a status in other words (for example, "not currently identified" about an objective marked Met) isn't flagged. Read every draft against your own answers.
 
