@@ -78,7 +78,7 @@ sequenceDiagram
 | Sprint | Goal | Status | Depends on |
 |--------|------|--------|------------|
 | help-frame | The data format, schema, checks and loader; the Plain words fold, labels and note; About this help; the review page; the first three families (AC, AT, AU) drafted | done | — |
-| help-content | The other eleven families drafted, their review pages, docs, and every family the human has approved stamped | planned | help-frame |
+| help-content | The other eleven families drafted, their review pages, docs, and every family the human has approved stamped | done | help-frame |
 
 ## Look
 - **Thesis:** a folded spec sheet in the drawing's pocket: calm by default, everything in one place when opened (direction B, the human's pick).

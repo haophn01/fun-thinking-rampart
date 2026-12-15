@@ -27,3 +27,8 @@ In the data-migration wave 1 check, `pnpm e2e` lost one test to the same exit co
 - **Seen:** plan plain-words-help, waves 1 and 2: `pnpm verify` on this machine with a scratch Postgres failed this one test with `Test timed out in 30000ms`, alongside the worker crash above. Run alone it passes in about 4 s (9/9).
 - **Cause:** load, not code: the test boots the app twice (local and hosted) and starves when every api suite runs at once on the laptop. Both waves only changed `packages/catalog` help data.
 - **Do:** re-run the file alone (`pnpm exec vitest run apps/api/src/auth/setup.test.ts` with `TEST_DATABASE_URL` set); a pass there clears it. Don't raise the timeout in a slice that doesn't own the file.
+
+## 2026-12-15 — more tests that time out under load on this laptop
+
+- **Seen:** plan plain-words-help, sprint help-content: under the full gate (or five engineers' runs at once) these failed once and passed alone: `apps/web/src/pages/evidence/virus-check.test.tsx` › "a clean answer adds the version…" (`expected ['Version 1'] to deeply equal ['Version 2','Version 1']`, a slow re-read), the tsx-spawning script tests (`approve-help.test.ts`, `check-help.test.ts`, `review-pages.test.ts`), `tests/repo/ai-bench-ci.test.ts` (5 s), and `setup-data.test.ts` (10 s hook).
+- **Do:** re-run the file alone; a pass clears it. None of these changed in that sprint, which only added help data.
