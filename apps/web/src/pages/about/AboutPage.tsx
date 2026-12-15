@@ -66,7 +66,7 @@ export function AboutThisHelp({ summary = helpSummary() }: { summary?: HelpSumma
           <p key={paragraph}>{paragraph}</p>
         ))}
         <p className={styles.baseline}>Baseline: {HELP_BASELINE}.</p>
-        <p>{oftenFailed.source}</p>
+        <p>{oftenFailed.listSource}</p>
         <p className={styles.state}>{reviewSentence(summary)}</p>
         {summary.families.length > 0 && (
           <ul className={styles.families}>

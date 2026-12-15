@@ -144,7 +144,10 @@ describe('About this help', () => {
       .map((p) => p.textContent);
     for (const paragraph of notes.about) expect(paragraphs).toContain(paragraph);
     expect(paragraphs).toContain(`Baseline: ${HELP_BASELINE}.`);
-    expect(paragraphs).toContain(oftenFailed.source);
+    // The About page speaks of the whole list; the one-requirement line stays on the detail.
+    expect(paragraphs).toContain(oftenFailed.listSource);
+    expect(paragraphs).not.toContain(oftenFailed.source);
+    expect(section.textContent).not.toMatch(/One of the 10/);
     expect(section.textContent).toContain('not legal advice');
     expect(bannedWordsIn(section.textContent)).toEqual([]);
     // It sits below the licence sheet.

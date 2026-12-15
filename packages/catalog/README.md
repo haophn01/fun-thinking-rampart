@@ -28,7 +28,8 @@ getRequirement(catalog, 'AC.L2-3.1.1'); // the requirement, or undefined for an 
 
 Short help for each requirement lives in `data/help/`, one file per family (`AC.json` …
 `SI.json`, each `{ "family": "AC", "entries": [] }`), plus `often-failed.json` (the ten
-requirements DIBCAC most often found not met, with the source line and link) and `notes.json`
+requirements DIBCAC most often found not met, with the link, a `source` line for one
+requirement's detail and a `listSource` line for the About page, which speaks of the whole list) and `notes.json`
 (the legal wording the fold and the About page show, kept in one place so it can change without
 code). A family with no entries is not drafted yet. Write the files with a 2-space indent and a
 trailing newline; `data/` is prettier-ignored.

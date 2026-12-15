@@ -34,6 +34,7 @@ function entry(id: string, over: Record<string, unknown> = {}): Record<string, u
 
 const oftenFailed = {
   source: 'One of the 10 requirements most often found not met.',
+  listSource: 'The 10 requirements most often found not met.',
   url: 'https://example.test/findings',
   ids: ['SC.L2-3.13.11', 'IA.L2-3.5.3'],
 };
@@ -342,6 +343,16 @@ describe('help schema', () => {
     expect(
       helpProblems(catalog, raw({}, { oftenFailed: { ...oftenFailed, source: ' ' } })),
     ).toEqual(['often-failed.json: source is empty']);
+    expect(
+      helpProblems(catalog, raw({}, { oftenFailed: { ...oftenFailed, listSource: ' ' } })),
+    ).toEqual(['often-failed.json: listSource is empty']);
+    // The list line speaks of the whole list, never of one requirement.
+    expect(
+      helpProblems(
+        catalog,
+        raw({}, { oftenFailed: { ...oftenFailed, listSource: 'One of the 10 requirements.' } }),
+      ),
+    ).toEqual(['often-failed.json: listSource must describe the whole list, not "One of"']);
     expect(
       helpProblems(catalog, raw({}, { oftenFailed: { ...oftenFailed, url: 'ftp://x' } })),
     ).toEqual(['often-failed.json: url must be an http(s) link']);
