@@ -2,7 +2,15 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { COLORS, DURATIONS_MS, EASINGS, FONT_FAMILIES, SCRIM, TEXT_SIZES_PX } from './tokens';
+import {
+  COLORS,
+  DURATIONS_MS,
+  EASINGS,
+  FONT_FAMILIES,
+  NUMBER_TEXT_PX,
+  SCRIM,
+  TEXT_SIZES_PX,
+} from './tokens';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const tokensCss = readFileSync(join(here, 'tokens.css'), 'utf8');
@@ -68,15 +76,21 @@ describe('token values', () => {
     expect(TEXT_SIZES_PX.answer).toBe(30);
     expect(TEXT_SIZES_PX['answer-lg']).toBe(48);
 
+    // Every --rp-text-* in tokens.css is a TEXT_SIZES_PX entry, or the fold's number size.
     const cssSizes = [...props].filter(([name]) => name.startsWith('--rp-text-'));
     expect(cssSizes.map(([name]) => name).sort()).toEqual(
-      Object.keys(TEXT_SIZES_PX)
-        .map((key) => `--rp-text-${key}`)
-        .sort(),
+      [...Object.keys(TEXT_SIZES_PX), 'number'].map((key) => `--rp-text-${key}`).sort(),
     );
     for (const [key, px] of Object.entries(TEXT_SIZES_PX)) {
       expect(props.get(`--rp-text-${key}`), `--rp-text-${key}`).toBe(`${String(px / 16)}rem`);
     }
+  });
+
+  it('number size token', () => {
+    // The fold's section numbers 01–04: 22 px, stated in rem in tokens.css like every size.
+    expect(NUMBER_TEXT_PX).toBe(22);
+    expect(props.get('--rp-text-number')).toBe('1.375rem');
+    expect(props.get('--rp-text-number')).toBe(`${String(NUMBER_TEXT_PX / 16)}rem`);
   });
 
   it('gives each of the three font families a system fallback, mirrored in tokens.css', () => {
