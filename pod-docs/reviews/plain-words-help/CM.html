@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CM Configuration Management: plain-words help review</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1a1a1a;--muted:#4a4a4a;--line:#c9c9c9;--card:#f6f6f4;--blank:#fff0a8;--draft:#8a3b00;--done:#1d5c2e}
+@media (prefers-color-scheme:dark){:root{--bg:#16181b;--fg:#ececec;--muted:#b8b8b8;--line:#444;--card:#202327;--blank:#5c4a00;--draft:#ffb878;--done:#8fd9a0}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:46rem;padding:1rem;background:var(--bg);color:var(--fg);font:1.0625rem/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;overflow-wrap:anywhere}
+h1{font-size:1.6rem;line-height:1.25}h2{font-size:1.3rem;margin:0 0 .25rem}
+h3{font-size:1rem;margin:1.1rem 0 .25rem;color:var(--muted)}
+section{background:var(--card);border:1px solid var(--line);border-radius:.5rem;padding:1rem;margin:1.25rem 0}
+.state{font-weight:700;margin:.25rem 0}.draft{color:var(--draft)}.done{color:var(--done)}
+.nist{border-left:4px solid var(--line);padding-left:.75rem;margin:.25rem 0}
+.oid{font-weight:700;color:var(--muted)}ul{padding-left:1.3rem}.objectives{list-style:none;padding-left:0}
+mark.blank{background:var(--blank);color:inherit;font-weight:700;border-radius:.2rem;padding:0 .2rem}
+pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--line);border-radius:.5rem;padding:.75rem;font:1rem/1.45 ui-monospace,Consolas,monospace}
+</style>
+</head>
+<body>
+<h1>CM: Configuration Management</h1>
+<p>Plain-words help for review. Baseline: NIST SP 800-171 Rev 2.</p>
+<p class="state draft">DRAFT — NOT YET REVIEWED: 0 of 9 entries reviewed</p>
+<section>
+<h2>CM.L2-3.4.1</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Establish and maintain baseline configurations and inventories of organizational systems (including hardware, software, firmware, and documentation) throughout the respective system development life cycles.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.4.1[a]</span> a baseline configuration is established.</li><li><span class="oid">3.4.1[b]</span> the baseline configuration includes hardware, software, firmware, and documentation.</li><li><span class="oid">3.4.1[c]</span> the baseline configuration is maintained (reviewed and updated) throughout the system development life cycle.</li><li><span class="oid">3.4.1[d]</span> a system inventory is established.</li><li><span class="oid">3.4.1[e]</span> the system inventory includes hardware, software, firmware, and documentation.</li><li><span class="oid">3.4.1[f]</span> the inventory is maintained (reviewed and updated) throughout the system development life cycle.</li></ul>
+<h3>What it asks</h3>
+<p>Write down how each kind of computer, server and network device is set up, and keep a list of every device and program you own. Both cover hardware, software, firmware and documents. Review and update both as things change.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>We keep a baseline for <mark class="blank">[our office PCs, file server and firewall]</mark> in <mark class="blank">[our IT binder]</mark>, and an inventory of <mark class="blank">[24]</mark> devices with their <mark class="blank">[software and firmware versions]</mark>. <mark class="blank">[The office manager]</mark> reviews both every <mark class="blank">[quarter]</mark> and after any <mark class="blank">[new purchase]</mark>. The last review was on <mark class="blank">[date]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>The written baseline for each kind of system.</li><li>The inventory, listing hardware, software, firmware versions and related documents.</li><li>Dated records of the last reviews and updates.</li><li>A sample device checked against the baseline and the inventory.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>One of the requirements DIBCAC most often found not met: the baseline and inventory were out of date, and firmware was left out.</li><li>Network gear, printers and shop-floor controllers are missing from the inventory.</li><li>The baseline was written once and never compared with the real machines.</li><li>Software is listed without versions, so nobody can tell what is current.</li></ul>
+</section>
+<section>
+<h2>CM.L2-3.4.2</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Establish and enforce security configuration settings for information technology products employed in organizational systems.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.4.2[a]</span> security configuration settings for information technology products employed in the system are established and included in the baseline configuration.</li><li><span class="oid">3.4.2[b]</span> security configuration settings for information technology products employed in the system are enforced.</li></ul>
+<h3>What it asks</h3>
+<p>Choose the security settings each kind of device and program must use, and record them in your baseline. Then make sure those settings are really applied and stay that way.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Our baseline sets <mark class="blank">[screen lock after 15 minutes, firewall on and guest accounts off]</mark> on every <mark class="blank">[office PC]</mark>. <mark class="blank">[Our device management tool]</mark> pushes those settings and resets any that change. <mark class="blank">[The IT contractor]</mark> checks a report of them every <mark class="blank">[month]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>The list of required security settings, as part of your baseline.</li><li>Screens or reports showing the settings in place on sample devices.</li><li>The tool or central policy that pushes the settings and holds them.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Settings are written down but applied by hand, so some machines drift.</li><li>Only PCs have settings; the firewall, printers and phones were never set.</li><li>Default passwords and settings are left on new equipment.</li></ul>
+</section>
+<section>
+<h2>CM.L2-3.4.3</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Track, review, approve or disapprove, and log changes to organizational systems.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.4.3[a]</span> changes to the system are tracked.</li><li><span class="oid">3.4.3[b]</span> changes to the system are reviewed.</li><li><span class="oid">3.4.3[c]</span> changes to the system are approved or disapproved.</li><li><span class="oid">3.4.3[d]</span> changes to the system are logged.</li></ul>
+<h3>What it asks</h3>
+<p>Before anyone changes your systems, such as new software, updates or firewall rules, someone reviews the change and approves or turns it down. Keep a log of each change and its decision.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>We request changes to <mark class="blank">[our servers, firewall and shared PCs]</mark> through <mark class="blank">[a change form in our shared folder]</mark>. <mark class="blank">[The owner]</mark> reviews each request and approves or rejects it. <mark class="blank">[The IT contractor]</mark> logs the date, the change and the decision in <mark class="blank">[our change log]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>The change log, with dates, what changed and who approved it.</li><li>A few sample change requests, including one that was turned down.</li><li>A written note of who may approve changes.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Changes are made first and written down later, or not at all.</li><li>The log shows changes but not who approved them.</li><li>Updates done by an outside IT company never reach the log.</li></ul>
+</section>
+<section>
+<h2>CM.L2-3.4.4</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Analyze the security impact of changes prior to implementation.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.4.4[a]</span> the security impact of changes to the system is analyzed prior to implementation.</li></ul>
+<h3>What it asks</h3>
+<p>Before you make a change, think through how it could weaken your security, and write that down. The check comes before the change goes in, not after.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Each request in <mark class="blank">[our change log]</mark> has a security impact note, written by <mark class="blank">[the IT contractor]</mark> before the change. It covers <mark class="blank">[what opens to the internet, who gains access and which settings change]</mark>. <mark class="blank">[The owner]</mark> reads it before approving.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>Change records with a security impact note dated before the change.</li><li>The checklist or form used for the impact review.</li><li>An example where the review led to a change being altered or refused.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>The impact note is filled in after the change is already made.</li><li>The note says &#39;no impact&#39; on every change.</li><li>Urgent changes skip the review and are never looked at afterward.</li></ul>
+</section>
+<section>
+<h2>CM.L2-3.4.5</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Define, document, approve, and enforce physical and logical access restrictions associated with changes to organizational systems.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.4.5[a]</span> physical access restrictions associated with changes to the system are defined.</li><li><span class="oid">3.4.5[b]</span> physical access restrictions associated with changes to the system are documented.</li><li><span class="oid">3.4.5[c]</span> physical access restrictions associated with changes to the system are approved.</li><li><span class="oid">3.4.5[d]</span> physical access restrictions associated with changes to the system are enforced.</li><li><span class="oid">3.4.5[e]</span> logical access restrictions associated with changes to the system are defined.</li><li><span class="oid">3.4.5[f]</span> logical access restrictions associated with changes to the system are documented.</li><li><span class="oid">3.4.5[g]</span> logical access restrictions associated with changes to the system are approved.</li><li><span class="oid">3.4.5[h]</span> logical access restrictions associated with changes to the system are enforced.</li></ul>
+<h3>What it asks</h3>
+<p>Decide who may make changes to your systems, both by handling the equipment and by signing in with admin rights. Write those limits down, have them approved, and make sure locks and permissions hold to them.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Only <mark class="blank">[the owner]</mark> and <mark class="blank">[our IT contractor]</mark> hold admin rights to change <mark class="blank">[servers, the firewall and PCs]</mark>. The <mark class="blank">[server closet]</mark> is locked, and <mark class="blank">[the owner]</mark> holds the <mark class="blank">[keys]</mark>. <mark class="blank">[The owner]</mark> approved these limits in <mark class="blank">[our change policy]</mark>, dated <mark class="blank">[date]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>The written, approved list of who may change systems.</li><li>Admin group membership screens that match that list.</li><li>Proof the equipment room is locked, such as a key or badge log.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Many staff still have admin rights on their own PCs.</li><li>The server or network gear sits in an open office.</li><li>The limits were never approved, or they name people who have left.</li></ul>
+</section>
+<section>
+<h2>CM.L2-3.4.6</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Employ the principle of least functionality by configuring organizational systems to provide only essential capabilities.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.4.6[a]</span> essential system capabilities are defined based on the principle of least functionality.</li><li><span class="oid">3.4.6[b]</span> the system is configured to provide only the defined essential capabilities.</li></ul>
+<h3>What it asks</h3>
+<p>Decide what each system really needs to do for your work. Then set it up to do only that, removing or turning off anything extra.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>We list what <mark class="blank">[each PC, the file server and the shop-floor computers]</mark> are for in <mark class="blank">[our baseline]</mark>. <mark class="blank">[The shop-floor computers]</mark> run only <mark class="blank">[the machine control software]</mark>, with <mark class="blank">[email and web browsing]</mark> turned off. <mark class="blank">[The IT contractor]</mark> compares each system with that list every <mark class="blank">[quarter]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A list of what each kind of system is for and what it needs.</li><li>Settings showing extra roles and features are removed or off.</li><li>A sample system checked against that list.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>New PCs keep the games, trial software and extras they shipped with.</li><li>Servers run extra roles nobody uses, such as an unused web service.</li><li>Nobody wrote down what each system is for, so nobody can judge what is extra.</li></ul>
+</section>
+<section>
+<h2>CM.L2-3.4.7</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Restrict, disable, or prevent the use of nonessential programs, functions, ports, protocols, and services.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.4.7[a]</span> essential programs are defined.</li><li><span class="oid">3.4.7[b]</span> the use of nonessential programs is defined.</li><li><span class="oid">3.4.7[c]</span> the use of nonessential programs is restricted, disabled, or prevented as defined.</li><li><span class="oid">3.4.7[d]</span> essential functions are defined.</li><li><span class="oid">3.4.7[e]</span> the use of nonessential functions is defined.</li><li><span class="oid">3.4.7[f]</span> the use of nonessential functions is restricted, disabled, or prevented as defined.</li><li><span class="oid">3.4.7[g]</span> essential ports are defined.</li><li><span class="oid">3.4.7[h]</span> the use of nonessential ports is defined.</li><li><span class="oid">3.4.7[i]</span> the use of nonessential ports is restricted, disabled, or prevented as defined.</li><li><span class="oid">3.4.7[j]</span> essential protocols are defined.</li><li><span class="oid">3.4.7[k]</span> the use of nonessential protocols is defined.</li><li><span class="oid">3.4.7[l]</span> the use of nonessential protocols is restricted, disabled, or prevented as defined.</li><li><span class="oid">3.4.7[m]</span> essential services are defined.</li><li><span class="oid">3.4.7[n]</span> the use of nonessential services is defined.</li><li><span class="oid">3.4.7[o]</span> the use of nonessential services is restricted, disabled, or prevented as defined.</li></ul>
+<h3>What it asks</h3>
+<p>List the programs, features, network ports, protocols and services your systems need. Name the ones you don&#39;t need, then block, remove or switch them off.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Our <mark class="blank">[baseline document]</mark> lists the programs, features, ports, protocols and services each <mark class="blank">[PC and server]</mark> needs. <mark class="blank">[Our firewall]</mark> allows only <mark class="blank">[the ports for email, web and our VPN]</mark> and blocks the rest. <mark class="blank">[Remote desktop and internet file sharing]</mark> are off on every <mark class="blank">[PC]</mark>, checked every <mark class="blank">[quarter]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>The list of needed programs, features, ports, protocols and services.</li><li>Firewall rules that match that list.</li><li>A port scan or settings report showing only the allowed ones are open.</li><li>Records of unneeded programs and services switched off.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>The firewall lets all outbound traffic through and was never trimmed.</li><li>Old, unneeded protocols are still switched on because they came that way.</li><li>The list covers programs but leaves out ports and services.</li></ul>
+</section>
+<section>
+<h2>CM.L2-3.4.8</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Apply deny-by-exception (blacklisting) policy to prevent the use of unauthorized software or deny-all, permit-by-exception (whitelisting) policy to allow the execution of authorized software.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.4.8[a]</span> a policy specifying whether whitelisting or blacklisting is to be implemented is specified.</li><li><span class="oid">3.4.8[b]</span> the software allowed to execute under whitelisting or denied use under blacklisting is specified.</li><li><span class="oid">3.4.8[c]</span> whitelisting to allow the execution of authorized software or blacklisting to prevent the use of unauthorized software is implemented as specified.</li></ul>
+<h3>What it asks</h3>
+<p>Choose one approach: block the software you don&#39;t allow, or let only approved software run. Write down which you chose and what is on your list, then set your systems to hold to it.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>We use an allow list: only <mark class="blank">[the 20 programs]</mark> on <mark class="blank">[our approved software list]</mark> can run on <mark class="blank">[office PCs]</mark>. <mark class="blank">[Our endpoint protection tool]</mark> blocks anything else. <mark class="blank">[The owner]</mark> approves additions, and the list was last updated on <mark class="blank">[date]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A policy saying whether you use an allow list or a block list.</li><li>The current list of allowed or blocked software.</li><li>Settings in the tool that enforces the list.</li><li>A test showing an unlisted program is blocked.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>The policy names an approach, but no tool enforces it.</li><li>The list no longer matches what is really installed.</li><li>Only some PCs are covered; laptops or shop-floor computers are left out.</li></ul>
+</section>
+<section>
+<h2>CM.L2-3.4.9</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Control and monitor user-installed software.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.4.9[a]</span> a policy for controlling the installation of software by users is established.</li><li><span class="oid">3.4.9[b]</span> installation of software by users is controlled based on the established policy.</li><li><span class="oid">3.4.9[c]</span> installation of software by users is monitored.</li></ul>
+<h3>What it asks</h3>
+<p>Set a rule for whether staff may install software and how they ask for it. Make your systems hold to that rule, and watch for anything installed anyway.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Staff can&#39;t install software on <mark class="blank">[company PCs]</mark>; they ask <mark class="blank">[the office manager]</mark>, and <mark class="blank">[the IT contractor]</mark> installs approved programs. <mark class="blank">[Our device management tool]</mark> sends a report of new software every <mark class="blank">[week]</mark>, and <mark class="blank">[the owner]</mark> reviews it.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>The written rule on staff installing software.</li><li>Settings showing standard users can&#39;t install programs.</li><li>Reports or alerts of new software, with signs someone looked at them.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Staff have admin rights, so the rule can&#39;t be enforced.</li><li>Nobody checks for software installed outside the rule.</li><li>Browser add-ons and phone apps are left out of the rule.</li></ul>
+</section>
+<h2>Approve</h2>
+<p>Reply "approve CM", or send the changes you want.</p>
+<p>To stamp the family as reviewed, run:</p>
+<pre>pnpm --filter @rampart/catalog help:approve -- --family CM --by &quot;&lt;your name&gt;&quot; --on &lt;YYYY-MM-DD&gt;</pre>
+</body>
+</html>

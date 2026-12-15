@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IA Identification and Authentication: plain-words help review</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1a1a1a;--muted:#4a4a4a;--line:#c9c9c9;--card:#f6f6f4;--blank:#fff0a8;--draft:#8a3b00;--done:#1d5c2e}
+@media (prefers-color-scheme:dark){:root{--bg:#16181b;--fg:#ececec;--muted:#b8b8b8;--line:#444;--card:#202327;--blank:#5c4a00;--draft:#ffb878;--done:#8fd9a0}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:46rem;padding:1rem;background:var(--bg);color:var(--fg);font:1.0625rem/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;overflow-wrap:anywhere}
+h1{font-size:1.6rem;line-height:1.25}h2{font-size:1.3rem;margin:0 0 .25rem}
+h3{font-size:1rem;margin:1.1rem 0 .25rem;color:var(--muted)}
+section{background:var(--card);border:1px solid var(--line);border-radius:.5rem;padding:1rem;margin:1.25rem 0}
+.state{font-weight:700;margin:.25rem 0}.draft{color:var(--draft)}.done{color:var(--done)}
+.nist{border-left:4px solid var(--line);padding-left:.75rem;margin:.25rem 0}
+.oid{font-weight:700;color:var(--muted)}ul{padding-left:1.3rem}.objectives{list-style:none;padding-left:0}
+mark.blank{background:var(--blank);color:inherit;font-weight:700;border-radius:.2rem;padding:0 .2rem}
+pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--line);border-radius:.5rem;padding:.75rem;font:1rem/1.45 ui-monospace,Consolas,monospace}
+</style>
+</head>
+<body>
+<h1>IA: Identification and Authentication</h1>
+<p>Plain-words help for review. Baseline: NIST SP 800-171 Rev 2.</p>
+<p class="state draft">DRAFT — NOT YET REVIEWED: 0 of 11 entries reviewed</p>
+<section>
+<h2>IA.L2-3.5.1</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Identify system users, processes acting on behalf of users, and devices.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.5.1[a]</span> system users are identified.</li><li><span class="oid">3.5.1[b]</span> processes acting on behalf of users are identified.</li><li><span class="oid">3.5.1[c]</span> devices accessing the system are identified.</li></ul>
+<h3>What it asks</h3>
+<p>Give every person, every automated service that acts for them, and every device its own name or ID on your systems. That way you can always tell who or what did something.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Each of our <mark class="blank">[14]</mark> staff has their own account in <mark class="blank">[our directory]</mark>. <mark class="blank">[Our backup software]</mark> runs under its own <mark class="blank">[service account]</mark>, and each of <mark class="blank">[our 18 devices]</mark> has a unique <mark class="blank">[device name]</mark>. No logins are shared.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>The user account list, one account per person.</li><li>A list of service accounts and what each is used for.</li><li>The device list with each device&#39;s unique name or ID.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Staff share one login, such as a shop-floor or front-desk account.</li><li>Services run under a person&#39;s login instead of their own account.</li><li>Devices are not named, so a log entry can&#39;t be traced to a machine.</li></ul>
+</section>
+<section>
+<h2>IA.L2-3.5.2</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Authenticate (or verify) the identities of users, processes, or devices, as a prerequisite to allowing access to organizational systems.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.5.2[a]</span> the identity of each user is authenticated or verified as a prerequisite to system access.</li><li><span class="oid">3.5.2[b]</span> the identity of each process acting on behalf of a user is authenticated or verified as a prerequisite to system access.</li><li><span class="oid">3.5.2[c]</span> the identity of each device accessing or connecting to the system is authenticated or verified as a prerequisite to system access.</li></ul>
+<h3>What it asks</h3>
+<p>Make every person, service and device prove who it is, with a password, key or certificate, before it gets into your systems. Nothing gets in on a name alone.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Staff sign in to <mark class="blank">[our PCs and email]</mark> with a password and <mark class="blank">[an authenticator app]</mark>. <mark class="blank">[Our backup service]</mark> connects with <mark class="blank">[its own key]</mark>, and only <mark class="blank">[company devices with our certificate]</mark> can join <mark class="blank">[the office Wi-Fi]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>Sign-in settings for your main systems.</li><li>Settings showing service accounts use passwords or keys.</li><li>Wi-Fi or network settings that check devices before they join.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Some devices or services connect with no password at all.</li><li>The Wi-Fi uses one shared password that former staff still know.</li><li>Shared drives or printers can be reached without signing in.</li></ul>
+</section>
+<section>
+<h2>IA.L2-3.5.3</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Use multifactor authentication for local and network access to privileged accounts and for network access to non-privileged accounts.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.5.3[a]</span> privileged accounts are identified.</li><li><span class="oid">3.5.3[b]</span> multifactor authentication is implemented for local access to privileged accounts.</li><li><span class="oid">3.5.3[c]</span> multifactor authentication is implemented for network access to privileged accounts.</li><li><span class="oid">3.5.3[d]</span> multifactor authentication is implemented for network access to non-privileged accounts.</li></ul>
+<h3>What it asks</h3>
+<p>List which accounts have admin rights. Those accounts need a second sign-in step, like a phone code, both at the computer and over the network. Every other account needs it when signing in over the network, such as email or remote access.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Our <mark class="blank">[3]</mark> admin accounts are listed in <mark class="blank">[our access list]</mark>. They need <mark class="blank">[an authenticator app code]</mark> to sign in, both at <mark class="blank">[the server]</mark> and remotely. All <mark class="blank">[14]</mark> staff accounts need it for <mark class="blank">[email, our VPN and the file share]</mark> from any network.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>The list of admin accounts.</li><li>Second-step sign-in settings for email, VPN, cloud services and admin sign-ins.</li><li>A live sign-in showing the second step being asked for.</li><li>A report showing which accounts have the second step turned on.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Among the requirements DIBCAC most often found not met: MFA covered email but not the VPN, remote access or local admin accounts.</li><li>Admin accounts at the server&#39;s own keyboard still sign in with only a password.</li><li>A few accounts, often the owner&#39;s or a service account, were left out of MFA.</li></ul>
+</section>
+<section>
+<h2>IA.L2-3.5.4</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Employ replay-resistant authentication mechanisms for network access to privileged and non-privileged accounts.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.5.4[a]</span> replay-resistant authentication mechanisms are implemented for network account access to privileged and non-privileged accounts.</li></ul>
+<h3>What it asks</h3>
+<p>Use network sign-in methods that a thief can&#39;t reuse by recording them. Methods with one-time codes or encrypted sign-in do this; old plain-text logins do not.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Our network sign-ins to <mark class="blank">[email, the VPN and the file server]</mark> use <mark class="blank">[encrypted sign-in with one-time codes]</mark>. <mark class="blank">[Older plain-text sign-in methods]</mark> are turned off on <mark class="blank">[our servers and network gear]</mark>, checked every <mark class="blank">[year]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>Settings showing which sign-in methods each system accepts.</li><li>Proof that older, weaker sign-in methods are turned off.</li><li>A note from your IT support or the supplier on how sign-ins are protected.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Older sign-in methods are still allowed for old devices or printers.</li><li>Network gear is managed over plain-text connections.</li><li>Nobody checked which methods the systems really accept.</li></ul>
+</section>
+<section>
+<h2>IA.L2-3.5.5</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Prevent reuse of identifiers for a defined period.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.5.5[a]</span> a period within which identifiers cannot be reused is defined.</li><li><span class="oid">3.5.5[b]</span> reuse of identifiers is prevented within the defined period.</li></ul>
+<h3>What it asks</h3>
+<p>Decide how long a username or ID must wait before it can be given to someone else. Then make sure an old ID isn&#39;t handed out again within that time.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Our <mark class="blank">[account rule]</mark> says a former user&#39;s ID is not given to anyone new for <mark class="blank">[two years]</mark>. <mark class="blank">[The office manager]</mark> disables leavers&#39; accounts rather than renaming them, and checks <mark class="blank">[the retired ID list]</mark> before creating a new account.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>The written rule with the waiting period.</li><li>A list of disabled or retired IDs.</li><li>Recent new accounts checked against that list.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>A new hire gets the leaver&#39;s account and mailbox the same day.</li><li>No waiting period is written down.</li><li>Generic IDs such as &#39;shop1&#39; are passed from person to person.</li></ul>
+</section>
+<section>
+<h2>IA.L2-3.5.6</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Disable identifiers after a defined period of inactivity.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.5.6[a]</span> a period of inactivity after which an identifier is disabled is defined.</li><li><span class="oid">3.5.6[b]</span> identifiers are disabled after the defined period of inactivity.</li></ul>
+<h3>What it asks</h3>
+<p>Pick how many days an account may sit unused before it is turned off. Then make your systems, or a regular check, turn off accounts that pass that limit.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Accounts in <mark class="blank">[our directory]</mark> not used for <mark class="blank">[90]</mark> days are disabled <mark class="blank">[automatically]</mark>. <mark class="blank">[The office manager]</mark> checks the <mark class="blank">[unused account report]</mark> every <mark class="blank">[month]</mark> for <mark class="blank">[cloud services]</mark> the directory doesn&#39;t cover.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>The written rule naming the unused period.</li><li>The setting or script that disables unused accounts.</li><li>A report of recently disabled accounts.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>The period is written down, but nothing disables the accounts.</li><li>Cloud services and service accounts are not covered.</li><li>Accounts of staff on long leave, or who left, stay active.</li></ul>
+</section>
+<section>
+<h2>IA.L2-3.5.7</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Enforce a minimum password complexity and change of characters when new passwords are created.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.5.7[a]</span> password complexity requirements are defined.</li><li><span class="oid">3.5.7[b]</span> password change of character requirements are defined.</li><li><span class="oid">3.5.7[c]</span> minimum password complexity requirements as defined are enforced when new passwords are created.</li><li><span class="oid">3.5.7[d]</span> minimum password change of character requirements as defined are enforced when new passwords are created.</li></ul>
+<h3>What it asks</h3>
+<p>Set rules for how strong a new password must be, and how much it must differ from the old one. Make your systems refuse new passwords that break those rules.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Our <mark class="blank">[password rule]</mark> needs at least <mark class="blank">[14 characters]</mark> with <mark class="blank">[a mix of letters, numbers and symbols]</mark>, and <mark class="blank">[4]</mark> characters changed from the old password. <mark class="blank">[Our directory and email]</mark> reject passwords that break it.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>The written password rule.</li><li>Password settings screens from each system.</li><li>A test showing a weak new password is refused.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>The rule is written, but some systems use their weaker defaults.</li><li>Nothing checks how much a new password differs from the old one.</li><li>Local accounts on PCs or network gear follow no rule.</li></ul>
+</section>
+<section>
+<h2>IA.L2-3.5.8</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Prohibit password reuse for a specified number of generations.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.5.8[a]</span> the number of generations during which a password cannot be reused is specified.</li><li><span class="oid">3.5.8[b]</span> reuse of passwords is prohibited during the specified number of generations.</li></ul>
+<h3>What it asks</h3>
+<p>Decide how many of a person&#39;s past passwords they can&#39;t use again. Then set your systems to block those old passwords.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Our <mark class="blank">[password rule]</mark> blocks the last <mark class="blank">[24]</mark> passwords. <mark class="blank">[Our directory and email]</mark> remember that many and refuse a repeat.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>The written rule with the number of past passwords.</li><li>Password history settings from each system.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>History is set, but staff change their password several times in a row to get an old one back.</li><li>Some systems keep no password history at all.</li></ul>
+</section>
+<section>
+<h2>IA.L2-3.5.9</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Allow temporary password use for system logons with an immediate change to a permanent password.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.5.9[a]</span> an immediate change to a permanent password is required when a temporary password is used for system logon.</li></ul>
+<h3>What it asks</h3>
+<p>When you give someone a temporary password, for a new account or a reset, make them change it at their first sign-in.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>When <mark class="blank">[the office manager]</mark> sets up an account or resets a password in <mark class="blank">[our directory]</mark>, the account must pick a new password at its next sign-in. <mark class="blank">[Temporary passwords]</mark> work for <mark class="blank">[the first sign-in]</mark> only.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>Account settings showing the change at first sign-in is required.</li><li>Your steps for new accounts and password resets.</li><li>A test account showing the forced change.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Temporary passwords such as &#39;Welcome1&#39; are never changed.</li><li>Some systems have no forced change, so staff keep the reset password.</li><li>The same temporary password is used for every new hire.</li></ul>
+</section>
+<section>
+<h2>IA.L2-3.5.10</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Store and transmit only cryptographically-protected passwords.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.5.10[a]</span> passwords are cryptographically protected in storage.</li><li><span class="oid">3.5.10[b]</span> passwords are cryptographically protected in transit.</li></ul>
+<h3>What it asks</h3>
+<p>Never keep passwords in readable form, and never send them across the network in plain text. Systems store them scrambled and send them only over encrypted connections.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Our <mark class="blank">[directory and apps]</mark> store passwords only as <mark class="blank">[salted hashes]</mark>. Staff keep shared passwords in <mark class="blank">[our password manager]</mark>, and sign-ins go over <mark class="blank">[encrypted connections]</mark>. <mark class="blank">[The IT contractor]</mark> confirms this every <mark class="blank">[year]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>Settings or supplier notes showing passwords are stored scrambled.</li><li>Proof that sign-in pages and connections are encrypted.</li><li>Your rule for keeping shared passwords in a password manager.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Passwords are kept in a spreadsheet or on sticky notes.</li><li>Passwords are sent to new staff by email or text message.</li><li>An old system or script keeps a password in a plain file.</li></ul>
+</section>
+<section>
+<h2>IA.L2-3.5.11</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Obscure feedback of authentication information.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.5.11[a]</span> authentication information is obscured during the authentication process.</li></ul>
+<h3>What it asks</h3>
+<p>When someone types a password, the screen shows dots or nothing, not the characters. This keeps people nearby from reading it.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Sign-in screens on <mark class="blank">[our PCs, email and apps]</mark> show <mark class="blank">[dots]</mark> instead of password characters. <mark class="blank">[The shop-floor terminals]</mark> face away from <mark class="blank">[the walkway]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>Screens of sign-in pages showing hidden password characters.</li><li>A walk-through of signing in on a few systems.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>A &#39;show password&#39; option is left on for shared screens.</li><li>Old systems or scripts print passwords on the screen or in logs.</li></ul>
+</section>
+<h2>Approve</h2>
+<p>Reply "approve IA", or send the changes you want.</p>
+<p>To stamp the family as reviewed, run:</p>
+<pre>pnpm --filter @rampart/catalog help:approve -- --family IA --by &quot;&lt;your name&gt;&quot; --on &lt;YYYY-MM-DD&gt;</pre>
+</body>
+</html>
