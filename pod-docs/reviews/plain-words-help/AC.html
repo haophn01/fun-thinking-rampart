@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AC Access Control: plain-words help review</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1a1a1a;--muted:#4a4a4a;--line:#c9c9c9;--card:#f6f6f4;--blank:#fff0a8;--draft:#8a3b00;--done:#1d5c2e}
+@media (prefers-color-scheme:dark){:root{--bg:#16181b;--fg:#ececec;--muted:#b8b8b8;--line:#444;--card:#202327;--blank:#5c4a00;--draft:#ffb878;--done:#8fd9a0}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:46rem;padding:1rem;background:var(--bg);color:var(--fg);font:1.0625rem/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;overflow-wrap:anywhere}
+h1{font-size:1.6rem;line-height:1.25}h2{font-size:1.3rem;margin:0 0 .25rem}
+h3{font-size:1rem;margin:1.1rem 0 .25rem;color:var(--muted)}
+section{background:var(--card);border:1px solid var(--line);border-radius:.5rem;padding:1rem;margin:1.25rem 0}
+.state{font-weight:700;margin:.25rem 0}.draft{color:var(--draft)}.done{color:var(--done)}
+.nist{border-left:4px solid var(--line);padding-left:.75rem;margin:.25rem 0}
+.oid{font-weight:700;color:var(--muted)}ul{padding-left:1.3rem}.objectives{list-style:none;padding-left:0}
+mark.blank{background:var(--blank);color:inherit;font-weight:700;border-radius:.2rem;padding:0 .2rem}
+pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--line);border-radius:.5rem;padding:.75rem;font:1rem/1.45 ui-monospace,Consolas,monospace}
+</style>
+</head>
+<body>
+<h1>AC: Access Control</h1>
+<p>Plain-words help for review. Baseline: NIST SP 800-171 Rev 2.</p>
+<p class="state draft">DRAFT — NOT YET REVIEWED: 0 of 22 entries reviewed</p>
+<section>
+<h2>AC.L2-3.1.1</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Limit system access to authorized users, processes acting on behalf of authorized users, and devices (including other systems).</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.1.1[a]</span> authorized users are identified.</li><li><span class="oid">3.1.1[b]</span> processes acting on behalf of authorized users are identified.</li><li><span class="oid">3.1.1[c]</span> devices (and other systems) authorized to connect to the system are identified.</li><li><span class="oid">3.1.1[d]</span> system access is limited to authorized users.</li><li><span class="oid">3.1.1[e]</span> system access is limited to processes acting on behalf of authorized users.</li><li><span class="oid">3.1.1[f]</span> system access is limited to authorized devices (including other systems).</li></ul>
+<h3>What it asks</h3>
+<p>Keep a list of the people, the software services that act for them, and the devices allowed on the systems that hold your CUI. Then make sure only those people, services and devices can get in.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>We keep an access list of <mark class="blank">[12]</mark> staff accounts, <mark class="blank">[2]</mark> service accounts used by <mark class="blank">[our backup software]</mark> and <mark class="blank">[18]</mark> company-owned devices. Only accounts and devices on that list can sign in to <mark class="blank">[our file server and email]</mark>. <mark class="blank">[The office manager]</mark> removes a leaver&#39;s account on <mark class="blank">[their last day]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A current list of user and service accounts, with the person or job each one belongs to.</li><li>An inventory of devices allowed to connect, matched to what is really on the network.</li><li>Screens from your systems showing their account lists match the written list.</li><li>Records of accounts removed when staff left.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>The account list is old and still shows people who have left.</li><li>Service accounts and shared logins are missing from the list.</li><li>Personal phones or home PCs connect but are not on the device list.</li><li>The SSP describes access rules that don&#39;t match the real systems, the finding assessors report most often.</li></ul>
+</section>
+<section>
+<h2>AC.L2-3.1.2</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Limit system access to the types of transactions and functions that authorized users are permitted to execute.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.1.2[a]</span> the types of transactions and functions that authorized users are permitted to execute are defined.</li><li><span class="oid">3.1.2[b]</span> system access is limited to the defined types of transactions and functions for authorized users.</li></ul>
+<h3>What it asks</h3>
+<p>Decide what each role in your shop may do on your systems, such as view drawings, edit jobs or approve invoices. Then set the systems so each person can do only those things.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Each person has a role in <mark class="blank">[our ERP and file shares]</mark>. <mark class="blank">[Machinists]</mark> can view <mark class="blank">[job folders]</mark>, <mark class="blank">[the office manager]</mark> can edit <mark class="blank">[invoices]</mark>, and only <mark class="blank">[the owner]</mark> can change <mark class="blank">[user permissions]</mark>. <mark class="blank">[The owner]</mark> checks the role list every <mark class="blank">[quarter]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A written list of roles and what each role may do.</li><li>Permission settings in your main systems that match that list.</li><li>A sample user shown to be blocked from a task outside their role.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Everyone has the same full access because it was easier to set up.</li><li>Roles are written down, but the system settings were never changed to match.</li><li>People who changed jobs keep the rights from their old role.</li></ul>
+</section>
+<section>
+<h2>AC.L2-3.1.3</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Control the flow of CUI in accordance with approved authorizations.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.1.3[a]</span> information flow control policies are defined.</li><li><span class="oid">3.1.3[b]</span> methods and enforcement mechanisms for controlling the flow of CUI are defined.</li><li><span class="oid">3.1.3[c]</span> designated sources and destinations (e.g., networks, individuals, and devices) for CUI within the system and between interconnected systems are identified.</li><li><span class="oid">3.1.3[d]</span> authorizations for controlling the flow of CUI are defined.</li><li><span class="oid">3.1.3[e]</span> approved authorizations for controlling the flow of CUI are enforced.</li></ul>
+<h3>What it asks</h3>
+<p>Write down where CUI may travel: which networks, people and devices may send or receive it, and who approved that. Say how you keep it on those paths, such as firewall or email rules, and make sure those controls are on.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>We store CUI only in <mark class="blank">[our encrypted file share]</mark> and send it out only through <mark class="blank">[our approved secure transfer service]</mark> to <mark class="blank">[customers on our approved list]</mark>. <mark class="blank">[The owner]</mark> approves that list. <mark class="blank">[Our firewall]</mark> blocks <mark class="blank">[personal email and public file-sharing sites]</mark> from <mark class="blank">[the CUI network]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A written rule or diagram showing where CUI may be stored and sent.</li><li>The list of approved senders and receivers, with who approved it.</li><li>Firewall or email rules that block other paths.</li><li>A test showing a blocked transfer is refused.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>The diagram shows a clean boundary, but staff email drawings from personal accounts.</li><li>Rules exist on paper, but nothing in the systems enforces them.</li><li>CUI sits in cloud sync folders that nobody listed.</li></ul>
+</section>
+<section>
+<h2>AC.L2-3.1.4</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Separate the duties of individuals to reduce the risk of malevolent activity without collusion.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.1.4[a]</span> the duties of individuals requiring separation are defined.</li><li><span class="oid">3.1.4[b]</span> responsibilities for duties that require separation are assigned to separate individuals.</li><li><span class="oid">3.1.4[c]</span> access privileges that enable individuals to exercise the duties that require separation are granted to separate individuals.</li></ul>
+<h3>What it asks</h3>
+<p>Pick the tasks one person should not do alone, such as creating accounts and also reviewing the records of those changes. Give those tasks to different people, and set their system rights so no one person can do both.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>At our shop, <mark class="blank">[our IT contractor]</mark> creates and changes user accounts, and <mark class="blank">[the owner]</mark> reviews <mark class="blank">[the monthly account-change report]</mark>. <mark class="blank">[Our IT contractor]</mark> has no rights to edit or delete <mark class="blank">[those records]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A short list of tasks that must be split, and who does each.</li><li>Account rights showing the split is set up in the systems.</li><li>Dated reviews done by the second person.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>One person holds every admin right and nobody checks their work.</li><li>The split is written down, but both people share one admin login.</li><li>A small shop skips this instead of using the owner or an outside reviewer as the second person.</li></ul>
+</section>
+<section>
+<h2>AC.L2-3.1.5</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Employ the principle of least privilege, including for specific security functions and privileged accounts.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.1.5[a]</span> privileged accounts are identified.</li><li><span class="oid">3.1.5[b]</span> access to privileged accounts is authorized in accordance with the principle of least privilege.</li><li><span class="oid">3.1.5[c]</span> security functions are identified.</li><li><span class="oid">3.1.5[d]</span> access to security functions is authorized in accordance with the principle of least privilege.</li></ul>
+<h3>What it asks</h3>
+<p>List your admin accounts and the security settings that matter, such as firewall rules, antivirus and logging. Give admin rights, and the power to change those settings, only to the people who truly need them.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Only <mark class="blank">[2]</mark> people hold admin accounts: <mark class="blank">[the owner]</mark> and <mark class="blank">[our IT contractor]</mark>. Everyday staff accounts have no admin rights, and only those <mark class="blank">[2]</mark> admins can change <mark class="blank">[firewall, antivirus and backup settings]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A list of every admin account and who holds it.</li><li>A list of security settings and who may change them.</li><li>System screens showing ordinary users lack admin rights.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Every employee is a local admin on their own PC.</li><li>Built-in admin accounts are left on and shared.</li><li>The list covers the server but forgets PCs, the firewall and cloud consoles.</li></ul>
+</section>
+<section>
+<h2>AC.L2-3.1.6</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Use non-privileged accounts or roles when accessing nonsecurity functions.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.1.6[a]</span> nonsecurity functions are identified.</li><li><span class="oid">3.1.6[b]</span> users are required to use non-privileged accounts or roles when accessing nonsecurity functions.</li></ul>
+<h3>What it asks</h3>
+<p>Admins should use a normal account for everyday work like email, web browsing and editing files. Decide which tasks count as everyday work, and keep the admin account for admin jobs only.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p><mark class="blank">[Our IT contractor]</mark> and <mark class="blank">[the owner]</mark> each have two accounts: a normal one for <mark class="blank">[email, browsing and documents]</mark> and a separate admin one used only for <mark class="blank">[system changes]</mark>. The admin accounts have no mailbox.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A list of admins showing each has a separate normal account.</li><li>A written rule saying which tasks need the admin account.</li><li>Settings showing admin accounts cannot read email or browse the web.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>The owner&#39;s everyday account is also the main admin account.</li><li>Separate admin accounts exist but are used for email too.</li></ul>
+</section>
+<section>
+<h2>AC.L2-3.1.7</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Prevent non-privileged users from executing privileged functions and capture the execution of such functions in audit logs.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.1.7[a]</span> privileged functions are defined.</li><li><span class="oid">3.1.7[b]</span> non-privileged users are defined.</li><li><span class="oid">3.1.7[c]</span> non-privileged users are prevented from executing privileged functions.</li><li><span class="oid">3.1.7[d]</span> the execution of privileged functions is captured in audit logs.</li></ul>
+<h3>What it asks</h3>
+<p>Write down which actions are admin-only, such as installing software or changing security settings, and which users are not admins. Stop those users from doing admin actions, and record every admin action in a log.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Standard users at our shop cannot <mark class="blank">[install software, change firewall rules or turn off antivirus]</mark>. <mark class="blank">[Our PCs and server]</mark> log every use of admin rights, with who did it and when.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A list of admin-only actions and of the users who are not admins.</li><li>A test showing a standard user is blocked from an admin action.</li><li>Log entries showing admin actions were recorded with who did them.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Logging of admin actions is off, so nothing is recorded.</li><li>Users can approve their own admin prompts with a shared password.</li><li>Logs are kept so briefly that past admin actions are gone.</li></ul>
+</section>
+<section>
+<h2>AC.L2-3.1.8</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Limit unsuccessful logon attempts.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.1.8[a]</span> the means of limiting unsuccessful logon attempts is defined.</li><li><span class="oid">3.1.8[b]</span> the defined means of limiting unsuccessful logon attempts is implemented.</li></ul>
+<h3>What it asks</h3>
+<p>Decide how many wrong passwords in a row lock an account, and for how long. Then turn that setting on in every system that holds CUI.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>After <mark class="blank">[5]</mark> failed sign-ins in a row, <mark class="blank">[our PCs, email and VPN]</mark> lock the account for <mark class="blank">[15 minutes]</mark> or until <mark class="blank">[our IT contractor]</mark> unlocks it.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>The written lockout rule with the number of tries and the lock time.</li><li>Lockout settings from each system.</li><li>A test showing an account locks after the set number of tries.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Lockout is set on PCs but not on email, the VPN or cloud apps.</li><li>The written rule and the real setting use different numbers.</li><li>The screenshots are from last year and no longer match today&#39;s settings.</li></ul>
+</section>
+<section>
+<h2>AC.L2-3.1.9</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Provide privacy and security notices consistent with applicable CUI rules.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.1.9[a]</span> privacy and security notices required by CUI-specified rules are identified, consistent, and associated with the specific CUI category.</li><li><span class="oid">3.1.9[b]</span> privacy and security notices are displayed.</li></ul>
+<h3>What it asks</h3>
+<p>Find out which notices your CUI rules and contracts call for, such as a sign-in banner about monitoring and proper use. Make sure the wording fits the kinds of CUI you hold, and show it where people sign in.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Before anyone signs in to <mark class="blank">[our PCs, VPN and file server]</mark>, a banner says the system holds <mark class="blank">[CUI covered by our contracts]</mark>, that use is monitored, and that misuse is not allowed. Users must click <mark class="blank">[OK]</mark> to continue.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>The approved banner text and where its wording came from.</li><li>Screens of the banner at each sign-in point.</li><li>A note tying the banner wording to your CUI categories.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>The banner shows on PCs but not on remote access or cloud apps.</li><li>Banner text was copied from elsewhere without checking it fits your contracts.</li></ul>
+</section>
+<section>
+<h2>AC.L2-3.1.10</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Use session lock with pattern-hiding displays to prevent access and viewing of data after a period of inactivity.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.1.10[a]</span> the period of inactivity after which the system initiates a session lock is defined.</li><li><span class="oid">3.1.10[b]</span> access to the system and viewing of data is prevented by initiating a session lock after the defined period of inactivity.</li><li><span class="oid">3.1.10[c]</span> previously visible information is concealed via a pattern-hiding display after the defined period of inactivity.</li></ul>
+<h3>What it asks</h3>
+<p>Pick how many idle minutes pass before a screen locks. When it locks, the screen must hide what was showing and need a password to get back in.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Every <mark class="blank">[PC and laptop]</mark> at our shop locks after <mark class="blank">[10]</mark> minutes idle, shows <mark class="blank">[a blank lock screen]</mark> that hides open work, and needs <mark class="blank">[a password or PIN]</mark> to unlock.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>The written idle time.</li><li>Lock settings from your PCs, set centrally or on each machine.</li><li>A demo of a PC locking and hiding the screen.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Shop-floor PCs are left out so machinists are not interrupted.</li><li>Users can turn the lock off or lengthen the time themselves.</li></ul>
+</section>
+<section>
+<h2>AC.L2-3.1.11</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Terminate (automatically) a user session after a defined condition.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.1.11[a]</span> conditions requiring a user session to terminate are defined.</li><li><span class="oid">3.1.11[b]</span> a user session is automatically terminated after any of the defined conditions occur.</li></ul>
+<h3>What it asks</h3>
+<p>Decide when a signed-in session should end by itself, such as after a long idle time or at the end of a shift. Set your systems so the session closes on its own when that happens.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p><mark class="blank">[Our VPN and web apps]</mark> sign users out after <mark class="blank">[30]</mark> minutes idle, and <mark class="blank">[remote desktop]</mark> sessions end after <mark class="blank">[8 hours]</mark> even when active.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>The written conditions that end a session.</li><li>Timeout settings from the VPN, remote tools and web apps.</li><li>A demo of a session ending on its own.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>A screen lock is treated as the same thing as ending the session.</li><li>Cloud apps keep people signed in for weeks.</li></ul>
+</section>
+<section>
+<h2>AC.L2-3.1.12</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Monitor and control remote access sessions.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.1.12[a]</span> remote access sessions are permitted.</li><li><span class="oid">3.1.12[b]</span> the types of permitted remote access are identified.</li><li><span class="oid">3.1.12[c]</span> remote access sessions are controlled.</li><li><span class="oid">3.1.12[d]</span> remote access sessions are monitored.</li></ul>
+<h3>What it asks</h3>
+<p>Decide whether you allow remote access and which kinds, such as VPN or remote desktop. Control who can use it, and watch the connections so you know who came in and when.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>We allow remote access only through <mark class="blank">[our VPN]</mark>, for <mark class="blank">[4]</mark> named staff. <mark class="blank">[The firewall]</mark> logs each connection with the user and time, and <mark class="blank">[our IT contractor]</mark> reviews those logs every <mark class="blank">[week]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A list of allowed remote access methods and who may use them.</li><li>VPN or remote tool settings that limit who can connect.</li><li>Connection logs and a record of who reviews them.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>A vendor&#39;s remote support tool stays installed and always on.</li><li>Logs exist, but nobody looks at them.</li></ul>
+</section>
+<section>
+<h2>AC.L2-3.1.13</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Employ cryptographic mechanisms to protect the confidentiality of remote access sessions.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.1.13[a]</span> cryptographic mechanisms to protect the confidentiality of remote access sessions are identified.</li><li><span class="oid">3.1.13[b]</span> cryptographic mechanisms to protect the confidentiality of remote access sessions are implemented.</li></ul>
+<h3>What it asks</h3>
+<p>Remote connections must be encrypted so nobody can read the traffic. Write down what encryption each remote method uses, and make sure it is turned on.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p><mark class="blank">[Our VPN]</mark> encrypts every remote session with <mark class="blank">[the encryption named in our SSP]</mark>, and <mark class="blank">[remote desktop]</mark> works only inside that VPN.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>VPN or remote tool settings showing the encryption in use.</li><li>A list of remote methods with the encryption each uses.</li><li>The FIPS validation certificate number, if you claim one.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>An old remote tool still allows unencrypted connections.</li><li>The encryption is not FIPS-validated, the top DIBCAC finding (see SC.L2-3.13.11).</li></ul>
+</section>
+<section>
+<h2>AC.L2-3.1.14</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Route remote access via managed access control points.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.1.14[a]</span> managed access control points are identified and implemented.</li><li><span class="oid">3.1.14[b]</span> remote access is routed through managed network access control points.</li></ul>
+<h3>What it asks</h3>
+<p>Send all remote access through a few entry points you manage, such as one firewall or VPN gateway. List those points and close every other way in.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>All remote access comes in through <mark class="blank">[our firewall&#39;s VPN gateway]</mark>, the only entry point we allow. <mark class="blank">[Remote desktop ports]</mark> are closed to the internet.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A network diagram showing the managed entry points.</li><li>Firewall rules showing other inbound paths are closed.</li><li>A scan or test showing no direct remote access around the gateway.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>A PC has its own remote desktop port open to the internet.</li><li>A machine-tool vendor connects through its own modem or cellular link.</li></ul>
+</section>
+<section>
+<h2>AC.L2-3.1.15</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Authorize remote execution of privileged commands and remote access to security-relevant information.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.1.15[a]</span> privileged commands authorized for remote execution are identified.</li><li><span class="oid">3.1.15[b]</span> security-relevant information authorized to be accessed remotely is identified.</li><li><span class="oid">3.1.15[c]</span> the execution of the identified privileged commands via remote access is authorized.</li><li><span class="oid">3.1.15[d]</span> access to the identified security-relevant information via remote access is authorized.</li></ul>
+<h3>What it asks</h3>
+<p>List which admin commands may be run from outside the office, and which security information, like logs or firewall settings, may be viewed remotely. Approve each before anyone does it remotely.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Only <mark class="blank">[our IT contractor]</mark> may do admin work remotely, limited to <mark class="blank">[patching, account changes and backup checks]</mark>. <mark class="blank">[The owner]</mark> approved that list in writing on <mark class="blank">[date]</mark>, and <mark class="blank">[our VPN rules]</mark> block other remote admin access.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>The written list of remote admin tasks and remotely viewable security information.</li><li>The approval record for that list.</li><li>Settings that limit remote admin to the named people.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Remote admin is open to anyone with VPN access.</li><li>The shop relies on its IT provider&#39;s own rules; the provider&#39;s certification doesn&#39;t move the duty off the shop.</li></ul>
+</section>
+<section>
+<h2>AC.L2-3.1.16</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Authorize wireless access prior to allowing such connections.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.1.16[a]</span> wireless access points are identified.</li><li><span class="oid">3.1.16[b]</span> wireless access is authorized prior to allowing such connections.</li></ul>
+<h3>What it asks</h3>
+<p>Know every wireless access point in your building. Let a device onto wireless only after someone approves it.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>We run <mark class="blank">[2]</mark> wireless networks: <mark class="blank">[a staff network]</mark> for approved company devices and <mark class="blank">[a guest network]</mark> cut off from CUI. <mark class="blank">[The office manager]</mark> approves each device before it gets the staff network key.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A list of wireless access points and where they are.</li><li>A list of approved devices or an approval record for each.</li><li>A scan showing no unknown access points.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>A machine or printer has its own wireless turned on that nobody listed.</li><li>The staff password is shared with visitors.</li></ul>
+</section>
+<section>
+<h2>AC.L2-3.1.17</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Protect wireless access using authentication and encryption.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.1.17[a]</span> wireless access to the system is protected using authentication.</li><li><span class="oid">3.1.17[b]</span> wireless access to the system is protected using encryption.</li></ul>
+<h3>What it asks</h3>
+<p>Wireless networks must make people sign in and must encrypt the traffic. An open network or weak old settings do not count.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p><mark class="blank">[Our staff wireless]</mark> requires <mark class="blank">[each user&#39;s own sign-in]</mark> and uses <mark class="blank">[WPA2-Enterprise]</mark> encryption. <mark class="blank">[The guest network]</mark> has no route to <mark class="blank">[our CUI systems]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>Access point settings showing the sign-in and encryption method.</li><li>A test showing a device without credentials cannot join.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>One shared wireless password that has not changed in years.</li><li>An old access point still allows outdated encryption.</li></ul>
+</section>
+<section>
+<h2>AC.L2-3.1.18</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Control connection of mobile devices.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.1.18[a]</span> mobile devices that process, store, or transmit CUI are identified.</li><li><span class="oid">3.1.18[b]</span> mobile device connections are authorized.</li><li><span class="oid">3.1.18[c]</span> mobile device connections are monitored and logged.</li></ul>
+<h3>What it asks</h3>
+<p>List the phones, tablets and laptops that touch CUI. Approve each one before it connects, and keep a log of their connections.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p><mark class="blank">[6]</mark> company phones and <mark class="blank">[4]</mark> laptops are approved for CUI, and each is enrolled in <mark class="blank">[our device management tool]</mark>. That tool blocks unenrolled devices from <mark class="blank">[email and file shares]</mark> and logs <mark class="blank">[each connection]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A list of mobile devices allowed to handle CUI.</li><li>Device management records showing enrollment and approval.</li><li>Connection logs for those devices.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Personal phones get company email with no approval or record.</li><li>Devices are listed, but nothing logs when they connect.</li></ul>
+</section>
+<section>
+<h2>AC.L2-3.1.19</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Encrypt CUI on mobile devices and mobile computing platforms.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.1.19[a]</span> mobile devices and mobile computing platforms that process, store, or transmit CUI are identified.</li><li><span class="oid">3.1.19[b]</span> encryption is employed to protect CUI on identified mobile devices and mobile computing platforms.</li></ul>
+<h3>What it asks</h3>
+<p>Find every phone, tablet and laptop that holds CUI. Turn on encryption on each one, so a lost device does not expose your data.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>All <mark class="blank">[10]</mark> laptops and phones that hold CUI use <mark class="blank">[full-disk encryption]</mark>, and <mark class="blank">[our device management tool]</mark> checks it on each one every <mark class="blank">[day]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A list of mobile devices that hold CUI.</li><li>Encryption status reports for each device.</li><li>Proof the encryption is FIPS-validated, if you claim it.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Laptops are encrypted, but phones and tablets are not.</li><li>The encryption isn&#39;t FIPS-validated; DIBCAC often found mobile devices missed under SC.L2-3.13.11.</li></ul>
+</section>
+<section>
+<h2>AC.L2-3.1.20</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Verify and control/limit connections to and use of external systems.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.1.20[a]</span> connections to external systems are identified.</li><li><span class="oid">3.1.20[b]</span> the use of external systems is identified.</li><li><span class="oid">3.1.20[c]</span> connections to external systems are verified.</li><li><span class="oid">3.1.20[d]</span> the use of external systems is verified.</li><li><span class="oid">3.1.20[e]</span> connections to external systems are controlled/limited.</li><li><span class="oid">3.1.20[f]</span> the use of external systems is controlled/limited.</li></ul>
+<h3>What it asks</h3>
+<p>List the outside systems you connect to or use for work, such as a customer&#39;s portal, a home PC or a cloud service. Check each one meets your security rules, and limit or block the rest.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>We use <mark class="blank">[3]</mark> outside systems for CUI: <mark class="blank">[a prime contractor&#39;s portal, our cloud email and our backup service]</mark>. <mark class="blank">[The owner]</mark> checks each one&#39;s <mark class="blank">[security terms]</mark> every <mark class="blank">[year]</mark>, and staff may not use <mark class="blank">[personal computers]</mark> for company work.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A list of outside systems and what each is used for.</li><li>Records showing each was checked, such as a contract clause or security statement.</li><li>Settings or rules that block outside systems not on the list.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Staff work on CUI from home PCs that nobody has checked.</li><li>A cloud service holds CUI, but nobody checked it meets the required security level.</li></ul>
+</section>
+<section>
+<h2>AC.L2-3.1.21</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Limit use of portable storage devices on external systems.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.1.21[a]</span> the use of portable storage devices containing CUI on external systems is identified and documented.</li><li><span class="oid">3.1.21[b]</span> limits on the use of portable storage devices containing CUI on external systems are defined.</li><li><span class="oid">3.1.21[c]</span> the use of portable storage devices containing CUI on external systems is limited as defined.</li></ul>
+<h3>What it asks</h3>
+<p>Decide whether staff may plug USB drives or other portable storage with CUI into computers you don&#39;t own. Write down the limits, and make sure people follow them.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Staff may not plug <mark class="blank">[USB drives]</mark> holding CUI into <mark class="blank">[any computer we do not own]</mark>, except <mark class="blank">[encrypted drives the owner approves]</mark> for <mark class="blank">[delivering files to customers]</mark>. We record each approved use in <mark class="blank">[our media log]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>The written rule on portable storage with outside computers.</li><li>A log of approved uses.</li><li>Settings or training records that back the rule.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>A rule exists, but no record shows it is followed.</li><li>Drives carried to a customer&#39;s machine are not encrypted.</li></ul>
+</section>
+<section>
+<h2>AC.L2-3.1.22</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Control CUI posted or processed on publicly accessible systems.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.1.22[a]</span> individuals authorized to post or process information on publicly accessible systems are identified.</li><li><span class="oid">3.1.22[b]</span> procedures to ensure CUI is not posted or processed on publicly accessible systems are identified.</li><li><span class="oid">3.1.22[c]</span> a review process is in place prior to posting of any content to publicly accessible systems.</li><li><span class="oid">3.1.22[d]</span> content on publicly accessible systems is reviewed to ensure that it does not include CUI.</li><li><span class="oid">3.1.22[e]</span> mechanisms are in place to remove and address improper posting of CUI.</li></ul>
+<h3>What it asks</h3>
+<p>Name the people who may post to your website, social media or other public places. Check every post for CUI before it goes up, review what is already public, and know how to take down a mistake.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Only <mark class="blank">[the owner]</mark> and <mark class="blank">[the office manager]</mark> can post to <mark class="blank">[our website and social media]</mark>. <mark class="blank">[The owner]</mark> checks each post and photo for <mark class="blank">[drawings, part numbers or customer data]</mark> before it goes live, and reviews <mark class="blank">[the website]</mark> every <mark class="blank">[quarter]</mark>. Either of them can remove a post within <mark class="blank">[one hour]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A list of people allowed to post publicly.</li><li>A record of the check done before each post.</li><li>Records of past reviews and of any removals.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Shop photos on social media show drawings or parts covered by CUI rules.</li><li>Several people share one website login.</li></ul>
+</section>
+<h2>Approve</h2>
+<p>Reply "approve AC", or send the changes you want.</p>
+<p>To stamp the family as reviewed, run:</p>
+<pre>pnpm --filter @rampart/catalog help:approve -- --family AC --by &quot;&lt;your name&gt;&quot; --on &lt;YYYY-MM-DD&gt;</pre>
+</body>
+</html>
