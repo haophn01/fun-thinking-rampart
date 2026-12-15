@@ -1,3 +1,5 @@
+import { HELP_BASELINE, helpSummary, loadHelp } from '@rampart/catalog';
+import type { HelpSummary } from '@rampart/catalog';
 import { AUTHOR_CREDIT, LICENSE_NAME, LICENSE_SPDX, PRODUCT_NAME } from '@rampart/api/contract';
 import { usePageTitle } from '../usePageTitle';
 import styles from './about.module.css';
@@ -35,6 +37,46 @@ export function AboutPage() {
             </span>
           </li>
         </ul>
+      </div>
+      <AboutThisHelp />
+    </section>
+  );
+}
+
+/** How much plain-words help there is and how much a person has reviewed, in one sentence. */
+function reviewSentence(summary: HelpSummary): string {
+  if (summary.withHelp === 0) return 'No requirement has plain-words help yet.';
+  const reviewed =
+    summary.reviewed === summary.withHelp
+      ? 'all of them are reviewed'
+      : `${String(summary.reviewed)} of them are reviewed`;
+  return `${String(summary.withHelp)} of ${String(summary.requirements)} requirements have plain-words help so far; ${reviewed}.`;
+}
+
+/** What the plain-words help is and is not, and how far its review has come. Static. */
+export function AboutThisHelp({ summary = helpSummary() }: { summary?: HelpSummary }) {
+  const { notes, oftenFailed } = loadHelp();
+  return (
+    <section className={styles.help} aria-labelledby="about-help-title">
+      <h2 id="about-help-title" className={styles.helpTitle}>
+        About this help
+      </h2>
+      <div className={styles.sheet}>
+        {notes.about.map((paragraph) => (
+          <p key={paragraph}>{paragraph}</p>
+        ))}
+        <p className={styles.baseline}>Baseline: {HELP_BASELINE}.</p>
+        <p>{oftenFailed.source}</p>
+        <p className={styles.state}>{reviewSentence(summary)}</p>
+        {summary.families.length > 0 && (
+          <ul className={styles.families}>
+            {summary.families.map((f) => (
+              <li key={f.code}>
+                {`${f.code} · ${String(f.reviewed)} of ${String(f.entries)} reviewed`}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </section>
   );
