@@ -17,8 +17,8 @@
         "The baseline was written once and never compared with the real machines.",
         "Software is listed without versions, so nobody can tell what is current."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -35,8 +35,8 @@
         "Only PCs have settings; the firewall, printers and phones were never set.",
         "Default passwords and settings are left on new equipment."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -53,8 +53,8 @@
         "The log shows changes but not who approved them.",
         "Updates done by an outside IT company never reach the log."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -71,8 +71,8 @@
         "The note says 'no impact' on every change.",
         "Urgent changes skip the review and are never looked at afterward."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -89,8 +89,8 @@
         "The server or network gear sits in an open office.",
         "The limits were never approved, or they name people who have left."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -107,8 +107,8 @@
         "Servers run extra roles nobody uses, such as an unused web service.",
         "Nobody wrote down what each system is for, so nobody can judge what is extra."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -126,8 +126,8 @@
         "Old, unneeded protocols are still switched on because they came that way.",
         "The list covers programs but leaves out ports and services."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -145,8 +145,8 @@
         "The list no longer matches what is really installed.",
         "Only some PCs are covered; laptops or shop-floor computers are left out."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -163,8 +163,8 @@
         "Nobody checks for software installed outside the rule.",
         "Browser add-ons and phone apps are left out of the rule."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     }
   ]

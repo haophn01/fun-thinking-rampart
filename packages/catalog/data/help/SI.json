@@ -16,8 +16,8 @@
         "Windows gets updates, but the firewall, printers and other software are never checked.",
         "Updates that fail or are put off are never followed up."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -34,8 +34,8 @@
         "The places that need protection were never written down.",
         "Email and web downloads are not screened."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -52,8 +52,8 @@
         "Alerts are read, but no action or record follows.",
         "No one has decided which alerts matter to your systems."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -70,8 +70,8 @@
         "Threat lists update, but the antivirus program itself is old.",
         "Nobody checks whether updates really installed."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -88,8 +88,8 @@
         "Real-time checking is turned off to speed up an older PC.",
         "How often to scan was never written down."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -106,8 +106,8 @@
         "Alerts are produced but go to an inbox nobody checks.",
         "Monitoring is assumed to come with the internet router, but no one has checked."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -124,8 +124,8 @@
         "Allowed use was never defined, so nothing counts as misuse.",
         "Logs are kept but never reviewed for misuse."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     }
   ]

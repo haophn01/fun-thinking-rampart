@@ -17,8 +17,8 @@
         "Network devices and cloud services are left out of the logging rule.",
         "No retention period is written down."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -35,8 +35,8 @@
         "People use service accounts for everyday work.",
         "Logs record the computer but not the user."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -54,8 +54,8 @@
         "The review reads the logs for attacks but never asks which events should be logged.",
         "The review finds gaps, but the log settings are never changed."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -73,8 +73,8 @@
         "Only a stopped service raises an alert; a full disk or a silent device does not.",
         "Alerts were set up once and never tested, so no one can show they still work."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -92,8 +92,8 @@
         "Reviews happen, but the procedure is not written down.",
         "Suspicious findings have no set path to the person who acts on them."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -109,8 +109,8 @@
         "Only one person knows how to run a report, and they are away when it is needed.",
         "Reports come only from fixed templates and can't answer a new question."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -127,8 +127,8 @@
         "Machines outside the domain, such as shop-floor PCs, are never pointed at the time source.",
         "Systems use different time zones, so their logs don't line up."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -145,8 +145,8 @@
         "The logging tools are locked down but the stored log files are not, or the other way round.",
         "Logs are kept only on the machine they record, so an attacker can wipe both at once."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -163,8 +163,8 @@
         "The group is written down, but the system settings don't match it.",
         "An outside IT provider's staff manage logging but are not on the list."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     }
   ]

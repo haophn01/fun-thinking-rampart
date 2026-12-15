@@ -16,8 +16,8 @@
         "The diagram is old and leaves out cloud services or a second internet line.",
         "Guest Wi-Fi connects straight into the office network."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -34,8 +34,8 @@
         "New systems go live with no security check of their design.",
         "Software built in house or by a contractor has no secure coding rules."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -52,8 +52,8 @@
         "Everyday users can open admin consoles or system settings pages.",
         "User and admin tasks were never written down, so nothing shows what was kept apart."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -70,8 +70,8 @@
         "Shared folders open to everyone hold CUI that only some staff should see.",
         "CUI printouts sit in a shared printer tray until someone picks them up."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -88,8 +88,8 @@
         "A remote-access port is open to the internet but isn't on the public systems list.",
         "Firewall rules let the public area reach inside freely."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -106,8 +106,8 @@
         "An 'allow everything' rule added to fix a problem was never removed.",
         "Nobody can say why some of the allow rules exist."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -124,8 +124,8 @@
         "Users can switch the setting off in their VPN app.",
         "A remote desktop or support tool connects around the VPN."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -142,8 +142,8 @@
         "Old methods like FTP or unencrypted file shares still carry CUI.",
         "Remote access is encrypted, but email to customers is not."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -160,8 +160,8 @@
         "Remote desktop sessions are only disconnected, so they stay open on the server.",
         "VPN connections stay up all night on unattended laptops."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -178,8 +178,8 @@
         "Certificates expire and cause outages because nobody tracks them.",
         "Keys known to an admin who left are never changed."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -197,8 +197,8 @@
         "A product claims a FIPS-approved algorithm, but the module itself has no validation certificate.",
         "The certificate on file covers a different version, or FIPS mode was never turned on."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -215,8 +215,8 @@
         "Devices with no in-use light sit in rooms where CUI is discussed.",
         "Smart speakers or TVs with microphones are missing from the list."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -233,8 +233,8 @@
         "Staff can install any browser add-on they like.",
         "Nothing records blocked or running code, so its use is never watched."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -251,8 +251,8 @@
         "Phones share the network with CUI systems, with no rules between them.",
         "Nobody looks at call logs, so odd or costly calls go unnoticed."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -269,8 +269,8 @@
         "Old protocols with no session protection, like telnet or plain web admin pages, are still on.",
         "Devices on the network are managed over unencrypted connections."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     },
     {
@@ -287,8 +287,8 @@
         "Backups or cloud copies hold CUI unencrypted.",
         "CUI sits in places nobody listed, such as email inboxes or personal cloud folders."
       ],
-      "reviewedBy": null,
-      "reviewedOn": null,
+      "reviewedBy": "Rampart maintainer",
+      "reviewedOn": "2026-12-15",
       "baseline": "NIST SP 800-171 Rev 2"
     }
   ]
