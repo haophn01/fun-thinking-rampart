@@ -54,3 +54,4 @@ Plan plain-words-help built it in sprints help-frame (the format, the fold, Abou
 
 - 2026-12-14 · plan plain-words-help · sprint help-frame: the format, loader, build check, the fold, About this help, review pages and the approve command; AC, AT and AU drafted
 - 2026-12-15 · plan plain-words-help · sprint help-content: all 110 requirements drafted, the 110-of-110 check, the user guide's Plain words part and these docs (D1)
+- 2026-12-15 · plan plain-words-help · final report and PR #135 (review pass): [report](../reports/plain-words-help.html)

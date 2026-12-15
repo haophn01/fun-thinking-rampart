@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plan report: PLAN_NAME</title>
+<!--
+  pod plan report skeleton. /pod:code copies it at plan end to pod-docs/reports/<plan-slug>.html; the reporter fills it.
+  Keep: the <style> block, the section ids and their order, the classes below. Replace every UPPER_CASE placeholder
+  and every "fill:" note. Remove a block's example rows; never remove a section (empty → say so in one line).
+  The plan has a Look → set --accent and --display in :root to its palette and display font; change no other CSS.
+  At most 2,000 words.
+  No scripts but the Mermaid loader at the end, nothing else from the web. Images are JPEG files in the PLAN_SLUG/ folder
+  next to this page. No hand-drawn SVG: the one diagram is the Mermaid flowchart below; offline it shows as its text.
+  Scannable: every section opens with one <p class="lead"> takeaway. Anything a reader can skip goes in <details>.
+  No paragraph over three lines; prefer a table row, a list item, or a pill.
+-->
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #fff; --fg: #1b1b1f; --muted: #5d5d66; --line: #d9d9e0; --soft: #f4f4f7;
+  --accent: #3554d1; --ok: #1d7a3e; --bad: #b42318; --warn: #a15c07;
+  --display: system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #131316; --fg: #ececf1; --muted: #a2a2ad; --line: #34343c; --soft: #1d1d22;
+          --accent: #8da2ff; --ok: #5cc98a; --bad: #ff8a80; --warn: #f0b45c; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.55 system-ui, sans-serif; }
+main { max-width: 980px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+h1, h2, h3 { font-family: var(--display); line-height: 1.25; }
+h1 { font-size: 1.9rem; margin: 0 0 .25rem; }
+h2 { font-size: 1.4rem; margin: 2.5rem 0 .75rem; padding-top: .5rem; border-top: 1px solid var(--line); }
+h3 { font-size: 1.1rem; margin: 1.25rem 0 .5rem; }
+a { color: var(--accent); }
+code, pre { font: 15px/1.45 ui-monospace, Consolas, monospace; }
+pre { background: var(--soft); padding: .75rem; overflow-x: auto; border-radius: 6px; }
+.meta { color: var(--muted); margin: 0 0 1rem; }
+nav.toc { background: var(--soft); border-radius: 8px; padding: .75rem 1rem; }
+nav.toc ol { margin: 0; padding-left: 1.25rem; columns: 2 14rem; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; margin: .5rem 0; }
+th, td { border: 1px solid var(--line); padding: .4rem .6rem; text-align: left; vertical-align: top; }
+th { background: var(--soft); }
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; margin: 1rem 0 .25rem; }
+.stat { background: var(--soft); border-radius: 8px; padding: .5rem .75rem; }
+.stat b { display: block; font-size: 1.3rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stat span { color: var(--muted); font-size: .9rem; }
+.note { color: var(--muted); font-size: .9rem; margin: 0 0 1rem; }
+.pill { display: inline-block; padding: 0 .5rem; border-radius: 99px; font-size: .9rem; border: 1px solid currentColor; white-space: nowrap; }
+.ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); } .muted { color: var(--muted); }
+.lead { font-size: 1.1rem; font-weight: 600; margin: 0 0 .75rem; }
+details { border: 1px solid var(--line); border-radius: 8px; padding: .5rem .9rem; margin: .5rem 0; }
+details > summary { cursor: pointer; font-weight: 600; }
+details[open] > summary { margin-bottom: .5rem; }
+table.decisions td:first-child { font-weight: 600; min-width: 12rem; }
+.shots { display: grid; grid-template-columns: 3fr 1fr; gap: .75rem; align-items: start; }
+.shots figure { margin: 0; } .shots img { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; }
+figcaption { color: var(--muted); font-size: .9rem; }
+.small { display: block; color: var(--muted); font-size: .9rem; }
+table.risks td:first-child { font-weight: 600; }
+pre.mermaid { background: var(--soft); text-align: center; }
+@media (max-width: 520px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { body { font-size: 16px; } .shots { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+<h1>Plain-words help for each requirement</h1>
+<p class="meta">Plan <code>plain-words-help</code> · final PR <a href="https://github.com/haophn01/fun-thinking-rampart/pull/135">#135</a> (review: pass, round 2) · written 2026-12-15 by pod:reporter</p>
+
+<nav class="toc" aria-label="Contents"><ol>
+  <li><a href="#glance">At a glance</a></li>
+  <li><a href="#features">Key features</a></li>
+  <li><a href="#proof">Proof</a></li>
+  <li><a href="#risks">Risks and undo</a></li>
+  <li><a href="#fit">How it fits together, as built</a></li>
+  <li><a href="#decisions">Key decisions</a></li>
+  <li><a href="#left">What's left</a></li>
+</ol></nav>
+
+<section id="glance">
+<h2>At a glance</h2>
+<p><b>Goal:</b> every one of the 110 NIST SP 800-171 Rev 2 requirements gets short plain-words help, shipped as data with the catalog, so a shop owner can see what a requirement asks and what to show without leaving the app.</p>
+<p><b>Shipped:</b></p>
+<ul>
+<li>A <b>Plain words</b> fold on each requirement: what it asks, an example with <code>[blanks]</code>, usual evidence, common mistakes.</li>
+<li>All 110 entries drafted; none reviewed yet (0 of 110), so each reads DRAFT — NOT YET REVIEWED.</li>
+<li>A red OFTEN FAILED stamp and source line on the ten requirements DIBCAC most often found not met.</li>
+<li>An <b>About this help</b> section with the baseline and per-family review counts.</li>
+<li>Per-family review pages and an approve command for the human; build and test checks on every help file.</li>
+</ul>
+<div class="stats">
+  <div class="stat"><b>2 · 6 · 14</b><span>sprints · waves · slices</span></div>
+  <div class="stat"><b>1</b><span>PRs</span></div>
+  <div class="stat"><b>104 · +10,191 −76</b><span>files · lines changed</span></div>
+  <div class="stat"><b>~2.5 h</b><span>wall time</span></div>
+  <div class="stat"><b>~1,786k</b><span>agent context</span></div>
+  <div class="stat"><b>pass</b><span>review, 2 rounds</span></div>
+</div>
+<p class="note">Wall time estimated from commit times (plan commit to last commit). Agent context is each agent's final context size, not tokens billed.</p>
+<h3>Look here first</h3>
+<ol>
+<li><b>The help text itself</b> (<code>packages/catalog/data/help/*.json</code>, 14 files): the human has approved none of it, and wrong help could lead a shop to report something untrue. Read the review pages in <code>pod-docs/reviews/plain-words-help/</code>.</li>
+<li><b>The legal note</b> (<code>packages/catalog/data/help/notes.json</code>): no lawyer has reviewed it; it is one file so counsel can change it.</li>
+<li><b>The OFTEN FAILED claim</b> (<code>often-failed.json</code> and the ten entries' mistakes): old government data relayed by one vendor; the review pages don't show it (queue entry).</li>
+<li><b>The rule checks</b> (<code>packages/catalog/src/help.ts</code>): the future-tense check misses a bare "will" or "shall".</li>
+<li><b>The approve command</b> (<code>packages/catalog/scripts/approve-help.ts</code>): it writes the human's name onto entries; only the human should run it on real data.</li>
+</ol>
+</section>
+
+<section id="features">
+<h2>Key features</h2>
+<p class="lead">A user can open any requirement and read plain-words help, folded away until wanted; the screenshots show the fold open on AU.L2-3.3.3.</p>
+<div class="scroll"><table>
+  <tr><th>Feature</th><th>What changed</th><th>Shown by</th></tr>
+  <tr><td>Plain words fold</td><td>Four numbered parts, draft label, note, open state remembered</td><td>screenshot below</td></tr>
+  <tr><td>OFTEN FAILED stamp</td><td>Red stamp and source line on ten requirements</td><td>screenshot below</td></tr>
+  <tr><td>About this help</td><td>What the help is and is not, baseline, review counts per family</td><td>screenshot below</td></tr>
+  <tr><td>Review pages and approve</td><td>One offline page per family; one command stamps a family</td><td>result: 14 pages, identical when regenerated</td></tr>
+  <tr><td>Help checks</td><td>Build and tests fail on a missing or malformed entry</td><td>result: "110 of 110 requirements, 0 reviewed"</td></tr>
+</table></div>
+<div class="shots">
+  <figure><img alt="Assessment page for AU.L2-3.3.3 with the OFTEN FAILED stamp and the Plain words fold open" src="plain-words-help/assessment-1200.jpg"><figcaption>Requirement, desktop (the Get help button floats over the full-page capture)</figcaption></figure>
+  <figure><img alt="The same requirement at phone width, the stamp under the ID" src="plain-words-help/assessment-375.jpg"><figcaption>375 px</figcaption></figure>
+</div>
+<div class="shots">
+  <figure><img alt="About page with the About this help section" src="plain-words-help/about-1200.jpg"><figcaption>About, desktop</figcaption></figure>
+  <figure><img alt="About page at phone width" src="plain-words-help/about-375.jpg"><figcaption>375 px</figcaption></figure>
+</div>
+</section>
+
+<section id="proof">
+<h2>Proof</h2>
+<p class="lead">All eight Verification criteria are met, with one human step open: nobody has approved the text yet, and the CI result was not read here.</p>
+<div class="scroll"><table>
+  <tr><th>Criterion or feature</th><th>Result</th><th>Checked by</th><th>How</th></tr>
+  <tr><td>Full CI on the final PR is green</td><td><span class="pill warn">not checked</span></td><td>nobody</td><td>This report did not read the CI result</td></tr>
+  <tr><td>Human has approved the help (or each entry is labelled)</td><td><span class="pill warn">not checked</span></td><td>nobody</td><td>0 of 110 approved; every entry shows the draft label, which the plan allows</td></tr>
+  <tr><td>No text copied from the DoD guide, Cyber AB or vendors</td><td><span class="pill ok">met</span></td><td>reviewer</td><td>Spot check, plus an 8-word copy check against NIST text in tests</td></tr>
+  <tr><td>All 110 entries exist, four parts, blanks in every example</td><td><span class="pill ok">met</span></td><td>reviewer</td><td>Tests and build print "110 of 110"; mutations made each rule fail</td></tr>
+  <tr><td>Fold closed by default, opens by mouse and keyboard, state kept, 375 px</td><td><span class="pill ok">met</span></td><td>reviewer, this report</td><td>Browser run on a fresh database; this report saw the open fold at 1200 and 375</td></tr>
+  <tr><td>Ten OFTEN FAILED stamps and only those; About states baseline and counts</td><td><span class="pill ok">met</span></td><td>reviewer</td><td>Tests pin the ten ids; About read "110 of 110 … 0 reviewed"</td></tr>
+</table></div>
+<h3>Not checked by this report</h3>
+<ul>
+<li>The CI run on PR #135: its status was not read, so green is the reviewer's local <code>pnpm verify</code> only (one known load timeout, passing alone).</li>
+<li>Whether the help text is correct: no one qualified has read it.</li>
+<li>The other features' rows in <code>features.md</code> were not driven.</li>
+</ul>
+</section>
+
+<section id="risks">
+<h2>Risks and undo</h2>
+<p class="lead">No auth, database, migration, money or API change; the risks are in the content and one command.</p>
+<div class="scroll"><table class="risks">
+  <tr><th>Risk</th><th>Undo</th></tr>
+  <tr><td>Wrong help could lead a shop to report something untrue<span class="small"><code>packages/catalog/data/help/*.json</code></span></td><td>Edit the entry and rebuild; the draft label stays until a family is approved</td></tr>
+  <tr><td>Legal note has had no lawyer review<span class="small"><code>packages/catalog/data/help/notes.json</code></span></td><td>Change the wording in that one file; no code change</td></tr>
+  <tr><td>Approve stamps a name and date on a family<span class="small"><code>packages/catalog/scripts/approve-help.ts</code></span></td><td>Set <code>reviewedBy</code> and <code>reviewedOn</code> back to null in that family's file</td></tr>
+  <tr><td>One broken help file breaks every reader (the loader throws)<span class="small"><code>packages/catalog/src/help-load.ts</code></span></td><td>The build check stops it; revert the file</td></tr>
+</table></div>
+</section>
+
+<section id="fit">
+<h2>How it fits together, as built</h2>
+<p class="lead">As planned: static data in the catalog package, read by the fold and About, with scripts around it for review and approval.</p>
+<pre class="mermaid">
+flowchart LR
+  D["data/help/*.json"] -- "entries" --> L["help-load.ts"]
+  H["help.ts"] -- "schema, rules" --> L
+  C["check-help.ts"] -- "parseHelp at build" --> H
+  L -- "getHelp, isOftenFailed" --> P["PlainWords.tsx"]
+  L -- "helpSummary, notes" --> A["AboutPage.tsx"]
+  P -- "FoldSheet, useRememberedOpen" --> F["look/"]
+  R["RequirementDetail.tsx"] -- "renders" --> P
+  R -- "InspectionStamp often_failed" --> F
+  V["review-pages.ts"] -- "reads" --> D
+  S["approve-help.ts"] -- "stamps" --> D
+</pre>
+<h3>Differences from the plan</h3>
+<ul>
+<li>The plan's "Help checks" became <code>check-help.ts</code> (it is the catalog build) plus <code>help-family-checks.ts</code> for the 110-of-110 test.</li>
+<li>The plan said the human replies "approve" and the orchestrator stamps; the code adds <code>approve-help.ts</code>, a command only the human runs on real data.</li>
+<li>The notes live in a separate <code>notes.json</code>, not in each entry.</li>
+<li>The DIBCAC source line sits under the requirement ID, outside the fold (the plan's flow implied inside).</li>
+</ul>
+</section>
+
+<section id="decisions">
+<h2>Key decisions</h2>
+<p class="lead">The human set the product shape; agents chose the mechanics and one look default, recorded in decisions.md.</p>
+<div class="scroll"><table class="decisions">
+  <tr><th>Decision</th><th>By</th><th>Why</th><th>Instead of</th><th>Consequence</th></tr>
+  <tr><td>Agents draft, the human approves family by family</td><td>human</td><td>Research asked who signs off</td><td>Agents or a consultant approving</td><td>0 of 110 reviewed so far; drafts are labelled</td></tr>
+  <tr><td>Examples carry <code>[your facts]</code> blanks</td><td>human</td><td>Assessors reject copy-paste statements</td><td>Ready-to-paste text</td><td>Checks refuse promises and plans in examples</td></tr>
+  <tr><td>OFTEN FAILED on ten requirements, with source and years</td><td>human</td><td>Useful signal</td><td>No mark</td><td>Old data, shown with its age</td></tr>
+  <tr><td>Look B, a closed folded sheet</td><td>human</td><td>Calm by default</td><td>Other drafted looks</td><td>Open state is one remembered value</td></tr>
+  <tr><td>AI drafts do not use the help yet</td><td>human</td><td>Prompt changes must pass the AI bench</td><td>Feeding it in now</td><td>A follow-up plan</td></tr>
+  <tr><td><a href="../decisions.md">OFTEN FAILED stamp wraps under the ID at 375 px</a></td><td>agent</td><td>188 px ID plus 146 px stamp don't fit in 292 px</td><td>A smaller stamp or ID</td><td>Both stay readable; one CSS rule to change</td></tr>
+  <tr><td>Readability check warns over 25 words</td><td>agent</td><td>No federal numeric target</td><td>A failing gate</td><td>Warnings printed at build</td></tr>
+</table></div>
+</section>
+
+<section id="left">
+<h2>What's left</h2>
+<p class="lead">1 to fix next, 1 before hosting, 3 someday.</p>
+<h3>Fix next</h3><ul>
+<li>The human approves each family with its review page (0 of 110 now); and decides the About line "One of the 10 requirements…", which reads oddly without a requirement.</li>
+</ul>
+<h3>Before hosting</h3><ul>
+<li>A lawyer or consultant looks at the legal note and the help before it is called expert-reviewed.</li>
+</ul>
+<h3>Someday</h3><ul>
+<li>Read "Written for NIST SP 800-171 Rev 2." from each entry's baseline, not typed in <code>PlainWords.tsx</code>.</li>
+<li>Make the future-tense check catch "will", "we'll", "shall".</li>
+<li>Show the OFTEN FAILED mark and source on the review pages.</li>
+</ul>
+</section>
+
+</main>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs";
+const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+mermaid.initialize({ startOnLoad: true, theme: dark ? "dark" : "neutral", securityLevel: "strict" });
+</script>
+</body>
+</html>

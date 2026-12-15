@@ -1,6 +1,6 @@
 # Plan: Plain-words help for each requirement
 
-_Generated: 2026-12-14 · Status: active_
+_Generated: 2026-12-14 · Status: archived_
 Merge target: main · Plan branch: plain-words-help · Port base: 3600
 
 ## Goal
