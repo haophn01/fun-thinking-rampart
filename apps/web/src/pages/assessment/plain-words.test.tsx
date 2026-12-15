@@ -21,6 +21,16 @@ vi.mock('react', async (importOriginal) => {
   return { ...actual, ViewTransition: MarkedViewTransition };
 });
 
+// No requirement's help is fixed as drafted or not: `NO_HELP` has none here, whatever is bundled.
+vi.mock('@rampart/catalog', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@rampart/catalog')>();
+  return {
+    ...actual,
+    getHelp: vi.fn((id: string) => (id === 'CM.L2-3.4.2' ? undefined : actual.getHelp(id))),
+  };
+});
+const NO_HELP = 'CM.L2-3.4.2';
+
 configure({ asyncUtilTimeout: 5000 });
 vi.setConfig({ testTimeout: 15_000 });
 
@@ -132,7 +142,12 @@ describe('the Plain words fold', () => {
   });
 
   it('draft label and review date', () => {
-    const help = getHelp('AC.L2-3.1.1') as RequirementHelp;
+    // Unreviewed by spread, whatever the bundled entry's stamp.
+    const help: RequirementHelp = {
+      ...(getHelp('AC.L2-3.1.1') as RequirementHelp),
+      reviewedBy: null,
+      reviewedOn: null,
+    };
     const { unmount } = render(<PlainWords help={help} />);
     expect(screen.getByText(DRAFT)).toBeInTheDocument();
     expect(screen.queryByText(/^Reviewed /)).toBeNull();
@@ -157,7 +172,9 @@ describe('the Plain words fold', () => {
   });
 
   it('no help, no fold', async () => {
-    await openDetail('CM.L2-3.4.2');
+    await openDetail(NO_HELP);
+    expect(getHelp).toHaveBeenCalledWith(NO_HELP);
+    expect(getHelp(NO_HELP)).toBeUndefined();
     expect(foldButton()).toBeNull();
     expect(detail().queryByText(DRAFT)).toBeNull();
   });
