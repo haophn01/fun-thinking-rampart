@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CA Security Assessment: plain-words help review</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1a1a1a;--muted:#4a4a4a;--line:#c9c9c9;--card:#f6f6f4;--blank:#fff0a8;--draft:#8a3b00;--done:#1d5c2e}
+@media (prefers-color-scheme:dark){:root{--bg:#16181b;--fg:#ececec;--muted:#b8b8b8;--line:#444;--card:#202327;--blank:#5c4a00;--draft:#ffb878;--done:#8fd9a0}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:46rem;padding:1rem;background:var(--bg);color:var(--fg);font:1.0625rem/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;overflow-wrap:anywhere}
+h1{font-size:1.6rem;line-height:1.25}h2{font-size:1.3rem;margin:0 0 .25rem}
+h3{font-size:1rem;margin:1.1rem 0 .25rem;color:var(--muted)}
+section{background:var(--card);border:1px solid var(--line);border-radius:.5rem;padding:1rem;margin:1.25rem 0}
+.state{font-weight:700;margin:.25rem 0}.draft{color:var(--draft)}.done{color:var(--done)}
+.nist{border-left:4px solid var(--line);padding-left:.75rem;margin:.25rem 0}
+.oid{font-weight:700;color:var(--muted)}ul{padding-left:1.3rem}.objectives{list-style:none;padding-left:0}
+mark.blank{background:var(--blank);color:inherit;font-weight:700;border-radius:.2rem;padding:0 .2rem}
+pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--line);border-radius:.5rem;padding:.75rem;font:1rem/1.45 ui-monospace,Consolas,monospace}
+</style>
+</head>
+<body>
+<h1>CA: Security Assessment</h1>
+<p>Plain-words help for review. Baseline: NIST SP 800-171 Rev 2.</p>
+<p class="state draft">DRAFT — NOT YET REVIEWED: 0 of 4 entries reviewed</p>
+<section>
+<h2>CA.L2-3.12.1</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Periodically assess the security controls in organizational systems to determine if the controls are effective in their application.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.12.1[a]</span> the frequency of security control assessments is defined.</li><li><span class="oid">3.12.1[b]</span> security controls are assessed with the defined frequency to determine if the controls are effective in their application.</li></ul>
+<h3>What it asks</h3>
+<p>Decide how often you check that your security measures really work, then do that check on schedule. Look at whether each one does its job, not just whether it exists.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p><mark class="blank">[The owner]</mark> and <mark class="blank">[our IT provider]</mark> review every requirement in <mark class="blank">[our SSP]</mark> every <mark class="blank">[year]</mark>. We test a sample, such as <mark class="blank">[trying a login from a blocked account]</mark>, and record the results in <mark class="blank">[our assessment report]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A written rule that says how often you check your security measures.</li><li>Dated reports from past checks, with what was tested and found.</li><li>The follow-up on problems those checks found.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>The only check was a one-time self-assessment years ago.</li><li>Checks confirm a policy exists but never test that it works.</li><li>How often to check was never written down.</li></ul>
+</section>
+<section>
+<h2>CA.L2-3.12.2</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Develop and implement plans of action designed to correct deficiencies and reduce or eliminate vulnerabilities in organizational systems.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.12.2[a]</span> deficiencies and vulnerabilities to be addressed by the plan of action are identified.</li><li><span class="oid">3.12.2[b]</span> a plan of action is developed to correct identified deficiencies and reduce or eliminate identified vulnerabilities.</li><li><span class="oid">3.12.2[c]</span> the plan of action is implemented to correct identified deficiencies and reduce or eliminate identified vulnerabilities.</li></ul>
+<h3>What it asks</h3>
+<p>List the gaps and weaknesses you have found in your security. For each one, write down how you will fix it, who owns it and by when, and then do the work.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Our <mark class="blank">[plan of action]</mark> lists each open gap from <mark class="blank">[our last self-assessment]</mark> and <mark class="blank">[our scans]</mark>, with its fix, owner and target date. <mark class="blank">[The owner]</mark> reviews it every <mark class="blank">[month]</mark> and marks items closed with the date fixed.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>The plan of action itself, with owners and target dates.</li><li>Proof that closed items were really fixed.</li><li>The assessment or scan results the plan’s items came from.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>The plan lists gaps but has no owners or dates.</li><li>Items sit open for months with no progress.</li><li>Gaps found in assessments or scans never make it onto the plan.</li></ul>
+</section>
+<section>
+<h2>CA.L2-3.12.3</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Monitor security controls on an ongoing basis to ensure the continued effectiveness of the controls.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.12.3[a]</span> security controls are monitored on an ongoing basis to ensure the continued effectiveness of those controls.</li></ul>
+<h3>What it asks</h3>
+<p>Keep watching your security measures all year, not just at assessment time, so you notice when one stops working.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p><mark class="blank">[Our IT provider]</mark> sends a <mark class="blank">[monthly]</mark> report on <mark class="blank">[antivirus status, backups, updates and failed logins]</mark>. <mark class="blank">[The owner]</mark> reviews it, and we add any problem it shows to <mark class="blank">[our plan of action]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>Dated monitoring reports or dashboards.</li><li>Who reviews them, and how often.</li><li>Examples of problems found this way and then fixed.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Security is only looked at once a year, just before an assessment.</li><li>Reports arrive, but nobody reads them.</li><li>Problems found by monitoring are not tracked to a fix.</li></ul>
+</section>
+<section>
+<h2>CA.L2-3.12.4</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Develop, document, and periodically update system security plans that describe system boundaries, system environments of operation, how security requirements are implemented, and the relationships with or connections to other systems.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.12.4[a]</span> a system security plan is developed.</li><li><span class="oid">3.12.4[b]</span> the system boundary is described and documented in the system security plan.</li><li><span class="oid">3.12.4[c]</span> the system environment of operation is described and documented in the system security plan.</li><li><span class="oid">3.12.4[d]</span> the security requirements identified and approved by the designated authority as non-applicable are identified.</li><li><span class="oid">3.12.4[e]</span> the method of security requirement implementation is described and documented in the system security plan.</li><li><span class="oid">3.12.4[f]</span> the relationship with or connection to other systems is described and documented in the system security plan.</li><li><span class="oid">3.12.4[g]</span> the frequency to update the system security plan is defined.</li><li><span class="oid">3.12.4[h]</span> system security plan is updated with the defined frequency.</li></ul>
+<h3>What it asks</h3>
+<p>Write a system security plan that shows which systems and places hold CUI, how they are set up and what they connect to. For each requirement, say how you meet it, or why it does not apply and who approved that. Update the plan on a set schedule.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Our <mark class="blank">[SSP]</mark> covers <mark class="blank">[the office network, 14 PCs and our cloud email]</mark>, with <mark class="blank">[a diagram]</mark> of what connects to them. It says how we meet each requirement. <mark class="blank">[The owner]</mark> updates it every <mark class="blank">[year]</mark> and after <mark class="blank">[a major change]</mark>; the current one is <mark class="blank">[version 3]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>The system security plan, with its date and version.</li><li>A network diagram that shows the boundary and outside connections.</li><li>The plan’s change history, showing it is updated on schedule.</li><li>Approval for any requirement marked as not applying.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>The SSP is a template that still describes another company’s setup.</li><li>The plan has no date or change history.</li><li>Cloud services and outside connections are left out of the boundary.</li><li>The plan says how a requirement is met, but the systems do it differently.</li></ul>
+</section>
+<h2>Approve</h2>
+<p>Reply "approve CA", or send the changes you want.</p>
+<p>To stamp the family as reviewed, run:</p>
+<pre>pnpm --filter @rampart/catalog help:approve -- --family CA --by &quot;&lt;your name&gt;&quot; --on &lt;YYYY-MM-DD&gt;</pre>
+</body>
+</html>

@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SI System and Information Integrity: plain-words help review</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1a1a1a;--muted:#4a4a4a;--line:#c9c9c9;--card:#f6f6f4;--blank:#fff0a8;--draft:#8a3b00;--done:#1d5c2e}
+@media (prefers-color-scheme:dark){:root{--bg:#16181b;--fg:#ececec;--muted:#b8b8b8;--line:#444;--card:#202327;--blank:#5c4a00;--draft:#ffb878;--done:#8fd9a0}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:46rem;padding:1rem;background:var(--bg);color:var(--fg);font:1.0625rem/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;overflow-wrap:anywhere}
+h1{font-size:1.6rem;line-height:1.25}h2{font-size:1.3rem;margin:0 0 .25rem}
+h3{font-size:1rem;margin:1.1rem 0 .25rem;color:var(--muted)}
+section{background:var(--card);border:1px solid var(--line);border-radius:.5rem;padding:1rem;margin:1.25rem 0}
+.state{font-weight:700;margin:.25rem 0}.draft{color:var(--draft)}.done{color:var(--done)}
+.nist{border-left:4px solid var(--line);padding-left:.75rem;margin:.25rem 0}
+.oid{font-weight:700;color:var(--muted)}ul{padding-left:1.3rem}.objectives{list-style:none;padding-left:0}
+mark.blank{background:var(--blank);color:inherit;font-weight:700;border-radius:.2rem;padding:0 .2rem}
+pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--line);border-radius:.5rem;padding:.75rem;font:1rem/1.45 ui-monospace,Consolas,monospace}
+</style>
+</head>
+<body>
+<h1>SI: System and Information Integrity</h1>
+<p>Plain-words help for review. Baseline: NIST SP 800-171 Rev 2.</p>
+<p class="state draft">DRAFT — NOT YET REVIEWED: 0 of 7 entries reviewed</p>
+<section>
+<h2>SI.L2-3.14.1</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Identify, report, and correct system flaws in a timely manner.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.14.1[a]</span> the time within which to identify system flaws is specified.</li><li><span class="oid">3.14.1[b]</span> system flaws are identified within the specified time frame.</li><li><span class="oid">3.14.1[c]</span> the time within which to report system flaws is specified.</li><li><span class="oid">3.14.1[d]</span> system flaws are reported within the specified time frame.</li><li><span class="oid">3.14.1[e]</span> the time within which to correct system flaws is specified.</li><li><span class="oid">3.14.1[f]</span> system flaws are corrected within the specified time frame.</li></ul>
+<h3>What it asks</h3>
+<p>Set how quickly you find, report and fix flaws in your systems, such as missing updates. Then keep to those time limits, and keep records that show you did.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p><mark class="blank">[The office manager]</mark> checks <mark class="blank">[all PCs, the server and the firewall]</mark> for missing updates every <mark class="blank">[week]</mark> and tells <mark class="blank">[the owner]</mark> <mark class="blank">[the same day]</mark>. We fix critical flaws within <mark class="blank">[7 days]</mark> and others within <mark class="blank">[30 days]</mark>. <mark class="blank">[Our update tool]</mark> keeps a dated record of each fix.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A written rule with your time limits for finding, reporting and fixing flaws.</li><li>Update history or reports showing when flaws were found and fixed.</li><li>Records showing who was told about each flaw, and when.</li><li>A list of any fix put off, with the reason and who agreed.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>One of the requirements DIBCAC most often found not met: no set time frame for fixes, and no record of them.</li><li>Windows gets updates, but the firewall, printers and other software are never checked.</li><li>Updates that fail or are put off are never followed up.</li></ul>
+</section>
+<section>
+<h2>SI.L2-3.14.2</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Provide protection from malicious code at designated locations within organizational systems.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.14.2[a]</span> designated locations for malicious code protection are identified.</li><li><span class="oid">3.14.2[b]</span> protection from malicious code at designated locations is provided.</li></ul>
+<h3>What it asks</h3>
+<p>Decide where you need protection from viruses and other harmful software, such as PCs, servers and email. Then make sure that protection is turned on in each of those places.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>We run <mark class="blank">[our antivirus]</mark> on <mark class="blank">[all 14 PCs and the file server]</mark>, and <mark class="blank">[our email service]</mark> screens attachments and links. <mark class="blank">[The office manager]</mark> keeps the list of protected places in <mark class="blank">[our SSP]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>The written list of places that need protection.</li><li>A screen from the antivirus console showing every device protected.</li><li>Email filtering settings that screen attachments and links.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>A shop-floor or older PC has no protection, or it was switched off.</li><li>The places that need protection were never written down.</li><li>Email and web downloads are not screened.</li></ul>
+</section>
+<section>
+<h2>SI.L2-3.14.3</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Monitor system security alerts and advisories and take action in response.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.14.3[a]</span> response actions to system security alerts and advisories are identified.</li><li><span class="oid">3.14.3[b]</span> system security alerts and advisories are monitored.</li><li><span class="oid">3.14.3[c]</span> actions in response to system security alerts and advisories are taken.</li></ul>
+<h3>What it asks</h3>
+<p>Follow the security alerts and advisories that apply to your systems, such as notices from software makers or the government. Decide what you do when one applies to you, and then do it.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p><mark class="blank">[The office manager]</mark> reads <mark class="blank">[software maker security emails and government alerts]</mark> every <mark class="blank">[week]</mark>. When one affects <mark class="blank">[our systems]</mark>, <mark class="blank">[our IT provider]</mark> acts on it within <mark class="blank">[3 days]</mark>, and we note the action in <mark class="blank">[our IT log]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>The list of alert sources you follow.</li><li>Written steps for what to do when an alert applies to you.</li><li>A log of alerts received and the action taken on each.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Alerts go to one person’s inbox, and nobody reads them.</li><li>Alerts are read, but no action or record follows.</li><li>No one has decided which alerts matter to your systems.</li></ul>
+</section>
+<section>
+<h2>SI.L2-3.14.4</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Update malicious code protection mechanisms when new releases are available.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.14.4[a]</span> malicious code protection mechanisms are updated when new releases are available.</li></ul>
+<h3>What it asks</h3>
+<p>Keep your antivirus and other protection against harmful software up to date. Install each new version and new threat list as soon as it comes out.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p><mark class="blank">[Our antivirus]</mark> downloads new threat updates <mark class="blank">[every hour]</mark> on <mark class="blank">[all PCs and the server]</mark>. <mark class="blank">[The office manager]</mark> checks <mark class="blank">[the antivirus console]</mark> every <mark class="blank">[week]</mark> for any device that is out of date.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>The console showing the update date on each device.</li><li>Settings showing that updates install on their own.</li><li>Records of fixing devices found out of date.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>A laptop that stays off the network misses updates for weeks.</li><li>Threat lists update, but the antivirus program itself is old.</li><li>Nobody checks whether updates really installed.</li></ul>
+</section>
+<section>
+<h2>SI.L2-3.14.5</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Perform periodic scans of organizational systems and real-time scans of files from external sources as files are downloaded, opened, or executed.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.14.5[a]</span> the frequency for malicious code scans is defined.</li><li><span class="oid">3.14.5[b]</span> malicious code scans are performed with the defined frequency.</li><li><span class="oid">3.14.5[c]</span> real-time malicious code scans of files from external sources as files are downloaded, opened, or executed are performed.</li></ul>
+<h3>What it asks</h3>
+<p>Decide how often you run full scans for harmful software, and run them on that schedule. Also have files from outside, such as downloads, email attachments and USB drives, checked as they are opened or run.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p><mark class="blank">[Our antivirus]</mark> runs a full scan of <mark class="blank">[every PC and the server]</mark> every <mark class="blank">[Sunday night]</mark>. It also checks each file as it arrives or is opened, including <mark class="blank">[email attachments and USB drives]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>A written rule that says how often full scans run.</li><li>Scan history showing the dates scans ran.</li><li>Settings showing real-time checking is turned on.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Full scans are set up but fail or get skipped, and nobody notices.</li><li>Real-time checking is turned off to speed up an older PC.</li><li>How often to scan was never written down.</li></ul>
+</section>
+<section>
+<h2>SI.L2-3.14.6</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Monitor organizational systems, including inbound and outbound communications traffic, to detect attacks and indicators of potential attacks.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.14.6[a]</span> the system is monitored to detect attacks and indicators of potential attacks.</li><li><span class="oid">3.14.6[b]</span> inbound communications traffic is monitored to detect attacks and indicators of potential attacks.</li><li><span class="oid">3.14.6[c]</span> outbound communications traffic is monitored to detect attacks and indicators of potential attacks.</li></ul>
+<h3>What it asks</h3>
+<p>Watch your systems, and the traffic coming into and going out of your network, for signs of attack. Make sure someone looks at the alerts this produces.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p><mark class="blank">[Our firewall]</mark> watches traffic in and out of <mark class="blank">[the office network]</mark> and alerts <mark class="blank">[our IT provider]</mark> to signs of attack. <mark class="blank">[Our antivirus console]</mark> reports suspicious activity on <mark class="blank">[each PC]</mark>, and <mark class="blank">[the owner]</mark> reviews the alerts <mark class="blank">[daily]</mark>.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>Firewall or monitoring settings that cover traffic in both directions.</li><li>Sample alerts and how each was handled.</li><li>Who reviews alerts, and how often.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>Only incoming traffic is watched; data leaving the network is not.</li><li>Alerts are produced but go to an inbox nobody checks.</li><li>Monitoring is assumed to come with the internet router, but no one has checked.</li></ul>
+</section>
+<section>
+<h2>SI.L2-3.14.7</h2>
+<p class="state draft">DRAFT — NOT YET REVIEWED</p>
+<h3>NIST text, as published</h3>
+<p class="nist">Identify unauthorized use of organizational systems.</p>
+<h3>Assessment objectives, as published</h3>
+<ul class="objectives"><li><span class="oid">3.14.7[a]</span> authorized use of the system is defined.</li><li><span class="oid">3.14.7[b]</span> unauthorized use of the system is identified.</li></ul>
+<h3>What it asks</h3>
+<p>Write down what counts as allowed use of your systems, such as in an acceptable use policy. Then have a way to spot use that breaks those rules, such as reviewing sign-ins or logs.</p>
+<h3>Example statement (replace the blanks)</h3>
+<p>Our <mark class="blank">[acceptable use policy]</mark> says how staff may use <mark class="blank">[company PCs, email and the file server]</mark>, and every employee signs it. <mark class="blank">[The office manager]</mark> reviews <mark class="blank">[sign-in reports]</mark> every <mark class="blank">[week]</mark> for sign-ins at odd hours or from unknown places.</p>
+<h3>Evidence an assessor usually asks to see</h3>
+<ul><li>The signed acceptable use policy.</li><li>The reports or alerts you use to spot misuse.</li><li>An example of misuse found and how it was handled.</li></ul>
+<h3>Common mistakes</h3>
+<ul><li>There is a policy, but no one ever checks for misuse.</li><li>Allowed use was never defined, so nothing counts as misuse.</li><li>Logs are kept but never reviewed for misuse.</li></ul>
+</section>
+<h2>Approve</h2>
+<p>Reply "approve SI", or send the changes you want.</p>
+<p>To stamp the family as reviewed, run:</p>
+<pre>pnpm --filter @rampart/catalog help:approve -- --family SI --by &quot;&lt;your name&gt;&quot; --on &lt;YYYY-MM-DD&gt;</pre>
+</body>
+</html>
