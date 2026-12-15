@@ -22,6 +22,8 @@
   --rp-text-body: 1rem;
   --rp-text-label: 1rem;
   --rp-text-mono: 1rem;
+  /* The fold's section numbers 01–04 (22 px). */
+  --rp-text-number: 1.375rem;
 
   /* Rules and borders are 1.5 px Ink; focus is a 2 px Ink outline, offset 2 px. */
   --rp-rule: 1.5px;

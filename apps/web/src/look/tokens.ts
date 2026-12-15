@@ -51,6 +51,13 @@ export const TEXT_SIZES_PX = {
 export type TextToken = keyof typeof TEXT_SIZES_PX;
 
 /**
+ * The fold's section numbers 01–04 (plan plain-words-help, look B): Space Mono 700 at 22 px,
+ * like a drawing's title block. tokens.css states it as `--rp-text-number`. It stays out of
+ * TEXT_SIZES_PX because the look specimen keys a class to every entry there.
+ */
+export const NUMBER_TEXT_PX = 22;
+
+/**
  * Motion durations in ms (plan ux-motion): `fast` for press and hover, `base` for a status, an
  * alert or a check mark, `page` for the page fade, `fill` for a gauge filling once. tokens.css
  * states them as `--rp-dur-*` and sets every one to 0 ms under `prefers-reduced-motion: reduce`.
