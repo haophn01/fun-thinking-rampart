@@ -29,7 +29,10 @@ describe('review pages', () => {
     const reviewed: HelpFamilyFile = {
       ...AT,
       entries: AT.entries.map((e, i) =>
-        i === 0 ? { ...e, reviewedBy: 'Pat Doe', reviewedOn: '2026-12-14' } : e,
+        // The first stamped, the rest drafts, whatever the bundled AT's stamps.
+        i === 0
+          ? { ...e, reviewedBy: 'Pat Doe', reviewedOn: '2026-12-14' }
+          : { ...e, reviewedBy: null, reviewedOn: null },
       ),
     };
     const html = renderFamilyPage(catalog, reviewed);
