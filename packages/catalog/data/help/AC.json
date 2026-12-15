@@ -1,4 +1,388 @@
 {
   "family": "AC",
-  "entries": []
+  "entries": [
+    {
+      "requirementId": "AC.L2-3.1.1",
+      "asks": "Keep a list of the people, the software services that act for them, and the devices allowed on the systems that hold your CUI. Then make sure only those people, services and devices can get in.",
+      "exampleStatement": "We keep an access list of [12] staff accounts, [2] service accounts used by [our backup software] and [18] company-owned devices. Only accounts and devices on that list can sign in to [our file server and email]. [The office manager] removes a leaver's account on [their last day].",
+      "usualEvidence": [
+        "A current list of user and service accounts, with the person or job each one belongs to.",
+        "An inventory of devices allowed to connect, matched to what is really on the network.",
+        "Screens from your systems showing their account lists match the written list.",
+        "Records of accounts removed when staff left."
+      ],
+      "commonMistakes": [
+        "The account list is old and still shows people who have left.",
+        "Service accounts and shared logins are missing from the list.",
+        "Personal phones or home PCs connect but are not on the device list.",
+        "The SSP describes access rules that don't match the real systems, the finding assessors report most often."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "AC.L2-3.1.2",
+      "asks": "Decide what each role in your shop may do on your systems, such as view drawings, edit jobs or approve invoices. Then set the systems so each person can do only those things.",
+      "exampleStatement": "Each person has a role in [our ERP and file shares]. [Machinists] can view [job folders], [the office manager] can edit [invoices], and only [the owner] can change [user permissions]. [The owner] checks the role list every [quarter].",
+      "usualEvidence": [
+        "A written list of roles and what each role may do.",
+        "Permission settings in your main systems that match that list.",
+        "A sample user shown to be blocked from a task outside their role."
+      ],
+      "commonMistakes": [
+        "Everyone has the same full access because it was easier to set up.",
+        "Roles are written down, but the system settings were never changed to match.",
+        "People who changed jobs keep the rights from their old role."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "AC.L2-3.1.3",
+      "asks": "Write down where CUI may travel: which networks, people and devices may send or receive it, and who approved that. Say how you keep it on those paths, such as firewall or email rules, and make sure those controls are on.",
+      "exampleStatement": "We store CUI only in [our encrypted file share] and send it out only through [our approved secure transfer service] to [customers on our approved list]. [The owner] approves that list. [Our firewall] blocks [personal email and public file-sharing sites] from [the CUI network].",
+      "usualEvidence": [
+        "A written rule or diagram showing where CUI may be stored and sent.",
+        "The list of approved senders and receivers, with who approved it.",
+        "Firewall or email rules that block other paths.",
+        "A test showing a blocked transfer is refused."
+      ],
+      "commonMistakes": [
+        "The diagram shows a clean boundary, but staff email drawings from personal accounts.",
+        "Rules exist on paper, but nothing in the systems enforces them.",
+        "CUI sits in cloud sync folders that nobody listed."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "AC.L2-3.1.4",
+      "asks": "Pick the tasks one person should not do alone, such as creating accounts and also reviewing the records of those changes. Give those tasks to different people, and set their system rights so no one person can do both.",
+      "exampleStatement": "At our shop, [our IT contractor] creates and changes user accounts, and [the owner] reviews [the monthly account-change report]. [Our IT contractor] has no rights to edit or delete [those records].",
+      "usualEvidence": [
+        "A short list of tasks that must be split, and who does each.",
+        "Account rights showing the split is set up in the systems.",
+        "Dated reviews done by the second person."
+      ],
+      "commonMistakes": [
+        "One person holds every admin right and nobody checks their work.",
+        "The split is written down, but both people share one admin login.",
+        "A small shop skips this instead of using the owner or an outside reviewer as the second person."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "AC.L2-3.1.5",
+      "asks": "List your admin accounts and the security settings that matter, such as firewall rules, antivirus and logging. Give admin rights, and the power to change those settings, only to the people who truly need them.",
+      "exampleStatement": "Only [2] people hold admin accounts: [the owner] and [our IT contractor]. Everyday staff accounts have no admin rights, and only those [2] admins can change [firewall, antivirus and backup settings].",
+      "usualEvidence": [
+        "A list of every admin account and who holds it.",
+        "A list of security settings and who may change them.",
+        "System screens showing ordinary users lack admin rights."
+      ],
+      "commonMistakes": [
+        "Every employee is a local admin on their own PC.",
+        "Built-in admin accounts are left on and shared.",
+        "The list covers the server but forgets PCs, the firewall and cloud consoles."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "AC.L2-3.1.6",
+      "asks": "Admins should use a normal account for everyday work like email, web browsing and editing files. Decide which tasks count as everyday work, and keep the admin account for admin jobs only.",
+      "exampleStatement": "[Our IT contractor] and [the owner] each have two accounts: a normal one for [email, browsing and documents] and a separate admin one used only for [system changes]. The admin accounts have no mailbox.",
+      "usualEvidence": [
+        "A list of admins showing each has a separate normal account.",
+        "A written rule saying which tasks need the admin account.",
+        "Settings showing admin accounts cannot read email or browse the web."
+      ],
+      "commonMistakes": [
+        "The owner's everyday account is also the main admin account.",
+        "Separate admin accounts exist but are used for email too."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "AC.L2-3.1.7",
+      "asks": "Write down which actions are admin-only, such as installing software or changing security settings, and which users are not admins. Stop those users from doing admin actions, and record every admin action in a log.",
+      "exampleStatement": "Standard users at our shop cannot [install software, change firewall rules or turn off antivirus]. [Our PCs and server] log every use of admin rights, with who did it and when.",
+      "usualEvidence": [
+        "A list of admin-only actions and of the users who are not admins.",
+        "A test showing a standard user is blocked from an admin action.",
+        "Log entries showing admin actions were recorded with who did them."
+      ],
+      "commonMistakes": [
+        "Logging of admin actions is off, so nothing is recorded.",
+        "Users can approve their own admin prompts with a shared password.",
+        "Logs are kept so briefly that past admin actions are gone."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "AC.L2-3.1.8",
+      "asks": "Decide how many wrong passwords in a row lock an account, and for how long. Then turn that setting on in every system that holds CUI.",
+      "exampleStatement": "After [5] failed sign-ins in a row, [our PCs, email and VPN] lock the account for [15 minutes] or until [our IT contractor] unlocks it.",
+      "usualEvidence": [
+        "The written lockout rule with the number of tries and the lock time.",
+        "Lockout settings from each system.",
+        "A test showing an account locks after the set number of tries."
+      ],
+      "commonMistakes": [
+        "Lockout is set on PCs but not on email, the VPN or cloud apps.",
+        "The written rule and the real setting use different numbers.",
+        "The screenshots are from last year and no longer match today's settings."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "AC.L2-3.1.9",
+      "asks": "Find out which notices your CUI rules and contracts call for, such as a sign-in banner about monitoring and proper use. Make sure the wording fits the kinds of CUI you hold, and show it where people sign in.",
+      "exampleStatement": "Before anyone signs in to [our PCs, VPN and file server], a banner says the system holds [CUI covered by our contracts], that use is monitored, and that misuse is not allowed. Users must click [OK] to continue.",
+      "usualEvidence": [
+        "The approved banner text and where its wording came from.",
+        "Screens of the banner at each sign-in point.",
+        "A note tying the banner wording to your CUI categories."
+      ],
+      "commonMistakes": [
+        "The banner shows on PCs but not on remote access or cloud apps.",
+        "Banner text was copied from elsewhere without checking it fits your contracts."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "AC.L2-3.1.10",
+      "asks": "Pick how many idle minutes pass before a screen locks. When it locks, the screen must hide what was showing and need a password to get back in.",
+      "exampleStatement": "Every [PC and laptop] at our shop locks after [10] minutes idle, shows [a blank lock screen] that hides open work, and needs [a password or PIN] to unlock.",
+      "usualEvidence": [
+        "The written idle time.",
+        "Lock settings from your PCs, set centrally or on each machine.",
+        "A demo of a PC locking and hiding the screen."
+      ],
+      "commonMistakes": [
+        "Shop-floor PCs are left out so machinists are not interrupted.",
+        "Users can turn the lock off or lengthen the time themselves."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "AC.L2-3.1.11",
+      "asks": "Decide when a signed-in session should end by itself, such as after a long idle time or at the end of a shift. Set your systems so the session closes on its own when that happens.",
+      "exampleStatement": "[Our VPN and web apps] sign users out after [30] minutes idle, and [remote desktop] sessions end after [8 hours] even when active.",
+      "usualEvidence": [
+        "The written conditions that end a session.",
+        "Timeout settings from the VPN, remote tools and web apps.",
+        "A demo of a session ending on its own."
+      ],
+      "commonMistakes": [
+        "A screen lock is treated as the same thing as ending the session.",
+        "Cloud apps keep people signed in for weeks."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "AC.L2-3.1.12",
+      "asks": "Decide whether you allow remote access and which kinds, such as VPN or remote desktop. Control who can use it, and watch the connections so you know who came in and when.",
+      "exampleStatement": "We allow remote access only through [our VPN], for [4] named staff. [The firewall] logs each connection with the user and time, and [our IT contractor] reviews those logs every [week].",
+      "usualEvidence": [
+        "A list of allowed remote access methods and who may use them.",
+        "VPN or remote tool settings that limit who can connect.",
+        "Connection logs and a record of who reviews them."
+      ],
+      "commonMistakes": [
+        "A vendor's remote support tool stays installed and always on.",
+        "Logs exist, but nobody looks at them."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "AC.L2-3.1.13",
+      "asks": "Remote connections must be encrypted so nobody can read the traffic. Write down what encryption each remote method uses, and make sure it is turned on.",
+      "exampleStatement": "[Our VPN] encrypts every remote session with [the encryption named in our SSP], and [remote desktop] works only inside that VPN.",
+      "usualEvidence": [
+        "VPN or remote tool settings showing the encryption in use.",
+        "A list of remote methods with the encryption each uses.",
+        "The FIPS validation certificate number, if you claim one."
+      ],
+      "commonMistakes": [
+        "An old remote tool still allows unencrypted connections.",
+        "The encryption is not FIPS-validated, the top DIBCAC finding (see SC.L2-3.13.11)."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "AC.L2-3.1.14",
+      "asks": "Send all remote access through a few entry points you manage, such as one firewall or VPN gateway. List those points and close every other way in.",
+      "exampleStatement": "All remote access comes in through [our firewall's VPN gateway], the only entry point we allow. [Remote desktop ports] are closed to the internet.",
+      "usualEvidence": [
+        "A network diagram showing the managed entry points.",
+        "Firewall rules showing other inbound paths are closed.",
+        "A scan or test showing no direct remote access around the gateway."
+      ],
+      "commonMistakes": [
+        "A PC has its own remote desktop port open to the internet.",
+        "A machine-tool vendor connects through its own modem or cellular link."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "AC.L2-3.1.15",
+      "asks": "List which admin commands may be run from outside the office, and which security information, like logs or firewall settings, may be viewed remotely. Approve each before anyone does it remotely.",
+      "exampleStatement": "Only [our IT contractor] may do admin work remotely, limited to [patching, account changes and backup checks]. [The owner] approved that list in writing on [date], and [our VPN rules] block other remote admin access.",
+      "usualEvidence": [
+        "The written list of remote admin tasks and remotely viewable security information.",
+        "The approval record for that list.",
+        "Settings that limit remote admin to the named people."
+      ],
+      "commonMistakes": [
+        "Remote admin is open to anyone with VPN access.",
+        "The shop relies on its IT provider's own rules; the provider's certification doesn't move the duty off the shop."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "AC.L2-3.1.16",
+      "asks": "Know every wireless access point in your building. Let a device onto wireless only after someone approves it.",
+      "exampleStatement": "We run [2] wireless networks: [a staff network] for approved company devices and [a guest network] cut off from CUI. [The office manager] approves each device before it gets the staff network key.",
+      "usualEvidence": [
+        "A list of wireless access points and where they are.",
+        "A list of approved devices or an approval record for each.",
+        "A scan showing no unknown access points."
+      ],
+      "commonMistakes": [
+        "A machine or printer has its own wireless turned on that nobody listed.",
+        "The staff password is shared with visitors."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "AC.L2-3.1.17",
+      "asks": "Wireless networks must make people sign in and must encrypt the traffic. An open network or weak old settings do not count.",
+      "exampleStatement": "[Our staff wireless] requires [each user's own sign-in] and uses [WPA2-Enterprise] encryption. [The guest network] has no route to [our CUI systems].",
+      "usualEvidence": [
+        "Access point settings showing the sign-in and encryption method.",
+        "A test showing a device without credentials cannot join."
+      ],
+      "commonMistakes": [
+        "One shared wireless password that has not changed in years.",
+        "An old access point still allows outdated encryption."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "AC.L2-3.1.18",
+      "asks": "List the phones, tablets and laptops that touch CUI. Approve each one before it connects, and keep a log of their connections.",
+      "exampleStatement": "[6] company phones and [4] laptops are approved for CUI, and each is enrolled in [our device management tool]. That tool blocks unenrolled devices from [email and file shares] and logs [each connection].",
+      "usualEvidence": [
+        "A list of mobile devices allowed to handle CUI.",
+        "Device management records showing enrollment and approval.",
+        "Connection logs for those devices."
+      ],
+      "commonMistakes": [
+        "Personal phones get company email with no approval or record.",
+        "Devices are listed, but nothing logs when they connect."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "AC.L2-3.1.19",
+      "asks": "Find every phone, tablet and laptop that holds CUI. Turn on encryption on each one, so a lost device does not expose your data.",
+      "exampleStatement": "All [10] laptops and phones that hold CUI use [full-disk encryption], and [our device management tool] checks it on each one every [day].",
+      "usualEvidence": [
+        "A list of mobile devices that hold CUI.",
+        "Encryption status reports for each device.",
+        "Proof the encryption is FIPS-validated, if you claim it."
+      ],
+      "commonMistakes": [
+        "Laptops are encrypted, but phones and tablets are not.",
+        "The encryption isn't FIPS-validated; DIBCAC often found mobile devices missed under SC.L2-3.13.11."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "AC.L2-3.1.20",
+      "asks": "List the outside systems you connect to or use for work, such as a customer's portal, a home PC or a cloud service. Check each one meets your security rules, and limit or block the rest.",
+      "exampleStatement": "We use [3] outside systems for CUI: [a prime contractor's portal, our cloud email and our backup service]. [The owner] checks each one's [security terms] every [year], and staff may not use [personal computers] for company work.",
+      "usualEvidence": [
+        "A list of outside systems and what each is used for.",
+        "Records showing each was checked, such as a contract clause or security statement.",
+        "Settings or rules that block outside systems not on the list."
+      ],
+      "commonMistakes": [
+        "Staff work on CUI from home PCs that nobody has checked.",
+        "A cloud service holds CUI, but nobody checked it meets the required security level."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "AC.L2-3.1.21",
+      "asks": "Decide whether staff may plug USB drives or other portable storage with CUI into computers you don't own. Write down the limits, and make sure people follow them.",
+      "exampleStatement": "Staff may not plug [USB drives] holding CUI into [any computer we do not own], except [encrypted drives the owner approves] for [delivering files to customers]. We record each approved use in [our media log].",
+      "usualEvidence": [
+        "The written rule on portable storage with outside computers.",
+        "A log of approved uses.",
+        "Settings or training records that back the rule."
+      ],
+      "commonMistakes": [
+        "A rule exists, but no record shows it is followed.",
+        "Drives carried to a customer's machine are not encrypted."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    },
+    {
+      "requirementId": "AC.L2-3.1.22",
+      "asks": "Name the people who may post to your website, social media or other public places. Check every post for CUI before it goes up, review what is already public, and know how to take down a mistake.",
+      "exampleStatement": "Only [the owner] and [the office manager] can post to [our website and social media]. [The owner] checks each post and photo for [drawings, part numbers or customer data] before it goes live, and reviews [the website] every [quarter]. Either of them can remove a post within [one hour].",
+      "usualEvidence": [
+        "A list of people allowed to post publicly.",
+        "A record of the check done before each post.",
+        "Records of past reviews and of any removals."
+      ],
+      "commonMistakes": [
+        "Shop photos on social media show drawings or parts covered by CUI rules.",
+        "Several people share one website login."
+      ],
+      "reviewedBy": null,
+      "reviewedOn": null,
+      "baseline": "NIST SP 800-171 Rev 2"
+    }
+  ]
 }
