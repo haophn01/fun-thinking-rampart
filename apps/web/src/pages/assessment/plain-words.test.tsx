@@ -6,7 +6,6 @@ import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthedApp } from '../../App';
-import { morphName } from '../../look/Morph';
 import { PlainWords } from './PlainWords';
 
 // jsdom has no view transitions: React's ViewTransition becomes a marker span with its props.
@@ -220,17 +219,15 @@ describe('the Plain words fold', () => {
     expect(foldButton()).toHaveAttribute('aria-expanded', 'true');
   });
 
-  it('morph stays on the title', async () => {
+  it('the title carries no morph name and the stamp sits outside it', async () => {
     await openDetail('AU.L2-3.3.3');
     const title = screen.getByRole('heading', { level: 2, name: 'AU.L2-3.3.3' });
     expect(title.textContent).toBe('AU.L2-3.3.3');
     const stamp = detail().getByRole('img', { name: 'Stamp: OFTEN FAILED' });
     expect(title.contains(stamp)).toBe(false);
-    // The shared-name boundary wraps the <h2> and nothing else.
-    const boundary = title.parentElement as HTMLElement;
-    expect(boundary.getAttribute('data-share')).toBe('rp-morph');
-    expect(boundary.getAttribute('data-name')).toBe(morphName('req', 'AU.L2-3.3.3'));
-    expect(boundary.contains(stamp)).toBe(false);
+    // No shared-name boundary around the <h2>.
+    expect(title.closest('[data-share="rp-morph"]')).toBeNull();
+    expect(title.closest('[data-name]')).toBeNull();
     expect(stamp.closest('h2')).toBeNull();
   });
 });

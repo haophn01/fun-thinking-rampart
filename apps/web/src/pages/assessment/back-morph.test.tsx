@@ -6,7 +6,6 @@ import { useDeferredValue, type ReactNode } from 'react';
 import { useLocation } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthedApp } from '../../App';
-import { morphName } from '../../look/Morph';
 import { AppRouter } from '../../shell/AppRouter';
 import { createTransitionHistory } from '../../shell/transition-history';
 
@@ -199,14 +198,13 @@ const nth = (family: string, n: number) =>
   catalog.requirements.filter((r) => r.family === family)[n] as Requirement;
 
 describe('Back into the list', () => {
-  it('opening a row and pressing Back morph through the same name', async () => {
+  it('opening a row and pressing Back carry no shared name', async () => {
     const user = userEvent.setup();
     const deferred = manualDefer();
     const target = nth('AC', 2);
-    const name = morphName('req', target.id);
     await renderApp(deferred.defer);
     expect(title()).toBeNull();
-    expect(rowName(target.id)).toBe(name);
+    expect(rowName(target.id)).toBeNull();
 
     // Open: a link, handed to the router at once, inside a transition.
     let from = renders.length;
@@ -216,9 +214,9 @@ describe('Back into the list', () => {
       `?family=AC&req=${encodeURIComponent(target.id)}`,
     );
     expect(notTransitions(from)).toEqual([]);
-    expect(titleName()).toBe(name);
+    expect(titleName()).toBeNull();
     expect(rowName(target.id)).toBeNull();
-    expect(morphNames().filter((n) => n === name)).toHaveLength(1);
+    expect(morphNames()).toEqual([]);
     expect(deferred.waiting).toBe(0);
 
     // Back: during the popstate event and everything it scheduled the router has heard nothing,
@@ -228,7 +226,7 @@ describe('Back into the list', () => {
     window.history.back();
     await popped;
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(titleName()).toBe(name);
+    expect(titleName()).toBeNull();
     expect(deferred.waiting).toBe(1);
     act(() => {
       deferred.runAll();
@@ -238,8 +236,8 @@ describe('Back into the list', () => {
     });
     expect(renders.slice(from).map((r) => r.search)).toContain('?family=AC');
     expect(notTransitions(from)).toEqual([]);
-    expect(rowName(target.id)).toBe(name);
-    expect(morphNames().filter((n) => n === name)).toHaveLength(1);
+    expect(rowName(target.id)).toBeNull();
+    expect(morphNames()).toEqual([]);
     expect(window.location.search).toBe('?family=AC');
   });
 });
@@ -331,7 +329,6 @@ describe('Back into the list at phone width', () => {
   it('opening a row low in the list, then Back: one scroll owner, the list where it was', async () => {
     const user = userEvent.setup();
     const target = nth('AC', 8);
-    const name = morphName('req', target.id);
     await renderApp();
     // The user scrolled the list down to the row, then taps it.
     scrollY = 2000;
@@ -340,7 +337,7 @@ describe('Back into the list at phone width', () => {
     // M1's phone scroll brings the detail's top into view.
     expect(scrolls).toEqual(['detail top into view (start)']);
     expect(scrollY).toBe(DOC.back);
-    expect(titleName()).toBe(name);
+    expect(titleName()).toBeNull();
 
     // Browser Back: H1 restores the list's saved position on the POP; with the row in view
     // there, the list's own "bring the row back" has nothing to do.
@@ -353,7 +350,7 @@ describe('Back into the list at phone width', () => {
     expect(scrolls).toEqual(['restore to 2000']);
     expect(scrollY).toBe(2000);
     expect(notTransitions(from)).toEqual([]);
-    expect(rowName(target.id)).toBe(name);
-    expect(morphNames().filter((n) => n === name)).toHaveLength(1);
+    expect(rowName(target.id)).toBeNull();
+    expect(morphNames()).toEqual([]);
   });
 });
