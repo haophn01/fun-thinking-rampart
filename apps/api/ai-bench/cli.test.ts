@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_OLLAMA_URL } from '../src/ai/ollama';
+import { LIVE_PROMPT_VERSION, PROMPT_VERSIONS } from '../src/ai/prompt';
 import { startFakeOllama, type FakeOllama } from '../src/ai/testing/fake-ollama';
 import { suiteTempDir } from '../src/testing/temp-dir';
 import { CANDIDATES, PIPELINE_MODEL } from './candidates';
@@ -213,11 +214,123 @@ describe('ai-bench', () => {
     ]);
     const first = JSON.parse(readFileSync(join(out, 'results.json'), 'utf8')) as BenchRun;
     expect(first.machine.label).toBe('test box');
+    // No --prompts is today's run: the live prompt alone, in results.json.
+    expect(first.promptVersion).toBe(LIVE_PROMPT_VERSION);
     // `think: false` went out for the qwen3 tag; the default limit is the contract's 600 s.
     expect(fake.requests.filter((r) => r.method === 'POST')[0]?.json).toMatchObject({
       model: 'qwen3:0.6b',
       think: false,
     });
+
+    // --prompts: an unknown name, a name inside a list that isn't a version, or a value naming
+    // nothing is refused with the usage and the known names, before Ollama is asked anything and
+    // before --out is made. `live` and `all` stand alone; a list is version names.
+    const watched = await startFakeOllama({ models: [{ name: 'qwen3:0.6b', text: GOOD }] });
+    fakes.push(watched);
+    const promptsOut = join(base, 'prompts-refused');
+    for (const spec of [
+      'ssp-draft-9',
+      'ssp-draft-2,ssp-draft-30',
+      'SSP-DRAFT-2',
+      'ssp-draft-1',
+      'live,ssp-draft-3-asks',
+      'all,ssp-draft-2',
+      '',
+      ' , ',
+    ]) {
+      const c = cli();
+      const argv = ['run', '--out', promptsOut, '--base-url', watched.baseUrl, '--prompts', spec];
+      expect(await runCli(argv, c.io), spec).toBe(1);
+      const said = c.err.join('\n');
+      expect(said, spec).toContain('--prompts');
+      for (const version of PROMPT_VERSIONS) expect(said, spec).toContain(version);
+      expect(said, spec).toContain('usage: ai-bench.js');
+      expect(c.out, spec).toEqual([]);
+    }
+    expect(watched.requests).toEqual([]);
+    expect(existsSync(promptsOut)).toBe(false);
+    // report and models refuse it: it only means something to run.
+    for (const argv of [
+      ['report', '--out', join(base, 'x'), '--from', join(base, 'a.json'), '--prompts', 'all'],
+      ['models', '--prompts', 'all'],
+      ['models', '--models', 'all', '--prompts', 'live'],
+    ]) {
+      const c = cli();
+      expect(await runCli(argv, c.io), argv.join(' ')).toBe(1);
+      expect(c.err.join('\n'), argv.join(' ')).toContain('--prompts');
+      expect(c.err.join('\n'), argv.join(' ')).toContain('usage: ai-bench.js');
+      expect(c.out, argv.join(' ')).toEqual([]);
+    }
+    expect(USAGE).toContain('--prompts live|all|');
+
+    // `live` by name is the default run; `all` is every version in the registry's order, one
+    // results file each; a list runs in the order given, a repeat once, blanks dropped.
+    const live = cli();
+    const liveOut = join(base, 'live');
+    expect(
+      await runCli(
+        ['run', '--out', liveOut, '--base-url', fake.baseUrl, '--prompts', 'live'],
+        live.io,
+      ),
+    ).toBe(0);
+    expect(readdirSync(liveOut).filter((f) => f.startsWith('results'))).toEqual(['results.json']);
+    expect(
+      (JSON.parse(readFileSync(join(liveOut, 'results.json'), 'utf8')) as BenchRun).promptVersion,
+    ).toBe('ssp-draft-2');
+    const every = cli();
+    const allOut = join(base, 'all');
+    expect(
+      await runCli(
+        ['run', '--out', allOut, '--base-url', fake.baseUrl, '--prompts', 'all'],
+        every.io,
+      ),
+    ).toBe(0);
+    expect(every.last()).toEqual({
+      out: allOut,
+      models: ['qwen3:0.6b'],
+      drafted: 3 * 11,
+      skipped: 3,
+      failed: 0,
+    });
+    expect(readdirSync(allOut).filter((f) => f.startsWith('results'))).toEqual(
+      PROMPT_VERSIONS.map((v) => `results-${v}.json`).sort(),
+    );
+    const firstSample = (lines: string[]) =>
+      lines.filter((l) => l.startsWith('[qwen3:0.6b] AC.L2-3.1.1 ')).map((l) => l.split(' ')[2]);
+    expect(firstSample(every.err)).toEqual(PROMPT_VERSIONS.map((v) => `${v}:`));
+    const listed2 = cli();
+    const listOut = join(base, 'list');
+    expect(
+      await runCli(
+        [
+          'run',
+          '--out',
+          listOut,
+          '--base-url',
+          fake.baseUrl,
+          '--prompts',
+          ' ssp-draft-3-asks-mistakes,,ssp-draft-2 , ssp-draft-3-asks-mistakes',
+        ],
+        listed2.io,
+      ),
+    ).toBe(0);
+    expect(firstSample(listed2.err)).toEqual(['ssp-draft-3-asks-mistakes:', 'ssp-draft-2:']);
+    expect(readdirSync(listOut).filter((f) => f.startsWith('results'))).toEqual([
+      'results-ssp-draft-2.json',
+      'results-ssp-draft-3-asks-mistakes.json',
+    ]);
+    // One version named in a list is one arm: results.json, as with `live`.
+    const single = cli();
+    const singleOut = join(base, 'single');
+    expect(
+      await runCli(
+        ['run', '--out', singleOut, '--base-url', fake.baseUrl, '--prompts', 'ssp-draft-3-asks'],
+        single.io,
+      ),
+    ).toBe(0);
+    expect(
+      (JSON.parse(readFileSync(join(singleOut, 'results.json'), 'utf8')) as BenchRun).promptVersion,
+    ).toBe('ssp-draft-3-asks');
 
     // report: two results files from two machines merge into one report under --out.
     const second: BenchRun = {
