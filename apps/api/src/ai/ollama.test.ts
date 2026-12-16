@@ -454,12 +454,18 @@ describe('the Ollama client', () => {
 
     // Missing (Ollama leaves it out when the prompt was cached), negative, or not a finite
     // number: null, never a guess, and the answer is still read.
-    for (const odd of [undefined, -1, '612', null, true, {}, [612], 1e400]) {
+    for (const odd of [undefined, -1, '612', null, true, {}, [612]]) {
       fake.nextAnswers.push(answerWith(odd === undefined ? {} : { prompt_eval_count: odd }));
       const result = await ask();
       expect(result.promptTokens, JSON.stringify(odd)).toBeNull();
       expect(result.text).toBe('r');
     }
+    // A number too large for a double parses as Infinity: not a count either.
+    fake.nextAnswers.push({
+      status: 200,
+      body: '{"response":"r","done":true,"total_duration":1000000000,"prompt_eval_count":1e400}',
+    });
+    await expect(ask()).resolves.toMatchObject({ promptTokens: null, text: 'r' });
 
     // The fake reports it when a model has one: a fixed count, or one counted from the prompt.
     const counted = await startFakeOllama({
