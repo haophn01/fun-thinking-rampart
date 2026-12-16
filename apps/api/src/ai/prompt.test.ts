@@ -7,9 +7,7 @@ import {
   DATA_ENDS,
   isPromptVersion,
   LIVE_PROMPT_VERSION,
-  PROMPT_FINGERPRINT,
   PROMPT_FINGERPRINTS,
-  PROMPT_VERSION,
   PROMPT_VERSIONS,
   selectPromptInput,
   type PromptVersion,
@@ -296,13 +294,13 @@ describe('the SSP draft prompt', () => {
     const text = promptText(first);
     expect(Buffer.from(text, 'utf8').equals(Buffer.from(promptText(second), 'utf8'))).toBe(true);
 
-    expect(PROMPT_VERSION).toBe('ssp-draft-2');
-    expect(first.kind === 'prompt' && first.version).toBe(PROMPT_VERSION);
-    expect(PROMPT_FINGERPRINT).toMatch(/^[0-9a-f]{64}$/);
+    expect(LIVE_PROMPT_VERSION).toBe('ssp-draft-2');
+    expect(first.kind === 'prompt' && first.version).toBe(LIVE_PROMPT_VERSION);
+    expect(PROMPT_FINGERPRINTS[LIVE_PROMPT_VERSION]).toMatch(/^[0-9a-f]{64}$/);
     expect(
       sha256(text),
-      "the prompt's words changed; bump PROMPT_VERSION and PROMPT_FINGERPRINT",
-    ).toBe(PROMPT_FINGERPRINT);
+      "the prompt's words changed; add a new version with its fingerprint in PROMPT_FINGERPRINTS",
+    ).toBe(PROMPT_FINGERPRINTS[LIVE_PROMPT_VERSION]);
     // Each version names one set of words: a version keeps its fingerprint for good, so new
     // words under an old version (or an old version's words under a new one) fail here.
     const FINGERPRINTS: Readonly<Record<string, string>> = {
@@ -310,8 +308,8 @@ describe('the SSP draft prompt', () => {
       'ssp-draft-2': 'd79ee73865012d7327c19e218f3ba71bf19cb59160ab2573f6691381eb682d26',
     };
     expect(
-      FINGERPRINTS[PROMPT_VERSION],
-      `${PROMPT_VERSION} is pinned to other words; bump PROMPT_VERSION with the words`,
+      FINGERPRINTS[LIVE_PROMPT_VERSION],
+      `${LIVE_PROMPT_VERSION} is pinned to other words; a new version goes with the new words`,
     ).toBe(sha256(text));
     // The input is not written to.
     expect(FIXTURE_INPUT).toEqual({
@@ -696,9 +694,6 @@ describe('prompt versions and the plain-words help', () => {
     expect(promptText(buildPrompt(input({ help: null }), 'ssp-draft-2'))).toBe(
       promptText(buildPrompt(FIXTURE_INPUT, 'ssp-draft-2')),
     );
-    // The wave-1 aliases still name the live version and its fingerprint.
-    expect(PROMPT_VERSION).toBe(LIVE_PROMPT_VERSION);
-    expect(PROMPT_FINGERPRINT).toBe(PROMPT_FINGERPRINTS[LIVE_PROMPT_VERSION]);
   });
 
   it('the live version is ssp-draft-2 and is the default', () => {
