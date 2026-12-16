@@ -10,9 +10,9 @@ Built on `pod-docs/decisions.md` › 2026-12-15 "Plan ai-uses-plain-words-help" 
 
 | Wave | Slice | Title | Branch | PR | Status | Confidence | Depends on |
 |------|-------|-------|--------|----|--------|------------|------------|
-| 1 | P1 | Prompt arms, the registry and `LIVE_PROMPT_VERSION` | help-in-prompt-P1 | — | pushed (450d4d8) | medium | — |
-| 1 | R1 | The copy check `no_copied_help`, stored and shown | help-in-prompt-R1 | — | pushed (8 commits) | medium | — |
-| 1 | T1 | Drafts tab note "Guided by the reviewed plain-words help" | help-in-prompt-T1 | — | pushed (3d9c2cb) | medium | — |
+| 1 | P1 | Prompt arms, the registry and `LIVE_PROMPT_VERSION` | help-in-prompt-P1 | — | merged (70d0433) | medium | — |
+| 1 | R1 | The copy check `no_copied_help`, stored and shown | help-in-prompt-R1 | — | merged (70d0433) | medium | — |
+| 1 | T1 | Drafts tab note "Guided by the reviewed plain-words help" | help-in-prompt-T1 | — | merged (70d0433) | medium | — |
 | 2 | A1 | Bench arms: `--prompts`, tokens, words, the CI input | help-in-prompt-A1 | — | pending | — | P1, R1 |
 | 3 | X1 | Docs: feature details, user guide, SECURITY.md, decisions | help-in-prompt-X1 | — | pending | — | P1, R1, T1, A1 |
 
