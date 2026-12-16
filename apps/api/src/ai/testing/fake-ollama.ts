@@ -18,6 +18,11 @@ export interface FakeModel {
   quantization?: string;
   /** The canned `response` of every generate for this model. */
   text?: string;
+  /**
+   * `prompt_eval_count`: a fixed count, or one counted from the prompt asked; absent from the
+   * answer when not given (as Ollama leaves it out for a cached prompt).
+   */
+  promptEvalCount?: number | ((prompt: string) => number);
   /** `eval_count`; absent from the answer when not given. */
   evalCount?: number;
   /** `eval_duration`, nanoseconds; absent when not given. */
@@ -134,7 +139,7 @@ function tagEntry(model: FakeModel): Record<string, unknown> {
 }
 
 /** The `/api/generate` answer for a model: the optional timings only when the model has them. */
-function generateAnswer(model: FakeModel): Record<string, unknown> {
+function generateAnswer(model: FakeModel, prompt: string): Record<string, unknown> {
   const answer: Record<string, unknown> = {
     model: model.name,
     created_at: '2026-01-01T00:00:00Z',
@@ -144,17 +149,23 @@ function generateAnswer(model: FakeModel): Record<string, unknown> {
     total_duration: model.totalDurationNs ?? DEFAULT_TOTAL_NS,
   };
   if (model.loadDurationNs !== undefined) answer.load_duration = model.loadDurationNs;
+  if (model.promptEvalCount !== undefined) {
+    answer.prompt_eval_count =
+      typeof model.promptEvalCount === 'function'
+        ? model.promptEvalCount(prompt)
+        : model.promptEvalCount;
+  }
   if (model.evalCount !== undefined) answer.eval_count = model.evalCount;
   if (model.evalDurationNs !== undefined) answer.eval_duration = model.evalDurationNs;
   return answer;
 }
 
 /** What a generate request asked for, or null when it isn't the shape Ollama takes. */
-function generateRequest(body: unknown): { model: string; stream: unknown } | null {
+function generateRequest(body: unknown): { model: string; prompt: string; stream: unknown } | null {
   if (typeof body !== 'object' || body === null) return null;
-  const { model, stream } = body as { model?: unknown; stream?: unknown };
+  const { model, prompt, stream } = body as { model?: unknown; prompt?: unknown; stream?: unknown };
   if (typeof model !== 'string') return null;
-  return { model, stream };
+  return { model, prompt: typeof prompt === 'string' ? prompt : '', stream };
 }
 
 /**
@@ -194,7 +205,7 @@ export async function startFakeOllama(options: FakeOllamaOptions = {}): Promise<
       if (model === undefined) return json(404, { error: `model '${asked.model}' not found` });
       if (model.hang === true) return null;
       if (model.delayMs !== undefined && model.delayMs > 0) await wait(model.delayMs);
-      return json(200, generateAnswer(model));
+      return json(200, generateAnswer(model, asked.prompt));
     }
     return { status: 404, body: '404 page not found', contentType: 'text/plain' };
   }
