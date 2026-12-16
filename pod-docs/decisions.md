@@ -498,3 +498,6 @@ Scroll it into view on open; no sticky column. Plan installer-ux; set while the 
 ## 2026-12-15 — OFTEN FAILED stamp wraps under the id at phone width (agent default — override anytime)
 
 At 375 px the requirement id (188 px) and the OFTEN FAILED stamp (146 px) don't fit side by side in 292 px, so the stamp wraps under the id; at desktop it sits beside it. Default: leave the wrap — both stay readable at full size. Alternative: a smaller stamp, or a smaller id, at phone width (one CSS rule in `apps/web/src/pages/assessment/assessment.module.css`). Plan plain-words-help, slice F1.
+
+## 2026-12-15 — The requirement ID no longer morphs into the detail title (the human)
+The browser stretched a snapshot of the ID text between the row and the big title, so it warped and popped. The row ID and the title carry no shared view-transition name now; the detail keeps its page fade and the scroll-into-view stays. POA&M and evidence cards still ease open and shut. Task fix-req-morph.

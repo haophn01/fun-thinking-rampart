@@ -54,9 +54,10 @@ describe('the guide for the morphs (sprint morph, X1)', () => {
   const part = sectionOf(guide, HEADING);
 
   it('the morph sentences are in plain words', () => {
-    const opening = sentenceWith(part, 'Opening a requirement', 'title');
-    expect(opening).toMatch(/glides/);
-    expect(opening).toMatch(/back/);
+    // Opening a requirement no longer glides its ID into the title (decisions, 2026-12-15).
+    const opening = sentenceWith(part, 'Opening a requirement', 'details');
+    expect(opening).toMatch(/fade/);
+    expect(opening).not.toMatch(/glides/);
     const cards = sentenceWith(part, 'POA&M', 'evidence cards');
     expect(cards).toMatch(/ease open/);
     const history = sentenceWith(part, '**Back**', '**Forward**');
