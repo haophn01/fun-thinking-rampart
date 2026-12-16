@@ -77,7 +77,7 @@ sequenceDiagram
 
 | Sprint | Goal | Status | Depends on |
 |--------|------|--------|------------|
-| help-in-prompt | Prompt arms, copy check, bench arms, drafts tab note and docs | planned | — |
+| help-in-prompt | Prompt arms, copy check, bench arms, drafts tab note and docs | done | — |
 
 ## Look
 none — no new look. One line of text in the existing AI drafts tab, in Look C · Inspection as it is.
@@ -107,4 +107,4 @@ none — no new look. One line of text in the existing AI drafts tab, in Look C 
 - The AI drafts tab shows "Guided by the reviewed plain-words help" for an `ssp-draft-3` draft and not for an `ssp-draft-2` one.
 - `pnpm verify` passes; docs describe what the AI is given and how a prompt version goes live.
 
-<!-- autopilot-run: started=2026-12-15T19:00:00Z sprints=0 waves=3 -->
+<!-- autopilot-run: started=2026-12-15T19:00:00Z sprints=1 waves=3 -->

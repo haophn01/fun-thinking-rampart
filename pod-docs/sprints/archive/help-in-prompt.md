@@ -1,6 +1,6 @@
 # Sprint: help-in-prompt — prompt arms, the copy check, bench arms, the drafts tab note, the docs
 
-_From plan: pod-docs/plans/ai-uses-plain-words-help.md · Slug: help-in-prompt · Status: active · Generated: 2026-12-15_
+_From plan: pod-docs/plans/ai-uses-plain-words-help.md · Slug: help-in-prompt · Status: done · Generated: 2026-12-15_
 
 Built on `pod-docs/decisions.md` › 2026-12-15 "Plan ai-uses-plain-words-help" (the human's "go"): two `ssp-draft-3` arms, the help outside the shop-data markers, never the example statement, a `no_copied_help` check at 8 words in a row, and the live prompt stays `ssp-draft-2`. Nothing here switches the live prompt.
 
@@ -14,7 +14,7 @@ Built on `pod-docs/decisions.md` › 2026-12-15 "Plan ai-uses-plain-words-help" 
 | 1 | R1 | The copy check `no_copied_help`, stored and shown | help-in-prompt-R1 | — | merged (70d0433) | medium | — |
 | 1 | T1 | Drafts tab note "Guided by the reviewed plain-words help" | help-in-prompt-T1 | — | merged (70d0433) | medium | — |
 | 2 | A1 | Bench arms: `--prompts`, tokens, words, the CI input | help-in-prompt-A1 | — | merged (a5e6873) | medium | P1, R1 |
-| 3 | X1 | Docs: feature details, user guide, SECURITY.md, decisions | help-in-prompt-X1 | — | pending | — | P1, R1, T1, A1 |
+| 3 | X1 | Docs: feature details, user guide, SECURITY.md, decisions | help-in-prompt-X1 | — | merged (cca3b36) | medium | P1, R1, T1, A1 |
 
 ## Shared contract
 
