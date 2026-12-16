@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  AI_CHECK_KEYS,
   AI_CHECK_LABELS,
   AI_DEFAULT_MODEL,
   AI_DRAFT_CHIP,
@@ -11,6 +12,7 @@ import {
   AI_SESSION_NOTE,
 } from '../../apps/api/src/contract/ai';
 import { DEFAULT_OLLAMA_URL } from '../../apps/api/src/ai/ollama.ts';
+import { LIVE_PROMPT_VERSION, PROMPT_VERSIONS } from '../../apps/api/src/ai/prompt.ts';
 import { bannedWordsIn } from '../../apps/api/src/contract/ops';
 
 // The AI drafts docs (sprint ai-drafts, X1): the user guide's section and its IT helper part, the
@@ -24,6 +26,9 @@ const INSTALL_GUIDE = 'docs/install-guide.md';
 const SECURITY = 'SECURITY.md';
 const FEATURE_DOC = 'pod-docs/feature-details/ai-drafts.md';
 const BRIEF = 'pod-docs/codebase-structure.md';
+const DECISIONS = 'pod-docs/decisions.md';
+/** What the drafts tab says under the chip of a draft the reviewed help guided. */
+const HELP_NOTE = 'Guided by the reviewed plain-words help';
 
 /** The user guide's section a shop reads, inside Part 6. */
 const USER_HEADING = '### AI drafts';
@@ -277,6 +282,12 @@ describe('the AI drafts docs', () => {
     );
 
     expect(bannedWordsIn(text)).toEqual([]);
+    // The seven checks, counted as the contract counts them, and the tab's note.
+    expect(AI_CHECK_KEYS).toHaveLength(7);
+    expect(text).toContain('seven ways');
+    expect(text).toContain('passes all seven');
+    expect(text).not.toMatch(/\bsix ways\b|\ball six\b/);
+    expect(text).toContain(HELP_NOTE);
     // Model tags, the address and `ollama pull` lines are the IT helper's.
     for (const technical of [
       AI_DEFAULT_MODEL,
@@ -303,5 +314,62 @@ describe('the AI drafts docs', () => {
     expect(enclosingTopHeading(user, user.indexOf(`\n${USER_HELPER_LABEL}`))).toBe(
       '## Details for your IT helper',
     );
+  });
+
+  it('the feature details name the prompt versions and checks the code has', () => {
+    const feature = read(FEATURE_DOC);
+    expect(feature).toContain(`\`${LIVE_PROMPT_VERSION}\``);
+    expect(feature).toContain('`LIVE_PROMPT_VERSION`');
+    expect(feature).toContain('`PROMPT_FINGERPRINTS`');
+    for (const version of PROMPT_VERSIONS) expect(feature, version).toContain(`\`${version}\``);
+    for (const key of AI_CHECK_KEYS) expect(feature, key).toContain(`\`${key}\``);
+    expect(feature).toContain(HELP_NOTE);
+    // The deleted aliases, and the old count of checks, are gone.
+    expect(feature).not.toMatch(/(?<![A-Z_])PROMPT_VERSION\b/);
+    expect(feature).not.toMatch(/(?<![A-Z_])PROMPT_FINGERPRINT\b/);
+    expect(feature).not.toMatch(/\bsix (check|mechanical)|\ball six\b|\b0 to 6\b/);
+    // How a version goes live, and the bench arms.
+    expect(feature).toContain('--prompts');
+    expect(feature).toContain('bench_prompts');
+    expect(feature).toMatch(/9 of 11/);
+  });
+
+  it('the security notes, the brief and the decisions say seven checks and the help', () => {
+    const security = sectionOf(read(SECURITY), SECURITY_HEADING) ?? '';
+    expect(security).toMatch(/Seven\s+mechanical\s+checks/);
+    expect(security).toMatch(/outside\s+the\s+data\s+markers/);
+    expect(security).toMatch(/line\s+breaks/);
+    expect(security).toMatch(/control\s+characters/);
+    expect(security).not.toMatch(/\bsix\b/i);
+    const whole = read(SECURITY);
+    expect(whole).not.toMatch(/\bsix checks\b/);
+    for (const test of [
+      '`apps/api/src/ai/rubric.test.ts` › no copied help',
+      '`packages/catalog/src/help.test.ts` › text that would break the prompt',
+      '`apps/api/src/ai/prompt.test.ts` › the arms carry the help outside the data markers',
+    ]) {
+      expect(security, test).toContain(test);
+    }
+
+    const brief = read(BRIEF);
+    expect(brief).toContain('--prompts');
+    expect(brief).toContain('bench_prompts');
+    expect(brief).toContain('`LIVE_PROMPT_VERSION`');
+    expect(brief).not.toMatch(/`rubric\.ts` the six checks/);
+
+    const decisions = read(DECISIONS);
+    const entry = decisions.split('\n## ').find((part) => part.includes('help-in-prompt')) ?? '';
+    expect(entry, 'a decisions entry for sprint help-in-prompt').not.toBe('');
+    for (const idea of [
+      /fixed fixture help/,
+      /ssp-draft-2/,
+      /shop's own words/,
+      /vouches for no name/,
+      /checked on read/,
+      /line breaks, control characters/,
+    ]) {
+      expect(entry, String(idea)).toMatch(idea);
+    }
+    expect(bannedWordsIn(entry)).toEqual([]);
   });
 });
