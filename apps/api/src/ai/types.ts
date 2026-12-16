@@ -39,10 +39,22 @@ export interface PromptResponsibility {
 }
 
 /**
+ * The reviewed plain-words help a prompt version may carry: what the requirement asks and the
+ * mistakes assessors often see, each exactly as the catalog stores it. Explains the requirement;
+ * never the shop's records. The help's example statement, usual evidence and review stamp are
+ * never part of it.
+ */
+export interface PromptHelp {
+  asks: string;
+  commonMistakes: string[];
+}
+
+/**
  * Everything the prompt may say about the shop. `assetCategories` holds the
  * `ASSET_CATEGORY_LABELS` of the categories that hold at least one asset, in `ASSET_CATEGORIES`
  * order; `providers` every provider by name and type; `responsibility` this requirement's matrix
- * row, or null when none is recorded.
+ * row, or null when none is recorded; `help` the requirement's reviewed help, or null when it has
+ * none or it is not reviewed yet.
  */
 export interface PromptInput {
   requirement: PromptRequirement;
@@ -52,6 +64,7 @@ export interface PromptInput {
   assetCategories: string[];
   providers: PromptProvider[];
   responsibility: PromptResponsibility | null;
+  help: PromptHelp | null;
 }
 
 /** A catalog requirement as the workspace holds it (a `Requirement` from `@rampart/catalog` fits). */

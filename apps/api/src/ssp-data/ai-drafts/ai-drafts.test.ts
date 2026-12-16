@@ -1,4 +1,4 @@
-import { loadCatalog } from '@rampart/catalog';
+import { getHelp, loadCatalog } from '@rampart/catalog';
 import { asc, eq } from 'drizzle-orm';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -65,7 +65,8 @@ const RUBRIC: RubricResult = {
   under_300_words: { ok: true, detail: '' },
   no_markup: { ok: false, detail: '<b>' },
   matches_statuses: { ok: true, detail: '' },
-  score: 4,
+  no_copied_help: { ok: true, detail: '' },
+  score: 5,
   pass: false,
 };
 
@@ -297,7 +298,7 @@ function workspace(
 }
 
 describe('the draft as the api answers it', () => {
-  it('a drafted row gives its text, model, version and the six checks in order', () => {
+  it('a drafted row gives its text, model, version and the seven checks in order', () => {
     const draft = draftOf(
       row({
         state: 'drafted',
@@ -325,6 +326,7 @@ describe('the draft as the api answers it', () => {
         { key: 'under_300_words', ok: true, detail: '' },
         { key: 'no_markup', ok: false, detail: '<b>' },
         { key: 'matches_statuses', ok: true, detail: '' },
+        { key: 'no_copied_help', ok: true, detail: '' },
       ],
       failure: null,
       queuedAt: T,
@@ -369,7 +371,7 @@ describe('the draft as the api answers it', () => {
       expect(unread.length, rubric).toBeGreaterThan(0);
       for (const check of unread) expect(check.detail.length, rubric).toBeGreaterThan(0);
     }
-    // The five checks that were read keep their own result.
+    // The checks that were read keep their own result.
     const partial = draftOf(
       row({
         state: 'drafted',
@@ -379,8 +381,82 @@ describe('the draft as the api answers it', () => {
         rubric: JSON.stringify(fiveChecks),
       }),
     );
-    expect(partial.checks?.map((c) => c.ok)).toEqual([true, true, false, true, false, false]);
+    expect(partial.checks?.map((c) => c.ok)).toEqual([true, true, false, true, false, false, true]);
     expect(partial.checks?.[2]?.detail).toBe('Contoso');
+  });
+
+  it('a rubric from before the copy check is checked on read', () => {
+    // A rubric stored with the six checks only, as every draft before this one was.
+    const sixChecks: Partial<RubricResult> = { ...RUBRIC, score: 4 };
+    delete sixChecks.no_copied_help;
+    const copied = 'Only accounts and devices on that list can sign in';
+    expect(getHelp(R1)?.exampleStatement).toContain(copied);
+    const drafted = (rubric: string, draftText: string | null, requirementId = R1) =>
+      draftOf(
+        row({
+          state: 'drafted',
+          requirementId,
+          draftText,
+          model: AI_DEFAULT_MODEL,
+          promptVersion: 'ssp-draft-2',
+          rubric,
+        }),
+      );
+    const copyCheck = (draft: AiDraft) => draft.checks?.find((c) => c.key === 'no_copied_help');
+    const unread = {
+      key: 'no_copied_help',
+      ok: false,
+      detail: 'This check could not be read. Review the draft with care.',
+    };
+
+    // A copying text fails with the run quoted, against the requirement's own help.
+    const copying = drafted(JSON.stringify(sixChecks), `[a] We keep it. ${copied}`);
+    expect(aiDraftSchema.parse(copying)).toEqual(copying);
+    expect(copyCheck(copying)).toEqual({
+      key: 'no_copied_help',
+      ok: false,
+      detail: '"only accounts and devices on that list can"',
+    });
+    // The six stored checks keep their own result.
+    expect(copying.checks?.slice(0, 6)).toEqual(
+      AI_CHECK_KEYS.slice(0, 6).map((key) => ({ key, ...(RUBRIC[key] as object) })),
+    );
+    // A clean text passes; so does one with no text, or a requirement with no help.
+    expect(copyCheck(drafted(JSON.stringify(sixChecks), '[a] We keep a list.'))).toEqual({
+      key: 'no_copied_help',
+      ok: true,
+      detail: '',
+    });
+    expect(copyCheck(drafted(JSON.stringify(sixChecks), null))?.ok).toBe(true);
+    expect(getHelp('XX.L2-3.1.1')).toBeUndefined();
+    expect(copyCheck(drafted(JSON.stringify(sixChecks), copied, 'XX.L2-3.1.1'))?.ok).toBe(true);
+    // A key already stored keeps its stored result, whatever the text.
+    expect(copyCheck(drafted(JSON.stringify(RUBRIC), copied))).toEqual({
+      key: 'no_copied_help',
+      ok: true,
+      detail: '',
+    });
+
+    // Held in another shape: unread, never scored or passed.
+    for (const shape of [null, 'yes', true, { ok: 'yes', detail: '' }, { ok: true }]) {
+      const odd = JSON.stringify({ ...sixChecks, no_copied_help: shape });
+      for (const text of [copied, '[a] We keep a list.']) {
+        expect(copyCheck(drafted(odd, text)), JSON.stringify(shape)).toEqual(unread);
+      }
+    }
+    // Not a JSON object: unread.
+    for (const rubric of ['not json', 'null', '[]', '"text"', '5']) {
+      expect(copyCheck(drafted(rubric, '[a] We keep a list.')), rubric).toEqual(unread);
+    }
+    // The other six keep the existing unread rule: one missing is flagged, the copy check scored.
+    const fiveOld: Partial<RubricResult> = { ...sixChecks };
+    delete fiveOld.matches_statuses;
+    const partial = drafted(JSON.stringify(fiveOld), '[a] We keep a list.');
+    expect(partial.checks?.find((c) => c.key === 'matches_statuses')).toEqual({
+      ...unread,
+      key: 'matches_statuses',
+    });
+    expect(copyCheck(partial)).toEqual({ key: 'no_copied_help', ok: true, detail: '' });
   });
 
   it('the missing statements: a Met objective and an empty or blank statement', () => {

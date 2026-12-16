@@ -1,6 +1,6 @@
 # Idea: Plain-words help for each requirement, written once, no model
 
-Status: planned — pod-docs/plans/plain-words-help.md
+Status: built — #135 (plan plain-words-help)
 
 ## The idea
 Static, pre-written help for each of the 110 requirements: what it asks in a machine shop's words, a two-sentence example statement, and the usual evidence, shown on the requirement's detail in Assessment. Written by a person, reviewed once, shipped as data in the catalog package, so it needs no model, no Ollama and no PC fast enough to run one. From the research: [name-legal-ai](../research/name-legal-ai.md), Ideas ("Ship pre-written plain-words help for each requirement as static text, so the first beta needs no model").

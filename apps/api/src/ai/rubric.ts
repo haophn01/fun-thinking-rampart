@@ -1,8 +1,10 @@
 /**
- * The rubric: six mechanical checks on a drafted implementation statement, scored 0–6. Pure, no
+ * The rubric: seven mechanical checks on a drafted implementation statement, scored 0–7. Pure, no
  * I/O; the bench (`apps/api/ai-bench/`) scores every draft with it, and `ai-drafts` reuses it.
  */
+import { copiedRun, type RequirementHelp } from '@rampart/catalog';
 import { findFutureTenseTerms } from '@rampart/rules';
+import { DATA_BEGINS, DATA_ENDS } from './prompt';
 import type { ObjectiveStatus } from './types';
 
 /** One check: `detail` names what failed (terms, letters, names, a count); empty when `ok`. */
@@ -18,11 +20,15 @@ export interface RubricResult {
   under_300_words: RubricCheck;
   no_markup: RubricCheck;
   matches_statuses: RubricCheck;
-  /** The count of passing checks, 0–6. */
+  no_copied_help: RubricCheck;
+  /** The count of passing checks, 0–7. */
   score: number;
-  /** All six checks pass. */
+  /** All seven checks pass. */
   pass: boolean;
 }
+
+/** The help a draft must not copy word for word. Its usual evidence is never a source. */
+export type RubricHelp = Pick<RequirementHelp, 'asks' | 'commonMistakes' | 'exampleStatement'>;
 
 export interface ScoreDraftInput {
   /** The model's text, as received. */
@@ -33,6 +39,8 @@ export interface ScoreDraftInput {
   objectiveIds: readonly string[];
   /** Each objective's status, by objective id (`3.1.1[a]`). */
   statuses: Readonly<Record<string, ObjectiveStatus>>;
+  /** The requirement's plain-words help (`getHelp(id) ?? null`), or null when it has none. */
+  help: RubricHelp | null;
 }
 
 /**
@@ -117,13 +125,58 @@ function candidateNames(draft: string): string[] {
 }
 
 /**
- * Every name in the draft is somewhere in the prompt, case-sensitively: nothing invented. A draft
- * with no words has nothing to vouch for and fails (the contract: an empty draft scores exactly
- * `present_tense`, `under_300_words`, `no_markup` and `matches_statuses`).
+ * Every name in the draft is somewhere in the shop's records (`records`: the prompt with the help
+ * the builder added removed), case-sensitively: nothing invented. A draft with no words has nothing to vouch for and
+ * fails (the contract: an empty draft scores exactly `present_tense`, `under_300_words`,
+ * `no_markup`, `matches_statuses` and `no_copied_help`).
  */
-function noInventedNames(draft: string, prompt: string): RubricCheck {
+function noInventedNames(draft: string, records: string): RubricCheck {
   if (wordCount(draft) === 0) return { ok: false, detail: 'empty draft' };
-  return checkOf(candidateNames(draft).filter((name) => !prompt.includes(name)));
+  return checkOf(candidateNames(draft).filter((name) => !records.includes(name)));
+}
+
+/** The help's texts a draft must not copy, blank ones left out, the longest first. */
+function helpTexts(help: RubricHelp | null): string[] {
+  if (help === null) return [];
+  return [help.asks, help.exampleStatement, ...help.commonMistakes]
+    .filter((text) => text.trim() !== '')
+    .sort((a, b) => b.length - a.length);
+}
+
+/** `text` with every help string taken out (each stands in it exactly as stored). */
+function withoutHelp(text: string, help: RubricHelp | null): string {
+  return helpTexts(help).reduce((rest, helpText) => rest.split(helpText).join('\n'), text);
+}
+
+/**
+ * The prompt with the help the builder added taken out: what is left is the shop's own records and
+ * the instructions. The help vouches for no name and makes no run of words the shop's own. The
+ * builder writes the help only outside the shop data, so it is taken out only before the first
+ * `DATA_BEGINS` line and after the last `DATA_ENDS` line; everything from the one to the other
+ * (the shop's text, a marker line the shop typed in it too) is kept whole, help words and all.
+ */
+function recordsOf(prompt: string, help: RubricHelp | null): string {
+  const lines = prompt.split('\n');
+  const first = lines.indexOf(DATA_BEGINS);
+  if (first === -1) return withoutHelp(prompt, help);
+  const last = lines.lastIndexOf(DATA_ENDS);
+  const end = last > first ? last + 1 : lines.length;
+  return [
+    withoutHelp(lines.slice(0, first).join('\n'), help),
+    lines.slice(first, end).join('\n'),
+    withoutHelp(lines.slice(end).join('\n'), help),
+  ].join('\n');
+}
+
+/**
+ * The draft holds no run of `HELP_COPY_RUN` plain words from the help's asks, its example or any
+ * one mistake, unless the shop's records (`records`) hold that run too: a statement the shop built
+ * from the example is the shop's own words. The detail is the first copied run, in double quotes.
+ * No help, or an empty draft, passes.
+ */
+export function noCopiedHelp(draft: string, help: RubricHelp | null, records: string): RubricCheck {
+  const run = copiedRun(draft, helpTexts(help), [records]);
+  return run === undefined ? ok : { ok: false, detail: `"${run}"` };
 }
 
 const ok: RubricCheck = { ok: true, detail: '' };
@@ -281,14 +334,16 @@ function matchesStatuses(
 }
 
 export function scoreDraft(input: ScoreDraftInput): RubricResult {
-  const { draft, prompt, objectiveIds, statuses } = input;
+  const { draft, prompt, objectiveIds, statuses, help } = input;
+  const records = recordsOf(prompt, help);
   const checks = {
     present_tense: presentTense(draft),
     objectives_addressed: objectivesAddressed(draft, objectiveIds),
-    no_invented_names: noInventedNames(draft, prompt),
+    no_invented_names: noInventedNames(draft, records),
     under_300_words: underWordLimit(draft),
     no_markup: noMarkup(draft),
     matches_statuses: matchesStatuses(draft, statuses),
+    no_copied_help: noCopiedHelp(draft, help, records),
   };
   const score = Object.values(checks).filter((check) => check.ok).length;
   return { ...checks, score, pass: score === Object.keys(checks).length };

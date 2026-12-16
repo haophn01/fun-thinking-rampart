@@ -1,3 +1,4 @@
+import { getHelp } from '@rampart/catalog';
 import type { FastifyInstance } from 'fastify';
 import { AI_DRAFT_TIMEOUT_MS, type AiSettingRead } from '../contract';
 import { writeTx, type AppDb } from '../db';
@@ -190,6 +191,7 @@ export function createDraftJobs({
         prompt: result.text,
         objectiveIds: objectives.map((objective) => objective.id),
         statuses: Object.fromEntries(objectives.map((o) => [o.id, o.status])),
+        help: getHelp(row.requirementId) ?? null,
       });
       const stored = await writeTx(db, (tx) =>
         finishDrafted(tx, row.id, {

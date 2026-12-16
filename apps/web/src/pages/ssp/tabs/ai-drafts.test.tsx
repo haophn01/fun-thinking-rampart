@@ -22,7 +22,7 @@ const AT = '2026-12-12T10:00:00.000Z';
 const IDS = loadCatalog()
   .requirements.map((r) => r.id)
   .filter((id) => !id.startsWith('CA.'));
-const [REQ_A = '', REQ_B = '', REQ_C = '', REQ_D = '', REQ_E = ''] = IDS;
+const [REQ_A = '', REQ_B = '', REQ_C = '', REQ_D = '', REQ_E = '', REQ_F = ''] = IDS;
 const MODEL = 'qwen3:4b-instruct';
 const LIST = '/api/ssp/ai-drafts';
 
@@ -602,10 +602,76 @@ describe('a draft is shown as plain text', () => {
   });
 });
 
+const NOTE = 'Guided by the reviewed plain-words help';
+
+describe('the help note', () => {
+  it('says the draft was guided by the reviewed help for an ssp-draft-3 draft only', async () => {
+    const user = userEvent.setup();
+    const asks = draft({
+      requirementId: REQ_A,
+      state: 'drafted',
+      promptVersion: 'ssp-draft-3-asks',
+    });
+    const mistakes = draft({
+      requirementId: REQ_B,
+      state: 'drafted',
+      promptVersion: 'ssp-draft-3-asks-mistakes',
+    });
+    const old = draft({ requirementId: REQ_C, state: 'drafted', promptVersion: 'ssp-draft-2' });
+    drafts([asks, mistakes, old]);
+    const panel = await openTab();
+    await within(panel).findByText(REQ_A);
+    expect(rowOf(panel, REQ_A).getByText(NOTE)).toBeTruthy();
+    expect(rowOf(panel, REQ_B).getByText(NOTE)).toBeTruthy();
+    expect(rowOf(panel, REQ_C).queryByText(NOTE)).toBeNull();
+    // Open: the panel has it too (and the row keeps its own).
+    await user.click(within(panel).getByRole('button', { name: `Review the draft for ${REQ_A}` }));
+    const sheet = within(within(panel).getByRole('region', { name: `Draft for ${REQ_A}` }));
+    expect(sheet.getByText(NOTE)).toBeTruthy();
+    await user.click(sheet.getByRole('button', { name: 'Close' }));
+    await user.click(within(panel).getByRole('button', { name: `Review the draft for ${REQ_C}` }));
+    const oldSheet = within(within(panel).getByRole('region', { name: `Draft for ${REQ_C}` }));
+    expect(oldSheet.queryByText(NOTE)).toBeNull();
+  });
+});
+
+describe('the help note: edges', () => {
+  it('shows nothing for a bare ssp-draft-3, ssp-draft-30-x, or a draft not yet drafted', async () => {
+    const user = userEvent.setup();
+    // A drafted draft with no version is refused by the api's own shape, so it can't reach the tab.
+    const v = (id: string, promptVersion: string) =>
+      draft({ requirementId: id, state: 'drafted', promptVersion });
+    const list = [
+      v(REQ_A, 'ssp-draft-3'),
+      v(REQ_B, 'ssp-draft-30-x'),
+      v(REQ_C, 'ssp-draft-3asks'),
+      draft({ requirementId: REQ_D, state: 'queued', promptVersion: 'ssp-draft-3-asks' }),
+      draft({ requirementId: REQ_E, state: 'running', promptVersion: 'ssp-draft-3-asks' }),
+      draft({
+        requirementId: REQ_F,
+        state: 'failed',
+        failure: 'It stopped',
+        promptVersion: 'ssp-draft-3-asks',
+      }),
+    ];
+    drafts(list);
+    const panel = await openTab();
+    await within(panel).findByText(REQ_A);
+    expect(within(panel).queryByText(NOTE)).toBeNull();
+    await user.click(within(panel).getByRole('button', { name: `Review the draft for ${REQ_B}` }));
+    expect(within(panel).queryByText(NOTE)).toBeNull();
+  });
+});
+
 describe('the tab is in plain words', () => {
   it('holds no banned word outside the IT details, in each state', async () => {
     const user = userEvent.setup();
-    drafts([DRAFTED, CLEAN, QUEUED, RUNNING, FAILED], {
+    const guided = draft({
+      requirementId: REQ_F,
+      state: 'drafted',
+      promptVersion: 'ssp-draft-3-asks',
+    });
+    drafts([DRAFTED, CLEAN, QUEUED, RUNNING, FAILED, guided], {
       [`POST ${LIST}/draft-missing`]: () =>
         json(200, { queued: 2, alreadyOpen: 1, estimate: { low: 1, high: 2 } }),
       [`POST ${LIST}/run-now`]: () => json(200, { queued: 1 }),
@@ -624,6 +690,11 @@ describe('the tab is in plain words', () => {
     expect(plainText(panel)).not.toContain(MODEL);
     expect(plainText(panel)).not.toContain('ssp-draft-2');
     expect(plainText(panel)).not.toContain('ollama pull');
+    // An ssp-draft-3 draft open: the note, no banned word, no version string.
+    await user.click(within(panel).getByRole('button', { name: `Review the draft for ${REQ_F}` }));
+    expect(plainText(panel)).toContain(NOTE);
+    expect(bannedWordsIn(plainText(panel))).toEqual([]);
+    expect(plainText(panel)).not.toContain('ssp-draft-3');
   });
 
   it('holds no banned word when Ollama is not running or something else answers', async () => {

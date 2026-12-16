@@ -124,6 +124,15 @@ function FailedDraft({ draft }: { draft: AiDraft }) {
   );
 }
 
+/** Prompt versions that carry the reviewed plain-words help start with this (and a dash). */
+const HELP_VERSION_PREFIX = 'ssp-draft-3-';
+
+/** A quiet line under the chip when the reviewed plain-words help guided the draft. */
+function HelpNote({ draft }: { draft: AiDraft }) {
+  if (!(draft.promptVersion ?? '').startsWith(HELP_VERSION_PREFIX)) return null;
+  return <p className={styles.hint}>Guided by the reviewed plain-words help</p>;
+}
+
 function DraftCell({ draft }: { draft: AiDraft }) {
   switch (draft.state) {
     case 'queued':
@@ -141,6 +150,7 @@ function DraftCell({ draft }: { draft: AiDraft }) {
         <div className={styles.cell}>
           <p className={styles.line}>{firstLine(draft.text ?? '')}</p>
           <DraftChip />
+          <HelpNote draft={draft} />
           <FailedChecks draft={draft} />
         </div>
       );
@@ -215,6 +225,7 @@ function DraftSheet({ draft, now, busy, failure, onAccept, onDiscard, onClose }:
         Draft for {draft.requirementId}
       </h3>
       <DraftChip />
+      <HelpNote draft={draft} />
       <FailedChecks draft={draft} />
       {failure !== null && <Alert tone="error">{failure}</Alert>}
       <CurrentStatement now={now} />
