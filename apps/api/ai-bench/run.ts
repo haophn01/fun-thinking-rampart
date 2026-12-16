@@ -1,10 +1,11 @@
 /**
- * The bench run loop (sprint ai-bench, H1): one `BenchRun` from the fixtures and the client.
- * Version, then the tag check (every asked tag listed, or nothing is drafted), then for each
- * model each sample: `buildPrompt` → skip, or `generate` → `scoreDraft` against the sample's
- * objectives and their statuses. It writes `results.json` under `out` and hands the run to the
- * report writer, which writes the report, the ratings sheet and every draft. Nothing here reads
- * a database; the only I/O is the client and `out`.
+ * The bench run loop (sprint ai-bench, H1; prompt arms, help-in-prompt A1): one `BenchRun` per
+ * prompt arm from the fixtures and the client. Version, then the tag check (every asked tag
+ * listed, or nothing is drafted), then for each model, each sample, each arm: `buildPrompt` →
+ * skip, or `generate` → `scoreDraft` against the sample's objectives, their statuses and its help.
+ * One arm writes `results.json` under `out`, several write `results-<version>.json` each; then
+ * the runs go to the report writer, which writes the report, the ratings sheet and every draft.
+ * Nothing here reads a database; the only I/O is the client and `out`.
  */
 import { mkdir, writeFile } from 'node:fs/promises';
 import { cpus, release, totalmem, type as osType, version as osVersion } from 'node:os';
@@ -17,15 +18,22 @@ import {
   type OllamaErrorKind,
   type OllamaModel,
 } from '../src/ai/ollama';
-import { PROMPT_VERSION, buildPrompt } from '../src/ai/prompt';
+import { LIVE_PROMPT_VERSION, buildPrompt, type PromptVersion } from '../src/ai/prompt';
 import { scoreDraft } from '../src/ai/rubric';
+import { AI_CHECK_KEYS } from '../src/contract/ai';
 import type { Candidate } from './candidates';
 import { sampleRequirements } from './fixtures';
 import { writeReport } from './report';
+import type { PromptInput } from '../src/ai/types';
 import type { BenchRun, DraftResult, MachineInfo, ModelRun } from './types';
 
 export interface RunBenchInput {
   models: readonly Candidate[];
+  /**
+   * The prompt arms, each run once in the order given; default the live version alone. None at
+   * all is a caller's mistake (a RangeError before any request).
+   */
+  prompts?: readonly PromptVersion[];
   baseUrl: string;
   /** The folder every file goes under; made when missing. */
   out: string;
@@ -52,7 +60,7 @@ export interface BenchSummary {
 
 export type BenchOutcome =
   /** Every asked tag was tried; exit 3 when any draft failed, else 0. */
-  | { ok: true; exitCode: 0 | 3; run: BenchRun; summary: BenchSummary }
+  | { ok: true; exitCode: 0 | 3; runs: BenchRun[]; summary: BenchSummary }
   /** Refused before any draft: Ollama not running, not local, or a tag missing (exit 2). */
   | { ok: false; exitCode: 2; error: OllamaErrorKind | 'other'; message: string };
 
@@ -158,6 +166,16 @@ function errorOf(error: unknown): { kind: OllamaErrorKind | 'other'; message: st
   return { kind: 'other', message: error instanceof Error ? error.message : String(error) };
 }
 
+/** The draft's words split on whitespace: the count the rubric's 300-word check reads. */
+export function wordCount(text: string): number {
+  return text.split(/\s+/).filter((word) => word !== '').length;
+}
+
+/** Where an arm's run is written: `results.json` alone, else one file per arm. */
+export function resultsFile(version: string, several: boolean): string {
+  return several ? `results-${version}.json` : 'results.json';
+}
+
 function round(seconds: number): number {
   return Math.round(seconds * 1000) / 1000;
 }
@@ -168,10 +186,13 @@ function describe(draft: DraftResult): string {
     return `failed after ${draft.seconds.toFixed(1)} s: ${draft.message}`;
   const rate =
     draft.tokensPerSecond === null ? '' : `, ${draft.tokensPerSecond.toFixed(1)} tokens/s`;
-  return `drafted in ${draft.seconds.toFixed(1)} s, score ${String(draft.rubric.score)} of 6${rate}`;
+  return `drafted in ${draft.seconds.toFixed(1)} s, score ${String(draft.rubric.score)} of ${String(AI_CHECK_KEYS.length)}${rate}`;
 }
 
 export async function runBench(input: RunBenchInput): Promise<BenchOutcome> {
+  const prompts = [...new Set(input.prompts ?? [LIVE_PROMPT_VERSION])];
+  if (prompts.length === 0) throw new RangeError('runBench needs at least one prompt version');
+  const several = prompts.length > 1;
   const now = input.now ?? Date.now;
   const progress = input.progress ?? (() => undefined);
   const timeoutMs = input.timeoutSeconds * 1000;
@@ -200,85 +221,122 @@ export async function runBench(input: RunBenchInput): Promise<BenchOutcome> {
   }
 
   const samples = sampleRequirements(loadCatalog());
-  const run: BenchRun = {
+  const startedAt = new Date(now()).toISOString();
+  const machine = machineInfo(input.label);
+  const runs: BenchRun[] = prompts.map((promptVersion) => ({
     schema: 1,
-    startedAt: new Date(now()).toISOString(),
-    machine: machineInfo(input.label),
+    startedAt,
+    machine,
     ollamaVersion,
-    promptVersion: PROMPT_VERSION,
+    promptVersion,
     models: [],
-  };
+  }));
   progress(
-    `Ollama ${ollamaVersion}: ${String(input.models.length)} model(s), ${String(samples.length)} samples each, ${String(input.timeoutSeconds)} s per draft`,
+    `Ollama ${ollamaVersion}: ${String(input.models.length)} model(s), prompt ${prompts.join(', ')}, ${String(samples.length)} samples each, ${String(input.timeoutSeconds)} s per draft`,
   );
 
   for (const model of input.models) {
-    const modelRun: ModelRun = {
-      tag: model.tag,
-      sizeBytes: listed(listing, model.tag)?.sizeBytes ?? null,
-      drafts: [],
-    };
-    run.models.push(modelRun);
+    const modelRuns: ModelRun[] = runs.map((run) => {
+      const modelRun: ModelRun = {
+        tag: model.tag,
+        sizeBytes: listed(listing, model.tag)?.sizeBytes ?? null,
+        drafts: [],
+      };
+      run.models.push(modelRun);
+      return modelRun;
+    });
     for (const { id, input: promptInput } of samples) {
-      const prompt = buildPrompt(promptInput);
-      let draft: DraftResult;
-      if (prompt.kind === 'nothing-to-say') {
-        draft = { requirementId: id, kind: 'skipped', reason: 'nothing-to-say' };
-      } else {
-        const started = now();
-        try {
-          const answer = await client.generate({
-            model: model.tag,
-            prompt: prompt.text,
-            timeoutMs,
-            ...(model.think === undefined ? {} : { think: model.think }),
-          });
-          const seconds = round((now() - started) / 1000);
-          const rate =
-            answer.evalTokens !== null && answer.evalSeconds !== null && answer.evalSeconds > 0
-              ? answer.evalTokens / answer.evalSeconds
-              : null;
-          draft = {
-            requirementId: id,
-            kind: 'drafted',
-            text: answer.text,
-            seconds,
-            tokensPerSecond: rate,
-            loadSeconds: answer.loadSeconds,
-            evalTokens: answer.evalTokens,
-            rubric: scoreDraft({
-              draft: answer.text,
-              prompt: prompt.text,
-              objectiveIds: promptInput.requirement.objectives.map((o) => o.id),
-              statuses: Object.fromEntries(
-                promptInput.requirement.objectives.map((o) => [o.id, o.status]),
-              ),
-              help: getHelp(id) ?? null,
-            }),
-          };
-        } catch (error) {
-          const { kind, message } = errorOf(error);
-          draft = {
-            requirementId: id,
-            kind: 'failed',
-            error: kind,
-            message,
-            seconds: round((now() - started) / 1000),
-          };
-        }
+      for (const [arm, version] of prompts.entries()) {
+        const draft = await draftOne({
+          client,
+          model,
+          id,
+          promptInput,
+          version,
+          timeoutMs,
+          now,
+        });
+        modelRuns[arm]?.drafts.push(draft);
+        const where = several ? `${id} ${version}` : id;
+        progress(`[${model.tag}] ${where}: ${describe(draft)}`);
       }
-      modelRun.drafts.push(draft);
-      progress(`[${model.tag}] ${id}: ${describe(draft)}`);
     }
   }
 
-  // The files, all under `out`: results.json, then the report writer's own (the report in both
-  // forms, the ratings sheet, and every draft as plain text).
+  // The files, all under `out`: each arm's results, then the report writer's own (the report in
+  // both forms, the ratings sheet, and every draft as plain text).
   const write = writerUnder();
   await mkdir(input.out, { recursive: true });
-  await write(`${input.out}/results.json`, `${JSON.stringify(run, null, 2)}\n`);
-  await writeReport({ runs: [run], out: input.out, write });
+  for (const run of runs) {
+    await write(
+      `${input.out}/${resultsFile(run.promptVersion, several)}`,
+      `${JSON.stringify(run, null, 2)}\n`,
+    );
+  }
+  await writeReport({ runs, out: input.out, write });
 
-  const summary = summarize([run], input.out);
-  return { ok: true, exitCode: summary.failed > 0 ? 3 : 0, run, summary };
+  const summary = summarize(runs, input.out);
+  return { ok: true, exitCode: summary.failed > 0 ? 3 : 0, runs, summary };
+}
+
+interface DraftOneInput {
+  client: OllamaClient;
+  model: Candidate;
+  id: string;
+  promptInput: PromptInput;
+  version: PromptVersion;
+  timeoutMs: number;
+  now: () => number;
+}
+
+/** One sample under one arm: skipped, drafted and scored, or failed with the client's words. */
+async function draftOne(input: DraftOneInput): Promise<DraftResult> {
+  const { client, model, id, promptInput, now } = input;
+  const prompt = buildPrompt(promptInput, input.version);
+  if (prompt.kind === 'nothing-to-say') {
+    return { requirementId: id, kind: 'skipped', reason: 'nothing-to-say' };
+  }
+  const started = now();
+  try {
+    const answer = await client.generate({
+      model: model.tag,
+      prompt: prompt.text,
+      timeoutMs: input.timeoutMs,
+      ...(model.think === undefined ? {} : { think: model.think }),
+    });
+    const seconds = round((now() - started) / 1000);
+    const rate =
+      answer.evalTokens !== null && answer.evalSeconds !== null && answer.evalSeconds > 0
+        ? answer.evalTokens / answer.evalSeconds
+        : null;
+    return {
+      requirementId: id,
+      kind: 'drafted',
+      text: answer.text,
+      seconds,
+      tokensPerSecond: rate,
+      loadSeconds: answer.loadSeconds,
+      evalTokens: answer.evalTokens,
+      words: wordCount(answer.text),
+      promptTokens: answer.promptTokens,
+      rubric: scoreDraft({
+        draft: answer.text,
+        prompt: prompt.text,
+        objectiveIds: promptInput.requirement.objectives.map((o) => o.id),
+        statuses: Object.fromEntries(
+          promptInput.requirement.objectives.map((o) => [o.id, o.status]),
+        ),
+        help: getHelp(id) ?? null,
+      }),
+    };
+  } catch (error) {
+    const { kind, message } = errorOf(error);
+    return {
+      requirementId: id,
+      kind: 'failed',
+      error: kind,
+      message,
+      seconds: round((now() - started) / 1000),
+    };
+  }
 }
