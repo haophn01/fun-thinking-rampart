@@ -617,7 +617,7 @@ describe('runBench', () => {
     const report = read(out, 'ai-bench.md');
     expect(report).toContain('failed: The model took longer than 0.5 s and was stopped');
     expect(report).toContain('| slow:1b | 0.0 GB | 10 | 10 of 10 | 1 |');
-    expect(read(out, 'ratings.md')).toContain('| slow:1b | AC.L2-3.1.1 | failed | ');
+    expect(read(out, 'ratings.md')).toContain('| slow:1b | ssp-draft-2 | AC.L2-3.1.1 | failed | ');
     expect(read(out, 'ratings.md')).toContain('failed: The model took longer than 0.5 s');
 
     // A failure that isn't the client's (here its own RangeError on a limit of 0): recorded as
