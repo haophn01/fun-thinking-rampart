@@ -1,6 +1,6 @@
 # Idea: The AI drafts use the plain-words help
 
-Status: parked
+Status: planned — pod-docs/plans/ai-uses-plain-words-help.md
 
 ## The idea
 Give the local AI, for each requirement it drafts, the approved plain-words help's "what it asks" and "common mistakes" (never the example statement, so it doesn't copy boilerplate assessors reject). A new prompt version, run through the AI bench again on the same bar before it goes live. From plan `pod-docs/plans/plain-words-help.md` (out of scope) and its research `pod-docs/research/plain-words-help.md`.

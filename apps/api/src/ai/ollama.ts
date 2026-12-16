@@ -66,6 +66,8 @@ export interface GenerateResult {
   evalSeconds: number | null;
   loadSeconds: number | null;
   totalSeconds: number;
+  /** Ollama's `prompt_eval_count`, the tokens the prompt took; null when absent or not a count. */
+  promptTokens: number | null;
 }
 
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
@@ -160,6 +162,12 @@ function finiteNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
+/** A finite number of zero or more, else null. */
+function countOrNull(value: unknown): number | null {
+  const count = finiteNumber(value);
+  return count !== null && count >= 0 ? count : null;
+}
+
 /** Nanoseconds to seconds, or null when the value isn't a number. */
 function secondsOrNull(nanoseconds: unknown): number | null {
   const value = finiteNumber(nanoseconds);
@@ -247,6 +255,7 @@ function parseGenerate(body: Record<string, unknown>): GenerateResult {
     evalSeconds: secondsOrNull(body.eval_duration),
     loadSeconds: secondsOrNull(body.load_duration),
     totalSeconds,
+    promptTokens: countOrNull(body.prompt_eval_count),
   };
 }
 

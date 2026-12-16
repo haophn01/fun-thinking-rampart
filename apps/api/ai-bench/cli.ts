@@ -2,9 +2,13 @@
  * The bench command (sprint ai-bench, H1): `ai-bench run | report | models`. In source
  * `pnpm --filter @rampart/api ai-bench -- <subcommand>`; built, `node dist/ai-bench.js`.
  *
- *   run --out <folder> [--models all|a,b] [--base-url <url>] [--label <text>] [--timeout-seconds <n>]
+ *   run --out <folder> [--models all|a,b] [--prompts live|all|v1,v2] [--base-url <url>]
+ *       [--label <text>] [--timeout-seconds <n>]
  *   report --out <folder> --from <results.json> [--from <results.json>]…
  *   models [--models all|a,b]
+ *
+ * `--prompts` names the prompt arms (`live`, the default, is today's run); one arm writes
+ * `results.json`, several `results-<version>.json` each. `report` and `models` refuse it.
  *
  * Exit codes: 0 every asked draft was drafted or skipped; 1 usage or a refused `--out`; 2 Ollama
  * not running, not local, or a tag missing (before any draft); 3 at least one draft failed (the
@@ -16,14 +20,15 @@ import { isAbsolute, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_OLLAMA_URL } from '../src/ai/ollama';
-import { DEFAULT_TIMEOUT_SECONDS, resolveModels } from './candidates';
+import { DEFAULT_TIMEOUT_SECONDS, resolveModels, resolvePrompts } from './candidates';
 import { writeReport } from './report';
 import { parseBenchRun, runBench, summarize, writerUnder } from './run';
 import type { BenchRun } from './types';
 
 export const USAGE =
-  'usage: ai-bench.js run --out <folder> [--models all|a,b] [--base-url <url>] [--label <text>] ' +
-  '[--timeout-seconds <n>] | report --out <folder> --from <results.json>… | models [--models all|a,b]';
+  'usage: ai-bench.js run --out <folder> [--models all|a,b] [--prompts live|all|v1,v2] ' +
+  '[--base-url <url>] [--label <text>] [--timeout-seconds <n>] | ' +
+  'report --out <folder> --from <results.json>… | models [--models all|a,b]';
 
 /** The rule `--out` is refused by, named in the message. */
 const OUT_RULE = "--out must not be under apps/api/data (the app's own data folder)";
@@ -77,6 +82,7 @@ export function outProblem(
 const OPTIONS = {
   out: { type: 'string' },
   models: { type: 'string' },
+  prompts: { type: 'string' },
   'base-url': { type: 'string' },
   label: { type: 'string' },
   'timeout-seconds': { type: 'string' },
@@ -108,8 +114,11 @@ async function runCommand(values: Values, io: Required<CliIo>): Promise<number> 
   if (typeof out !== 'string') return usage(io, out.problem);
   const seconds = timeoutSeconds(values['timeout-seconds']);
   if (typeof seconds === 'string') return usage(io, seconds);
+  const models = resolveModels(values.models);
+  const prompts = resolvePrompts(values.prompts);
   const outcome = await runBench({
-    models: resolveModels(values.models),
+    models,
+    prompts,
     baseUrl: values['base-url'] ?? DEFAULT_OLLAMA_URL,
     out,
     label: values.label ?? null,
@@ -182,6 +191,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
       allowPositionals: false,
     }).values;
     if (command === 'run') return await runCommand(values, full);
+    if (values.prompts !== undefined) return usage(io, `--prompts is for run only, not ${command}`);
     if (command === 'report') return await reportCommand(values, full);
     return modelsCommand(values, full);
   } catch (error) {

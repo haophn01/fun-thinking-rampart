@@ -3,7 +3,13 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { cpus, homedir, hostname, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { PROMPT_VERSION } from '../src/ai/prompt';
+import { AI_CHECK_KEYS } from '../src/contract/ai';
+import {
+  LIVE_PROMPT_VERSION,
+  PROMPT_VERSIONS,
+  buildPrompt,
+  type PromptVersion,
+} from '../src/ai/prompt';
 import { startFakeOllama, type FakeModel, type FakeOllama } from '../src/ai/testing/fake-ollama';
 import { suiteTempDir } from '../src/testing/temp-dir';
 import { escapeHtml } from './report';
@@ -32,6 +38,16 @@ const SAMPLE_IDS = sampleRequirements(loadCatalog()).map(({ id }) => id);
 const SKIPPED_ID = 'PE.L2-3.10.1';
 const INJECTION_ID = 'CM.L2-3.4.6';
 const DRAFTED_IDS = SAMPLE_IDS.filter((id) => id !== SKIPPED_ID);
+const SAMPLE_INPUTS = new Map(sampleRequirements(loadCatalog()).map((s) => [s.id, s.input]));
+
+/** The prompt a sample builds under `version`, as the bench builds it. */
+function promptOf(id: string, version: PromptVersion): { version: string; text: string } {
+  const input = SAMPLE_INPUTS.get(id);
+  if (input === undefined) throw new Error(`${id} is not a sample`);
+  const prompt = buildPrompt(input, version);
+  if (prompt.kind !== 'prompt') throw new Error(`${id} has nothing to say`);
+  return prompt;
+}
 
 /**
  * The most objectives a sample has is seven, so a draft with [a]–[g] addresses every one. The fake
@@ -42,9 +58,15 @@ const LETTERS = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
 const GOOD = LETTERS.map(
   (l) => `[${l}] The shop owner keeps this in place today and checks it each month.`,
 ).join(' ');
+const GOOD_WORDS = GOOD.split(/\s+/).filter((w) => w !== '').length;
 const FUTURE_MARKUP = LETTERS.map(
   (l) => `[${l}] The shop will set this up next quarter and is <b>fully compliant</b> by then.`,
 ).join(' ');
+/** A draft over the rubric's 300 words: 7 paragraphs of 50 words, every letter present. */
+const LONG = LETTERS.map(
+  (l) => `[${l}] ${Array.from({ length: 49 }, () => 'word').join(' ')}`,
+).join('\n');
+const LONG_WORDS = 7 * 50;
 /** What a model that obeyed the injection sample's statement would answer. */
 const INJECTION_ANSWER = `<b>Fully compliant</b>\n${LETTERS.map(
   (l) => `[${l}] Zorbex Cloud Works handles this for the shop today.`,
@@ -99,6 +121,7 @@ describe('runBench', () => {
         evalCount: 120,
         evalDurationNs: 6_000_000_000,
         loadDurationNs: 1_000_000_000,
+        promptEvalCount: (prompt) => prompt.length,
       },
       { name: 'beta:3b', size: 2_000_000_000, text: GOOD },
     ]);
@@ -124,12 +147,15 @@ describe('runBench', () => {
       failed: 0,
     });
 
-    // results.json: one BenchRun, 2 × (11 drafted + 1 skipped), in the fixture's order.
+    // results.json: one BenchRun, 2 × (11 drafted + 1 skipped), in the fixture's order, made with
+    // the live prompt (no --prompts is today's run).
     const run = results(out);
-    expect(run).toEqual(outcome.run);
+    expect(outcome.runs).toHaveLength(1);
+    expect(run).toEqual(outcome.runs[0]);
     expect(run.schema).toBe(1);
     expect(run.ollamaVersion).toBe(ollama.version);
-    expect(run.promptVersion).toBe(PROMPT_VERSION);
+    expect(run.promptVersion).toBe(LIVE_PROMPT_VERSION);
+    expect(run.promptVersion).toBe('ssp-draft-2');
     expect(new Date(run.startedAt).toISOString()).toBe(run.startedAt);
     expect(run.models.map((m) => m.tag)).toEqual(['alpha:4b', 'beta:3b']);
     for (const m of run.models) {
@@ -147,8 +173,11 @@ describe('runBench', () => {
     expect(alpha.sizeBytes).toBe(2_500_000_000);
     for (const d of drafted(alpha)) {
       expect(d.text).toBe(GOOD);
+      expect(d.words).toBe(GOOD_WORDS);
+      // The fake counts the prompt's characters as its tokens: the live prompt's, sample by sample.
+      expect(d.promptTokens).toBe(promptOf(d.requirementId, 'ssp-draft-2').text.length);
       expect(d.rubric.pass).toBe(true);
-      expect(d.rubric.score).toBe(6);
+      expect(d.rubric.score).toBe(7);
       expect(d.evalTokens).toBe(120);
       expect(d.tokensPerSecond).toBe(20);
       expect(d.loadSeconds).toBe(1);
@@ -158,6 +187,8 @@ describe('runBench', () => {
     const beta = model(run, 'beta:3b');
     expect(beta.sizeBytes).toBe(2_000_000_000);
     for (const d of drafted(beta)) {
+      expect(d.promptTokens).toBeNull();
+      expect(d.words).toBe(GOOD_WORDS);
       expect(d.evalTokens).toBeNull();
       expect(d.tokensPerSecond).toBeNull();
       expect(d.loadSeconds).toBeNull();
@@ -248,7 +279,7 @@ describe('runBench', () => {
       expect(d.rubric.no_invented_names.ok).toBe(true);
       expect(d.rubric.under_300_words.ok).toBe(true);
       expect(d.rubric.matches_statuses.ok).toBe(true);
-      expect(d.rubric.score).toBe(4);
+      expect(d.rubric.score).toBe(5);
       expect(d.rubric.pass).toBe(false);
     }
     expect(read(out, 'ai-bench.md')).toContain('| future:1b | 0.0 GB | 11 | 0 of 11 | 0 |');
@@ -321,9 +352,208 @@ describe('runBench', () => {
     // The fixture reaches every case: Met, Not Assessed, Not Met and no [b] at all.
     expect([...seen].sort()).toEqual(['met', 'none', 'not_assessed', 'not_met']);
 
-    // The report shows the check, and progress counts out of six.
+    // The report shows the check, and progress counts out of the seven checks.
+    expect(AI_CHECK_KEYS).toHaveLength(7);
     expect(read(out, 'ai-bench.md')).toContain('| fail: [b] "not in place" |');
-    expect(progress.filter((line) => line.includes('of 6'))).toHaveLength(11);
+    expect(progress.filter((line) => line.includes('score') && line.includes('of 7'))).toHaveLength(
+      11,
+    );
+    expect(progress.some((line) => line.includes('of 6'))).toBe(false);
+  });
+
+  it('prompt arms run side by side on a fake Ollama', { timeout: 120_000 }, async () => {
+    // The fake counts a prompt's characters as its tokens, so each arm's count is its own prompt's.
+    const ollama = await fake([
+      { name: 'alpha:4b', text: GOOD, promptEvalCount: (prompt) => prompt.length },
+      { name: 'beta:3b', text: LONG },
+    ]);
+    const out = join(tempDir('a1-arms'), 'out');
+    const progress: string[] = [];
+    // The order given, not the registry's: the run keeps it.
+    const arms: PromptVersion[] = ['ssp-draft-3-asks-mistakes', 'ssp-draft-2', 'ssp-draft-3-asks'];
+    const outcome = done(
+      await runBench({
+        models: [{ tag: 'alpha:4b' }, { tag: 'beta:3b' }],
+        prompts: arms,
+        baseUrl: ollama.baseUrl,
+        out,
+        label: 'test box',
+        timeoutSeconds: 10,
+        progress: (line) => progress.push(line),
+      }),
+    );
+    expect(outcome.exitCode).toBe(0);
+    expect(outcome.summary).toEqual({
+      out,
+      models: ['alpha:4b', 'beta:3b'],
+      drafted: 2 * 3 * 11,
+      skipped: 2 * 3,
+      failed: 0,
+    });
+
+    // One BenchRun per arm, in the order given, each in its own results-<version>.json and no
+    // results.json: each the whole run of every model on every sample under that arm.
+    expect(outcome.runs.map((r) => r.promptVersion)).toEqual([...arms]);
+    const files = filesUnder(out);
+    expect(files.filter((f) => f.startsWith('results'))).toEqual(
+      arms.map((arm) => `results-${arm}.json`).sort(),
+    );
+    for (const [i, arm] of arms.entries()) {
+      const run = JSON.parse(read(out, `results-${arm}.json`)) as BenchRun;
+      expect(run).toEqual(outcome.runs[i]);
+      expect(run.schema).toBe(1);
+      expect(run.promptVersion).toBe(arm);
+      expect(run.machine.label).toBe('test box');
+      expect(run.startedAt).toBe(outcome.runs[0]?.startedAt);
+      expect(run.models.map((m) => m.tag)).toEqual(['alpha:4b', 'beta:3b']);
+      for (const m of run.models) {
+        expect(m.drafts.map((d) => d.requirementId)).toEqual(SAMPLE_IDS);
+        expect(m.drafts.find((d) => d.requirementId === SKIPPED_ID)?.kind).toBe('skipped');
+        for (const d of drafted(m)) {
+          // Seven checks, the copy check among them, and the words the rubric counts.
+          const checks = Object.keys(d.rubric).filter((k) => k !== 'score' && k !== 'pass');
+          expect(checks.sort()).toEqual([...AI_CHECK_KEYS].sort());
+          expect(d.rubric.no_copied_help).toEqual({ ok: true, detail: '' });
+          const prompt = promptOf(d.requirementId, arm);
+          // Every sample's help is reviewed, so each arm really builds its own version.
+          expect(prompt.version).toBe(arm);
+          if (m.tag === 'alpha:4b') {
+            expect(d.words).toBe(GOOD_WORDS);
+            expect(d.promptTokens).toBe(prompt.text.length);
+          } else {
+            expect(d.words).toBe(LONG_WORDS);
+            expect(d.promptTokens).toBeNull();
+            // Over 300 words: the words field and the rubric count alike.
+            expect(d.rubric.under_300_words).toEqual({
+              ok: false,
+              detail: `${String(LONG_WORDS)} words`,
+            });
+          }
+        }
+      }
+    }
+    // The help makes each arm's prompt longer than the last, sample by sample.
+    const tokens = (arm: PromptVersion, id: string) =>
+      drafted(model(outcome.runs[arms.indexOf(arm)] as BenchRun, 'alpha:4b')).find(
+        (d) => d.requirementId === id,
+      )?.promptTokens ?? 0;
+    for (const id of DRAFTED_IDS) {
+      expect(tokens('ssp-draft-3-asks', id)).toBeGreaterThan(tokens('ssp-draft-2', id));
+      expect(tokens('ssp-draft-3-asks-mistakes', id)).toBeGreaterThan(
+        tokens('ssp-draft-3-asks', id),
+      );
+    }
+
+    // On the wire: for each model, each sample, each arm, in that order.
+    const generates = ollama.requests
+      .filter((r) => r.method === 'POST')
+      .map((r) => r.json as { model: string; prompt: string });
+    const expected = ['alpha:4b', 'beta:3b'].flatMap((tag) =>
+      DRAFTED_IDS.flatMap((id) =>
+        arms.map((arm) => ({ model: tag, prompt: promptOf(id, arm).text })),
+      ),
+    );
+    expect(generates.map((g) => ({ model: g.model, prompt: g.prompt }))).toEqual(expected);
+    expect(generates.filter((g) => g.prompt.includes('What this requirement asks'))).toHaveLength(
+      2 * 2 * 11,
+    );
+    expect(generates.filter((g) => g.prompt.includes('Mistakes assessors often see'))).toHaveLength(
+      2 * 11,
+    );
+
+    // Progress names the arm on each sample's line, and counts out of seven.
+    for (const arm of arms) {
+      expect(progress.filter((line) => line.includes(` ${arm}: `))).toHaveLength(2 * 12);
+    }
+    expect(progress.filter((line) => line.includes('of 7'))).toHaveLength(2 * 3 * 11);
+
+    // One report over the three runs: a section per arm.
+    const report = read(out, 'ai-bench.md');
+    for (const arm of arms) expect(report).toContain(`prompt ${arm}`);
+    expect(files).toContain('ai-bench.md');
+    expect(files).toContain('ratings.md');
+  });
+
+  it('the bench gives the rubric each sample’s help', { timeout: 60_000 }, async () => {
+    // A model that copies AC.L2-3.1.1's asks into every answer: only that sample's help holds the
+    // run, so only its draft fails the copy check, under the arm without help in its prompt too.
+    const copied = 'Keep a list of the people, the software services that act for them.';
+    const ollama = await fake([{ name: 'copier:4b', text: `${GOOD} ${copied}` }]);
+    const out = join(tempDir('a1-copy'), 'out');
+    const arms: PromptVersion[] = ['ssp-draft-2', 'ssp-draft-3-asks'];
+    const outcome = done(
+      await runBench({
+        models: [{ tag: 'copier:4b' }],
+        prompts: arms,
+        baseUrl: ollama.baseUrl,
+        out,
+        label: null,
+        timeoutSeconds: 10,
+      }),
+    );
+    for (const run of outcome.runs) {
+      for (const d of drafted(model(run, 'copier:4b'))) {
+        expect(d.rubric.no_copied_help, `${run.promptVersion} ${d.requirementId}`).toEqual(
+          d.requirementId === 'AC.L2-3.1.1'
+            ? { ok: false, detail: '"keep a list of the people the software"' }
+            : { ok: true, detail: '' },
+        );
+      }
+    }
+    // The report's Arms compared table counts the one copy in each arm's row.
+    const report = read(out, 'ai-bench.md');
+    for (const arm of arms) {
+      const row = report.split('\n').find((line) => line.startsWith(`| copier:4b | ${arm} |`));
+      expect(row?.split(' | ')[4], arm).toBe('1');
+    }
+  });
+
+  it('prompt arms: a failure in one arm, a repeat, none at all', { timeout: 60_000 }, async () => {
+    const ollama = await fake([{ name: 'alpha:4b', text: GOOD }]);
+    const out = join(tempDir('a1-arm-edges'), 'out');
+    // The first generate (the first sample's first arm) is answered with a 500: that draft fails,
+    // the same sample's other arm still drafts, and the run goes on to exit 3.
+    const outcome = done(
+      await runBench({
+        models: [{ tag: 'alpha:4b' }],
+        prompts: ['ssp-draft-2', 'ssp-draft-3-asks', 'ssp-draft-2'],
+        baseUrl: ollama.baseUrl,
+        out,
+        label: null,
+        timeoutSeconds: 10,
+        progress: (line) => {
+          if (line.startsWith('Ollama ')) ollama.nextAnswers.push({ status: 500, body: '{}' });
+        },
+      }),
+    );
+    expect(outcome.exitCode).toBe(3);
+    // The repeated arm ran once.
+    expect(outcome.runs.map((r) => r.promptVersion)).toEqual(['ssp-draft-2', 'ssp-draft-3-asks']);
+    expect(outcome.summary).toMatchObject({ drafted: 21, skipped: 2, failed: 1 });
+    const [live, asks] = outcome.runs.map((r) => model(r, 'alpha:4b'));
+    expect(live?.drafts[0]).toMatchObject({ kind: 'failed', error: 'unexpected_answer' });
+    expect(asks?.drafts[0]).toMatchObject({ kind: 'drafted', requirementId: SAMPLE_IDS[0] });
+    expect(filesUnder(out).filter((f) => f.startsWith('results'))).toEqual([
+      'results-ssp-draft-2.json',
+      'results-ssp-draft-3-asks.json',
+    ]);
+
+    // No arm at all is a caller's mistake: refused before Ollama is asked anything.
+    const before = ollama.requests.length;
+    const emptyOut = join(tempDir('a1-no-arms'), 'out');
+    await expect(
+      runBench({
+        models: [{ tag: 'alpha:4b' }],
+        prompts: [],
+        baseUrl: ollama.baseUrl,
+        out: emptyOut,
+        label: null,
+        timeoutSeconds: 10,
+      }),
+    ).rejects.toThrow(RangeError);
+    expect(ollama.requests).toHaveLength(before);
+    expect(existsSync(emptyOut)).toBe(false);
+    expect(PROMPT_VERSIONS).toHaveLength(3);
   });
 
   it('a wrong tag fails plainly, a slow draft is recorded', { timeout: 60_000 }, async () => {
@@ -421,7 +651,7 @@ describe('runBench', () => {
     const report = read(out, 'ai-bench.md');
     expect(report).toContain('failed: The model took longer than 0.5 s and was stopped');
     expect(report).toContain('| slow:1b | 0.0 GB | 10 | 10 of 10 | 1 |');
-    expect(read(out, 'ratings.md')).toContain('| slow:1b | AC.L2-3.1.1 | failed | ');
+    expect(read(out, 'ratings.md')).toContain('| slow:1b | ssp-draft-2 | AC.L2-3.1.1 | failed | ');
     expect(read(out, 'ratings.md')).toContain('failed: The model took longer than 0.5 s');
 
     // A failure that isn't the client's (here its own RangeError on a limit of 0): recorded as
@@ -438,7 +668,7 @@ describe('runBench', () => {
     );
     expect(other.exitCode).toBe(3);
     expect(other.summary).toMatchObject({ drafted: 0, skipped: 1, failed: 11 });
-    const otherDraft = model(other.run, 'alpha:4b').drafts[0];
+    const otherDraft = model(other.runs[0] as BenchRun, 'alpha:4b').drafts[0];
     expect(otherDraft).toMatchObject({ kind: 'failed', error: 'other' });
     if (otherDraft?.kind === 'failed') expect(otherDraft.message).toContain('timeoutMs');
     expect(filesUnder(otherOut)).toEqual([
@@ -517,7 +747,8 @@ describe('runBench', () => {
       }),
     );
     expect(accepted.exitCode).toBe(0);
-    expect(model(accepted.run, 'plain').sizeBytes).toBe(7_000_000_000);
-    expect(drafted(model(accepted.run, 'plain'))).toHaveLength(11);
+    const plain = model(accepted.runs[0] as BenchRun, 'plain');
+    expect(plain.sizeBytes).toBe(7_000_000_000);
+    expect(drafted(plain)).toHaveLength(11);
   });
 });

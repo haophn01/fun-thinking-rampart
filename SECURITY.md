@@ -138,11 +138,21 @@ reads includes the shop's own records, which any contributor can write.
     no AI route writes an objective's status. Accepting writes the statement and
     `ssp.ai_draft_accepted`, naming the model, the prompt version and whether the person edited
     the text (`apps/api/src/ssp-data/ai-drafts/repository.ts`).
-  - **The checks shown per draft.** Six mechanical checks (words about the future, the objective
-    letters, names that aren't in the shop's records, length, markup, and words that contradict an
-    objective's status) are stored with each draft and shown beside it in plain words
-    (`apps/api/src/ai/rubric.ts`). They never hide, strip or block a draft. Known limit: a
-    contradiction in other words isn't caught.
+  - **The checks shown per draft.** Seven mechanical checks (words about the future, the objective
+    letters, names that aren't in the shop's records, length, markup, words that contradict an
+    objective's status, and eight words in a row copied from the plain-words help) are stored with
+    each draft and shown beside it in plain words (`apps/api/src/ai/rubric.ts`). They never hide,
+    strip or block a draft. Known limits: a contradiction in other words isn't caught, and a draft
+    older than the copy check is checked for it when it is read, without its prompt.
+  - **The reviewed help is trusted text, kept outside the data markers.** An `ssp-draft-3-` version
+    adds a requirement's plain-words help (what it asks, and the mistakes assessors often see) to
+    the prompt, only when a named person has reviewed that entry; it never adds the help's example
+    statement, evidence list or review stamp. The help is repo data, not the shop's records, so it
+    sits outside the data markers, and the help check refuses what would break the prompt: line
+    breaks, control characters and the data-marker text
+    (`packages/catalog/src/help.ts`). The help vouches for no name: a name found only in the help
+    is still flagged as invented. The live prompt stays `ssp-draft-2`, with no help, until a person
+    has rated a help version on the bench's bar.
 - **Nothing leaves the PC, and with AI drafts off nothing connects.** The Ollama client refuses any
   address but `127.0.0.1`, `localhost` and `::1` before it sends a request, and only `src/ai/`
   writes Ollama's address (`apps/api/src/ai/ollama.ts`). While AI drafts are off, no route and no
@@ -176,6 +186,11 @@ Tests:
 - `apps/api/src/ssp-data/ai-drafts/ai-drafts.test.ts` › accept
 - `apps/api/src/ssp-data/ai-drafts/export.test.ts` › a waiting draft's text is in neither the export nor the pre-export check
 - `apps/api/src/ai/rubric.test.ts` › matches statuses
+- `apps/api/src/ai/rubric.test.ts` › no copied help
+- `apps/api/src/ai/rubric.test.ts` › no invented names: the help vouches for no one
+- `apps/api/src/ai/prompt.test.ts` › the arms carry the help outside the data markers
+- `apps/api/src/ai/prompt.test.ts` › never the example, the evidence or the review stamp
+- `packages/catalog/src/help.test.ts` › text that would break the prompt
 
 ### The virus check: Rampart only asks the PC's antivirus
 
@@ -385,7 +400,7 @@ These are known and accepted for now. Each is either parked as a later plan or a
 - **A local model can be steered by the shop's own records.** With AI drafts on, text in a statement
   or a name that reads as an instruction can change what the model drafts (prompt injection). It
   is contained, not prevented: the model has no tools, its text is shown as plain text, a person
-  accepts or discards every draft, and six checks are shown beside it. The checks look for set
+  accepts or discards every draft, and seven checks are shown beside it. The checks look for set
   words, so a draft that contradicts an objective's status in other words isn't flagged (see "AI
   drafts: the model is an untrusted component").
 - **TOTP only.** WebAuthn and passkeys are parked.

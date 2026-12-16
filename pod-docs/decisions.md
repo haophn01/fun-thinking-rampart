@@ -499,5 +499,21 @@ Scroll it into view on open; no sticky column. Plan installer-ux; set while the 
 
 At 375 px the requirement id (188 px) and the OFTEN FAILED stamp (146 px) don't fit side by side in 292 px, so the stamp wraps under the id; at desktop it sits beside it. Default: leave the wrap — both stay readable at full size. Alternative: a smaller stamp, or a smaller id, at phone width (one CSS rule in `apps/web/src/pages/assessment/assessment.module.css`). Plan plain-words-help, slice F1.
 
+## 2026-12-15 — Plan ai-uses-plain-words-help: two prompt arms, no example, live prompt unchanged (the human)
+Context: all 110 plain-words help entries are reviewed (#137). Research (`pod-docs/research/ai-uses-plain-words-help.md`) found no evidence on how 3–8B models use guidance text, and assessor commentary that boilerplate SSPs are a red flag.
+Decision (human, "go" on the proposal): prompt `ssp-draft-3` in two arms, `asks` and `asks+mistakes`, with the help outside the shop-data markers and never the example statement; a `no_copied_help` rubric check (8 or more words in a row); the bench compares the arms with `ssp-draft-2` on the default model and its fallback. The live prompt stays `ssp-draft-2` until the human rates the leading arm on the same 9-of-11 bar.
+Consequences: switching the live prompt is a one-line follow-up after the rating; the bench-2 ratings are still pending.
+
+## 2026-12-15 — Sprint help-in-prompt: the defaults behind the prompt arms and the copy check (agent defaults — override anytime)
+Context: sprint help-in-prompt built the plan's two `ssp-draft-3` arms and the `no_copied_help` check (decisions entry "Plan ai-uses-plain-words-help"). The plan left these edges open, so the sprint chose the safest side of each.
+Decision:
+- **Fingerprints are taken over a fixed fixture help**, kept in `apps/api/src/ai/prompt.test.ts`, not over the catalog's help. A reviewed edit to the help changes what drafts are given, but never a version name; only a change to the prompt's own words bumps one. `ssp-draft-2` keeps its fingerprint byte for byte.
+- **Unreviewed help builds `ssp-draft-2`.** A requirement whose help has no reviewer, a missing entry, or a mistakes arm with no mistakes builds the plainer text and stores the version that text truly is, so a stored draft's version never claims help it didn't get.
+- **The shop's own words aren't a copy.** A run of eight words that also sits in the prompt once every help string is taken out (for example a statement the shop built from the example) isn't flagged. Only text the model could have taken from the help alone is.
+- **The help vouches for no name.** `no_invented_names` checks a name against the prompt with the help removed, so a name found only in the help (the System and Information Integrity mistakes say "Windows") is still flagged as invented.
+- **Older rubrics are checked on read.** A stored rubric from before the seventh check has no `no_copied_help`; the review api scores it when the draft is read, from the draft's text and the requirement's help, without its prompt. So a shop statement built from the example can be flagged there, where the prompt isn't known. Nothing stored is rewritten, and a rubric in another shape still reads as failed.
+- **The help check refuses prompt-breaking text.** `parseHelp` refuses help text holding line breaks, control characters or the data-marker text (`--- shop data`), because the help goes into the prompt as written and sits outside the data markers.
+Consequences: the live prompt is still `ssp-draft-2` (`LIVE_PROMPT_VERSION` in `apps/api/src/ai/prompt.ts`). To switch it: run the bench arms (`ai-bench run --prompts all`, or `bench_prompts` in the hand-run CI job), the human rates the leading arm on the 9-of-11 bar, then one line in `prompt.ts` plus a decisions entry. Each default is a one-place change if the human wants the other side.
+
 ## 2026-12-15 — The requirement ID no longer morphs into the detail title (the human)
 The browser stretched a snapshot of the ID text between the row and the big title, so it warped and popped. The row ID and the title carry no shared view-transition name now; the detail keeps its page fade and the scroll-into-view stays. POA&M and evidence cards still ease open and shut. Task fix-req-morph.

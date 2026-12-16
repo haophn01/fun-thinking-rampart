@@ -3,6 +3,8 @@ export { catalogKey, getRequirement, loadCatalog } from './load';
 export { normalizePracticeId, parseCatalog } from './schema';
 export {
   HELP_BASELINE,
+  HELP_COPY_RUN,
+  copiedRun,
   helpProblems,
   helpWarnings,
   longSentences,

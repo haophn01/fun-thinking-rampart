@@ -106,6 +106,7 @@ describe('the Ollama client', () => {
       evalSeconds: 2.4,
       loadSeconds: 0.35,
       totalSeconds: 3,
+      promptTokens: null,
     });
 
     // One POST, JSON, streaming off, the fixed options, and no `think` key when none was given.
@@ -140,6 +141,7 @@ describe('the Ollama client', () => {
       evalSeconds: null,
       loadSeconds: null,
       totalSeconds: 1,
+      promptTokens: null,
     });
 
     // An empty answer is still an answer: `response: ""` is text.
@@ -155,6 +157,7 @@ describe('the Ollama client', () => {
       evalSeconds: null,
       loadSeconds: null,
       totalSeconds: 0.5,
+      promptTokens: null,
     });
 
     // The whole prompt goes over as given, however long: 20,000 characters here.
@@ -433,6 +436,57 @@ describe('the Ollama client', () => {
 
     // Rampart asks only through the generate request: nothing else reaches Ollama.
     expect(fake.requests.map((seen) => seen.path)).toEqual(Array(4).fill('/api/generate'));
+  });
+
+  it('generate reports prompt tokens', async () => {
+    const client = createOllamaClient({ baseUrl: fake.baseUrl });
+    const ask = () => client.generate({ model: 'qwen3:0.6b', prompt: 'p', timeoutMs: 5_000 });
+    const answerWith = (extra: Record<string, unknown>): CannedAnswer => ({
+      status: 200,
+      body: JSON.stringify({ response: 'r', done: true, total_duration: 1_000_000_000, ...extra }),
+    });
+
+    // Ollama's `prompt_eval_count` is how many tokens the prompt took: a count, 0 included.
+    fake.nextAnswers.push(answerWith({ prompt_eval_count: 612, eval_count: 90 }));
+    await expect(ask()).resolves.toMatchObject({ promptTokens: 612, evalTokens: 90 });
+    fake.nextAnswers.push(answerWith({ prompt_eval_count: 0 }));
+    await expect(ask()).resolves.toMatchObject({ promptTokens: 0 });
+
+    // Missing (Ollama leaves it out when the prompt was cached), negative, or not a finite
+    // number: null, never a guess, and the answer is still read.
+    for (const odd of [undefined, -1, '612', null, true, {}, [612]]) {
+      fake.nextAnswers.push(answerWith(odd === undefined ? {} : { prompt_eval_count: odd }));
+      const result = await ask();
+      expect(result.promptTokens, JSON.stringify(odd)).toBeNull();
+      expect(result.text).toBe('r');
+    }
+    // A number too large for a double parses as Infinity: not a count either.
+    fake.nextAnswers.push({
+      status: 200,
+      body: '{"response":"r","done":true,"total_duration":1000000000,"prompt_eval_count":1e400}',
+    });
+    await expect(ask()).resolves.toMatchObject({ promptTokens: null, text: 'r' });
+
+    // The fake reports it when a model has one: a fixed count, or one counted from the prompt.
+    const counted = await startFakeOllama({
+      models: [
+        { name: 'fixed:1b', promptEvalCount: 7 },
+        { name: 'count:1b', promptEvalCount: (prompt) => prompt.length },
+      ],
+    });
+    try {
+      const other = createOllamaClient({ baseUrl: counted.baseUrl });
+      const fixed = await other.generate({ model: 'fixed:1b', prompt: 'abc', timeoutMs: 5_000 });
+      expect(fixed.promptTokens).toBe(7);
+      const long = await other.generate({
+        model: 'count:1b',
+        prompt: 'x'.repeat(40),
+        timeoutMs: 5_000,
+      });
+      expect(long.promptTokens).toBe(40);
+    } finally {
+      await counted.close();
+    }
   });
 
   it('the model lookup reads a tag without a colon as :latest', () => {

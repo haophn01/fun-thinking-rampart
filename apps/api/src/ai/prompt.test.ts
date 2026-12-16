@@ -1,14 +1,28 @@
 import { createHash } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { getHelp, loadCatalog } from '@rampart/catalog';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildPrompt,
   DATA_BEGINS,
   DATA_ENDS,
-  PROMPT_FINGERPRINT,
-  PROMPT_VERSION,
+  isPromptVersion,
+  LIVE_PROMPT_VERSION,
+  PROMPT_FINGERPRINTS,
+  PROMPT_VERSIONS,
   selectPromptInput,
+  type PromptVersion,
 } from './prompt';
-import type { DraftWorkspace, PromptInput, PromptResult } from './types';
+import type { DraftWorkspace, PromptHelp, PromptInput, PromptResult } from './types';
+
+// The catalog as shipped, with `getHelp` swappable so a test can hand back an unreviewed entry.
+vi.mock('@rampart/catalog', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@rampart/catalog')>();
+  return { ...actual, getHelp: vi.fn(actual.getHelp) };
+});
+
+afterEach(() => {
+  vi.mocked(getHelp).mockReset();
+});
 
 // ---------------------------------------------------------------------------------------------
 // The fixture: a made-up shop's workspace as the api would hand it over, with everything the
@@ -107,7 +121,19 @@ const SHOP = {
   documentControl: { reviewedBy: PERSON, nextReview: '2027-01-01' },
 } as const;
 
-/** What `selectPromptInput(SHOP, REQUIREMENT_ID)` must copy out: the fingerprint's input. */
+/**
+ * The help the fingerprints are taken over: fixed here, not the catalog's, so a reviewed edit to
+ * the help data changes what drafts are given but never a version's fingerprint.
+ */
+const FIXTURE_HELP: PromptHelp = {
+  asks: 'Keep a list of who and what may use your systems, and let only them in.',
+  commonMistakes: [
+    'The list still shows people who have left.',
+    'Shared logins are not on the list.',
+  ],
+};
+
+/** The fingerprint's input: what `selectPromptInput(SHOP, REQUIREMENT_ID)` copies out, with the fixture help. */
 const FIXTURE_INPUT: PromptInput = {
   requirement: {
     id: REQUIREMENT_ID,
@@ -141,6 +167,7 @@ const FIXTURE_INPUT: PromptInput = {
     { name: 'Driftwood Mail', type: 'cloud' },
   ],
   responsibility: { party: 'shared', providerName: 'Harborline IT Services' },
+  help: FIXTURE_HELP,
 };
 
 const SENTINELS = [
@@ -213,12 +240,32 @@ function count(text: string, needle: string): number {
 
 const sha256 = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex');
 
+/** The catalog's help for `id` as the prompt may carry it: the asks and the mistakes only. */
+function catalogHelp(id: string): PromptHelp {
+  const help = getHelp(id);
+  if (help === undefined) throw new Error(`the catalog has no help for ${id}`);
+  return { asks: help.asks, commonMistakes: [...help.commonMistakes] };
+}
+
+/** The lines of the section under `heading`, up to the blank line that ends it. */
+function section(text: string, heading: string): string[] | undefined {
+  const lines = text.split('\n');
+  const start = lines.indexOf(heading);
+  if (start < 0) return undefined;
+  const end = lines.indexOf('', start);
+  return lines.slice(start + 1, end < 0 ? undefined : end);
+}
+
+const ASKS = 'What this requirement asks';
+const MISTAKES = 'Mistakes assessors often see';
+const ARMS = ['ssp-draft-3-asks', 'ssp-draft-3-asks-mistakes'] as const;
+
 // ---------------------------------------------------------------------------------------------
 
 describe('the SSP draft prompt', () => {
   it('nothing but the allowed inputs reaches the prompt', () => {
     const selected = selectPromptInput(SHOP, REQUIREMENT_ID);
-    expect(selected).toEqual(FIXTURE_INPUT);
+    expect(selected).toEqual({ ...FIXTURE_INPUT, help: catalogHelp(REQUIREMENT_ID) });
 
     const text = promptText(buildPrompt(selected));
     for (const sentinel of SENTINELS) {
@@ -247,13 +294,13 @@ describe('the SSP draft prompt', () => {
     const text = promptText(first);
     expect(Buffer.from(text, 'utf8').equals(Buffer.from(promptText(second), 'utf8'))).toBe(true);
 
-    expect(PROMPT_VERSION).toBe('ssp-draft-2');
-    expect(first.kind === 'prompt' && first.version).toBe(PROMPT_VERSION);
-    expect(PROMPT_FINGERPRINT).toMatch(/^[0-9a-f]{64}$/);
+    expect(LIVE_PROMPT_VERSION).toBe('ssp-draft-2');
+    expect(first.kind === 'prompt' && first.version).toBe(LIVE_PROMPT_VERSION);
+    expect(PROMPT_FINGERPRINTS[LIVE_PROMPT_VERSION]).toMatch(/^[0-9a-f]{64}$/);
     expect(
       sha256(text),
-      "the prompt's words changed; bump PROMPT_VERSION and PROMPT_FINGERPRINT",
-    ).toBe(PROMPT_FINGERPRINT);
+      "the prompt's words changed; add a new version with its fingerprint in PROMPT_FINGERPRINTS",
+    ).toBe(PROMPT_FINGERPRINTS[LIVE_PROMPT_VERSION]);
     // Each version names one set of words: a version keeps its fingerprint for good, so new
     // words under an old version (or an old version's words under a new one) fail here.
     const FINGERPRINTS: Readonly<Record<string, string>> = {
@@ -261,11 +308,14 @@ describe('the SSP draft prompt', () => {
       'ssp-draft-2': 'd79ee73865012d7327c19e218f3ba71bf19cb59160ab2573f6691381eb682d26',
     };
     expect(
-      FINGERPRINTS[PROMPT_VERSION],
-      `${PROMPT_VERSION} is pinned to other words; bump PROMPT_VERSION with the words`,
+      FINGERPRINTS[LIVE_PROMPT_VERSION],
+      `${LIVE_PROMPT_VERSION} is pinned to other words; a new version goes with the new words`,
     ).toBe(sha256(text));
     // The input is not written to.
-    expect(FIXTURE_INPUT).toEqual(selectPromptInput(SHOP, REQUIREMENT_ID));
+    expect(FIXTURE_INPUT).toEqual({
+      ...selectPromptInput(SHOP, REQUIREMENT_ID),
+      help: FIXTURE_HELP,
+    });
   });
 
   it('nothing to say yet', () => {
@@ -605,5 +655,250 @@ describe('the SSP draft prompt', () => {
     expect(dataRegions(promptText(buildPrompt(input({ currentStatement: long }))))[0]).toBe(long);
     // Empty-but-present lists read `(none)` even with a system name.
     expect(promptText(buildPrompt(input({ roleTitles: [] })))).toContain('Roles: (none)');
+  });
+});
+
+describe('prompt versions and the plain-words help', () => {
+  it('the registry builds every version by name, each pinned by its fingerprint', () => {
+    // Each version names one set of words for good: these are the words over FIXTURE_INPUT (with
+    // FIXTURE_HELP). New words under an old version fail here; bump the version with the words.
+    const PINNED: Readonly<Record<PromptVersion, string>> = {
+      'ssp-draft-2': 'd79ee73865012d7327c19e218f3ba71bf19cb59160ab2573f6691381eb682d26',
+      'ssp-draft-3-asks': 'f505f33b6dd4b74ad631b229728218de8adf81bccaef7da5f7ab34496c2cb04a',
+      'ssp-draft-3-asks-mistakes':
+        '130c1730e33be1f311d27bab38bbfc40bd656bacdae7e35540139c030d1c27b7',
+    };
+    expect(PROMPT_VERSIONS).toEqual([
+      'ssp-draft-2',
+      'ssp-draft-3-asks',
+      'ssp-draft-3-asks-mistakes',
+    ]);
+    expect(PROMPT_FINGERPRINTS).toEqual(PINNED);
+    const texts = new Set<string>();
+    for (const version of PROMPT_VERSIONS) {
+      const result = buildPrompt(FIXTURE_INPUT, version);
+      expect(result.kind === 'prompt' && result.version).toBe(version);
+      const text = promptText(result);
+      expect(sha256(text), `${version}'s words changed; bump the version with them`).toBe(
+        PINNED[version],
+      );
+      texts.add(text);
+    }
+    // Three versions, three different texts.
+    expect(texts.size).toBe(3);
+
+    // ssp-draft-2 is byte for byte what it was, with the help present or not.
+    expect(sha256(promptText(buildPrompt(input({ help: null }), 'ssp-draft-2')))).toBe(
+      'd79ee73865012d7327c19e218f3ba71bf19cb59160ab2573f6691381eb682d26',
+    );
+    expect(promptText(buildPrompt(input({ help: null }), 'ssp-draft-2'))).toBe(
+      promptText(buildPrompt(FIXTURE_INPUT, 'ssp-draft-2')),
+    );
+  });
+
+  it('the live version is ssp-draft-2 and is the default', () => {
+    expect(LIVE_PROMPT_VERSION).toBe('ssp-draft-2');
+    for (const version of PROMPT_VERSIONS) expect(isPromptVersion(version)).toBe(true);
+    for (const other of [
+      '',
+      'ssp-draft-1',
+      'ssp-draft-3',
+      'SSP-DRAFT-2',
+      ' ssp-draft-2',
+      'ssp-draft-3-asks ',
+      'ssp-draft-3-mistakes',
+      'toString',
+      '__proto__',
+    ]) {
+      expect(isPromptVersion(other), other).toBe(false);
+    }
+    expect(buildPrompt(FIXTURE_INPUT)).toEqual(buildPrompt(FIXTURE_INPUT, LIVE_PROMPT_VERSION));
+    expect(buildPrompt(input({ help: null }))).toEqual(
+      buildPrompt(input({ help: null }), LIVE_PROMPT_VERSION),
+    );
+  });
+
+  it('the arms carry the help outside the data markers', () => {
+    const asks = promptText(buildPrompt(FIXTURE_INPUT, 'ssp-draft-3-asks'));
+    const both = promptText(buildPrompt(FIXTURE_INPUT, 'ssp-draft-3-asks-mistakes'));
+    const plain = promptText(buildPrompt(FIXTURE_INPUT, 'ssp-draft-2'));
+
+    // The asks arm: the asks section, no mistakes.
+    expect(section(asks, ASKS)).toEqual([FIXTURE_HELP.asks]);
+    expect(section(asks, MISTAKES)).toBeUndefined();
+    for (const mistake of FIXTURE_HELP.commonMistakes) expect(asks).not.toContain(mistake);
+    // The mistakes arm: both, each mistake on its own line, in order.
+    expect(section(both, ASKS)).toEqual([FIXTURE_HELP.asks]);
+    expect(section(both, MISTAKES)).toEqual(FIXTURE_HELP.commonMistakes);
+
+    for (const [text, extra] of [
+      [asks, [ASKS]],
+      [both, [ASKS, MISTAKES]],
+    ] as const) {
+      // After Objectives, before Current statement, in order.
+      const order = [
+        'Requirement',
+        'Objectives',
+        ...extra,
+        'Current statement',
+        'About the shop',
+        'Instructions',
+      ];
+      const lines = text.split('\n');
+      const at = order.map((heading) => lines.indexOf(heading));
+      expect(
+        at.every((line) => line >= 0),
+        JSON.stringify(at),
+      ).toBe(true);
+      expect([...at].sort((a, b) => a - b)).toEqual(at);
+      // The shop's data regions are untouched: same two, same contents, as ssp-draft-2.
+      expect(dataRegions(text)).toEqual(dataRegions(plain));
+      expect(count(text, DATA_BEGINS)).toBe(2);
+      expect(count(text, DATA_ENDS)).toBe(2);
+      // ssp-draft-2's lines are all still there.
+      for (const line of plain.split('\n')) expect(lines).toContain(line);
+    }
+
+    // Each help string verbatim, once, and in no data region.
+    const strings = [
+      [asks, [FIXTURE_HELP.asks]],
+      [both, [FIXTURE_HELP.asks, ...FIXTURE_HELP.commonMistakes]],
+    ] as const;
+    for (const [text, helpStrings] of strings) {
+      for (const help of helpStrings) {
+        expect(count(text, help), help).toBe(1);
+        for (const region of dataRegions(text)) expect(region).not.toContain(help);
+      }
+    }
+
+    // The instructions say the help explains the requirement, isn't the shop's records, and
+    // isn't to be copied; the mistakes arm also says a mistake is true only on the records' say.
+    const instructionsOf = (text: string) => section(text, 'Instructions') ?? [];
+    const asksLine =
+      "The section What this requirement asks explains the requirement in plain words. It is not the shop's records: never write it as a fact about this shop, and never copy its words word for word.";
+    const mistakesLine =
+      "The section Mistakes assessors often see lists mistakes assessors find at other shops. It is not the shop's records either: never write a listed mistake as true of this shop unless the shop's records say so, and never copy its words word for word.";
+    expect(instructionsOf(asks)).toContain(asksLine);
+    expect(instructionsOf(asks)).not.toContain(mistakesLine);
+    expect(instructionsOf(both)).toContain(asksLine);
+    expect(instructionsOf(both)).toContain(mistakesLine);
+    expect(instructionsOf(plain).join('\n')).not.toContain('plain words');
+    // ssp-draft-2's instructions come first, unchanged, then the help lines.
+    expect(instructionsOf(asks)).toEqual([...instructionsOf(plain), asksLine]);
+    expect(instructionsOf(both)).toEqual([...instructionsOf(plain), asksLine, mistakesLine]);
+
+    // Edge: the longest list the catalog allows (5) and the longest text are carried whole.
+    const five = ['one.', 'two.', 'three.', 'four.', 'five.'];
+    const long = 'y'.repeat(2000);
+    const big = promptText(
+      buildPrompt(
+        input({ help: { asks: long, commonMistakes: five } }),
+        'ssp-draft-3-asks-mistakes',
+      ),
+    );
+    expect(section(big, ASKS)).toEqual([long]);
+    expect(section(big, MISTAKES)).toEqual(five);
+  });
+
+  it('never the example, the evidence or the review stamp', () => {
+    const catalog = loadCatalog();
+    let checked = 0;
+    for (const requirement of catalog.requirements) {
+      const help = getHelp(requirement.id);
+      if (help === undefined || help.reviewedBy === null) continue;
+      const workspace: DraftWorkspace = {
+        ...SHOP,
+        requirements: [requirement],
+        objectiveStatuses: Object.fromEntries(
+          requirement.objectives.map((objective) => [objective.id, 'met' as const]),
+        ),
+      };
+      const selected = selectPromptInput(workspace, requirement.id);
+      // Exactly the asks and the mistakes, copied.
+      expect(selected.help).toEqual({ asks: help.asks, commonMistakes: help.commonMistakes });
+      expect(Object.keys(selected.help ?? {}).sort()).toEqual(['asks', 'commonMistakes']);
+      expect(selected.help?.commonMistakes).not.toBe(help.commonMistakes);
+
+      for (const version of PROMPT_VERSIONS) {
+        const text = promptText(buildPrompt(selected, version));
+        expect(text, `${requirement.id} ${version}`).not.toContain(help.exampleStatement);
+        for (const evidence of help.usualEvidence) {
+          expect(text, `${requirement.id} ${version}`).not.toContain(evidence);
+        }
+        for (const stamp of [help.reviewedBy, help.reviewedOn, help.baseline]) {
+          if (stamp !== null) expect(text, `${requirement.id} ${version}`).not.toContain(stamp);
+        }
+        if (version !== 'ssp-draft-2') expect(text).toContain(help.asks);
+      }
+      checked += 1;
+    }
+    // Every family is reviewed today: all 110 requirements are checked.
+    expect(checked).toBe(catalog.requirements.length);
+  });
+
+  it('edges: no help, unreviewed help, nothing to say, an unknown version', () => {
+    const plain = promptText(buildPrompt(FIXTURE_INPUT, 'ssp-draft-2'));
+
+    // No help: either arm builds ssp-draft-2's text and says so.
+    for (const arm of ARMS) {
+      expect(buildPrompt(input({ help: null }), arm)).toEqual({
+        kind: 'prompt',
+        version: 'ssp-draft-2',
+        text: plain,
+      });
+    }
+
+    // An unreviewed entry gives no help, so the same.
+    const real = getHelp(REQUIREMENT_ID);
+    if (real === undefined) throw new Error('no help for the fixture requirement');
+    vi.mocked(getHelp).mockReturnValue({ ...real, reviewedBy: null, reviewedOn: null });
+    const unreviewed = selectPromptInput(SHOP, REQUIREMENT_ID);
+    expect(unreviewed.help).toBeNull();
+    for (const arm of ARMS) {
+      expect(buildPrompt(unreviewed, arm)).toEqual({
+        kind: 'prompt',
+        version: 'ssp-draft-2',
+        text: promptText(buildPrompt(unreviewed, 'ssp-draft-2')),
+      });
+    }
+    // No entry at all: no help.
+    vi.mocked(getHelp).mockReturnValue(undefined);
+    expect(selectPromptInput(SHOP, REQUIREMENT_ID).help).toBeNull();
+    vi.mocked(getHelp).mockReset();
+    expect(selectPromptInput(SHOP, REQUIREMENT_ID).help).toEqual(catalogHelp(REQUIREMENT_ID));
+
+    // A mistakes arm handed no mistakes builds the asks arm's text and says so.
+    const noMistakes = input({ help: { asks: FIXTURE_HELP.asks, commonMistakes: [] } });
+    expect(buildPrompt(noMistakes, 'ssp-draft-3-asks-mistakes')).toEqual(
+      buildPrompt(noMistakes, 'ssp-draft-3-asks'),
+    );
+    expect(buildPrompt(noMistakes, 'ssp-draft-3-asks')).toMatchObject({
+      version: 'ssp-draft-3-asks',
+    });
+
+    // Nothing to say is the same under every version, help or not.
+    const silent = input({
+      requirement: {
+        ...FIXTURE_INPUT.requirement,
+        objectives: FIXTURE_INPUT.requirement.objectives.map((o) => ({
+          ...o,
+          status: 'not_met' as const,
+        })),
+      },
+      currentStatement: '   ',
+    });
+    for (const version of PROMPT_VERSIONS) {
+      expect(buildPrompt(silent, version)).toEqual({ kind: 'nothing-to-say' });
+      expect(buildPrompt({ ...silent, help: null }, version)).toEqual({ kind: 'nothing-to-say' });
+    }
+
+    // An unknown version (a bad cast) is an error naming the known ones, even with nothing to say.
+    for (const bad of ['ssp-draft-9', '', 'ssp-draft-1']) {
+      for (const which of [FIXTURE_INPUT, silent]) {
+        expect(() => buildPrompt(which, bad as PromptVersion)).toThrow(
+          `Unknown prompt version "${bad}"; the known versions are ssp-draft-2, ssp-draft-3-asks, ssp-draft-3-asks-mistakes`,
+        );
+      }
+    }
   });
 });

@@ -158,6 +158,52 @@ function actions(steps: Step[] | undefined): string[] {
   return (steps ?? []).map((step) => step.uses?.replace(/@.*$/, '') ?? step.run?.trim() ?? '');
 }
 
+/**
+ * Evaluates the subset of a GitHub Actions expression the ai-bench env uses, as GitHub does:
+ * `${{ … }}` around `inputs.<name>`, `'text'`, `||`, `&&` and parentheses; `''` and a missing
+ * input are false, and `||` and `&&` answer one of their operands.
+ */
+function githubExpression(text: string, inputs: Record<string, string>): string {
+  const body = /^\$\{\{(.*)\}\}$/s.exec(text.trim())?.[1];
+  if (body === undefined) throw new Error(`not an expression: ${text}`);
+  const tokens = body.match(/\|\||&&|\(|\)|'[^']*'|inputs\.[a-z_]+|\S/g) ?? [];
+  let at = 0;
+  const next = (): string => tokens[at++] ?? '';
+  const peek = (): string => tokens[at] ?? '';
+  const primary = (): string => {
+    const token = next();
+    if (token === '(') {
+      const value = or();
+      if (next() !== ')') throw new Error(`no ) in ${text}`);
+      return value;
+    }
+    if (token.startsWith("'")) return token.slice(1, -1);
+    if (token.startsWith('inputs.')) return inputs[token.slice('inputs.'.length)] ?? '';
+    throw new Error(`can't read ${token} in ${text}`);
+  };
+  const and = (): string => {
+    let value = primary();
+    while (peek() === '&&') {
+      next();
+      const right = primary();
+      value = value === '' ? value : right;
+    }
+    return value;
+  };
+  function or(): string {
+    let value = and();
+    while (peek() === '||') {
+      next();
+      const right = and();
+      value = value === '' ? right : value;
+    }
+    return value;
+  }
+  const value = or();
+  if (at !== tokens.length) throw new Error(`left over in ${text}`);
+  return value;
+}
+
 describe('pod-ci workflow', () => {
   it('every action is pinned to a commit SHA', () => {
     // The check itself: a tag, a branch, a short SHA, a local path or a missing or non-version
@@ -310,17 +356,18 @@ describe('pod-ci workflow', () => {
     expect(workflow.on).toHaveProperty('pull_request');
     expect(workflow.on?.push?.branches).toEqual(['main']);
     expect(workflow.permissions).toEqual({ contents: 'read', 'pull-requests': 'read' });
-    // And by hand from the Actions tab, with two inputs: the models the ai-bench job runs, empty
-    // on every other event (the job falls back to its pipeline model), and the version of a Setup
-    // to build as a download (empty: none). Nothing else is an input.
+    // And by hand from the Actions tab, with three inputs: the models and the prompt arms the
+    // ai-bench job runs, empty on every other event (the job falls back to its pipeline model and
+    // every arm), and the version of a Setup to build as a download (empty: none). Nothing else is
+    // an input.
     expect(Object.keys(workflow.on ?? {}).sort()).toEqual([
       'pull_request',
       'push',
       'workflow_dispatch',
     ]);
     const inputs = workflow.on?.workflow_dispatch?.inputs ?? {};
-    expect(Object.keys(inputs)).toEqual(['bench_models', 'setup_version']);
-    for (const name of ['bench_models', 'setup_version'] as const) {
+    expect(Object.keys(inputs)).toEqual(['bench_models', 'bench_prompts', 'setup_version']);
+    for (const name of ['bench_models', 'bench_prompts', 'setup_version'] as const) {
       expect(inputs[name]?.type, name).toBe('string');
       expect(inputs[name]?.default, name).toBe('');
       expect(inputs[name]?.required, name).not.toBe(true);
@@ -998,8 +1045,12 @@ describe('pod-ci workflow', () => {
     // bench, with `bench_models` set, gets 330. `inputs` is empty on every other event.
     expect(bench['timeout-minutes']).toBe('${{ inputs.bench_models && 330 || 45 }}');
     // The models come from the dispatch input, else the one pipeline model: every step reads
-    // this one variable, so a run never mixes the two.
-    expect(bench.env).toEqual({ AI_BENCH_MODELS: "${{ inputs.bench_models || 'qwen3:0.6b' }}" });
+    // this one variable, so a run never mixes the two. The prompt arms likewise: the input, else
+    // `live` for a hand run that named models (today's run) and `all` otherwise.
+    expect(bench.env).toEqual({
+      AI_BENCH_MODELS: "${{ inputs.bench_models || 'qwen3:0.6b' }}",
+      AI_BENCH_PROMPTS: "${{ inputs.bench_prompts || (inputs.bench_models && 'live' || 'all') }}",
+    });
   });
 
   it("the ai-bench job's steps", () => {
@@ -1125,6 +1176,8 @@ describe('pod-ci workflow', () => {
       'test-results/ai-bench',
       '--models',
       '$env:AI_BENCH_MODELS',
+      '--prompts',
+      '$env:AI_BENCH_PROMPTS',
       '--label',
       '"GitHub',
       'windows-latest',
@@ -1132,6 +1185,28 @@ describe('pod-ci workflow', () => {
       '(CPU',
       'only)"',
     ]);
+    // The prompt arms reach only the run: the models listing and the pull don't take them.
+    expect(serve.match(/AI_BENCH_PROMPTS/g)).toHaveLength(1);
+    // The env rule, evaluated as GitHub does (`''` is false; `||` and `&&` answer an operand):
+    // pull request and push runs (no inputs) prove all three arms on the pipeline model; a hand
+    // run naming models and no prompts is today's live run; a named prompt wins either way.
+    const rule = (expression: unknown) => (inputs: Record<string, string>) =>
+      githubExpression(String(expression), inputs);
+    const prompts = rule(bench.env?.AI_BENCH_PROMPTS);
+    const models = rule(bench.env?.AI_BENCH_MODELS);
+    expect(prompts({})).toBe('all');
+    expect(models({})).toBe('qwen3:0.6b');
+    expect(prompts({ bench_models: '', bench_prompts: '' })).toBe('all');
+    expect(prompts({ bench_models: 'qwen3:4b-instruct,phi4-mini:3.8b', bench_prompts: '' })).toBe(
+      'live',
+    );
+    expect(
+      prompts({ bench_models: 'qwen3:4b-instruct,phi4-mini:3.8b', bench_prompts: 'all' }),
+    ).toBe('all');
+    expect(prompts({ bench_models: '', bench_prompts: 'ssp-draft-3-asks' })).toBe(
+      'ssp-draft-3-asks',
+    );
+
     // The report, after a failure too (exit 3 writes it with the failure in it), kept 14 days.
     const report = steps.at(-1);
     expect(report?.if).toBe('always()');

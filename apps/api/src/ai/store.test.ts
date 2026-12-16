@@ -44,7 +44,8 @@ const RUBRIC: RubricResult = {
   under_300_words: { ok: true, detail: '' },
   no_markup: { ok: false, detail: '<b>' },
   matches_statuses: { ok: true, detail: '' },
-  score: 5,
+  no_copied_help: { ok: true, detail: '' },
+  score: 6,
   pass: false,
 };
 
