@@ -474,6 +474,40 @@ describe('runBench', () => {
     expect(files).toContain('ratings.md');
   });
 
+  it('the bench gives the rubric each sample’s help', { timeout: 60_000 }, async () => {
+    // A model that copies AC.L2-3.1.1's asks into every answer: only that sample's help holds the
+    // run, so only its draft fails the copy check, under the arm without help in its prompt too.
+    const copied = 'Keep a list of the people, the software services that act for them.';
+    const ollama = await fake([{ name: 'copier:4b', text: `${GOOD} ${copied}` }]);
+    const out = join(tempDir('a1-copy'), 'out');
+    const arms: PromptVersion[] = ['ssp-draft-2', 'ssp-draft-3-asks'];
+    const outcome = done(
+      await runBench({
+        models: [{ tag: 'copier:4b' }],
+        prompts: arms,
+        baseUrl: ollama.baseUrl,
+        out,
+        label: null,
+        timeoutSeconds: 10,
+      }),
+    );
+    for (const run of outcome.runs) {
+      for (const d of drafted(model(run, 'copier:4b'))) {
+        expect(d.rubric.no_copied_help, `${run.promptVersion} ${d.requirementId}`).toEqual(
+          d.requirementId === 'AC.L2-3.1.1'
+            ? { ok: false, detail: '"keep a list of the people the software"' }
+            : { ok: true, detail: '' },
+        );
+      }
+    }
+    // The report's Arms compared table counts the one copy in each arm's row.
+    const report = read(out, 'ai-bench.md');
+    for (const arm of arms) {
+      const row = report.split('\n').find((line) => line.startsWith(`| copier:4b | ${arm} |`));
+      expect(row?.split(' | ')[4], arm).toBe('1');
+    }
+  });
+
   it('prompt arms: a failure in one arm, a repeat, none at all', { timeout: 60_000 }, async () => {
     const ollama = await fake([{ name: 'alpha:4b', text: GOOD }]);
     const out = join(tempDir('a1-arm-edges'), 'out');
