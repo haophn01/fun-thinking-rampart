@@ -6,14 +6,13 @@ import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthedApp } from '../../App';
-import { morphName } from '../../look/Morph';
 
 /*
- * The requirement morph (sprint morph, M1): a row's ID and the detail's title share the name
- * `morphName('req', id)`, and only one mounted element carries it at a time, so React pairs the
- * row that leaves with the title that comes (and back). jsdom has no view transitions: React's
- * ViewTransition is swapped for a marker that writes its props on a span. A MutationObserver
- * checks every DOM change, so no commit ever shows one name on two elements.
+ * The requirement has no morph (it had one in sprint morph, M1; the human took it out, because the
+ * browser stretched a snapshot of the text and it looked broken). A row's ID and the detail's
+ * title carry no shared view-transition name. jsdom has no view transitions: React's
+ * ViewTransition is swapped for a marker that writes its props on a span, so a name would show.
+ * A MutationObserver checks every DOM change, so no commit ever shows a name on two elements.
  */
 
 vi.mock('react', async (importOriginal) => {
@@ -128,78 +127,66 @@ const inFamily = (family: string) =>
 const first = (family: string, n = 0) =>
   catalog.requirements.filter((r) => r.family === family)[n] as Requirement;
 
-/** Each row's name is its own, on its ID; `except` carries none. */
-function expectRowsNamed(family: string, except: string | null) {
+/** No row ID and no title carries a shared view-transition name, and each row still shows its ID. */
+function expectNoMorph(family: string) {
   expect(rows().map((l) => l.getAttribute('data-requirement'))).toEqual(inFamily(family));
   for (const id of inFamily(family)) {
-    if (id === except) expect(rowName(id), id).toBeNull();
-    else {
-      expect(rowName(id), id).toBe(morphName('req', id));
-      const boundary = row(id).querySelector('[data-share="rp-morph"]');
-      expect(boundary).toHaveAttribute('data-default', 'none');
-      expect(boundary?.textContent).toBe(id);
-    }
+    expect(rowName(id), id).toBeNull();
+    expect(row(id).querySelector('[data-name]'), id).toBeNull();
+    expect(within(row(id)).getByText(id)).toBeInTheDocument();
   }
-  const names = morphNames();
-  expect(new Set(names).size).toBe(names.length);
+  expect(titleName()).toBeNull();
+  expect(title()?.closest('[data-name]') ?? null).toBeNull();
+  expect(morphNames()).toEqual([]);
+  expect(document.querySelectorAll('[data-share="rp-morph"]')).toHaveLength(0);
 }
 
-describe('the requirement morph', () => {
-  it('opening a row moves its name to the title', async () => {
+describe('the requirement has no morph', () => {
+  it('opening a row leaves no shared name on the row ID or the title', async () => {
     const user = userEvent.setup();
     const target = first('AC', 2);
     await renderAt('/assessment?family=AC');
     expect(title()).toBeNull();
-    expectRowsNamed('AC', null);
+    expectNoMorph('AC');
 
     await user.click(row(target.id));
     expect(await screen.findByRole('heading', { level: 2, name: target.id })).toBeInTheDocument();
-    expect(titleName()).toBe(morphName('req', target.id));
-    expectRowsNamed('AC', target.id);
-    expect(morphNames().filter((n) => n === morphName('req', target.id))).toHaveLength(1);
+    expectNoMorph('AC');
   });
 
-  it('closing gives the name back to the row', async () => {
+  it('closing leaves no shared name', async () => {
     const user = userEvent.setup();
     const target = first('SC', 1);
     await renderAt(`/assessment?family=SC&req=${target.id}`);
     await screen.findByRole('heading', { level: 2, name: target.id });
-    expect(titleName()).toBe(morphName('req', target.id));
-    expectRowsNamed('SC', target.id);
+    expectNoMorph('SC');
 
     await user.click(screen.getByRole('link', { name: 'Back to requirements' }));
     await waitFor(() => {
       expect(title()).toBeNull();
     });
-    expectRowsNamed('SC', null);
-    expect(morphNames()).toHaveLength(inFamily('SC').length);
+    expectNoMorph('SC');
   });
 
-  it('switching and repeats keep one name per element', async () => {
+  it('switching and repeats leave no shared name', async () => {
     const user = userEvent.setup();
     const a = first('AC', 0);
     const b = first('AC', 3);
     await renderAt(`/assessment?family=AC&req=${a.id}`);
     await screen.findByRole('heading', { level: 2, name: a.id });
 
-    // A to B: A's name goes back to A's row, B's moves from B's row to the title.
     await user.click(row(b.id));
     await screen.findByRole('heading', { level: 2, name: b.id });
-    expect(titleName()).toBe(morphName('req', b.id));
-    expect(rowName(a.id)).toBe(morphName('req', a.id));
-    expectRowsNamed('AC', b.id);
+    expectNoMorph('AC');
 
-    // The open row clicked again: the same title, the same names.
+    // The open row clicked again: the same title.
     const heading = title();
-    const before = morphNames();
     await user.click(row(b.id));
     expect(title()).toBe(heading);
-    expect(titleName()).toBe(morphName('req', b.id));
-    expect(morphNames()).toEqual(before);
-    expectRowsNamed('AC', b.id);
+    expectNoMorph('AC');
   });
 
-  it("a family change doesn't pair", async () => {
+  it('a family change leaves no shared name', async () => {
     const user = userEvent.setup();
     const a = first('AC', 1);
     await renderAt(`/assessment?family=AC&req=${a.id}`);
@@ -212,11 +199,7 @@ describe('the requirement morph', () => {
     await waitFor(() => {
       expect(title()).toBeNull();
     });
-    // The title went with the old list; every new row has its own name, none twice, and A's
-    // name is nowhere, so nothing pairs across the family change.
-    expectRowsNamed('SC', null);
-    expect(morphNames()).not.toContain(morphName('req', a.id));
-    expect(morphNames()).toEqual(inFamily('SC').map((id) => morphName('req', id)));
+    expectNoMorph('SC');
   });
 });
 
@@ -228,7 +211,7 @@ describe('the requirement morph', () => {
  * layout: `layout` says which elements are displayed and where they sit, and scrollIntoView is
  * recorded.
  */
-describe("the morph's ends are brought into view", () => {
+describe("the requirement's row and title are brought into view", () => {
   const layout = { phone: false, titleTop: -1184, rowTop: 2400 };
   let scrolled: { text: string; options: unknown }[] = [];
 

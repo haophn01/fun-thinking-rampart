@@ -445,7 +445,7 @@ Rampart answers every change in plain words, so you always know what happened.
 - **Recent** sits under the top bar once Rampart has something to tell you. It lists what just happened, newest first, up to 20 messages. Press **Show all** to see them, and **Clear** to empty the list. Recent forgets everything when you reload the page, sign out, or someone else signs in.
 - **Messages stay** next to the thing you did until your next action. They have no timer, so nothing disappears before you read it.
 - **Confirm boxes** ask before something is removed. In the SSP, **Remove** opens "Remove _name_?" with **Confirm remove** and **Cancel**. Press **Esc** to cancel.
-- **Motion is small and short:** tabs' underlines glide, lists fade rows in and out, and a page fades in when you go to another one. Opening a requirement glides its ID up into the title of its details, and closing it glides it back; POA&M and evidence cards ease open and shut. Your browser's **Back** and **Forward** buttons move like any other page change, and bring you back to where you were on the page. If Windows' **Animation effects** are off (Settings › Accessibility › Visual effects), nothing moves at all.
+- **Motion is small and short:** tabs' underlines glide, lists fade rows in and out, and a page fades in when you go to another one. Opening a requirement shows its details with the page's soft fade; POA&M and evidence cards ease open and shut. Your browser's **Back** and **Forward** buttons move like any other page change, and bring you back to where you were on the page. If Windows' **Animation effects** are off (Settings › Accessibility › Visual effects), nothing moves at all.
 
 ---
 

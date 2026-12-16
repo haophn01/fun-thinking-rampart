@@ -15,7 +15,6 @@ import { Link, NavigationType, useNavigationType } from 'react-router';
 import { ApiError, apiSend } from '../../api/client';
 import { Button, InspectionStamp, Select, TextArea } from '../../look';
 import { InlineMessage } from '../../look/InlineMessage';
-import { Morph, morphName } from '../../look/Morph';
 import { useInstantSave } from '../../look/instant';
 import { useInlineMessage } from '../../look/messages';
 import { SaveMark } from '../../look/SaveMark';
@@ -266,8 +265,8 @@ export function RequirementDetail(props: RequirementDetailProps) {
   // A row chosen low in the list was reached by scrolling the page, so the title can sit far
   // above the screen: at phone width the detail takes the list's place, and at desktop width the
   // detail starts at the top of its column. Bring the detail's top to the top of the screen in the
-  // commit that shows it, before the browser's new snapshot, so the row's morph pairs with the
-  // title (a view transition pairs only ends that are in view): the Back link where it shows
+  // commit that shows it, before the browser's new snapshot, so the title is on screen (the page's
+  // fade shows what is in view): the Back link where it shows
   // (phone width), else the detail itself. A Back or Forward (POP) leaves the scroll to the
   // shell's restore.
   const sectionRef = useRef<HTMLElement>(null);
@@ -323,13 +322,10 @@ export function RequirementDetail(props: RequirementDetailProps) {
       <Link ref={backRef} to={props.backTo} className={styles.back}>
         Back to requirements
       </Link>
-      {/* Shares its name with the requirement's row ID, which carries none while this shows. */}
       <div className={styles.titleRow}>
-        <Morph name={morphName('req', requirement.id)}>
-          <h2 ref={titleRef} className={styles.detailTitle}>
-            {requirement.id}
-          </h2>
-        </Morph>
+        <h2 ref={titleRef} className={styles.detailTitle}>
+          {requirement.id}
+        </h2>
         {oftenFailed && <InspectionStamp mark="often_failed" />}
       </div>
       {oftenFailed && <p className={styles.oftenFailedSource}>{loadHelp().oftenFailed.source}</p>}
