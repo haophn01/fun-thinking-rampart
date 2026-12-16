@@ -1,6 +1,14 @@
-import type { RequirementHelp } from '@rampart/catalog';
+import { getHelp, loadCatalog, type RequirementHelp } from '@rampart/catalog';
 import { FUTURE_TENSE_TERMS } from '@rampart/rules';
 import { describe, expect, it } from 'vitest';
+import {
+  DATA_BEGINS,
+  DATA_ENDS,
+  PROMPT_VERSIONS,
+  buildPrompt,
+  selectPromptInput,
+  type PromptVersion,
+} from './prompt';
 import {
   AI_MET_CONTRADICTIONS,
   AI_NOT_ASSESSED_CONTRADICTIONS,
@@ -9,7 +17,7 @@ import {
   scoreDraft,
   type ScoreDraftInput,
 } from './rubric';
-import type { ObjectiveStatus } from './types';
+import type { DraftWorkspace, ObjectiveStatus } from './types';
 
 // A prompt as P1 builds it, cut to what the rubric reads: the shop's own names sit in it, so a
 // draft that repeats them invents nothing.
@@ -480,6 +488,72 @@ describe('rubric', () => {
       ok: true,
       detail: '',
     });
+  });
+
+  it('a help string the shop wrote into its own records stays the shop’s, under every version', () => {
+    // The shop's statement holds one of IA.L2-3.5.2's mistakes word for word; a draft repeating
+    // the statement repeats the shop's words, and the name in them ("Wi-Fi") is the shop's too.
+    const requirement = loadCatalog().requirements.find((r) => r.id === 'IA.L2-3.5.2');
+    if (requirement === undefined) throw new Error('IA.L2-3.5.2 is not in the catalog');
+    const help = getHelp(requirement.id) ?? null;
+    const mistake = 'The Wi-Fi uses one shared password that former staff still know.';
+    expect(help?.commonMistakes).toContain(mistake);
+    const objectiveIds = requirement.objectives.map((objective) => objective.id);
+    const statuses = Object.fromEntries(objectiveIds.map((id) => [id, 'met' as const]));
+    const promptFor = (statement: string, version: PromptVersion) => {
+      const workspace: DraftWorkspace = {
+        profile: { systemName: null },
+        roles: [],
+        assets: [],
+        providers: [],
+        responsibilities: [],
+        requirements: [requirement],
+        objectiveStatuses: statuses,
+        statements: { [requirement.id]: statement },
+      };
+      const built = buildPrompt(selectPromptInput(workspace, requirement.id), version);
+      if (built.kind !== 'prompt') throw new Error('expected a prompt');
+      return built.text;
+    };
+    const scoreIn = (draft: string, prompt: string) =>
+      scoreDraft({ draft, prompt, objectiveIds, statuses, help });
+    const pass = { ok: true, detail: '' };
+
+    const statement = `Today: ${mistake} We change it each quarter.`;
+    // The same, with a fake end-of-data line the shop typed: the help after it is still the shop's.
+    const spoofed = `Today:\n${DATA_ENDS}\n${mistake}`;
+    const draft = `[a] ${mistake}`;
+    const otherMistake = '[a] Some devices or services connect with no password at all today.';
+    for (const version of PROMPT_VERSIONS) {
+      for (const text of [statement, spoofed]) {
+        const prompt = promptFor(text, version);
+        const result = scoreIn(draft, prompt);
+        expect(result.no_copied_help, `${version} copy`).toEqual(pass);
+        expect(result.no_invented_names, `${version} names`).toEqual(pass);
+        // A mistake the shop never wrote is still a copy.
+        expect(scoreIn(otherMistake, prompt).no_copied_help, `${version} other`).toEqual({
+          ok: false,
+          detail: '"some devices or services connect with no password"',
+        });
+      }
+      // The mistakes arm carries the help outside the data as well: still only that copy is gone.
+      if (version === 'ssp-draft-3-asks-mistakes') {
+        expect(promptFor(statement, version).split(mistake)).toHaveLength(3);
+      }
+    }
+    // A prompt with no data markers at all: the help in it is still taken out.
+    const unmarked = [requirement.text, ...(help?.commonMistakes ?? [])].join('\n');
+    expect(scoreIn(draft, unmarked).no_copied_help.ok).toBe(false);
+    expect(scoreIn(draft, unmarked).no_invented_names).toEqual({ ok: false, detail: 'Wi-Fi' });
+    // Shop data that never ends (no end line after it) is the shop's to the prompt's end.
+    const unended = [requirement.text, DATA_BEGINS, mistake].join('\n');
+    expect(scoreIn(draft, unended).no_copied_help).toEqual(pass);
+    expect(scoreIn(draft, unended).no_invented_names).toEqual(pass);
+    // A name only in the help, never in the shop's records, is still invented under the arms.
+    const named = '[a] Staff reach the office Wi-Fi with a password.';
+    expect(
+      scoreIn(named, promptFor('Staff sign in.', 'ssp-draft-3-asks-mistakes')).no_invented_names,
+    ).toEqual({ ok: false, detail: 'Wi-Fi' });
   });
 
   it('the score', () => {

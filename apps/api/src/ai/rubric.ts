@@ -4,6 +4,7 @@
  */
 import { copiedRun, type RequirementHelp } from '@rampart/catalog';
 import { findFutureTenseTerms } from '@rampart/rules';
+import { DATA_BEGINS, DATA_ENDS } from './prompt';
 import type { ObjectiveStatus } from './types';
 
 /** One check: `detail` names what failed (terms, letters, names, a count); empty when `ok`. */
@@ -125,7 +126,7 @@ function candidateNames(draft: string): string[] {
 
 /**
  * Every name in the draft is somewhere in the shop's records (`records`: the prompt with the help
- * removed), case-sensitively: nothing invented. A draft with no words has nothing to vouch for and
+ * the builder added removed), case-sensitively: nothing invented. A draft with no words has nothing to vouch for and
  * fails (the contract: an empty draft scores exactly `present_tense`, `under_300_words`,
  * `no_markup`, `matches_statuses` and `no_copied_help`).
  */
@@ -142,13 +143,29 @@ function helpTexts(help: RubricHelp | null): string[] {
     .sort((a, b) => b.length - a.length);
 }
 
+/** `text` with every help string taken out (each stands in it exactly as stored). */
+function withoutHelp(text: string, help: RubricHelp | null): string {
+  return helpTexts(help).reduce((rest, helpText) => rest.split(helpText).join('\n'), text);
+}
+
 /**
- * The prompt with every help string taken out (each stands in it exactly as stored): what is left
- * is the shop's own records and the instructions. The help vouches for no name and makes no run of
- * words the shop's own.
+ * The prompt with the help the builder added taken out: what is left is the shop's own records and
+ * the instructions. The help vouches for no name and makes no run of words the shop's own. The
+ * builder writes the help only outside the shop data, so it is taken out only before the first
+ * `DATA_BEGINS` line and after the last `DATA_ENDS` line; everything from the one to the other
+ * (the shop's text, a marker line the shop typed in it too) is kept whole, help words and all.
  */
 function recordsOf(prompt: string, help: RubricHelp | null): string {
-  return helpTexts(help).reduce((rest, text) => rest.split(text).join('\n'), prompt);
+  const lines = prompt.split('\n');
+  const first = lines.indexOf(DATA_BEGINS);
+  if (first === -1) return withoutHelp(prompt, help);
+  const last = lines.lastIndexOf(DATA_ENDS);
+  const end = last > first ? last + 1 : lines.length;
+  return [
+    withoutHelp(lines.slice(0, first).join('\n'), help),
+    lines.slice(first, end).join('\n'),
+    withoutHelp(lines.slice(end).join('\n'), help),
+  ].join('\n');
 }
 
 /**
