@@ -1,6 +1,6 @@
 # Plan: The AI drafts use the plain-words help
 
-_Generated: 2026-12-15 · Status: active_
+_Generated: 2026-12-15 · Status: archived_
 Merge target: main · Plan branch: ai-uses-plain-words-help · Port base: 3620
 
 ## Goal

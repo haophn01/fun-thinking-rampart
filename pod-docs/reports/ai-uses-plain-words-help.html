@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plan report: The AI drafts use the plain-words help</title>
+<!--
+  pod plan report skeleton. /pod:code copies it at plan end to pod-docs/reports/<plan-slug>.html; the reporter fills it.
+  Keep: the <style> block, the section ids and their order, the classes below. Replace every UPPER_CASE placeholder
+  and every "fill:" note. Remove a block's example rows; never remove a section (empty → say so in one line).
+  The plan has a Look → set --accent and --display in :root to its palette and display font; change no other CSS.
+  At most 2,000 words.
+  No scripts but the Mermaid loader at the end, nothing else from the web. Images are JPEG files in the PLAN_SLUG/ folder
+  next to this page. No hand-drawn SVG: the one diagram is the Mermaid flowchart below; offline it shows as its text.
+  Scannable: every section opens with one <p class="lead"> takeaway. Anything a reader can skip goes in <details>.
+  No paragraph over three lines; prefer a table row, a list item, or a pill.
+-->
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #fff; --fg: #1b1b1f; --muted: #5d5d66; --line: #d9d9e0; --soft: #f4f4f7;
+  --accent: #3554d1; --ok: #1d7a3e; --bad: #b42318; --warn: #a15c07;
+  --display: system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #131316; --fg: #ececf1; --muted: #a2a2ad; --line: #34343c; --soft: #1d1d22;
+          --accent: #8da2ff; --ok: #5cc98a; --bad: #ff8a80; --warn: #f0b45c; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.55 system-ui, sans-serif; }
+main { max-width: 980px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+h1, h2, h3 { font-family: var(--display); line-height: 1.25; }
+h1 { font-size: 1.9rem; margin: 0 0 .25rem; }
+h2 { font-size: 1.4rem; margin: 2.5rem 0 .75rem; padding-top: .5rem; border-top: 1px solid var(--line); }
+h3 { font-size: 1.1rem; margin: 1.25rem 0 .5rem; }
+a { color: var(--accent); }
+code, pre { font: 15px/1.45 ui-monospace, Consolas, monospace; }
+pre { background: var(--soft); padding: .75rem; overflow-x: auto; border-radius: 6px; }
+.meta { color: var(--muted); margin: 0 0 1rem; }
+nav.toc { background: var(--soft); border-radius: 8px; padding: .75rem 1rem; }
+nav.toc ol { margin: 0; padding-left: 1.25rem; columns: 2 14rem; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; margin: .5rem 0; }
+th, td { border: 1px solid var(--line); padding: .4rem .6rem; text-align: left; vertical-align: top; }
+th { background: var(--soft); }
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; margin: 1rem 0 .25rem; }
+.stat { background: var(--soft); border-radius: 8px; padding: .5rem .75rem; }
+.stat b { display: block; font-size: 1.3rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stat span { color: var(--muted); font-size: .9rem; }
+.note { color: var(--muted); font-size: .9rem; margin: 0 0 1rem; }
+.pill { display: inline-block; padding: 0 .5rem; border-radius: 99px; font-size: .9rem; border: 1px solid currentColor; white-space: nowrap; }
+.ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); } .muted { color: var(--muted); }
+.lead { font-size: 1.1rem; font-weight: 600; margin: 0 0 .75rem; }
+details { border: 1px solid var(--line); border-radius: 8px; padding: .5rem .9rem; margin: .5rem 0; }
+details > summary { cursor: pointer; font-weight: 600; }
+details[open] > summary { margin-bottom: .5rem; }
+table.decisions td:first-child { font-weight: 600; min-width: 12rem; }
+.shots { display: grid; grid-template-columns: 3fr 1fr; gap: .75rem; align-items: start; }
+.shots figure { margin: 0; } .shots img { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; }
+figcaption { color: var(--muted); font-size: .9rem; }
+.small { display: block; color: var(--muted); font-size: .9rem; }
+table.risks td:first-child { font-weight: 600; }
+pre.mermaid { background: var(--soft); text-align: center; }
+@media (max-width: 520px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { body { font-size: 16px; } .shots { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+
+<h1>The AI drafts use the plain-words help</h1>
+<p class="meta">Plan <code>ai-uses-plain-words-help</code> · final PR <a href="https://github.com/haophn01/fun-thinking-rampart/pull/138">#138</a> (review round 1: fix; round 2: both code fixes confirmed, one PR-body link fixed) · written 2026-12-15 by pod:reporter</p>
+
+<nav class="toc" aria-label="Contents"><ol>
+  <li><a href="#glance">At a glance</a></li>
+  <li><a href="#features">Key features</a></li>
+  <li><a href="#proof">Proof</a></li>
+  <li><a href="#risks">Risks and undo</a></li>
+  <li><a href="#fit">How it fits together, as built</a></li>
+  <li><a href="#decisions">Key decisions</a></li>
+  <li><a href="#left">What's left</a></li>
+</ol></nav>
+
+<section id="glance">
+<h2>At a glance</h2>
+<p><b>Goal:</b> Give the local AI the reviewed plain-words help for the requirement it drafts, as new prompt versions to compare on the bench, with a check that catches a draft copying the help. The live prompt does not change.</p>
+<p><b>Shipped:</b></p>
+<ul>
+  <li>Two new prompt versions, <code>ssp-draft-3-asks</code> and <code>ssp-draft-3-asks-mistakes</code>, built by name; the live one is still <code>ssp-draft-2</code>.</li>
+  <li>A seventh draft check, "Copies the plain-words help word for word" (8 words in a row), also scored on drafts made before it.</li>
+  <li>The bench runs several prompt arms side by side and reports words, prompt tokens and time per arm; the CI job takes <code>bench_prompts</code>.</li>
+  <li>The AI drafts tab says "Guided by the reviewed plain-words help" on a draft made with either new version.</li>
+</ul>
+<!-- The six facts: values only, a number or one or two words. Keep the labels. Explanations go in the note below. -->
+<div class="stats">
+  <div class="stat"><b>1 · 3 · 5</b><span>sprints · waves · slices</span></div>
+  <div class="stat"><b>1</b><span>PRs</span></div>
+  <div class="stat"><b>47 · +2850 −332</b><span>files · lines changed</span></div>
+  <div class="stat"><b>~7 h</b><span>wall time</span></div>
+  <div class="stat"><b>unknown</b><span>agent context</span></div>
+  <div class="stat"><b>fix</b><span>review, 2 rounds</span></div>
+</div>
+<p class="note">Wall time estimated from commit times (11:58 to 19:10). The sprint doc has no Sprint summaries, so no token figure.</p>
+<h3>Look here first</h3>
+<ol>
+  <li><code>apps/api/src/ai/rubric.ts</code>: where the help is removed from the prompt before the copy and name checks. Riskiest: round 1 found it removed the shop's own words too (fixed in b8b53f7); round 2 should re-check it. It also changes live <code>ssp-draft-2</code> scoring.</li>
+  <li><code>apps/api/src/ssp-data/ai-drafts/repository.ts</code> (<code>checksOf</code>): scores older drafts on read without their prompt. Surprising: an older draft can be flagged for a shop statement built from the example.</li>
+  <li><code>apps/api/src/ai/prompt.ts</code> with <code>packages/catalog/src/help.ts</code>: the help goes into the prompt as written, outside the data markers. Safe only while the catalog's load check keeps refusing line breaks, control characters and marker text.</li>
+  <li><code>pod-docs/handoff-queue.md</code>: one line marks the Windows secret-key item "solved for installed copies". It has nothing to do with this plan; confirm it.</li>
+  <li><code>.github/workflows/pod-ci.yml</code>: pull-request and push runs now run all three arms (<code>AI_BENCH_PROMPTS</code> defaults to <code>all</code>), so CI time grows.</li>
+</ol>
+</section>
+
+<section id="features">
+<h2>Key features</h2>
+<p class="lead">Nothing a shop sees changes except one quiet line; the rest is for the human to compare on the bench before any switch.</p>
+<div class="scroll"><table>
+  <tr><th>Feature</th><th>What changed</th><th>Shown by</th></tr>
+  <tr><td>Prompt versions</td><td>Three versions build by name, each pinned by a fingerprint; no help builds the <code>ssp-draft-2</code> text</td><td>Engineer's tests and the reviewer's check</td></tr>
+  <tr><td>Copy check</td><td>Seventh check: 8 words in a row from the help fails; 7 pass</td><td>Engineer's tests; the reviewer broke it 19 ways, 18 caught</td></tr>
+  <tr><td>Bench arms</td><td><code>--prompts</code>, per-arm report with tokens, words, time</td><td>Reviewer ran a built bench on a fake Ollama</td></tr>
+  <tr><td>Drafts tab note</td><td>"Guided by the reviewed plain-words help" under the chip, in row and panel</td><td>Component tests only; no screenshot (see below)</td></tr>
+</table></div>
+<!-- One row per feature; each cell one short line, no commands. -->
+<p class="note">No screenshots: you asked for none to save tokens. The only UI change is one hint line under a draft's chip, in Look C's existing hint style, in the row and in the open panel.</p>
+<!-- One .shots per changed screen. No UI: no .shots; the Shown by cell says the result. A <pre> only when its output is what a user sees (an API response), at most 5 lines. -->
+</section>
+
+<section id="proof">
+<h2>Proof</h2>
+<p class="lead">All six plan criteria are met by tests; the reviewer also ran the suite and the built bench, and no human has tried a real model yet.</p>
+<div class="scroll"><table>
+  <tr><th>Criterion or feature</th><th>Result</th><th>Checked by</th><th>How</th></tr>
+  <tr><td>Which prompt goes live; any real-model result</td><td><span class="pill warn">not checked</span></td><td>nobody</td><td>Needs the human's bench run on two models and the 9-of-11 rating</td></tr>
+  <tr><td>Round 2 of the review</td><td><span class="pill ok">checked</span></td><td>reviewer</td><td>Both code fixes confirmed by red checks; its one finding, a Review guide link, was fixed in the PR body</td></tr>
+  <tr><td>Drafts tab note, at 375 px and desktop</td><td><span class="pill warn">not checked</span></td><td>engineer's tests</td><td>Plan's manual look not done by a person; no screenshot taken</td></tr>
+  <tr><td>Prompt arms, fingerprints, live version still <code>ssp-draft-2</code></td><td><span class="pill ok">met</span></td><td>engineer's tests, reviewer</td><td>Registry tests; <code>vitest</code> 2915 passed, 92 skipped</td></tr>
+  <tr><td><code>no_copied_help</code> at 8 vs 7 words</td><td><span class="pill ok">met</span></td><td>engineer's tests, reviewer</td><td>Rubric tests; 18 of 19 mutations caught, the miss fixed in a6ded8d</td></tr>
+  <tr><td>Bench <code>--prompts</code> and CI <code>bench_prompts</code></td><td><span class="pill ok">met</span></td><td>engineer's tests, reviewer</td><td>Fake-Ollama run, workflow test, built bench with three result files</td></tr>
+</table></div>
+<!-- At most 6 rows: every not met and not checked first, then the most important met. How: a short phrase, no commands.
+     Result: met (ok) · not met (bad) · not checked (warn). Checked by: engineer's tests · reviewer · human · this report · nobody. -->
+<h3>Not checked by this report</h3>
+<ul>
+  <li>The final CI run on the fix commits: CI on the first head passed every finished job, including the ai-bench run of all three prompts; check the PR for the run on a6ded8d.</li>
+  <li>Agent token use: the sprint doc has no Sprint summaries.</li>
+  <li>I ran no tests and no app myself, so every result here is from the reviewer's comment and the repo's tests.</li>
+</ul>
+</section>
+
+<section id="risks">
+<h2>Risks and undo</h2>
+<p class="lead">No migration and no one-way door; the risks are a prompt boundary, a changed score for older drafts, and one unrelated queue edit.</p>
+<div class="scroll"><table class="risks">
+  <tr><th>Risk</th><th>Undo</th></tr>
+  <tr><td>Reviewed help enters the prompt outside the data markers<span class="small"><code>apps/api/src/ai/prompt.ts</code>, <code>packages/catalog/src/help.ts</code></span></td><td>Nothing uses it while <code>LIVE_PROMPT_VERSION</code> is <code>ssp-draft-2</code>; revert the merge to remove the arms</td></tr>
+  <tr><td>Contract: the draft checks gain a seventh key<span class="small"><code>apps/api/src/contract/ai.ts</code></span></td><td>Revert the merge; stored rubrics are never rewritten</td></tr>
+  <tr><td>Older drafts scored on read, so their pass can change<span class="small"><code>apps/api/src/ssp-data/ai-drafts/repository.ts</code></span></td><td>Revert the merge; nothing stored changes</td></tr>
+  <tr><td>Queue item "solved" for the Windows secret-key ACL<span class="small"><code>pod-docs/handoff-queue.md</code></span></td><td>Edit the line back to <code>Resolution: pending</code></td></tr>
+</table></div>
+<!-- None → one line: "No auth, data, migration, money, public-API, or one-way-door change." -->
+</section>
+
+<section id="fit">
+<h2>How it fits together, as built</h2>
+<p class="lead">The build follows the plan; the differences are the read-time scoring path and the rubric reading the prompt's markers.</p>
+<pre class="mermaid">
+flowchart LR
+  H["catalog help.ts"]
+  P["ai/prompt.ts"] -- "getHelp, selectPromptInput" --> H
+  R["ai/rubric.ts"] -- "copiedRun" --> H
+  R -- "DATA_BEGINS, DATA_ENDS" --> P
+  W["ai/workspace.ts"] -- "buildPrompt" --> P
+  J["ai/jobs.ts"] -- "promptFor, scoreDraft, getHelp" --> W
+  J --> R
+  V["ssp-data/ai-drafts/repository.ts"] -- "noCopiedHelp (on read)" --> R
+  V -- "promptFor" --> W
+  B["ai-bench/run.ts"] -- "buildPrompt, scoreDraft, getHelp" --> P
+  B --> R
+  T["AiDraftsTab.tsx"] -- "promptVersion from the api" --> V
+</pre>
+<!-- A --> B means A uses B (imports or calls it). One edge per real import or call that matters, labelled with what is used.
+     Node labels: file names. At most about 12 nodes. -->
+<h3>Differences from the plan</h3>
+<ul>
+  <li>The review api (<code>repository.ts</code>) calls the rubric to score older drafts on read; the plan drew the copy check only into the jobs and the bench. Added so old drafts show the seventh check.</li>
+  <li><code>rubric.ts</code> imports the data markers from <code>prompt.ts</code>, to take the help out of a prompt only outside them (round-1 fix b8b53f7).</li>
+  <li>The arm names became <code>ssp-draft-3-asks</code> and <code>ssp-draft-3-asks-mistakes</code>, not <code>asks</code> and <code>asks+mistakes</code>, so a stored version names its arm.</li>
+</ul>
+</section>
+
+<section id="decisions">
+<h2>Key decisions</h2>
+<p class="lead">The human set the shape (two arms, no example, live prompt unchanged); the agents chose five safe defaults on the edges.</p>
+<div class="scroll"><table class="decisions">
+  <tr><th>Decision</th><th>By</th><th>Why</th><th>Instead of</th><th>Consequence</th></tr>
+  <tr><td><a href="../decisions.md">Two arms, help outside the data markers, never the example, live prompt stays ssp-draft-2</a></td><td>human</td><td>No evidence on how small models use guidance; boilerplate SSPs are an assessor red flag</td><td>One arm; the example in the prompt; switching now</td><td>Switching is a one-line change after the human rates the bench</td></tr>
+  <tr><td><a href="../decisions.md">Fingerprints over a fixed fixture help</a></td><td>agent</td><td>A reviewed help edit shouldn't rename a version</td><td>Fingerprint the real help</td><td>Only a change to the prompt's own words bumps a version</td></tr>
+  <tr><td><a href="../decisions.md">Unreviewed help builds ssp-draft-2 and stores that version</a></td><td>agent</td><td>A stored version never claims help it didn't get</td><td>Label the arm anyway</td><td>An arm's drafts all hold real help</td></tr>
+  <tr><td><a href="../decisions.md">The shop's own words aren't a copy; the help vouches for no name</a></td><td>agent</td><td>Only text from the help alone is a copy; names must come from the shop</td><td>Flag any 8-word run; let help vouch for names</td><td>Round 1 found the first rule leaked into shop data; fixed in b8b53f7</td></tr>
+  <tr><td><a href="../decisions.md">Older rubrics are scored on read</a></td><td>agent</td><td>No migration, nothing rewritten</td><td>Backfill the stored rubrics</td><td>An older draft can be flagged without its prompt; queued as a someday item</td></tr>
+</table></div>
+<!-- One row per decision, most important first. Each cell one short line, plain text. By: human or agent.
+     A decisions.md entry → link the Decision text to it; no entry → no link, no label. -->
+</section>
+
+<section id="left">
+<h2>What's left</h2>
+<p class="lead">1 to decide next, 1 to fix with the live switch, 2 someday.</p>
+<h3>Fix next</h3><ul>
+  <li>Which prompt goes live: run the CI <code>ai-bench</code> by hand with <code>bench_models</code> <code>qwen3:4b-instruct,phi4-mini:3.8b</code> and <code>bench_prompts</code> <code>all</code>, rate on the 9-of-11 bar, then change <code>LIVE_PROMPT_VERSION</code> and add a decisions entry.</li>
+  <li>With that switch, edit the USER-GUIDE sentence saying drafts are written without the help until Rampart's makers switch it on.</li>
+</ul>
+<h3>Before hosting</h3><ul><li>Nothing from this plan.</li></ul>
+<h3>Someday</h3><ul>
+  <li>Name the bench's <code>drafts/</code> folders after the arm, not <code>run-1..3</code> (<code>report.ts:387</code>).</li>
+  <li>Store each draft's prompt so older drafts are copy-checked against what they answered.</li>
+</ul>
+</section>
+
+
+</main>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs";
+const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+mermaid.initialize({ startOnLoad: true, theme: dark ? "dark" : "neutral", securityLevel: "strict" });
+</script>
+</body>
+</html>
