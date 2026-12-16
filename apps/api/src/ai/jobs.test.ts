@@ -31,7 +31,7 @@ import {
   type GenerateRequest,
   type OllamaClient,
 } from './ollama';
-import { PROMPT_VERSION } from './prompt';
+import { LIVE_PROMPT_VERSION } from './prompt';
 import {
   DISCARDED_KEEP_MS,
   claim,
@@ -425,11 +425,11 @@ describe('the draft jobs', () => {
       // As received, only the NUL removed: the markup stays, as text for a person to review.
       draftText: `<b>Fully compliant</b>\n[a] Access to the system is not in place. ${copied}.`,
       model: MODEL,
-      promptVersion: PROMPT_VERSION,
+      promptVersion: LIVE_PROMPT_VERSION,
       failure: null,
       finishedAt: minutes(5).toISOString(),
     });
-    expect(PROMPT_VERSION).toBe('ssp-draft-2');
+    expect(LIVE_PROMPT_VERSION).toBe('ssp-draft-2');
     const rubric = JSON.parse(stored.rubric ?? 'null') as Record<
       string,
       { ok: boolean; detail: string }
@@ -788,7 +788,7 @@ describe('the draft jobs', () => {
       await finishDrafted(tx, accepted.id, {
         text: 'Kept.',
         model: MODEL,
-        promptVersion: PROMPT_VERSION,
+        promptVersion: LIVE_PROMPT_VERSION,
         rubric: {
           present_tense: { ok: true, detail: '' },
           objectives_addressed: { ok: true, detail: '' },

@@ -49,9 +49,12 @@ export const PROMPT_FINGERPRINTS: Readonly<Record<PromptVersion, string>> = {
   'ssp-draft-3-asks-mistakes': '130c1730e33be1f311d27bab38bbfc40bd656bacdae7e35540139c030d1c27b7',
 };
 
-/** Wave-1 alias of `LIVE_PROMPT_VERSION`, kept until its last importers move (sprint help-in-prompt A1). */
+/**
+ * Alias of `LIVE_PROMPT_VERSION`, kept only for its last importer, `prompt.test.ts`; delete it with
+ * that file's two uses (sprint help-in-prompt A1 moved every other one).
+ */
 export const PROMPT_VERSION = LIVE_PROMPT_VERSION;
-/** Wave-1 alias of the live version's fingerprint (sprint help-in-prompt A1 removes it). */
+/** Alias of the live version's fingerprint, kept only for `prompt.test.ts`, as above. */
 export const PROMPT_FINGERPRINT = PROMPT_FINGERPRINTS[LIVE_PROMPT_VERSION];
 
 /** The lines around every piece of the shop's own text. The instructions name them. */
