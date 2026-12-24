@@ -1,16 +1,91 @@
 # Rampart
 
-A self-hosted CMMC Level 2 readiness platform. One defense contractor runs it locally to assess
-the 320 NIST SP 800-171A (Rev 2) objectives, see a live SPRS score, check Conditional status and
-keep a rules-checked POA&M. "Rampart" is a placeholder name; the code spells it only once, as
+**CMMC Level 2 readiness for the small defense shop: free, self-hosted, and in plain words.**
+
+Rampart helps a small defense contractor (a 5 to 50 person machine shop, say) get ready for a
+CMMC Level 2 assessment without a consultant on retainer or a cloud GRC subscription. It runs on
+one Windows computer in your shop. Your answers, evidence and plans stay there.
+
+![The Rampart dashboard: a live SPRS score of 37 out of 110 on a ruler from -203 to 110, a HOLD stamp with 21 blockers, and the Conditional status check listing what stands in the way](docs/images/dashboard.png)
+
+<sub>Screenshots use a made-up shop, Quillfeather Machining. None of it is real data.</sub>
+
+## Why Rampart
+
+CMMC Level 2 asks a contractor to show it meets the 110 requirements of NIST SP 800-171 Rev 2,
+checked through 320 assessment objectives. Big companies hire a compliance team for that. A small
+shop has an owner, a quality lead and maybe a part-time IT helper. Rampart is built for them.
+
+- **It tells you where you stand, right now.** Mark each objective Met or Not Met and the SPRS
+  score moves as you go, from -203 to 110. The dashboard says whether you could get Conditional
+  status today, and if not, exactly which requirements are in the way and why, with the rule cited.
+- **It explains each requirement in plain words.** Every one of the 110 requirements has reviewed
+  help: what it asks, an example to adapt, the usual evidence, and the common mistakes assessors
+  find. The 10 requirements most often found not met are marked OFTEN FAILED.
+- **It keeps your POA&M honest.** Rampart knows the rules in 32 CFR 170: which requirements can
+  never go on a POA&M, the point limit, the 180-day closeout clock. It refuses an item the rules
+  don't allow, before an assessor does.
+- **It writes the paperwork with you.** Fill in the System Security Plan as you work: roles, assets,
+  service providers and who is responsible for what. A pre-export check catches weak statements,
+  then Rampart exports the SSP as a Word document.
+- **It keeps your evidence and policies in one place,** linked to the requirements they prove,
+  with versions, an audit log and a virus check that asks the antivirus already on your PC.
+
+![Assessment: the Access Control family, its requirements marked GO and NO GO, and the plain-words help for AC.L2-3.1.1 open beside it](docs/images/assessment-plain-words.png)
+
+## Your data stays in your shop
+
+- **Local-only.** Rampart runs on your computer. There is no Rampart cloud, no account to make with
+  us, and nothing sent home. Everyone else in the shop opens it in their browser.
+- **Secure by default.** Two-step sign-in is required for every admin, sessions are protected
+  against cross-site attacks, sign-ins are rate-limited, and the master key is readable only by the
+  Rampart service. [SECURITY.md](SECURITY.md) shows how Rampart itself meets NIST 800-171.
+- **CUI files are off by default.** Evidence that contains CUI is stored as a note of where the file
+  lives, not as the file, until an admin turns on **CUI files** (Settings › CUI files, installed
+  Rampart only). Then each CUI file is sealed with AES-256-GCM and the computer counts as a CUI
+  Asset in an assessment. Read [USER-GUIDE.md](USER-GUIDE.md) first.
+- **Backups you can actually restore.** Rampart backs up to a USB drive, encrypted, and prints a
+  Recovery Sheet that a person can use to bring it back on a new computer.
+- **Optional AI drafts that never leave the building.** If you install Ollama and a small model,
+  Rampart can draft SSP statements on your own computer, guided by the reviewed help. A person
+  reads and accepts every draft. With no AI installed, everything else works the same.
+
+![POA&M: open items with their plans, due dates, days left and milestones, and the closeout clock](docs/images/poam.png)
+
+## Easy to set up and run
+
+- **One Windows Setup program.** About 15 minutes, no IT knowledge needed: Setup installs Rampart
+  as a Windows service with its own database and https, and a first-run wizard walks you through
+  the rest. See [docs/install-guide.md](docs/install-guide.md).
+- **Updates and rollback** by running a newer Setup over the old one. If an update fails, Rampart
+  goes back to the version that worked.
+- **Works on a phone or tablet too,** for a quick look from the shop floor.
+
+<img src="docs/images/phone.png" width="300" alt="The dashboard on a phone: the SPRS score, the HOLD stamp and the ruler stacked in one column">
+
+## Built with AI, to help small businesses
+
+Rampart was made by one developer with AI coding tools ("vibe coding", with Claude Code as the
+pair programmer). That is how a free tool like this can exist at all: work that would take a
+software team months is within reach of one person, so small businesses don't have to pay
+enterprise prices to stay in the defense supply chain.
+
+Vibe coding doesn't mean careless. Every change goes through tests (more than 2,900 automated tests,
+plus browser tests), a review before it merges, and checks that the help, the scoring rules and
+the security claims match their sources. The code is open, so anyone can check it.
+
+## What Rampart is not
+
+Rampart is a readiness tool, not a certification. It doesn't replace a C3PAO assessment, a
+registered practitioner or your own judgment, and a score in Rampart is not a score in SPRS until
+you submit it there. "Rampart" is a placeholder name; the code spells it only once, as
 `PRODUCT_NAME` in `@rampart/api/contract`.
 
-> **CUI files are off by default.** Evidence that contains CUI is stored as a reference to where
-> the file lives, never as a file, until an admin turns on **CUI files** (Settings › CUI files,
-> installed Rampart only). Then each CUI file is stored sealed with AES-256-GCM under a key derived
-> from the master key, and the computer counts as a CUI Asset in an assessment. Read
-> [USER-GUIDE.md](USER-GUIDE.md) before you turn it on. Rampart is a readiness tool, not a
-> certification.
+---
+
+# For developers
+
+The rest of this page is for people who build or run Rampart from source.
 
 ## Setup
 
